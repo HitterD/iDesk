@@ -21,7 +21,7 @@ function acceptTerms() {
     Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 90 });
     Object.defineProperty(box, 'clientHeight', { configurable: true, value: 100 });
     fireEvent.scroll(box);
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /syarat di atas/i }));
 }
 
 describe('EformRequestForm', () => {
@@ -58,7 +58,7 @@ describe('EformRequestForm', () => {
 
     it('the terms checkbox is off until the terms were read to the bottom', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
-        expect(screen.getByRole('checkbox')).toBeDisabled();
+        expect(screen.getByRole('checkbox', { name: /syarat di atas/i })).toBeDisabled();
     });
 
     it('NAS: a folder that is already on the same server is refused', () => {

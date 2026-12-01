@@ -1,7 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
-import { User, Lock, Palette, Bell, Clock, Loader2, HardDrive, Shield, Video, Volume2, MonitorPlay, Mail, Zap, Boxes, Radio, Settings, Plug } from 'lucide-react';
+import { User, Lock, Palette, Bell, Clock, Loader2, HardDrive, Shield, Video, Volume2, MonitorPlay, Mail, Zap, Boxes, Radio, Settings, Plug, PenLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SetHead } from '../components/SettingsParts';
 import { ResHead } from '@/components/resources/ResourceParts';
@@ -10,6 +10,7 @@ import { useAuth } from '../../../stores/useAuth';
 import { ProfileSettingsForm } from '../components/ProfileSettingsForm';
 import { SecuritySettingsForm } from '../components/SecuritySettingsForm';
 import { NotificationSettings } from '../components/NotificationSettings';
+import { MySignatureSettings } from '../components/MySignatureSettings';
 import { CannedResponsesManager } from '../../../components/ui/CannedResponses';
 import { useTheme } from '../../../components/theme-provider';
 
@@ -69,6 +70,7 @@ export const BentoSettingsPage: React.FC = () => {
                                     { value: 'notifications', icon: Bell, label: 'Notifications' },
                                     { value: 'sound', icon: Volume2, label: 'Sound Settings' },
                                     { value: 'appearance', icon: Palette, label: 'Appearance' },
+                                    { value: 'signature', icon: PenLine, label: 'Tanda tangan saya' },
                                 ].map((tab) => (
                                     <Tabs.Trigger
                                         key={tab.value}
@@ -155,6 +157,12 @@ export const BentoSettingsPage: React.FC = () => {
                                         <span><b>{name}</b><small>{sub}</small></span>
                                     </button>
                                 ))}
+                            </div>
+                        </Tabs.Content>
+
+                        <Tabs.Content value="signature" className="settings-tab-panel">
+                            <div className="max-w-4xl">
+                                <MySignatureSettings />
                             </div>
                         </Tabs.Content>
 

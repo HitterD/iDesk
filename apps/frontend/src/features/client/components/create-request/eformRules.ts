@@ -1,3 +1,5 @@
+import { toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
+
 /** Rules of the unified E-Form request form: what each kind needs, how long it may last, and the payload it sends. */
 export type EformKind = 'VPN' | 'WEBSITE' | 'NETWORK' | 'FLASHDISK' | 'EMAIL' | 'SYNOLOGY_NAS';
 export type NasServer = 'JKT' | 'KRW' | 'SMG' | 'SPJ';
@@ -20,6 +22,7 @@ export interface EformForm {
     managerId: string;
     terms: boolean;
     signature: string | null;
+    signatureSelection?: SignatureSelection | null;
     need: string;
     websites: string;
     net: string;
@@ -80,7 +83,7 @@ export function efMissing(form: EformForm): string {
     if (form.to && MAX12_KINDS.includes(kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
     if (!form.reason.trim()) return 'Isi keperluan';
     if (!form.terms) return 'Setujui syarat penggunaan';
-    if (!form.signature) return 'Tanda tangan dulu';
+    if (!form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return '';
 }
 
@@ -126,6 +129,11 @@ export function toEformPayload(form: EformForm, requesterName: string): Record<s
         } : {}),
         termsAccepted: form.terms,
         ...(form.managerId ? { managerId: form.managerId } : {}),
-        signatureData: form.signature,
+        ...toSignaturePayload(
+            form.signatureSelection ??
+                (form.signature
+                    ? { signatureData: form.signature, useSavedSignature: false, signatureSource: 'draw', saveForNext: false }
+                    : null),
+        ),
     };
 }

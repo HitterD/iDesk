@@ -9,6 +9,7 @@ vi.mock('@/components/theme-provider', () => ({ useTheme: () => ({ theme: 'light
 vi.mock('../../components/ProfileSettingsForm', () => ({ ProfileSettingsForm: () => <div>Profile form</div> }));
 vi.mock('../../components/SecuritySettingsForm', () => ({ SecuritySettingsForm: () => <div>Security form</div> }));
 vi.mock('../../components/NotificationSettings', () => ({ NotificationSettings: () => <div>Notification form</div> }));
+vi.mock('../../components/MySignatureSettings', () => ({ MySignatureSettings: () => <div>My signature settings</div> }));
 vi.mock('@/components/ui/CannedResponses', () => ({ CannedResponsesManager: () => <div>Quick replies form</div> }));
 import { BentoSettingsPage } from '../BentoSettingsPage';
 
@@ -30,5 +31,7 @@ describe('Settings navigation', () => {
         expect(state.setTheme).toHaveBeenCalledWith('dark');
         await userEvent.click(screen.getByRole('tab', { name: 'Security' }));
         expect(screen.getByText('Security form')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('tab', { name: 'Tanda tangan saya' }));
+        expect(screen.getByText('My signature settings')).toBeInTheDocument();
     });
 });

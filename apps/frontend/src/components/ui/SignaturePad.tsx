@@ -1,13 +1,14 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Eraser, Check, PenLine } from 'lucide-react';
 
-interface SignaturePadProps {
+export interface SignaturePadProps {
   onSave: (dataUrl: string) => void;
+  onClear?: () => void;
   signerName: string;
 }
 
-const CANVAS_HEIGHT = 200;
+const CANVAS_HEIGHT = 180;
 
 /**
  * Ink colour is fixed rather than theme-derived: the canvas is exported as a PNG
@@ -17,7 +18,7 @@ const CANVAS_HEIGHT = 200;
 const INK_COLOR = '#1e293b';
 
 const applyCtxStyles = (ctx: CanvasRenderingContext2D) => {
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK_COLOR;
@@ -26,86 +27,113 @@ const applyCtxStyles = (ctx: CanvasRenderingContext2D) => {
 const formatToday = () =>
   new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, signerName }) => {
+export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, onClear, signerName }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasSignature, setHasSignature] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const dirtyRef = useRef(false);
+  const onClearRef = useRef(onClear);
+
+  useEffect(() => {
+    onClearRef.current = onClear;
+  }, [onClear]);
+
+  useEffect(() => {
+    dirtyRef.current = hasSignature || isLocked;
+  }, [hasSignature, isLocked]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const resizeCanvas = () => {
       const parent = canvas.parentElement;
-      if (parent) {
-        canvas.width = parent.clientWidth;
+      const nextWidth = parent?.clientWidth ?? 0;
+      if (nextWidth > 0 && (canvas.width !== nextWidth || canvas.height !== CANVAS_HEIGHT)) {
+        const wasDirty = dirtyRef.current;
+        canvas.width = nextWidth;
         canvas.height = CANVAS_HEIGHT;
-        // Re-apply after resize — resizing clears canvas context state
+        applyCtxStyles(ctx);
+        if (wasDirty) {
+          dirtyRef.current = false;
+          setIsDrawing(false);
+          setHasSignature(false);
+          setIsLocked(false);
+          onClearRef.current?.();
+        }
+      } else {
         applyCtxStyles(ctx);
       }
     };
 
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
-
     return () => window.removeEventListener('resize', resizeCanvas);
   }, []);
 
-  const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
+  const canvasCoords = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width ? canvas.width / rect.width : 1;
+    const scaleY = rect.height ? canvas.height / rect.height : 1;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (isLocked) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
-    let clientX: number;
-    let clientY: number;
-
-    if ('touches' in e) {
-      clientX = e.touches[0].clientX;
-      clientY = e.touches[0].clientY;
-    } else {
-      clientX = e.clientX;
-      clientY = e.clientY;
+    e.preventDefault();
+    try {
+      canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // jsdom / unsupported environments ignore setPointerCapture
     }
-
+    const { x, y } = canvasCoords(e);
     ctx.beginPath();
-    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 0.01, y + 0.01);
+    ctx.stroke();
     setIsDrawing(true);
+    setHasSignature(true);
   };
 
-  const stopDrawing = () => {
-    setIsDrawing(false);
-    const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) ctx.beginPath();
-  };
-
-  const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing) return;
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawing || isLocked) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
-    let clientX, clientY;
-
-    if ('touches' in e) {
-      clientX = e.touches[0].clientX;
-      clientY = e.touches[0].clientY;
-    } else {
-      clientX = e.clientX;
-      clientY = e.clientY;
-    }
-
-    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    e.preventDefault();
+    const { x, y } = canvasCoords(e);
+    ctx.lineTo(x, y);
     ctx.stroke();
     setHasSignature(true);
+  };
+
+  const stopDrawing = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawing) return;
+    setIsDrawing(false);
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (ctx) ctx.beginPath();
+    if (e && canvas) {
+      try {
+        if (canvas.hasPointerCapture?.(e.pointerId)) {
+          canvas.releasePointerCapture?.(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const clear = () => {
@@ -114,8 +142,11 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, signerName }
     if (ctx && canvas) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       applyCtxStyles(ctx);
+      dirtyRef.current = false;
+      setIsDrawing(false);
       setHasSignature(false);
-      setIsLocked(false); // Allow re-signing after clear
+      setIsLocked(false);
+      onClear?.();
     }
   };
 
@@ -129,13 +160,14 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, signerName }
   };
 
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="sp-card">
+      <div className="hd">
+        <span>
           <PenLine size={14} className="text-primary" aria-hidden="true" />
           Tanda tangan digital
         </span>
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           onClick={clear}
@@ -147,37 +179,33 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, signerName }
       </div>
 
       <div
-        className={`relative h-[200px] cursor-crosshair touch-none rounded-xl border border-border bg-white ${
-          isLocked ? 'pointer-events-none opacity-60' : ''
-        }`}
+        className={`sig-box ${isLocked ? 'pointer-events-none opacity-65' : ''}`}
       >
         <canvas
           ref={canvasRef}
-          onMouseDown={startDrawing}
-          onMouseUp={stopDrawing}
-          onMouseOut={stopDrawing}
-          onMouseMove={draw}
-          onTouchStart={startDrawing}
-          onTouchEnd={stopDrawing}
-          onTouchMove={draw}
-          className="h-full w-full"
+          height={CANVAS_HEIGHT}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopDrawing}
+          onPointerCancel={stopDrawing}
+          onPointerLeave={stopDrawing}
+          className="h-full w-full touch-none select-none cursor-crosshair"
         />
         {!hasSignature && (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">
-            Tanda tangan di sini
-          </p>
+          <div className="ph">Tanda tangan di sini</div>
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-        <dl className="text-sm leading-tight">
-          <dt className="text-xs font-semibold text-muted-foreground">Ditandatangani oleh</dt>
-          <dd className="mt-0.5 font-bold text-foreground">{signerName || '—'}</dd>
-          <dd className="mt-0.5 text-xs text-muted-foreground">{formatToday()}</dd>
+      <div className="sp-foot">
+        <dl>
+          <dt>Ditandatangani oleh</dt>
+          <dd>{signerName || '—'}</dd>
+          <dd className="s">{formatToday()}</dd>
         </dl>
 
         {!isLocked ? (
           <Button
+            type="button"
             onClick={handleSave}
             disabled={!hasSignature}
             className="h-10 rounded-xl px-4 text-sm font-bold"
@@ -185,9 +213,9 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, signerName }
             <Check size={15} className="mr-2" aria-hidden="true" /> Simpan &amp; kunci
           </Button>
         ) : (
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          <span className="sp-ready">
             <Check size={15} aria-hidden="true" /> Terkunci
-          </p>
+          </span>
         )}
       </div>
     </div>

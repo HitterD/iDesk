@@ -4,7 +4,14 @@ import {
     ArrowUpRight, Bell, CalendarCheck, CalendarClock, CheckCircle2, CircleSlash, Cpu, MessageSquareWarning, PackageCheck,
     PenLine, RotateCcw, ShieldCheck, ThumbsUp, Wrench, XCircle,
 } from 'lucide-react';
-import { phaseLineText, TICKET_MOVE_TEXT, type LinkedTicketMove, type PhaseLineMeta } from '../ticket-detail/ActivityEvent';
+import {
+    phaseLineText,
+    SIGNATURE_SOURCE_LABEL,
+    TICKET_MOVE_TEXT,
+    type LinkedTicketMove,
+    type PhaseLineMeta,
+    type TicketSignatureSource,
+} from '../ticket-detail/ActivityEvent';
 import { Button } from '@/components/ui/button';
 import { TicketPill, type TicketPillTone } from '@/components/ui/ticket-pill';
 import { cn } from '@/lib/utils';
@@ -29,6 +36,8 @@ interface HardwareRequestCardProps {
     actorName?: string | null;
     reason?: string | null;
     content?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     createdAt: string;
     /** Live state; undefined while loading or when the viewer cannot read it. */
     request?: TicketHardwareRequest;
@@ -74,7 +83,7 @@ const STATUS_TONE: Partial<Record<RequestStatus, TicketPillTone>> = {
 export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) =>
     props.event.phase === 'PROPOSED' ? <ProposalCard {...props} /> : <PhaseLine {...props} />;
 
-function PhaseLine({ event, actorName, reason, content, createdAt, hardwareBasePath, ticketMove }: HardwareRequestCardProps) {
+function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, hardwareBasePath, ticketMove }: HardwareRequestCardProps) {
     const known = PHASE[event.phase as Exclude<HardwareTicketPhase, 'PROPOSED'>];
     const meta = known ?? FALLBACK_PHASE;
     const text = phaseLineText(event.phase, known?.text, content);
@@ -85,8 +94,10 @@ function PhaseLine({ event, actorName, reason, content, createdAt, hardwareBaseP
             <span className="thw-line-text">
                 <Link to={`${hardwareBasePath}/${event.id}`}><b>{event.number}</b></Link> {text}{ticketMove && `. ${TICKET_MOVE_TEXT[ticketMove]}`}
                 {(event.phase === 'SCHEDULED' || event.phase === 'SCHEDULE_PROPOSED') && event.at && <> · <b>{WIB.format(new Date(event.at))} WIB</b></>}
+                {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
                 {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
                 {reason && <span className="thw-line-reason">“{reason}”</span>}
+                {savedForNext && <span className="block text-[11.5px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
             </span>
             <time dateTime={createdAt}>{formatMessageTime(createdAt)}</time>
         </div>

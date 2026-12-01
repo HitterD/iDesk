@@ -4,7 +4,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { getTypeConfig } from '@/features/request-center/components/eform/eform-vocabulary';
 import { useEformBasePath } from '@/features/request-center/hooks/useEformBasePath';
 import { SidebarCard } from '../ticket-detail/SidebarCard';
-import type { LinkedTicketMove } from '../ticket-detail/ActivityEvent';
+import type { LinkedTicketMove, TicketSignatureSource } from '../ticket-detail/ActivityEvent';
 import { EFormProgress, EFormRequestCard, type EFormPhaseEvent } from './EFormRequestCard';
 import { statusSentence, type TicketEFormRequest } from './eformFlow';
 import { useTicketEFormRequests } from './useTicketEForm';
@@ -15,6 +15,8 @@ interface TicketEFormMessageProps {
     actorName?: string | null;
     reason?: string | null;
     content?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     createdAt: string;
     isRequester: boolean;
     ticketMove?: LinkedTicketMove;

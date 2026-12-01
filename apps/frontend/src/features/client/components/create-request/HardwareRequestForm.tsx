@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
-import { SignaturePad } from '@/components/ui/SignaturePad';
+import { SignaturePicker } from '@/components/ui/SignaturePicker';
+import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
 import { CatalogBasket } from '@/features/ticket-board/components/request-flow/picker/CatalogBasket';
 import { RecipientInput } from '@/features/ticket-board/components/request-flow/picker/RecipientInput';
 import type { BasketLine, CatalogEntry } from '@/features/ticket-board/components/request-flow/picker/basket';
@@ -31,6 +32,7 @@ export function HardwareRequestForm({ userId, userName, userDepartment, catalog,
         setBusy(true);
         try {
             await onSubmit(toHardwarePayload(form));
+            if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             clearDraft();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Gagal mengirim permintaan. Coba lagi.');
@@ -74,7 +76,11 @@ export function HardwareRequestForm({ userId, userName, userDepartment, catalog,
             </section>
 
             <section className="req-fsec"><h3><span>4</span>Tanda tangan</h3>
-                <SignaturePad signerName={userName} onSave={(signature) => patch({ signature })} />
+                <SignaturePicker
+                    signerName={userName}
+                    submitActionLabel="Kirim permintaan"
+                    onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
+                />
             </section>
 
             <p className="req-note">IT meninjau permintaan, menentukan sumber barang dan siapa yang perlu menyetujui. Dokumen dibuat otomatis dari isian ini.</p>

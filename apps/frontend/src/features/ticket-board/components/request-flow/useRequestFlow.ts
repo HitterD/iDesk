@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
 import type { RequestFlowView } from './flowTypes';
 
 const FLOW_STALE_MS = 5_000;
@@ -55,6 +56,7 @@ export function useRequestFlowAction(ticketId: string) {
             void queryClient.invalidateQueries({ queryKey: ['request-flow', 'approvals'] });
             void queryClient.invalidateQueries({ queryKey: ['request-flow', 'my-access'] });
             void queryClient.invalidateQueries({ queryKey: ['devices-access'] });
+            notifySavedSignatureChanged();
         },
     });
 }

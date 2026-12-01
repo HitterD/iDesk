@@ -477,6 +477,8 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                         <TicketEFormMessage ticketId={ticket.id} event={eformEvent} createdAt={message.createdAt}
                                             actorName={message.systemEvent?.actor?.name} reason={message.systemEvent?.reason}
                                             content={message.content}
+                                            signatureSource={message.systemEvent?.signatureSource}
+                                            savedForNext={message.systemEvent?.savedForNext}
                                             ticketMove={linkedTicketMove(message.systemEvent)}
                                             isRequester={Boolean(user?.id && user.id === ticket.user?.id)} />
                                     </div>
@@ -493,6 +495,8 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                         <TicketHardwareMessage ticketId={ticket.id} event={hardwareEvent} createdAt={message.createdAt}
                                             actorName={message.systemEvent?.actor?.name} reason={message.systemEvent?.reason}
                                             content={message.content}
+                                            signatureSource={message.systemEvent?.signatureSource}
+                                            savedForNext={message.systemEvent?.savedForNext}
                                             ticketMove={linkedTicketMove(message.systemEvent)}
                                             isRequester={Boolean(user?.id && user.id === ticket.user?.id)} />
                                     </div>
@@ -515,6 +519,8 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                             content={message.content}
                                             createdAt={message.createdAt}
                                             attachments={message.attachments}
+                                            signatureSource={message.systemEvent?.signatureSource}
+                                            savedForNext={message.systemEvent?.savedForNext}
                                             onImageClick={onImageClick}
                                             onPdfClick={(url, filename) => pdfPreview.openPreview(url, filename, 'PDF Attachment')}
                                         />}

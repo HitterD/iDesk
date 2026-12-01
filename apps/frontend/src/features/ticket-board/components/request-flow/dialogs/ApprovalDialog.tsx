@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SignaturePad } from '@/components/ui/SignaturePad';
+import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { FlowDialog } from './FlowDialog';
 
 export type ApprovalDecision = 'APPROVE' | 'RETURN' | 'REJECT';
@@ -14,7 +14,14 @@ interface ApprovalDialogProps {
     title: string;
     /** Short lines of what is being approved (items or access). */
     summary: string[];
-    onSubmit: (payload: { decision: ApprovalDecision; signatureData?: string; note?: string }) => Promise<unknown>;
+    onSubmit: (payload: {
+        decision: ApprovalDecision;
+        signatureData?: string;
+        useSavedSignature?: boolean;
+        signatureSource?: 'saved' | 'draw' | 'upload';
+        saveForNext?: boolean;
+        note?: string;
+    }) => Promise<unknown>;
 }
 
 const CHOICES: Array<{ value: ApprovalDecision; label: string; hint: string }> = [
@@ -26,11 +33,11 @@ const CHOICES: Array<{ value: ApprovalDecision; label: string; hint: string }> =
 /** The approver's one dialog: read the summary, choose, sign (approve) or explain (return / reject). */
 export function ApprovalDialog({ open, onClose, signerName, requesterName, title, summary, onSubmit }: ApprovalDialogProps) {
     const [decision, setDecision] = useState<ApprovalDecision>('APPROVE');
-    const [signature, setSignature] = useState<string | null>(null);
+    const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [note, setNote] = useState('');
     const approving = decision === 'APPROVE';
     const reasonOk = note.trim().length >= REASON_MIN;
-    const canSubmit = approving ? Boolean(signature) : reasonOk;
+    const canSubmit = approving ? Boolean(signature && (signature.useSavedSignature || signature.signatureData)) : reasonOk;
     const label = approving ? 'Setujui & tanda tangani' : decision === 'RETURN' ? 'Kembalikan ke IT' : 'Tolak';
 
     return (
@@ -38,7 +45,7 @@ export function ApprovalDialog({ open, onClose, signerName, requesterName, title
             open={open} onClose={onClose} title="Periksa & setujui" danger={decision === 'REJECT'}
             intro={<>{requesterName} meminta persetujuan Anda untuk <b>{title}</b>.</>}
             submitLabel={label} canSubmit={canSubmit}
-            onSubmit={() => onSubmit(approving ? { decision, signatureData: signature! } : { decision, note: note.trim() })}
+            onSubmit={() => onSubmit(approving ? { decision, ...toSignaturePayload(signature) } : { decision, note: note.trim() })}
         >
             <ul className="req-dialog__summary">{summary.map((line) => <li key={line}>{line}</li>)}</ul>
             <div role="radiogroup" aria-label="Keputusan" className="req-dialog__choices">
@@ -52,7 +59,7 @@ export function ApprovalDialog({ open, onClose, signerName, requesterName, title
                 ))}
             </div>
             {approving
-                ? <SignaturePad signerName={signerName} onSave={setSignature} />
+                ? <SignaturePicker signerName={signerName} submitActionLabel="Setujui & tanda tangani" onChange={setSignature} />
                 : (
                     <label className="req-dialog__field">
                         <span>Alasan (minimal {REASON_MIN} karakter)</span>

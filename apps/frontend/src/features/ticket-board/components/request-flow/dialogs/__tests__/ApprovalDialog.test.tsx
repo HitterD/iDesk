@@ -23,7 +23,12 @@ describe('ApprovalDialog', () => {
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         expect(send).toBeEnabled();
         fireEvent.click(send);
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ decision: 'APPROVE', signatureData: 'data:image/png;base64,AAAA' }));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            decision: 'APPROVE',
+            signatureData: 'data:image/png;base64,AAAA',
+            signatureSource: 'draw',
+            saveForNext: true,
+        }));
     });
 
     it.each([

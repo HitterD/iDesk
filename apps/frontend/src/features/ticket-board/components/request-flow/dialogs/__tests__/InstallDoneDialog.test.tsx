@@ -63,6 +63,8 @@ describe('InstallDoneDialog', () => {
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
             assets: [{ itemId: 'i-1', code: 'AST-001' }, { itemId: 'i-1', code: 'AST-002' }, { itemId: 'i-2', code: 'AST-003' }],
             signatureData: 'data:image/png;base64,AAAA',
+            signatureSource: 'draw',
+            saveForNext: true,
         }));
     });
 

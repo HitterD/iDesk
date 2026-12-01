@@ -6,12 +6,22 @@ import { formatMessageTime, toDisplayName } from './messageThread';
 import type { HardwareTicketPhase } from '../ticket-hardware/hardwareFlow';
 import type { EFormTicketPhase } from '../ticket-eform/eformFlow';
 
+export type TicketSignatureSource = 'saved' | 'draw' | 'upload';
+
+export const SIGNATURE_SOURCE_LABEL: Record<TicketSignatureSource, string> = {
+    saved: 'memakai TTD tersimpan',
+    draw: 'memakai gambar tangan',
+    upload: 'memakai unggah gambar',
+};
+
 /** Mirrors the backend's TicketSystemEvent (utils/ticket-activity.util.ts). */
 export interface TicketSystemEvent {
     v: 1;
     actor: { id: string; name: string } | null;
     changes: { field: 'status' | 'assignee' | 'priority' | 'category' | 'vendorVisit' | 'vendorNote'; from: string | null; to: string | null }[];
     reason?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     /** A step of a hardware request proposed from this ticket (rendered by ticket-hardware, not here). */
     hardwareRequest?: { id: string; number: string; phase: HardwareTicketPhase; at?: string | null };
     /** A step of an e-form access request proposed from this ticket (rendered by ticket-eform, not here). */
