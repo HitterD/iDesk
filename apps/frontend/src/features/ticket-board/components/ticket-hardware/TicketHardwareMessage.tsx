@@ -1,6 +1,6 @@
 import React from 'react';
 import { useHardwareBasePath } from '@/features/hardware-request/hooks/useHardwareBasePath';
-import type { LinkedTicketMove } from '../ticket-detail/ActivityEvent';
+import type { LinkedTicketMove, TicketSignatureSource } from '../ticket-detail/ActivityEvent';
 import { HardwareRequestCard, type HardwarePhaseEvent } from './HardwareRequestCard';
 import { useTicketHardwareRequests } from './useTicketHardware';
 
@@ -10,6 +10,8 @@ interface TicketHardwareMessageProps {
     actorName?: string | null;
     reason?: string | null;
     content?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     createdAt: string;
     isRequester: boolean;
     ticketMove?: LinkedTicketMove;

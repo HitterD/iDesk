@@ -1,9 +1,12 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Request } from 'express';
 import { promises as fs } from 'fs';
 import { basename, extname, join } from 'path';
 import { DataSource, EntityManager, Like, MoreThan, Repository } from 'typeorm';
+import { AuditService } from '../../audit/audit.service';
+import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { isUUID } from 'class-validator';
@@ -11,8 +14,11 @@ import { HR_EVT } from '../../hardware-request/domain/events/hardware-request.ev
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
+import type { TicketSignatureSource } from '../../ticketing/utils/ticket-activity.util';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { UserSignatureService } from '../../users/user-signature.service';
+import { persistSavedSignatureAfterCommit, prepareSigningSnapshot, type PreparedSigningSnapshot } from './signature-snapshot.helper';
 import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/site-scope.util';
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import { canChangeRoute, type ApprovalRoute } from '../domain/approval-route';
@@ -104,6 +110,8 @@ export class RequestFlowReviewService {
         private readonly hardware: HardwareRequestCommandService,
         private readonly emitter: EventEmitter2,
         @InjectRepository(User) private readonly userRepo: Repository<User>,
+        @Optional() private readonly userSignatures?: UserSignatureService,
+        @Optional() private readonly audit?: AuditService,
     ) {}
 
     async review(actor: FlowActor, ticketId: string, dto: ReviewDto): Promise<{ version: number }> {
@@ -147,13 +155,22 @@ export class RequestFlowReviewService {
         return { version };
     }
 
-    async decide(actor: FlowActor, ticketId: string, dto: ApproveDto): Promise<{ version?: number }> {
+    async decide(actor: FlowActor, ticketId: string, dto: ApproveDto, request?: Request): Promise<{ version?: number }> {
         this.assertTicketId(ticketId);
+        const prepared = dto.decision === 'APPROVE'
+            ? await prepareSigningSnapshot(this.userSignatures, {
+                userId: actor.userId,
+                signatureData: dto.signatureData,
+                useSavedSignature: dto.useSavedSignature,
+                signatureSource: dto.signatureSource,
+                saveForNext: dto.saveForNext,
+            })
+            : undefined;
         const outcome = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             if (ctx.phase !== 'approval' || !ctx.step) throw new ConflictException(MESSAGES.notApproval);
             if (ctx.approverId !== actor.userId) throw new ForbiddenException(MESSAGES.notYourTurn);
-            if (dto.decision === 'APPROVE') return { ctx, ...(await this.approve(manager, ctx, actor, dto)) };
+            if (dto.decision === 'APPROVE') return { ctx, request, ...(await this.approve(manager, ctx, actor, dto, prepared!)) };
             const reason = dto.note?.trim() ?? '';
             if (reason.length < REASON_MIN) throw new BadRequestException(MESSAGES.reasonRequired);
             return { ctx, ...(dto.decision === 'RETURN' ? await this.sendBack(manager, ctx, actor, reason) : await this.refuse(manager, ctx, actor, reason)) };
@@ -323,14 +340,31 @@ export class RequestFlowReviewService {
         await manager.save(TicketMessage, manager.create(TicketMessage, { ticketId: ctx.ticket.id, senderId, content }));
     }
 
-    private async approve(manager: EntityManager, ctx: FlowContext, actor: FlowActor, dto: ApproveDto) {
-        if (!dto.signatureData) throw new BadRequestException(MESSAGES.signatureRequired);
+    private async approve(
+        manager: EntityManager,
+        ctx: FlowContext,
+        actor: FlowActor,
+        dto: ApproveDto,
+        prepared: PreparedSigningSnapshot,
+    ) {
+        if (!prepared.signatureData) throw new BadRequestException(MESSAGES.signatureRequired);
         const result = await this.stepper.sign(manager, ctx, {
-            signer: { id: actor.userId, name: actor.fullName }, actorId: actor.userId, how: 'digital', signature: dto.signatureData,
+            signer: { id: actor.userId, name: actor.fullName }, actorId: actor.userId, how: 'digital', signature: prepared.signatureData,
         });
         const text = `${actor.fullName} menyetujui & menandatangani${dto.note ? `: ${dto.note}` : ''}`;
-        const publish = await this.tellSigned(manager, ctx, actor, result.next, text);
-        return { kind: 'APPROVE' as const, ...result, signerName: actor.fullName, publish };
+        const publish = await this.tellSigned(manager, ctx, actor, result.next, text, {
+            signatureSource: prepared.source,
+            savedForNext: prepared.shouldSaveForNext,
+        });
+        return {
+            kind: 'APPROVE' as const,
+            ...result,
+            signerName: actor.fullName,
+            signatureData: prepared.signatureData,
+            signatureSource: prepared.source,
+            shouldSaveForNext: prepared.shouldSaveForNext,
+            publish,
+        };
     }
 
     /** Back to IT with the signatures kept; hardware stays UNDER_REVIEW (marked by `returnedReason`), an e-form goes back to PENDING_REVIEW. */
@@ -366,9 +400,48 @@ export class RequestFlowReviewService {
         return { kind: 'REJECT' as const, reason, version, signerName: actor.fullName, publish };
     }
 
-    private async afterDecision(actor: FlowActor, dto: ApproveDto, outcome: { ctx: FlowContext; kind: string; reason?: string; next?: 'MANAGER' | 'GM' | null; step?: 'MANAGER' | 'GM'; signerName: string; version?: number; publish?: () => Promise<void> }): Promise<void> {
+    private async afterDecision(
+        actor: FlowActor,
+        dto: ApproveDto,
+        outcome: {
+            ctx: FlowContext;
+            kind: string;
+            reason?: string;
+            next?: 'MANAGER' | 'GM' | null;
+            step?: 'MANAGER' | 'GM';
+            signerName: string;
+            version?: number;
+            signatureData?: string;
+            signatureSource?: TicketSignatureSource;
+            shouldSaveForNext?: boolean;
+            request?: Request;
+            publish?: () => Promise<void>;
+        },
+    ): Promise<void> {
         const { ctx } = outcome;
         if (outcome.kind === 'APPROVE') {
+            const savedForNext = outcome.signatureData
+                ? await persistSavedSignatureAfterCommit(this.userSignatures, {
+                    userId: actor.userId,
+                    signatureData: outcome.signatureData,
+                    shouldSaveForNext: Boolean(outcome.shouldSaveForNext),
+                    request: outcome.request,
+                })
+                : false;
+            this.audit?.logAsync({
+                userId: actor.userId,
+                action: AuditAction.REQUEST_APPROVE,
+                entityType: ctx.kind === 'HARDWARE' ? 'HardwareRequest' : 'EFormRequest',
+                entityId: ctx.hardware?.id ?? ctx.eform!.id,
+                description: `Approved ${ctx.kind} request (${outcome.step}) via ${outcome.signatureSource ?? 'draw'} signature`,
+                newValue: {
+                    ticketId: ctx.ticket.id,
+                    step: outcome.step,
+                    signatureSource: outcome.signatureSource ?? 'draw',
+                    savedForNext: Boolean(outcome.shouldSaveForNext && savedForNext),
+                },
+                request: outcome.request,
+            });
             await outcome.publish!();
             await this.notifyAfterSign(ctx, outcome.next ?? null);
             return;
@@ -389,8 +462,22 @@ export class RequestFlowReviewService {
     }
 
     /** The ticket's "signed" step, inside the caller's transaction (a step still to go, or goods to buy, keeps the SLA held; otherwise it is released). */
-    private tellSigned(manager: EntityManager, ctx: FlowContext, actor: FlowActor, next: 'MANAGER' | 'GM' | null, text: string): Promise<() => Promise<void>> {
-        return this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'SIGNED', text, target: this.stepper.holdTarget(ctx, next) });
+    private tellSigned(
+        manager: EntityManager,
+        ctx: FlowContext,
+        actor: FlowActor,
+        next: 'MANAGER' | 'GM' | null,
+        text: string,
+        meta?: { signatureSource?: TicketSignatureSource; savedForNext?: boolean },
+    ): Promise<() => Promise<void>> {
+        return this.stepper.tellWithin(manager, ctx, {
+            actorId: actor.userId,
+            phase: 'SIGNED',
+            text,
+            target: this.stepper.holdTarget(ctx, next),
+            ...(meta?.signatureSource ? { signatureSource: meta.signatureSource } : {}),
+            ...(meta?.savedForNext ? { savedForNext: true } : {}),
+        });
     }
 
     /** After the commit: ask the next signer, or tell the requester it is approved. */

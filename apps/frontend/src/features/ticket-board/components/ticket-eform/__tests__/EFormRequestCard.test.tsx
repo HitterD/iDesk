@@ -114,4 +114,9 @@ describe('EFormRequestCard', () => {
         renderCard({ event: { ...proposed, phase: 'FUTURE_PHASE' as never } });
         expect(screen.getByText(/diperbarui/)).toBeInTheDocument();
     });
+
+    it('renders signature source label on fulfillment/signature phase lines', () => {
+        renderCard({ event: { ...proposed, phase: 'FULFILLED' }, signatureSource: 'upload' });
+        expect(screen.getByText('memakai unggah gambar')).toBeInTheDocument();
+    });
 });

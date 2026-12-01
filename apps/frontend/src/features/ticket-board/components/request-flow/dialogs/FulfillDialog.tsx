@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SignaturePad } from '@/components/ui/SignaturePad';
+import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { FlowDialog } from './FlowDialog';
 
 export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
@@ -18,19 +18,20 @@ interface FulfillDialogProps {
     onClose: () => void;
     signerName: string;
     formType: string;
-    onSubmit: (payload: Record<string, string>) => Promise<unknown>;
+    onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
 }
 
 /** IT gives the access: with credentials (stored encrypted) or without (a note says what was done), and signs. */
 export function FulfillDialog({ open, onClose, signerName, formType, onSubmit }: FulfillDialogProps) {
     const [form, setForm] = useState<FulfillForm>({ mode: NO_CREDENTIAL_KINDS.includes(formType) ? 'NO_CREDENTIALS' : 'CREDENTIALS', username: '', password: '', note: '' });
     const [server, setServer] = useState('');
-    const [signature, setSignature] = useState<string | null>(null);
+    const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const withCredentials = form.mode === 'CREDENTIALS';
     const set = (change: Partial<FulfillForm>) => setForm((current) => ({ ...current, ...change }));
+    const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
 
     const send = () => {
-        const payload: Record<string, string> = { mode: form.mode, signatureData: signature! };
+        const payload: Record<string, unknown> = { mode: form.mode, ...toSignaturePayload(signature) };
         if (withCredentials) {
             payload.username = form.username.trim();
             payload.password = form.password;
@@ -43,7 +44,7 @@ export function FulfillDialog({ open, onClose, signerName, formType, onSubmit }:
     return (
         <FlowDialog
             open={open} onClose={onClose} title="Berikan akses" intro="Aktifkan akses di sistem terlebih dahulu, lalu catat di sini."
-            submitLabel="Berikan akses" canSubmit={fulfillReady(form) && Boolean(signature)} onSubmit={send}
+            submitLabel="Berikan akses" canSubmit={fulfillReady(form) && signatureReady} onSubmit={send}
         >
             <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
                 {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([mode, text]) => (
@@ -63,7 +64,7 @@ export function FulfillDialog({ open, onClose, signerName, formType, onSubmit }:
                 <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
                 <textarea aria-label="Catatan" value={form.note} onChange={(e) => set({ note: e.target.value })} />
             </label>
-            <SignaturePad signerName={signerName} onSave={setSignature} />
+            <SignaturePicker signerName={signerName} submitActionLabel="Berikan akses" onChange={setSignature} />
         </FlowDialog>
     );
 }

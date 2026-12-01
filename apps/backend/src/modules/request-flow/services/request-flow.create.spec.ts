@@ -117,7 +117,7 @@ describe('RequestFlowService.createHardware', () => {
             senderId: 'u-1',
             isSystemMessage: true,
             content: 'System: Leony Rustandy membuat Hardware Request',
-            systemEvent: { v: 1, actor: { id: 'u-1', name: 'Leony Rustandy' }, changes: [] },
+            systemEvent: { v: 1, actor: { id: 'u-1', name: 'Leony Rustandy' }, changes: [], signatureSource: 'draw' },
         })]);
     });
 
@@ -272,5 +272,21 @@ describe('CreateEformTicketDto signature', () => {
 
     it('accepts a PNG data URL', async () => {
         expect(await dtoErrors(CreateEformTicketDto, eformBody())).not.toContain('signatureData');
+    });
+
+    it('accepts useSavedSignature without signatureData and propagates source/saveForNext in openFlow', async () => {
+        expect(await dtoErrors(CreateEformTicketDto, eformBody({ signatureData: undefined, useSavedSignature: true, signatureSource: 'saved' }))).toEqual([]);
+        expect(await dtoErrors(CreateHardwareTicketDto, { ...hardwareBody(), signatureData: undefined, useSavedSignature: true, signatureSource: 'saved' })).toEqual([]);
+
+        const { ticketCreate, hardware, eform, userRepo, saved } = setup();
+        const userSignatures = {
+            prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'saved' as const, shouldSaveForNext: false })),
+            commitSavedSignatureIfRequested: jest.fn(async () => false),
+        };
+        const svc = new RequestFlowService(ticketCreate as any, hardware as any, eform as any, userRepo as any, userSignatures as any);
+        await svc.createEform(actor, eformBody({ signatureData: undefined, useSavedSignature: true, signatureSource: 'saved' }));
+
+        expect(eform.createForTicket).toHaveBeenCalledWith(expect.anything(), 'u-1', 'Leony Rustandy', expect.objectContaining({ signatureData: SIGNATURE }), 't-1');
+        expect(saved.messages[0].systemEvent).toMatchObject({ signatureSource: 'saved' });
     });
 });

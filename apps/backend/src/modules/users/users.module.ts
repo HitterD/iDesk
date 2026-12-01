@@ -5,6 +5,7 @@ import { UserCrudService } from './user-crud.service';
 import { UserImportService } from './user-import.service';
 import { UserPasswordService } from './user-password.service';
 import { UserEmailService } from './user-email.service';
+import { UserSignatureService } from './user-signature.service';
 import { UsersController } from './users.controller';
 import { User } from './entities/user.entity';
 import { Department } from './entities/department.entity';
@@ -29,6 +30,7 @@ import { SlaConfigModule } from '../sla-config/sla-config.module';
         UserImportService,
         UserPasswordService,
         UserEmailService,
+        UserSignatureService,
     ],
     exports: [
         UsersService,
@@ -36,6 +38,7 @@ import { SlaConfigModule } from '../sla-config/sla-config.module';
         UserImportService,
         UserPasswordService,
         UserEmailService,
+        UserSignatureService,
     ],
 })
 export class UsersModule { }

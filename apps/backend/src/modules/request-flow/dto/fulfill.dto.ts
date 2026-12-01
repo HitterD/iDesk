@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
@@ -34,8 +34,21 @@ export class FulfillDto {
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX) @Transform(trim)
     accountName?: string;
 
+    @ValidateIf((o: FulfillDto) => !o.useSavedSignature)
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
-    signatureData: string;
+    signatureData?: string;
+
+    @IsOptional()
+    @IsBoolean()
+    useSavedSignature?: boolean;
+
+    @IsOptional()
+    @IsIn(['saved', 'draw', 'upload'])
+    signatureSource?: 'saved' | 'draw' | 'upload';
+
+    @IsOptional()
+    @IsBoolean()
+    saveForNext?: boolean;
 }

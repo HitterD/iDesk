@@ -238,5 +238,39 @@ describe('EFormPdfService', () => {
       expect(text).toContain('KADEP');
       expect(text).toContain('DIISI OLEH ICT');
     });
+
+    it('uses proportional fit instead of stretched width/height and logs warnings on corrupt signatures (Bugs 3 & 5)', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const sharp = require('sharp');
+      const warnSpy = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+      const wideBuf: Buffer = await sharp({
+        create: { width: 120, height: 30, channels: 4, background: { r: 30, g: 41, b: 59, alpha: 1 } },
+      }).png().toBuffer();
+      const widePng = `data:image/png;base64,${wideBuf.toString('base64')}`;
+      const request: Partial<EFormRequest> = {
+        id: 'req-sig-fit-warn',
+        formType: EFormType.VPN,
+        status: EFormStatus.CONFIRMED,
+        requesterName: 'Bagas Pratama',
+        requesterDepartment: 'IT',
+        formData: { dariTanggal: '2026-09-21', sampaiTanggal: '', alasan: 'WFH' },
+        signatures: [
+          {
+            id: 's1', eformRequestId: 'req-sig-fit-warn', eformRequest: null as any, signerId: 'u1', signer: null as any,
+            signerName: 'Bagas Pratama', signatureData: widePng, signerRole: 'REQUESTER', signedAt: new Date(),
+          },
+          {
+            id: 's2', eformRequestId: 'req-sig-fit-warn', eformRequest: null as any, signerId: 'm1', signer: null as any,
+            signerName: 'Manager A', signatureData: 'data:image/png;base64,NOT_VALID_IMAGE_BYTES', signerRole: 'MANAGER', signedAt: new Date(),
+          },
+        ],
+        createdAt: new Date('2026-09-21T08:00:00Z'),
+      };
+
+      const buffer = await service.generatePdf(request as EFormRequest);
+      expect(buffer.slice(0, 4).toString()).toBe('%PDF');
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
   });
 });

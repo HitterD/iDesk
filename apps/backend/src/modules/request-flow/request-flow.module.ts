@@ -25,6 +25,7 @@ import { RequestFulfillFlowService } from './services/request-fulfill-flow.servi
 import { DevicesAccessService } from './services/devices-access.service';
 import { RequestFlowLegacyService } from './services/request-flow-legacy.service';
 import { NotificationModule } from '../notifications/notification.module';
+import { UsersModule } from '../users/users.module';
 
 @Module({
     imports: [
@@ -33,6 +34,7 @@ import { NotificationModule } from '../notifications/notification.module';
         HardwareRequestModule,
         EFormRequestModule,
         NotificationModule,
+        UsersModule,
     ],
     controllers: [RequestFlowController],
     providers: [

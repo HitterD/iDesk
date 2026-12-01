@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { isUUID } from 'class-validator';
+import type { Request } from 'express';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { EFormCredentialService } from '../../eform-request/eform-credential.service';
@@ -9,6 +10,7 @@ import { EFormSignature } from '../../eform-request/entities/eform-signature.ent
 import { CREDENTIAL_READER_ROLES } from '../../eform-request/eform-roles.constants';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { UserSignatureService } from '../../users/user-signature.service';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource } from 'typeorm';
@@ -17,6 +19,7 @@ import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
+import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 
 const MESSAGES = {
     notIct: 'Hanya tim IT yang dapat melakukan ini',
@@ -45,12 +48,20 @@ export class RequestFulfillFlowService {
         private readonly stepper: RequestFlowStepper,
         private readonly notifier: RequestFlowNotifier,
         private readonly audit: AuditService,
+        @Optional() private readonly userSignatures?: UserSignatureService,
     ) {}
 
-    async fulfill(actor: FlowActor, ticketId: string, dto: FulfillDto): Promise<FulfillResult> {
+    async fulfill(actor: FlowActor, ticketId: string, dto: FulfillDto, request?: Request): Promise<FulfillResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         this.checkInput(dto);
+        const sig = await prepareSigningSnapshot(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: dto.signatureData,
+            useSavedSignature: dto.useSavedSignature,
+            signatureSource: dto.signatureSource,
+            saveForNext: dto.saveForNext,
+        });
 
         const { ctx, publish } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
@@ -64,7 +75,12 @@ export class RequestFulfillFlowService {
             await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
             if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto);
             await manager.save(EFormSignature, manager.create(EFormSignature, {
-                eformRequestId: eform.id, signerId: actor.userId, signerName: actor.fullName, signatureData: dto.signatureData, signerRole: ICT_SIGNER_ROLE,
+                eformRequestId: eform.id,
+                signerId: actor.userId,
+                signerName: actor.fullName,
+                signatureData: sig.signatureData,
+                how: 'digital',
+                signerRole: ICT_SIGNER_ROLE,
             }));
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: EFormStatus.AWAITING_CONFIRMATION,
@@ -73,15 +89,37 @@ export class RequestFulfillFlowService {
             });
             await this.documents.bump(ctx.flow.id, 'DIG', 'TTD IT — akses diberikan', actor.userId, manager);
             const publish = await this.stepper.tellWithin(manager, ctx, {
-                actorId: actor.userId, phase: 'FULFILLED', target: TicketStatus.RESOLVED, text: `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
+                actorId: actor.userId,
+                phase: 'FULFILLED',
+                target: TicketStatus.RESOLVED,
+                text: `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
+                signatureSource: sig.source,
+                savedForNext: sig.shouldSaveForNext,
             });
             return { ctx, publish };
         });
 
-        // After the commit: one chat message, one notice to the requester; neither can fail the step.
+        const savedForNext = await persistSavedSignatureAfterCommit(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: sig.signatureData,
+            shouldSaveForNext: sig.shouldSaveForNext,
+            request,
+        });
+
+        // After the commit: one audit entry, one chat message, one notice to the requester; neither can fail the step.
         this.audit.logAsync({
-            userId: actor.userId, action: AuditAction.EFORM_FULFILL, entityType: 'EFormRequest', entityId: ctx.eform!.id,
+            userId: actor.userId,
+            action: AuditAction.EFORM_FULFILL,
+            entityType: 'EFormRequest',
+            entityId: ctx.eform!.id,
             description: `Gave E-Form access ${dto.mode === 'CREDENTIALS' ? 'with' : 'without'} credentials`,
+            newValue: {
+                ticketId: ctx.ticket.id,
+                mode: dto.mode,
+                signatureSource: sig.source,
+                savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
+            },
+            request,
         });
         await publish();
         await this.notifier.tellRequester(ctx, 'Akses siap dicoba', `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Silakan coba dan konfirmasi.`);

@@ -55,8 +55,15 @@ describe('createUploadsFileHandler', () => {
         expect(access.authenticate).not.toHaveBeenCalled();
     });
 
-    it('never serves GM-signed e-forms by URL, even to a signed-in user, nor lets the static fallback try', async () => {
-        for (const p of ['/eform-approvals/signed.pdf', '/EFORM-APPROVALS/signed.pdf', '/eform-approvals/']) {
+    it('never serves GM-signed e-forms or private user signatures by URL, even to a signed-in user, nor lets the static fallback try', async () => {
+        for (const p of [
+            '/eform-approvals/signed.pdf',
+            '/EFORM-APPROVALS/signed.pdf',
+            '/eform-approvals/',
+            '/user-signatures/u1.png',
+            '/USER-SIGNATURES/u1.png',
+            '/user-signatures/',
+        ]) {
             const { res, next } = await run(req(p));
             expect(res.statusCode).toBe(404);
             expect(res.sendFile).not.toHaveBeenCalled();

@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Mail, Phone, Building, Lock, Save, Camera, Palette, Moon, Sun, Volume2, Bell } from 'lucide-react';
+import { User, Mail, Phone, Building, Lock, Save, Camera, Palette, Moon, Sun, Volume2, Bell, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
 import { ChangeEmailDialog } from '../../settings/components/ChangeEmailDialog';
 import { SoundSettingsPage } from '../../settings/pages/SoundSettingsPage';
 import { NotificationSettings } from '../../settings/components/NotificationSettings';
+import { MySignatureSettings } from '../../settings/components/MySignatureSettings';
 import { PASSWORD_POLICY, getPasswordRequirements, translatePasswordPolicyError, validatePasswordLocal, passwordPolicyMessage } from '@/lib/passwordPolicy';
 import { useTheme } from '@/components/theme-provider';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -28,14 +29,14 @@ export const ClientProfilePage: React.FC = () => {
     const queryClient = useQueryClient();
     const { theme, setTheme } = useTheme();
     const [searchParams, setSearchParams] = useSearchParams();
-    const queryTab = searchParams.get('tab') as 'profile' | 'password' | 'appearance' | 'sounds' | 'notifications' | 'telegram' | null;
-    const [activeTab, setActiveTab] = useState<'profile' | 'password' | 'appearance' | 'sounds' | 'notifications'>(
-        (queryTab && ['profile', 'password', 'appearance', 'sounds', 'notifications'].includes(queryTab as any)) ? (queryTab as any) : 'profile'
+    const queryTab = searchParams.get('tab') as 'profile' | 'password' | 'appearance' | 'sounds' | 'notifications' | 'signature' | 'telegram' | null;
+    const [activeTab, setActiveTab] = useState<'profile' | 'password' | 'appearance' | 'sounds' | 'notifications' | 'signature'>(
+        (queryTab && ['profile', 'password', 'appearance', 'sounds', 'notifications', 'signature'].includes(queryTab as any)) ? (queryTab as any) : 'profile'
     );
 
     useEffect(() => {
-        if (queryTab && ['profile', 'password', 'appearance', 'sounds', 'notifications'].includes(queryTab as any)) {
-            setActiveTab(queryTab as 'profile' | 'password' | 'appearance' | 'sounds' | 'notifications');
+        if (queryTab && ['profile', 'password', 'appearance', 'sounds', 'notifications', 'signature'].includes(queryTab as any)) {
+            setActiveTab(queryTab as 'profile' | 'password' | 'appearance' | 'sounds' | 'notifications' | 'signature');
         } else if (queryTab === 'telegram') {
             setActiveTab('profile');
             setSearchParams({ tab: 'profile' });
@@ -282,6 +283,18 @@ export const ClientProfilePage: React.FC = () => {
                             Suara Notifikasi
                         </span>
                     </button>
+                    <button
+                        onClick={() => handleTabSelect('signature')}
+                        className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors duration-150 ${activeTab === 'signature'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
+                            }`}
+                    >
+                        <span className="flex items-center gap-2">
+                            <PenLine className="w-4 h-4" />
+                            Tanda tangan saya
+                        </span>
+                    </button>
                 </div>
 
                 {/* Profile Form */}
@@ -505,6 +518,13 @@ export const ClientProfilePage: React.FC = () => {
                 {activeTab === 'sounds' && (
                     <div className="pt-2">
                         <SoundSettingsPage />
+                    </div>
+                )}
+
+                {/* Saved Signature Settings */}
+                {activeTab === 'signature' && (
+                    <div className="pt-2">
+                        <MySignatureSettings />
                     </div>
                 )}
             </div>

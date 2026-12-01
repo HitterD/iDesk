@@ -9,15 +9,23 @@ import {
     Req,
     Res,
     Patch,
+    Put,
     Param,
     Delete,
     Query,
     Optional,
+    BadRequestException,
+    ServiceUnavailableException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { UsersService } from './users.service';
+import { UserSignatureService } from './user-signature.service';
+import { SIGNATURE_MAX_INPUT_BYTES } from './signature-processor';
+import { SaveSignatureDto } from './dto/save-signature.dto';
+import { validateFileMagicBytes } from '../../shared/core/validators/magic-bytes.validator';
 import { CreateAgentDto } from './dto/create-agent.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
@@ -34,6 +42,22 @@ import { MULTER_OPTIONS } from '../../shared/core/config/upload.config';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { isCrossSiteRole } from '../../shared/core/utils/site-scope.util';
 
+const SIGNATURE_UPLOAD_OPTIONS = {
+    storage: memoryStorage(),
+    limits: { fileSize: SIGNATURE_MAX_INPUT_BYTES },
+    fileFilter: (
+        _req: unknown,
+        file: { originalname?: string; mimetype?: string },
+        cb: (err: Error | null, accept: boolean) => void,
+    ) => {
+        const name = (file.originalname ?? '').toLowerCase();
+        const okExt = name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg');
+        const okMime = ['image/png', 'image/jpeg', 'image/jpg'].includes((file.mimetype ?? '').toLowerCase());
+        if (okExt && okMime) cb(null, true);
+        else cb(new BadRequestException('Format berkas tanda tangan harus PNG atau JPG (maks 2 MB)'), false);
+    },
+};
+
 @ApiTags('Users')
 @Controller('users')
 export class UsersController {
@@ -41,7 +65,13 @@ export class UsersController {
         private readonly usersService: UsersService,
         private readonly cacheService: CacheService,
         @Optional() private readonly eventEmitter?: EventEmitter2,
+        @Optional() private readonly userSignatureService?: UserSignatureService,
     ) { }
+
+    private signatureService(): UserSignatureService {
+        if (!this.userSignatureService) throw new ServiceUnavailableException('Signature service unavailable');
+        return this.userSignatureService;
+    }
 
     @Get('me')
     @UseGuards(JwtAuthGuard)
@@ -85,6 +115,76 @@ export class UsersController {
     @ApiResponse({ status: 409, description: 'Email already in use.' })
     async changeOwnEmail(@Req() req: any, @Body() dto: ChangeEmailDto) {
         return this.usersService.changeOwnEmail(req.user.userId, dto.newEmail, dto.currentPassword, req);
+    }
+
+    @Get('me/signature/meta')
+    @UseGuards(JwtAuthGuard)
+    @ApiOperation({ summary: 'Get current user saved signature metadata' })
+    async getMySignatureMeta(@Req() req: any) {
+        return this.signatureService().getMetadata(req.user.userId);
+    }
+
+    @Get('me/signature')
+    @UseGuards(JwtAuthGuard)
+    @ApiOperation({ summary: 'Download current user private saved signature PNG' })
+    async getMySignature(@Req() req: any, @Res() res: Response) {
+        const { buffer } = await this.signatureService().getOwnerSignatureFile(req.user.userId);
+        res.set({
+            'Content-Type': 'image/png',
+            'Content-Length': buffer.length.toString(),
+            'Cache-Control': 'private, no-store',
+        });
+        return res.send(buffer);
+    }
+
+    @Post('me/signature/preview')
+    @UseGuards(JwtAuthGuard)
+    @UseInterceptors(FileInterceptor('file', SIGNATURE_UPLOAD_OPTIONS))
+    @ApiConsumes('multipart/form-data')
+    @ApiOperation({ summary: 'Preview auto-cleaned signature before saving' })
+    async previewMySignature(
+        @UploadedFile() file: Express.Multer.File | undefined,
+        @Body() dto: SaveSignatureDto,
+    ) {
+        if (file && !validateFileMagicBytes(file)) {
+            throw new BadRequestException('Magic bytes berkas tidak cocok dengan PNG atau JPG');
+        }
+        return this.signatureService().preview({
+            fileBuffer: file?.buffer,
+            dataUrl: dto.dataUrl,
+            keepOriginal: dto.keepOriginal,
+        });
+    }
+
+    @Put('me/signature')
+    @UseGuards(JwtAuthGuard)
+    @UseInterceptors(FileInterceptor('file', SIGNATURE_UPLOAD_OPTIONS))
+    @ApiConsumes('multipart/form-data')
+    @ApiOperation({ summary: 'Save or replace current user private signature' })
+    async saveMySignature(
+        @Req() req: any,
+        @UploadedFile() file: Express.Multer.File | undefined,
+        @Body() dto: SaveSignatureDto,
+    ) {
+        if (file && !validateFileMagicBytes(file)) {
+            throw new BadRequestException('Magic bytes berkas tidak cocok dengan PNG atau JPG');
+        }
+        return this.signatureService().saveSignature(
+            req.user.userId,
+            {
+                fileBuffer: file?.buffer,
+                dataUrl: dto.dataUrl,
+                keepOriginal: dto.keepOriginal,
+            },
+            req,
+        );
+    }
+
+    @Delete('me/signature')
+    @UseGuards(JwtAuthGuard)
+    @ApiOperation({ summary: 'Delete current user saved signature' })
+    async deleteMySignature(@Req() req: any) {
+        return this.signatureService().deleteSignature(req.user.userId, req);
     }
 
     @Post('change-password')

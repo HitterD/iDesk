@@ -29,11 +29,14 @@ import { formatRelativeTime, formatDateTimeID } from '@/lib/utils/dateFormat';
 import { formatMessageTime, toDisplayName } from './messageThread';
 import { ForwardEventCard, parseForwardEvent } from './ForwardEventCard';
 import { getAttachmentUrl, isImageUrl } from './utils';
+import { SIGNATURE_SOURCE_LABEL, type TicketSignatureSource } from './ActivityEvent';
 
 interface SystemMessageEventProps {
     content: string;
     createdAt: string;
     attachments?: string[];
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     onImageClick?: (url: string) => void;
     onPdfClick?: (url: string, filename: string) => void;
     className?: string;
@@ -118,6 +121,8 @@ export const SystemMessageEvent: React.FC<SystemMessageEventProps> = ({
     content,
     createdAt,
     attachments = [],
+    signatureSource,
+    savedForNext,
     onImageClick,
     onPdfClick,
     className,
@@ -586,7 +591,11 @@ export const SystemMessageEvent: React.FC<SystemMessageEventProps> = ({
                 ) : (
                     <Info className="w-3.5 h-3.5 text-primary shrink-0" />
                 )}
-                <span>{displayFallbackContent}</span>
+                <span>
+                    {displayFallbackContent}
+                    {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
+                    {savedForNext && <span className="block text-[11px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
+                </span>
                 <span className="text-[11px] text-slate-400 dark:text-slate-500 font-normal">
                     · {formatMessageTime(createdAt)}
                 </span>

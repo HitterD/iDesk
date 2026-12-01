@@ -142,4 +142,10 @@ describe('HardwareRequestCard', () => {
         renderCard({ event: { ...proposed, phase: 'FUTURE_PHASE' as never } });
         expect(screen.getByText(/diperbarui/)).toBeInTheDocument();
     });
+
+    it('renders signature source and saved-for-next indicator when present', () => {
+        renderCard({ event: { ...proposed, phase: 'SIGNED' }, signatureSource: 'saved', savedForNext: true });
+        expect(screen.getByText('memakai TTD tersimpan')).toBeInTheDocument();
+        expect(screen.getByText(/TTD disimpan untuk berikutnya/)).toBeInTheDocument();
+    });
 });

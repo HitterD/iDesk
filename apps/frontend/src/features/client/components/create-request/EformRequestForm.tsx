@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
-import { SignaturePad } from '@/components/ui/SignaturePad';
+import { SignaturePicker } from '@/components/ui/SignaturePicker';
+import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
 import { PeriodPicker } from './PeriodPicker';
 import { TermsGate } from './TermsGate';
 import { EformTypeFields } from './EformTypeFields';
@@ -51,6 +52,7 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
         setBusy(true);
         try {
             await onSubmit(toEformPayload(form, userName));
+            if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             clearDraft();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Gagal mengirim permintaan. Coba lagi.');
@@ -98,7 +100,11 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
 
             <section className="req-fsec"><h3><span>5</span>Syarat & tanda tangan</h3>
                 <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
-                <SignaturePad signerName={userName} onSave={(signature) => patch({ signature })} />
+                <SignaturePicker
+                    signerName={userName}
+                    submitActionLabel="Kirim permintaan"
+                    onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
+                />
             </section>
 
             <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>

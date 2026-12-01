@@ -1,7 +1,9 @@
+import { BadRequestException } from '@nestjs/common';
 import { UsersController } from './users.controller';
+import { User } from './entities/user.entity';
 import { UserRole } from './enums/user-role.enum';
 
-describe('UsersController Oracle assignee scope', () => {
+describe('UsersController Oracle assignee scope & personal signature endpoints', () => {
     it('restricts AGENT_ORACLE agent lookup to Oracle agents and admins', async () => {
         const usersService = { getAgents: jest.fn().mockResolvedValue([]) };
         const controller = new UsersController(usersService as never, {} as never);
@@ -21,5 +23,42 @@ describe('UsersController Oracle assignee scope', () => {
             undefined,
             undefined,
         );
+    });
+
+    it('reads, saves, and deletes only the authenticated owner signature and rejects invalid magic bytes', async () => {
+        const sigService = {
+            getOwnerSignatureFile: jest.fn().mockResolvedValue({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }),
+            saveSignature: jest.fn().mockResolvedValue({ hasSignature: true }),
+            deleteSignature: jest.fn().mockResolvedValue({ deleted: true }),
+            getMetadata: jest.fn().mockResolvedValue({ hasSignature: true }),
+        };
+        const controller = new UsersController({} as never, {} as never, undefined, sigService as never);
+        const res: any = { set: jest.fn(), send: jest.fn((b) => b) };
+
+        await controller.getMySignature({ user: { userId: 'user-a' } }, res);
+        expect(sigService.getOwnerSignatureFile).toHaveBeenCalledWith('user-a');
+        expect(res.set).toHaveBeenCalledWith(expect.objectContaining({ 'Content-Type': 'image/png' }));
+
+        const spoofedFile = { originalname: 'sig.png', buffer: Buffer.from('NOT_A_PNG_FILE') } as Express.Multer.File;
+        await expect(
+            controller.saveMySignature({ user: { userId: 'user-a' } }, spoofedFile, {}),
+        ).rejects.toThrow(BadRequestException);
+
+        await controller.deleteMySignature({ user: { userId: 'user-a' } });
+        expect(sigService.deleteSignature).toHaveBeenCalledWith('user-a', expect.anything());
+    });
+
+    it('strips signaturePath and exposes boolean hasSignature in User.toJSON()', () => {
+        const user = Object.assign(new User(), {
+            id: 'u1',
+            fullName: 'A',
+            password: 'secret',
+            hashedRefreshToken: 'rt',
+            signaturePath: 'user-signatures/u1.png',
+        });
+        const json = JSON.parse(JSON.stringify(user));
+        expect(json.signaturePath).toBeUndefined();
+        expect(json.password).toBeUndefined();
+        expect(json.hasSignature).toBe(true);
     });
 });

@@ -24,8 +24,11 @@ export class EFormSignature {
   @Column()
   signerName: string;
 
-  @Column({ type: 'text' })
-  signatureData: string; // Base64 PNG
+  @Column({ type: 'text', nullable: true })
+  signatureData: string | null; // Base64 PNG snapshot (null for scanned paper approval)
+
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  how?: string | null; // 'digital' | 'paper'
 
   @Column()
   signerRole: string; // REQUESTER | MANAGER_1 | MANAGER_2 | ICT_ADMIN

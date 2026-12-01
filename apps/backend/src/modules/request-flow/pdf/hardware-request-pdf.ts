@@ -1,7 +1,10 @@
+import { Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
 import { resolveSantosLogoPath } from '../../../shared/core/utils/brand-logo.util';
 import type { HardwareSlot, SignedSlot } from '../domain/hardware-signatures';
+
+const pdfLogger = new Logger('HardwareRequestPdf');
 
 export interface HardwarePdfItem { name: string; quantity: number; recipient: string; note: string }
 
@@ -51,7 +54,9 @@ export const documentQrText = (ticketNumber: string, version: number): string =>
 function drawHeader(doc: PDFKit.PDFDocument, data: HardwarePdfData): number {
     const logo = resolveSantosLogoPath();
     if (logo) {
-        try { doc.image(logo, MARGIN, MARGIN, { fit: [40, 34] }); } catch { /* the header stays valid without the logo */ }
+        try { doc.image(logo, MARGIN, MARGIN, { fit: [40, 34] }); } catch (err) {
+            pdfLogger.warn(`Hardware PDF header rendered without logo (${data.requestNumber}): ${(err as Error).message}`);
+        }
     }
     doc.font('Helvetica-Bold').fontSize(8).fillColor('#000000').text('PT SANTOS JAYA ABADI', MARGIN + 48, MARGIN + 6);
     doc.fontSize(14).text('FORM PERMINTAAN HARDWARE', MARGIN + 48, MARGIN + 18);
@@ -109,7 +114,9 @@ function drawSignature(doc: PDFKit.PDFDocument, slot: SignedSlot | undefined, x:
         try {
             const image = Buffer.from(slot.signature.replace(/^data:image\/\w+;base64,/, ''), 'base64');
             doc.image(image, x + 8, y + 4, { fit: [width - 16, SIGNATURE_HEIGHT - 8], align: 'center', valign: 'center' });
-        } catch { /* an unreadable image leaves the box empty; the name below still records who signed */ }
+        } catch (err) {
+            pdfLogger.warn(`Failed rendering hardware signature slot (${slot.name}): ${(err as Error).message}`);
+        }
     } else if (slot.how === 'paper') {
         doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155')
             .text('Ditandatangani manual,\nscan terlampir', x, y + 17, { width, align: 'center' });

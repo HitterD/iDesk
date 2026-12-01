@@ -141,4 +141,31 @@ describe('RequestInstallFlowService.installDone', () => {
         const { service } = setup(context([unit('a')]));
         await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, dto([{ itemId: 'a', code: 'AST-0001' }]))).rejects.toBeInstanceOf(ForbiddenException);
     });
+
+    it('uses saved signature snapshot, saves on request, emits history source and audits install-done with IP', async () => {
+        const ctx = context([unit('a')]);
+        const { manager, assets, schedules, hardware, documents, stepper } = setup(ctx);
+        const userSignatures = {
+            prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'saved' as const, shouldSaveForNext: false })),
+            commitSavedSignatureIfRequested: jest.fn(async () => false),
+        };
+        const audit = { logAsync: jest.fn() };
+        const svc = new RequestInstallFlowService(
+            { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)) } as never,
+            { load: jest.fn(async () => ctx) } as never,
+            assets as never, schedules as never, hardware as never, documents as never, stepper as never,
+            userSignatures as never, audit as never,
+        );
+        const req = { ip: '10.20.30.40' } as any;
+
+        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], useSavedSignature: true, signatureSource: 'saved' } as any, req);
+
+        expect(userSignatures.prepareSigningSnapshot).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1', useSavedSignature: true }));
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({ signatureSource: 'saved' }));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'it-1',
+            request: req,
+            newValue: expect.objectContaining({ signatureSource: 'saved', savedForNext: false }),
+        }));
+    });
 });

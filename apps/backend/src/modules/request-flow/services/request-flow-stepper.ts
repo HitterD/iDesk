@@ -10,7 +10,7 @@ import { RequestStatus } from '../../hardware-request/domain/enums/request-statu
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketLinkedRequestService, type LinkedPhase } from '../../ticketing/services/ticket-linked-request.service';
-import { EFormTicketPhase, HardwareTicketPhase, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
+import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
 import { activeStep, STEP_LABEL, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { RequestDocumentService } from './request-document.service';
@@ -43,6 +43,8 @@ export interface TellInput {
     /** Only with target IN_PROGRESS: take a RESOLVED ticket back (the requester reported an issue). */
     reopenResolved?: boolean;
     reason?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
 }
 
 /**
@@ -110,7 +112,11 @@ export class RequestFlowStepper {
     }
 
     private linkedPhase(ctx: FlowContext, input: TellInput): LinkedPhase {
-        const eventBase = input.reason ? { reason: input.reason } : {};
+        const eventBase = {
+            ...(input.reason ? { reason: input.reason } : {}),
+            ...(input.signatureSource ? { signatureSource: input.signatureSource } : {}),
+            ...(input.savedForNext ? { savedForNext: true } : {}),
+        };
         return {
             ticketId: ctx.ticket.id,
             actorId: input.actorId,
@@ -138,7 +144,12 @@ export class RequestFlowStepper {
         }
         const eformId = ctx.eform!.id;
         await manager.save(EFormSignature, manager.create(EFormSignature, {
-            eformRequestId: eformId, signerId: signer.id, signerName: signer.name, signatureData: signature ?? '', signerRole: step,
+            eformRequestId: eformId,
+            signerId: signer.id,
+            signerName: signer.name,
+            signatureData: how === 'paper' ? null : (signature ?? null),
+            how,
+            signerRole: step,
         }));
         await manager.update(EFormApproval, { eformRequestId: eformId, role: step, action: PENDING }, {
             action: 'APPROVED', actionAt: new Date(), ...(how === 'paper' ? { notes: PAPER_NOTE } : {}),

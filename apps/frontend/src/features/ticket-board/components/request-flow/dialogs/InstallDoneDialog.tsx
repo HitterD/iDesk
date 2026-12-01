@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { SignaturePad } from '@/components/ui/SignaturePad';
+import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { BarcodeScannerModal } from '@/features/hardware-request/components/barcode/BarcodeScannerModal';
 import { FlowDialog } from './FlowDialog';
 
@@ -29,7 +29,14 @@ interface InstallDoneDialogProps {
     onClose: () => void;
     signerName: string;
     items: InstallItem[];
-    onSubmit: (payload: { assets: Array<{ itemId: string; code: string }>; signatureData: string; photoUrl?: string }) => Promise<unknown>;
+    onSubmit: (payload: {
+        assets: Array<{ itemId: string; code: string }>;
+        signatureData?: string;
+        useSavedSignature?: boolean;
+        signatureSource?: 'saved' | 'draw' | 'upload';
+        saveForNext?: boolean;
+        photoUrl?: string;
+    }) => Promise<unknown>;
 }
 
 /** The technician's report: one asset code per installed unit, then the signature. */
@@ -39,7 +46,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
         [items],
     );
     const [codes, setCodes] = useState<string[]>(() => units.map(() => ''));
-    const [signature, setSignature] = useState<string | null>(null);
+    const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [scanning, setScanning] = useState<number | null>(null);
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
     const [uploading, setUploading] = useState(false);
@@ -57,7 +64,8 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
     };
     const errors = assetCodeErrors(codes);
     const touched = codes.map((code) => code !== '');
-    const canSubmit = errors.every((error) => error === null) && Boolean(signature) && !uploading;
+    const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const canSubmit = errors.every((error) => error === null) && signatureReady && !uploading;
 
     return (
         <FlowDialog
@@ -65,7 +73,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
             submitLabel="Selesaikan pemasangan" canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
-                signatureData: signature!,
+                ...toSignaturePayload(signature),
                 ...(photoUrl ? { photoUrl } : {}),
             })}
         >
@@ -88,7 +96,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
                 <input type="file" accept="image/*" aria-label="Foto serah terima" onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
                 {photoUrl && <small>Foto terlampir</small>}
             </label>
-            <SignaturePad signerName={signerName} onSave={setSignature} />
+            <SignaturePicker signerName={signerName} submitActionLabel="Selesaikan pemasangan" onChange={setSignature} />
             <BarcodeScannerModal open={scanning !== null} onClose={() => setScanning(null)}
                 onCapture={(code) => setCodes((current) => current.map((value, i) => (i === scanning ? code : value)))} />
         </FlowDialog>

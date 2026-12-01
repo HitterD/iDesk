@@ -1,3 +1,4 @@
+import { toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { basketErrors, toItemLines, type BasketLine } from '@/features/ticket-board/components/request-flow/picker/basket';
 
 /** The Hardware request form: items in a basket, who they are for, why, and the requester's signature. */
@@ -9,6 +10,7 @@ export interface HardwareForm {
     managerId: string;
     lines: BasketLine[];
     signature: string | null;
+    signatureSelection?: SignatureSelection | null;
 }
 
 const TITLE_FALLBACK = 'Permintaan Hardware';
@@ -27,7 +29,7 @@ export function hardwareMissing(form: HardwareForm): string {
         const unassigned = form.lines.find((line) => !line.recipient?.trim());
         if (unassigned) return `Pilih untuk siapa ${unassigned.name}`;
     }
-    if (!form.signature) return 'Tanda tangan dulu';
+    if (!form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return basketErrors(form.lines)[0] ?? '';
 }
 
@@ -53,6 +55,11 @@ export function toHardwarePayload(form: HardwareForm): Record<string, unknown> {
         recipients,
         ...(form.managerId ? { managerId: form.managerId } : {}),
         items,
-        signatureData: form.signature,
+        ...toSignaturePayload(
+            form.signatureSelection ??
+                (form.signature
+                    ? { signatureData: form.signature, useSavedSignature: false, signatureSource: 'draw', saveForNext: false }
+                    : null),
+        ),
     };
 }
