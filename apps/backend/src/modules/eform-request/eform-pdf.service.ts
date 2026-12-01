@@ -55,6 +55,7 @@ export class EFormPdfService {
 
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
+        doc.on('error', reject);
         doc.on('end', () => resolve(Buffer.concat(buffers)));
 
         // Coordinates & Geometry
@@ -462,9 +463,9 @@ export class EFormPdfService {
           try {
             const base64Data = requesterSig.signatureData.replace(/^data:image\/\w+;base64,/, '');
             const imgBuffer = Buffer.from(base64Data, 'base64');
-            doc.image(imgBuffer, startX + sigColW * 2 + (sigColW - 60) / 2, curY + 12, { width: 60, height: 28 });
-          } catch {
-            // fallback
+            doc.image(imgBuffer, startX + sigColW * 2 + (sigColW - 60) / 2, curY + 12, { fit: [60, 28], align: 'center', valign: 'center' });
+          } catch (err) {
+            this.logger.warn(`Failed rendering requester signature in eform ${eformRequest.id}: ${(err as Error).message}`);
           }
         }
 
@@ -501,9 +502,9 @@ export class EFormPdfService {
             try {
               const base64Data = managerSig.signatureData.replace(/^data:image\/\w+;base64,/, '');
               const imgBuffer = Buffer.from(base64Data, 'base64');
-              doc.image(imgBuffer, startX + (sigColW - 60) / 2, curY + 10, { width: 60, height: 26 });
-            } catch {
-              // fallback
+              doc.image(imgBuffer, startX + (sigColW - 60) / 2, curY + 10, { fit: [60, 26], align: 'center', valign: 'center' });
+            } catch (err) {
+              this.logger.warn(`Failed rendering manager signature in eform ${eformRequest.id}: ${(err as Error).message}`);
             }
           }
 
@@ -511,6 +512,11 @@ export class EFormPdfService {
           approvalLineY = curY + 40;
           doc.text(`Nama    : ${managerSig ? approverName : ''}`, startX + 10, approvalLineY);
           doc.text(`Jabatan : ${managerSig ? 'Kepala Departemen' : ''}`, startX + 10, approvalLineY + 10);
+          if (managerSig?.how === 'paper' && !managerSig.signatureData) {
+            doc.font('Helvetica-Oblique').fontSize(6.5).fillColor('#334155')
+              .text(`Ditandatangani manual (${formatDateId(managerSig.signedAt)})`, startX + 10, approvalLineY - 16, { width: sigColW - 20 });
+            doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
+          }
 
           doc.text('Nama    :', startX + sigColW + 10, approvalLineY);
           doc.text('Jabatan :', startX + sigColW + 10, approvalLineY + 10);
@@ -520,17 +526,18 @@ export class EFormPdfService {
           if (gmSig?.signatureData?.startsWith('data:image')) {
             try {
               const gmImage = Buffer.from(gmSig.signatureData.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-              doc.image(gmImage, startX + sigColW * 2 + (sigColW - 60) / 2, curY + 10, { width: 60, height: 26 });
-            } catch {
-              // An unreadable image leaves the box empty; the name below still records who approved.
+              doc.image(gmImage, startX + sigColW * 2 + (sigColW - 60) / 2, curY + 10, { fit: [60, 26], align: 'center', valign: 'center' });
+            } catch (err) {
+              this.logger.warn(`Failed rendering GM signature in eform ${eformRequest.id}: ${(err as Error).message}`);
             }
           }
           doc.text(`Nama    : ${gmSig ? gmSig.signerName : ''}`, startX + sigColW * 2 + 10, approvalLineY);
           doc.text(`Jabatan : ${gmSig ? 'General Manager' : ''}`, startX + sigColW * 2 + 10, approvalLineY + 10);
-          if (eformRequest.gmApprovedAt && !gmSig) {
+          if ((eformRequest.gmApprovedAt && !gmSig) || (gmSig?.how === 'paper' && !gmSig.signatureData)) {
             // The GM signs the printed form by hand; the signed copy is kept with the request.
+            const gmPaperDate = gmSig?.signedAt || eformRequest.gmApprovedAt;
             doc.font('Helvetica-Oblique').fontSize(6.5).fillColor('#334155')
-              .text(`Ditandatangani manual, berkas terlampir (${formatDateId(eformRequest.gmApprovedAt)})`,
+              .text(`Ditandatangani manual, berkas terlampir (${formatDateId(gmPaperDate)})`,
                 startX + sigColW * 2 + 10, approvalLineY - 16, { width: sigColW - 20 });
             doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
           }
@@ -563,7 +570,19 @@ export class EFormPdfService {
 
         doc.text('Tanda Tangan:', startX, curY + 34);
         doc.rect(boxLeftX, curY + 32, boxLeftW, 26).lineWidth(0.6).stroke('#000000');
-        if (isConfirmed) {
+        const ictSig = eformRequest.signatures?.find(s => s.signerRole === 'ICT' || s.signerRole === 'ICT_ADMIN');
+        if (ictSig?.signatureData?.startsWith('data:image')) {
+          try {
+            const ictImage = Buffer.from(ictSig.signatureData.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+            doc.image(ictImage, boxLeftX + 10, curY + 34, { fit: [boxLeftW - 20, 22], align: 'center', valign: 'center' });
+          } catch (err) {
+            this.logger.warn(`Failed rendering ICT signature in eform ${eformRequest.id}: ${(err as Error).message}`);
+            if (isConfirmed) {
+              doc.font('Helvetica-Bold').fontSize(7).fillColor('#15803D')
+                .text('[TERVERIFIKASI SISTEM ICT]', boxLeftX + 15, curY + 41);
+            }
+          }
+        } else if (isConfirmed) {
           doc.font('Helvetica-Bold').fontSize(7).fillColor('#15803D')
             .text('[TERVERIFIKASI SISTEM ICT]', boxLeftX + 15, curY + 41);
           doc.font('Helvetica').fontSize(6).fillColor('#64748B')

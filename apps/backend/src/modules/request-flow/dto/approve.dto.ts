@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsString, Matches, MaxLength, Validate, ValidateIf, ValidationArguments, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, Validate, ValidateIf, ValidationArguments, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 export type ApprovalDecision = 'APPROVE' | 'RETURN' | 'REJECT';
@@ -28,12 +28,24 @@ export class ApproveDto {
     @IsIn(DECISIONS)
     decision: ApprovalDecision;
 
-    /** PNG data URL from the signature pad; required to approve. */
-    @ValidateIf((o: ApproveDto) => o.decision === 'APPROVE')
+    /** PNG data URL from the signature pad; required to approve unless `useSavedSignature` is set. */
+    @ValidateIf((o: ApproveDto) => o.decision === 'APPROVE' && !o.useSavedSignature)
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
     signatureData?: string;
+
+    @IsOptional()
+    @IsBoolean()
+    useSavedSignature?: boolean;
+
+    @IsOptional()
+    @IsIn(['saved', 'draw', 'upload'])
+    signatureSource?: 'saved' | 'draw' | 'upload';
+
+    @IsOptional()
+    @IsBoolean()
+    saveForNext?: boolean;
 
     @Validate(DecisionNote)
     @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

@@ -74,15 +74,15 @@ export class RequestFlowController {
     @Post('hardware')
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'Create a Hardware Request ticket from the unified form' })
-    createHardware(@Request() req: { user: AuthenticatedUser }, @Body() dto: CreateHardwareTicketDto): Promise<CreatedRequestTicket> {
-        return this.flows.createHardware(req.user, dto);
+    createHardware(@Request() req: any, @Body() dto: CreateHardwareTicketDto): Promise<CreatedRequestTicket> {
+        return this.flows.createHardware(req.user, dto, req);
     }
 
     @Post('eform')
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'Create an E-Form Request ticket from the unified form' })
-    createEform(@Request() req: { user: AuthenticatedUser }, @Body() dto: CreateEformTicketDto): Promise<CreatedRequestTicket> {
-        return this.flows.createEform(req.user, dto);
+    createEform(@Request() req: any, @Body() dto: CreateEformTicketDto): Promise<CreatedRequestTicket> {
+        return this.flows.createEform(req.user, dto, req);
     }
 
     // Every signed-in role passes the guard; the service decides (requester, the flow's approvers, IT and their site).
@@ -176,8 +176,8 @@ export class RequestFlowController {
     @HttpCode(200)
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'The current approver approves, returns to IT or rejects' })
-    decide(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: ApproveDto) {
-        return this.reviews.decide(actorOf(req), ticketId, dto);
+    decide(@Request() req: any, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: ApproveDto) {
+        return this.reviews.decide(actorOf(req), ticketId, dto, req);
     }
 
     @Post(':ticketId/remind')
@@ -232,16 +232,16 @@ export class RequestFlowController {
     @HttpCode(200)
     @Roles(...REQUEST_PROCESSOR_ROLES)
     @ApiOperation({ summary: 'IT reports the installation: one asset code per unit and the technician signature' })
-    installDone(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: InstallDoneDto) {
-        return this.installs.installDone(actorOf(req), ticketId, dto);
+    installDone(@Request() req: any, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: InstallDoneDto) {
+        return this.installs.installDone(actorOf(req), ticketId, dto, req);
     }
 
     @Post(':ticketId/fulfill')
     @HttpCode(200)
     @Roles(...REQUEST_PROCESSOR_ROLES)
     @ApiOperation({ summary: 'IT gives the requested e-form access, with or without credentials, and signs' })
-    fulfill(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: FulfillDto) {
-        return this.fulfilments.fulfill(actorOf(req), ticketId, dto);
+    fulfill(@Request() req: any, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: FulfillDto) {
+        return this.fulfilments.fulfill(actorOf(req), ticketId, dto, req);
     }
 
     // Every signed-in role passes the guard; the service allows the requester, or IT of the site on their behalf.

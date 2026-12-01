@@ -1,15 +1,19 @@
-import { IsString, IsNotEmpty, IsOptional } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from '../../request-flow/dto/create-hardware-ticket.dto';
 
 export class ApproveManagerDto {
+  @ValidateIf((o: ApproveManagerDto) => o.action === 'APPROVE')
   @IsString()
-  @IsOptional()
-  signatureData: string;
+  @IsNotEmpty({ message: 'Tanda tangan wajib diisi' })
+  @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
+  @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
+  signatureData?: string;
 
   @IsString()
   @IsOptional()
   rejectionReason?: string;
 
-  @IsString()
+  @IsIn(['APPROVE', 'REJECT'])
   @IsNotEmpty()
   action: 'APPROVE' | 'REJECT';
 }

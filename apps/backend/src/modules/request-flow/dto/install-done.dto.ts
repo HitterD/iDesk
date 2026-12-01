@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 export const ASSET_CODE_MIN = 4;
@@ -26,10 +26,23 @@ export class InstallDoneDto {
     @ValidateNested({ each: true }) @Type(() => InstallAssetDto)
     assets: InstallAssetDto[];
 
+    @ValidateIf((o: InstallDoneDto) => !o.useSavedSignature)
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
-    signatureData: string;
+    signatureData?: string;
+
+    @IsOptional()
+    @IsBoolean()
+    useSavedSignature?: boolean;
+
+    @IsOptional()
+    @IsIn(['saved', 'draw', 'upload'])
+    signatureSource?: 'saved' | 'draw' | 'upload';
+
+    @IsOptional()
+    @IsBoolean()
+    saveForNext?: boolean;
 
     @IsOptional() @IsString() @MaxLength(PHOTO_URL_MAX) @Matches(PHOTO_URL, { message: 'Foto harus berupa URL https atau berkas di /uploads' })
     photoUrl?: string;

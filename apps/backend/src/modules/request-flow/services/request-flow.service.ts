@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Request } from 'express';
 import { EntityManager, Repository } from 'typeorm';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { EFormRequestService } from '../../eform-request/eform-request.service';
@@ -8,8 +9,10 @@ import { HardwareRequestCommandService } from '../../hardware-request/services/h
 import { Ticket, TicketPriority } from '../../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { TicketCreateService } from '../../ticketing/services/ticket-create.service';
-import { TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
+import { TicketSignatureSource, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
 import { User } from '../../users/entities/user.entity';
+import { UserSignatureService } from '../../users/user-signature.service';
+import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 import { periodError } from '../domain/eform-period';
 import { RequestKind, ticketTypeOf } from '../domain/request-kind';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
@@ -51,10 +54,18 @@ export class RequestFlowService {
         private readonly hardware: HardwareRequestCommandService,
         private readonly eforms: EFormRequestService,
         @InjectRepository(User) private readonly userRepo: Repository<User>,
+        @Optional() private readonly userSignatures?: UserSignatureService,
     ) {}
 
-    async createHardware(actor: AuthenticatedUser, dto: CreateHardwareTicketDto): Promise<CreatedRequestTicket> {
+    async createHardware(actor: AuthenticatedUser, dto: CreateHardwareTicketDto, request?: Request): Promise<CreatedRequestTicket> {
         await this.assertProposedManager(actor.userId, dto.managerId);
+        const sig = await prepareSigningSnapshot(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: dto.signatureData,
+            useSavedSignature: dto.useSavedSignature,
+            signatureSource: dto.signatureSource,
+            saveForNext: dto.saveForNext,
+        });
         const ticket = await this.tickets.createTicketWithin(actor.userId, {
             title: dto.title,
             description: dto.justification,
@@ -67,20 +78,39 @@ export class RequestFlowService {
                 // Stored as given: the source (budget / stock) is IT's decision at review, not a prefix.
                 justification: dto.justification,
                 items: dto.items.map(toDraftItem),
-            }, { sourceTicketId: saved.id, requesterSignature: dto.signatureData });
+            }, { sourceTicketId: saved.id, requesterSignature: sig.signatureData });
             await this.hardware.submitWith(manager, actor.userId, draft.id, { allowDirectInstallation: false });
-            await this.openFlow(manager, saved, requester, { kind: 'HARDWARE', hardwareRequestId: draft.id, managerId: dto.managerId });
+            await this.openFlow(manager, saved, requester, {
+                kind: 'HARDWARE',
+                hardwareRequestId: draft.id,
+                managerId: dto.managerId,
+                signatureSource: sig.source,
+                savedForNext: sig.shouldSaveForNext,
+            });
+        });
+        await persistSavedSignatureAfterCommit(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: sig.signatureData,
+            shouldSaveForNext: sig.shouldSaveForNext,
+            request,
         });
         return { ticketId: ticket.id, ticketNumber: ticket.ticketNumber };
     }
 
-    async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto): Promise<CreatedRequestTicket> {
+    async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto, request?: Request): Promise<CreatedRequestTicket> {
         if (!dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
         const invalidPeriod = periodError(dto.formType, dto.startDate, dto.endDate);
         if (invalidPeriod) throw new BadRequestException(invalidPeriod);
         await this.assertProposedManager(actor.userId, dto.managerId);
+        const sig = await prepareSigningSnapshot(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: dto.signatureData,
+            useSavedSignature: dto.useSavedSignature,
+            signatureSource: dto.signatureSource,
+            saveForNext: dto.saveForNext,
+        });
 
-        const { startDate, endDate, ...request } = dto;
+        const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, ...reqPayload } = dto;
         // Same keys the e-form pages, PDF and expiry reminders read; an empty end date means permanent.
         const formData = { ...(dto.formData ?? {}), dariTanggal: startDate, sampaiTanggal: endDate ?? '' };
         const title = EFORM_TITLE[dto.formType];
@@ -90,8 +120,26 @@ export class RequestFlowService {
             priority: TicketPriority.MEDIUM,
             ticketType: ticketTypeOf('EFORM'),
         }, async (manager, saved, requester) => {
-            const eform = await this.eforms.createForTicket(manager, actor.userId, actor.fullName, { ...request, formData }, saved.id);
-            await this.openFlow(manager, saved, requester, { kind: 'EFORM', eformRequestId: eform.id, managerId: dto.managerId });
+            const eform = await this.eforms.createForTicket(
+                manager,
+                actor.userId,
+                actor.fullName,
+                { ...reqPayload, signatureData: sig.signatureData, formData },
+                saved.id,
+            );
+            await this.openFlow(manager, saved, requester, {
+                kind: 'EFORM',
+                eformRequestId: eform.id,
+                managerId: dto.managerId,
+                signatureSource: sig.source,
+                savedForNext: sig.shouldSaveForNext,
+            });
+        });
+        await persistSavedSignatureAfterCommit(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: sig.signatureData,
+            shouldSaveForNext: sig.shouldSaveForNext,
+            request,
         });
         return { ticketId: ticket.id, ticketNumber: ticket.ticketNumber };
     }
@@ -108,7 +156,14 @@ export class RequestFlowService {
         manager: EntityManager,
         ticket: Ticket,
         requester: User,
-        flow: { kind: RequestKind; hardwareRequestId?: string; eformRequestId?: string; managerId?: string },
+        flow: {
+            kind: RequestKind;
+            hardwareRequestId?: string;
+            eformRequestId?: string;
+            managerId?: string;
+            signatureSource?: TicketSignatureSource;
+            savedForNext?: boolean;
+        },
     ): Promise<void> {
         const saved = await manager.save(RequestFlow, manager.create(RequestFlow, {
             ticketId: ticket.id,
@@ -121,7 +176,13 @@ export class RequestFlowService {
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
             flowId: saved.id, ...FIRST_REVISION, actorId: requester.id,
         }));
-        const systemEvent: TicketSystemEvent = { v: 1, actor: { id: requester.id, name: requester.fullName }, changes: [] };
+        const systemEvent: TicketSystemEvent = {
+            v: 1,
+            actor: { id: requester.id, name: requester.fullName },
+            changes: [],
+            ...(flow.signatureSource ? { signatureSource: flow.signatureSource } : {}),
+            ...(flow.savedForNext ? { savedForNext: true } : {}),
+        };
         await manager.save(TicketMessage, manager.create(TicketMessage, {
             ticketId: ticket.id,
             senderId: requester.id,

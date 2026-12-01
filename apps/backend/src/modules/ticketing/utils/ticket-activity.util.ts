@@ -24,11 +24,15 @@ export type HardwareTicketPhase =
     | 'SCHEDULE_PROPOSED' | 'RESCHEDULE_REQUESTED' | 'SCHEDULED' | 'INSTALLED' | 'ISSUE_REPORTED' | 'COMPLETED' | 'CANCELLED'
     | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED';
 
+export type TicketSignatureSource = 'saved' | 'draw' | 'upload';
+
 export interface TicketSystemEvent {
     v: 1;
     actor: { id: string; name: string } | null;
     changes: TicketActivityChange[];
     reason?: string | null;
+    signatureSource?: TicketSignatureSource;
+    savedForNext?: boolean;
     /** Set on messages about a hardware request linked to this ticket; the chat renders it as a card. */
     hardwareRequest?: { id: string; number: string; phase: HardwareTicketPhase; at?: string | null };
     eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase };

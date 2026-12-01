@@ -195,4 +195,34 @@ describe('RequestFulfillFlowService.credentials', () => {
         await expect(setup(context(), null).service.credentials(REQUESTER, TID)).rejects.toBeInstanceOf(NotFoundException);
         await expect(setup(context({ hardware: true }), ROW).service.credentials(REQUESTER, TID)).rejects.toBeInstanceOf(ConflictException);
     });
+
+    it('supports useSavedSignature and saveForNext while passing request IP & signatureSource to AuditService', async () => {
+        const ctx = context();
+        const { manager, credentials, documents, stepper, notifier, audit } = setup(ctx);
+        const userSignatures = {
+            prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'draw' as const, shouldSaveForNext: true })),
+            commitSavedSignatureIfRequested: jest.fn(async () => true),
+        };
+        const svc = new RequestFulfillFlowService(
+            { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager } as never,
+            { load: jest.fn(async () => ctx) } as never,
+            credentials as never, documents as never, stepper as never, notifier as never, audit as never, userSignatures as never,
+        );
+        const req = { ip: '10.0.0.15' } as any;
+
+        await svc.fulfill(IT, TID, dto({ saveForNext: true, signatureSource: 'draw' }), req);
+
+        expect(userSignatures.commitSavedSignatureIfRequested).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'it-1', signatureData: SIGNATURE, shouldSaveForNext: true, request: req,
+        }));
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            signatureSource: 'draw',
+            savedForNext: true,
+        }));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'it-1',
+            request: req,
+            newValue: expect.objectContaining({ signatureSource: 'draw', savedForNext: true }),
+        }));
+    });
 });

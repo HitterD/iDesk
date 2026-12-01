@@ -263,24 +263,22 @@ export class UserSignatureService {
     }
 
     /**
-     * Resolves the static PNG snapshot for signing a request/approval/fulfillment/install.
-     * When `useSavedSignature` is true, copies the signer's saved file as a PNG data URL.
-     * Otherwise validates/normalizes the submitted image and optionally stores it when `saveForNext` is true.
+     * Validates/resolves the static PNG snapshot WITHOUT mutating the user's profile yet.
+     * Callers inside DB transactions run this first, commit their transaction, then invoke `commitSavedSignatureIfRequested`.
      */
-    async resolveSigningSnapshot(params: {
+    async prepareSigningSnapshot(params: {
         userId: string;
         signatureData?: string;
         useSavedSignature?: boolean;
         signatureSource?: SignatureSource;
         saveForNext?: boolean;
-        request?: Request;
-    }): Promise<{ signatureData: string; source: SignatureSource; savedForNext: boolean }> {
+    }): Promise<{ signatureData: string; source: SignatureSource; shouldSaveForNext: boolean }> {
         if (params.useSavedSignature) {
             const saved = await this.getAsDataUrl(params.userId);
             if (!saved) {
                 throw new BadRequestException('Anda belum memiliki tanda tangan tersimpan');
             }
-            return { signatureData: saved, source: 'saved', savedForNext: false };
+            return { signatureData: saved, source: 'saved', shouldSaveForNext: false };
         }
 
         const rawDataUrl = params.signatureData?.trim() ?? '';
@@ -295,16 +293,49 @@ export class UserSignatureService {
         const snapshotDataUrl = `${PNG_DATA_URL_PREFIX}${processed.buffer.toString('base64')}`;
         const source: SignatureSource = params.signatureSource === 'upload' ? 'upload' : 'draw';
 
-        let savedForNext = false;
-        if (params.saveForNext) {
-            await this.saveSignature(
-                params.userId,
-                { fileBuffer: processed.buffer, keepOriginal: true },
-                params.request,
-            );
-            savedForNext = true;
-        }
+        return {
+            signatureData: snapshotDataUrl,
+            source,
+            shouldSaveForNext: Boolean(params.saveForNext),
+        };
+    }
 
-        return { signatureData: snapshotDataUrl, source, savedForNext };
+    /** Persists a previously prepared snapshot to the user profile (best-effort after main commit). */
+    async commitSavedSignatureIfRequested(params: {
+        userId: string;
+        signatureData: string;
+        shouldSaveForNext: boolean;
+        request?: Request;
+    }): Promise<boolean> {
+        if (!params.shouldSaveForNext) return false;
+        await this.saveSignature(
+            params.userId,
+            { dataUrl: params.signatureData, keepOriginal: true },
+            params.request,
+        );
+        return true;
+    }
+
+    /**
+     * Resolves the static PNG snapshot for signing a request/approval/fulfillment/install.
+     * When `useSavedSignature` is true, copies the signer's saved file as a PNG data URL.
+     * Otherwise validates/normalizes the submitted image and optionally stores it when `saveForNext` is true.
+     */
+    async resolveSigningSnapshot(params: {
+        userId: string;
+        signatureData?: string;
+        useSavedSignature?: boolean;
+        signatureSource?: SignatureSource;
+        saveForNext?: boolean;
+        request?: Request;
+    }): Promise<{ signatureData: string; source: SignatureSource; savedForNext: boolean }> {
+        const prepared = await this.prepareSigningSnapshot(params);
+        const savedForNext = await this.commitSavedSignatureIfRequested({
+            userId: params.userId,
+            signatureData: prepared.signatureData,
+            shouldSaveForNext: prepared.shouldSaveForNext,
+            request: params.request,
+        });
+        return { signatureData: prepared.signatureData, source: prepared.source, savedForNext };
     }
 }

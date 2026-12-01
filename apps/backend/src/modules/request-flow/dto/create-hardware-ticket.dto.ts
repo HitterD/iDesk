@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
-    ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max,
+    ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max,
     MaxLength, Min, Validate, ValidateIf, ValidateNested, ValidationArguments, ValidatorConstraint,
     ValidatorConstraintInterface,
 } from 'class-validator';
@@ -133,8 +133,21 @@ export class CreateHardwareTicketDto {
     @Type(() => HardwareTicketItemDto)
     items: HardwareTicketItemDto[];
 
+    @ValidateIf((o: CreateHardwareTicketDto) => !o.useSavedSignature)
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
-    signatureData: string;
+    signatureData?: string;
+
+    @IsOptional()
+    @IsBoolean()
+    useSavedSignature?: boolean;
+
+    @IsOptional()
+    @IsIn(['saved', 'draw', 'upload'])
+    signatureSource?: 'saved' | 'draw' | 'upload';
+
+    @IsOptional()
+    @IsBoolean()
+    saveForNext?: boolean;
 }

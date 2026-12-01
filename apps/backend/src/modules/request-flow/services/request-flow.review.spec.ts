@@ -255,12 +255,17 @@ describe('RequestFlowReviewService.paperSign', () => {
         expect(staleScanMessage('X/v1', 3)).toBe('Dokumen versi lama (v1). Unduh versi terbaru (v3) lalu minta tanda tangan ulang.');
     });
 
-    it('accepts a scan for the latest version and advances to the GM step', async () => {
+    it('accepts a scan for the latest version and advances to the GM step with null signatureData (Bug 2)', async () => {
         const { service, manager, documents } = setup(waiting());
         const file = { ...pdfFile(), filename: '0b6d3c4e-1111-4222-8333-444455556666.pdf' };
 
         await expect(service.paperSign(IT, TID, file, '221126-QC-0035/v3')).resolves.toEqual({ version: 2 });
 
+        expect(manager.save).toHaveBeenCalledWith(EFormSignature, expect.objectContaining({
+            signerRole: 'MANAGER',
+            signatureData: null,
+            how: 'paper',
+        }));
         expect(documents.bump).toHaveBeenCalledWith('flow-1', 'IMP', expect.stringContaining('Impor scan TTD basah'), 'it-1', expect.anything());
         expect(documents.attachScan).toHaveBeenCalledWith('flow-1', 2, 'request-scans/0b6d3c4e-1111-4222-8333-444455556666.pdf', expect.anything());
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ status: EFormStatus.PENDING_GM, currentApproverId: 'gm-1' }));
@@ -479,5 +484,43 @@ describe('RequestFlowReviewService.cancel', () => {
         const { service, hardware } = setup(context({ phase: 'review' }, 'HARDWARE'));
         await service.cancel({ userId: 'req-1', role: UserRole.AGENT, siteId: 'site-9', fullName: 'Leony' }, TID);
         expect(hardware.cancelWith).toHaveBeenCalledWith(expect.anything(), { id: 'req-1', role: 'USER' }, 'hr-1', { allowed: [RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW] });
+    });
+});
+
+describe('RequestFlowReviewService.decide with saved signature and audit (Bug 4)', () => {
+    it('copies saved PNG snapshot, records signatureSource=saved in chat & audits IP + source', async () => {
+        const ctx = context({ flow: { route: 'MANAGER', managerId: 'mgr-1' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' });
+        const { service, manager, dataSource, documents, notifier, hardware, emitter, userRepo, linked } = setup(ctx);
+        const userSignatures = {
+            prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'saved' as const, shouldSaveForNext: false })),
+            commitSavedSignatureIfRequested: jest.fn(async () => false),
+        };
+        const audit = { logAsync: jest.fn() };
+        const stepper = new RequestFlowStepper(hardware as never, documents as never, linked as never);
+        const svc = new RequestFlowReviewService(
+            dataSource as never, { load: jest.fn(async () => ctx) } as never, stepper, documents as never,
+            notifier as never, hardware as never, emitter as never, userRepo as never, userSignatures as never, audit as never,
+        );
+        const req = { ip: '192.168.1.50' } as any;
+
+        await svc.decide(MGR, TID, { decision: 'APPROVE', useSavedSignature: true, signatureSource: 'saved' }, req);
+
+        expect(userSignatures.prepareSigningSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'mgr-1',
+            useSavedSignature: true,
+        }));
+        expect(manager.save).toHaveBeenCalledWith(EFormSignature, expect.objectContaining({
+            signatureData: SIGNATURE,
+            how: 'digital',
+            signerRole: 'MANAGER',
+        }));
+        expect(linked.recordWithin).toHaveBeenCalledWith(manager, expect.objectContaining({
+            event: expect.objectContaining({ signatureSource: 'saved' }),
+        }));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'mgr-1',
+            request: req,
+            newValue: expect.objectContaining({ signatureSource: 'saved', savedForNext: false }),
+        }));
     });
 });

@@ -1,6 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { isUUID } from 'class-validator';
+import type { Request } from 'express';
 import { DataSource, EntityManager, In } from 'typeorm';
+import { AuditService } from '../../audit/audit.service';
+import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
@@ -12,6 +15,7 @@ import { HardwareRequestCommandService } from '../../hardware-request/services/h
 import { InstallationScheduleService } from '../../hardware-request/services/installation-schedule.service';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { UserSignatureService } from '../../users/user-signature.service';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -20,6 +24,7 @@ import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
+import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 
 /** A schedule IT and the requester agreed on: the installation can be reported. */
 const AGREED_SCHEDULE: readonly InstallStatus[] = [InstallStatus.CONFIRMED, InstallStatus.IN_PROGRESS];
@@ -47,11 +52,20 @@ export class RequestInstallFlowService {
         private readonly hardware: HardwareRequestCommandService,
         private readonly documents: RequestDocumentService,
         private readonly stepper: RequestFlowStepper,
+        @Optional() private readonly userSignatures?: UserSignatureService,
+        @Optional() private readonly audit?: AuditService,
     ) {}
 
-    async installDone(actor: FlowActor, ticketId: string, dto: InstallDoneDto): Promise<InstallDoneResult> {
+    async installDone(actor: FlowActor, ticketId: string, dto: InstallDoneDto, request?: Request): Promise<InstallDoneResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
+        const sig = await prepareSigningSnapshot(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: dto.signatureData,
+            useSavedSignature: dto.useSavedSignature,
+            signatureSource: dto.signatureSource,
+            saveForNext: dto.saveForNext,
+        });
 
         const { ctx, saved, publish } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
@@ -75,7 +89,7 @@ export class RequestInstallFlowService {
             // No code or signature in the trail of the count; the signature slot is read back for the document only.
             await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                 requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
-                metadata: stepSignatureMetadata('ICT', actor.userId, actor.fullName, 'digital', dto.signatureData),
+                metadata: stepSignatureMetadata('ICT', actor.userId, actor.fullName, 'digital', sig.signatureData),
             }));
             await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                 requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
@@ -85,9 +99,36 @@ export class RequestInstallFlowService {
             // The ticket goes to RESOLVED in the same commit: a ticket that changed meanwhile rolls the report back instead of
             // leaving an installed request whose ticket keeps running the SLA and never opens the survey.
             const publish = await this.stepper.tellWithin(manager, ctx, {
-                actorId: actor.userId, phase: 'INSTALLED', target: TicketStatus.RESOLVED, text: `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
+                actorId: actor.userId,
+                phase: 'INSTALLED',
+                target: TicketStatus.RESOLVED,
+                text: `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
+                signatureSource: sig.source,
+                savedForNext: sig.shouldSaveForNext,
             });
             return { ctx, saved, publish };
+        });
+
+        const savedForNext = await persistSavedSignatureAfterCommit(this.userSignatures, {
+            userId: actor.userId,
+            signatureData: sig.signatureData,
+            shouldSaveForNext: sig.shouldSaveForNext,
+            request,
+        });
+
+        this.audit?.logAsync({
+            userId: actor.userId,
+            action: AuditAction.HARDWARE_INSTALL_DONE,
+            entityType: 'HardwareRequest',
+            entityId: ctx.hardware!.id,
+            description: `Completed hardware installation (${dto.assets.length} asset(s)) via ${sig.source} signature`,
+            newValue: {
+                ticketId: ctx.ticket.id,
+                assets: dto.assets.length,
+                signatureSource: sig.source,
+                savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
+            },
+            request,
         });
 
         // After the commit: the listeners tell the requester and the ticket's message and survey go out.
