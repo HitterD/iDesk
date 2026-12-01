@@ -69,6 +69,12 @@ export class User {
     @Column({ type: 'varchar', nullable: true })
     avatarUrl: string;
 
+    @Column({ type: 'varchar', nullable: true })
+    signaturePath: string | null;
+
+    @Column({ type: 'timestamp', nullable: true })
+    signatureUpdatedAt: Date | null;
+
     @Column({ default: true })
     isActive: boolean;
 
@@ -143,8 +149,8 @@ export class User {
 Object.defineProperty(User.prototype, 'toJSON', {
     value(this: User) {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { password, hashedRefreshToken, ...safe } = this;
-        return safe;
+        const { password, hashedRefreshToken, signaturePath, ...safe } = this;
+        return { ...safe, hasSignature: Boolean(signaturePath) };
     },
     enumerable: false,
 });

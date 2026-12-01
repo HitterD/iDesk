@@ -160,6 +160,7 @@ async function bootstrap() {
         './uploads/documents',
         './uploads/temp',
         './uploads/sounds',
+        './uploads/user-signatures',
     ];
     uploadDirs.forEach(dir => {
         if (!fs.existsSync(dir)) {
