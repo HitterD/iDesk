@@ -10,7 +10,10 @@ vi.mock('@/features/request-center/components/eform/ManagerSelector', () => ({ M
 vi.mock('@/lib/api', () => ({ default: { post: vi.fn(), get: vi.fn() } }));
 
 afterEach(cleanup);
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+});
 
 const baseProps = { userId: 'u-1', userName: 'Leony', userDepartment: 'QC', today: '2026-11-23' };
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
@@ -28,15 +31,17 @@ describe('EformRequestForm', () => {
     it('submit with something missing shows what, in the mockup words, and sends nothing', () => {
         const onSubmit = vi.fn();
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
-        click('Kirim permintaan');
+        click('Kirim tanpa upload (menyusul)');
         expect(screen.getByRole('alert')).toHaveTextContent('Pilih kebutuhan VPN');
         expect(onSubmit).not.toHaveBeenCalled();
     });
 
-    it('shows optional hostname for Remote PC only and submits it as VPN metadata', async () => {
+    it('shows optional hostname for Remote PC only and submits simple flow without manager or mandatory signature', async () => {
         const onSubmit = vi.fn(async (_payload: unknown) => undefined);
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
         expect(screen.queryByRole('textbox', { name: /Hostname PC kantor/i })).toBeNull();
+        expect(screen.queryByText('pilih atasan')).toBeNull();
+        expect(screen.getByText('Form terisi (pratinjau)')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('radio', { name: /Remote PC kantor/ }));
         const hostname = screen.getByRole('textbox', { name: /Hostname PC kantor/i });
         expect(hostname).not.toBeRequired();
@@ -44,9 +49,9 @@ describe('EformRequestForm', () => {
         click('+1 bln');
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Uji sintetis' } });
         acceptTerms();
-        fireEvent.click(screen.getByText('Simpan tanda tangan'));
-        click('Kirim permintaan');
+        click('Kirim tanpa upload (menyusul)');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+            useAppApproval: false,
             formData: { alasan: 'Uji sintetis', kebutuhanAkses: 'Remote PC Kantor', hostname: 'PC-QC-0024' },
         })));
     });
@@ -56,7 +61,7 @@ describe('EformRequestForm', () => {
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         fireEvent.change(screen.getByLabelText('Sampai'), { target: { value: '2027-12-23' } });
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'WFH' } });
-        click('Kirim permintaan');
+        click('Kirim tanpa upload (menyusul)');
         expect(screen.getByRole('alert')).toHaveTextContent('Maksimal 12 bulan');
     });
 
@@ -68,10 +73,39 @@ describe('EformRequestForm', () => {
         expect(screen.getByLabelText('Usulan alamat email')).toHaveValue('budisantoso');
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Email kerja' } });
         acceptTerms();
+        click('Kirim tanpa upload (menyusul)');
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ formType: 'EMAIL', termsAccepted: true, useAppApproval: false })));
+        expect(onSubmit.mock.calls[0][0].endDate).toBeUndefined();
+    });
+
+    it('toggle alur lama restores ManagerSelector + required signature and sends useAppApproval=true', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
+        fireEvent.click(screen.getByRole('switch', { name: /Minta persetujuan lewat aplikasi/i }));
+        expect(screen.getByText('pilih atasan')).toBeInTheDocument();
+        expect(screen.queryByText('Form terisi (pratinjau)')).toBeNull();
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Butuh app' } });
+        acceptTerms();
+        click('Kirim permintaan');
+        expect(screen.getByRole('alert')).toHaveTextContent('Tanda tangan dulu');
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         click('Kirim permintaan');
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ formType: 'EMAIL', termsAccepted: true })));
-        expect(onSubmit.mock.calls[0][0].endDate).toBeUndefined();
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ useAppApproval: true })));
+    });
+
+    it('attaching a PDF file switches submit label to "Kirim permintaan" and forwards files to onSubmit', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Remote' } });
+        acceptTerms();
+        const file = new File(['%PDF-1.4'], 'ttd.pdf', { type: 'application/pdf' });
+        fireEvent.change(screen.getByLabelText('Pilih file form ber-TTD'), { target: { files: [file] } });
+        click('Kirim permintaan');
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ useAppApproval: false }), [file]));
     });
 
     it('the terms checkbox is off until the terms were read to the bottom', () => {
@@ -79,9 +113,11 @@ describe('EformRequestForm', () => {
         expect(screen.getByRole('checkbox', { name: /syarat di atas/i })).toBeDisabled();
     });
 
-    it('NAS: a folder that is already on the same server is refused', () => {
+    it('NAS: a folder that is already on the same server is refused and stays on legacy flow without toggle', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         click(/Synology NAS/);
+        expect(screen.queryByRole('switch')).toBeNull();
+        expect(screen.getByText('pilih atasan')).toBeInTheDocument();
         click('SPJ');
         const path = screen.getByLabelText('Path folder');
         fireEvent.change(path, { target: { value: '/QC/Laporan' } });

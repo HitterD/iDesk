@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './eform-create.css';
 import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
 import { SignaturePicker } from '@/components/ui/SignaturePicker';
 import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
+import { useSavedSignature } from '@/features/settings/hooks/useSavedSignature';
 import { PeriodPicker } from './PeriodPicker';
 import { TermsGate } from './TermsGate';
 import { EformTypeFields } from './EformTypeFields';
+import { EformPdfPreviewCard } from './EformPdfPreviewCard';
+import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { draftKey, useRequestDraft } from './useRequestDraft';
-import { efMissing, emptyEform, toEformPayload, type EformForm, type EformKind } from './eformRules';
+import { efMissing, emptyEform, isLegacyEform, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
     { group: 'Konektivitas & perangkat', kinds: [{ kind: 'VPN', label: 'VPN' }, { kind: 'WEBSITE', label: 'Website' }, { kind: 'NETWORK', label: 'Network' }, { kind: 'FLASHDISK', label: 'Flashdisk' }] },
@@ -31,25 +34,37 @@ interface EformRequestFormProps {
     /** Set when renewing an access: the form starts from the old one, the new period starts where the old one ends. */
     renew?: RenewSource;
     edit?: { initial: EformForm; ticketId: string };
-    onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
+    onSubmit: (payload: Record<string, unknown>, files?: File[]) => Promise<unknown>;
     onCancel: () => void;
 }
 
-/** The E-Form request form: one numbered path (kind, details, period, purpose, terms and signature). */
+/** The E-Form request form: simple wet-signature flow by default (except Synology NAS), with optional legacy app-approval toggle. */
 export function EformRequestForm({ userId, userName, userDepartment, today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment };
     const [form, setForm, clearDraft] = useRequestDraft<EformForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), edit?.initial ?? initial);
+    const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const savedSig = useSavedSignature();
+    useEffect(() => {
+        if (!edit && userDepartment && !form.dept) {
+            setForm({ ...form, dept: userDepartment });
+        }
+    }, [edit, userDepartment]);
     const patch = (change: Partial<EformForm>) => { setError(''); setForm({ ...form, ...change }); };
+    const isLegacyFlow = edit ? false : isLegacyEform(form);
 
-    const chooseKind = (kind: EformKind) => patch({ ...emptyEform(kind, form.from), dept: form.dept, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId });
+    const chooseKind = (kind: EformKind) => {
+        setSignedFiles([]);
+        patch({ ...emptyEform(kind, form.from), dept: form.dept, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId });
+    };
     const submit = async () => {
         const missing = efMissing(form, Boolean(edit));
         if (missing) { setError(missing); return; }
         setBusy(true);
         try {
-            await onSubmit(toEformPayload(form, userName, Boolean(edit)));
+            const payload = toEformPayload(form, userName, Boolean(edit));
+            await (signedFiles.length > 0 && !isLegacyFlow && !edit ? onSubmit(payload, signedFiles) : onSubmit(payload));
             if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             if (!edit) clearDraft();
         } catch (err) {
@@ -93,27 +108,106 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
                 </div>
                 <textarea aria-label="Keperluan" placeholder="Jelaskan singkat" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
                 <div className="req-period__dates">
-                    <label className="req-dialog__field"><span>Departemen *</span><input aria-label="Departemen" value={form.dept} onChange={(event) => patch({ dept: event.target.value })} /></label>
-                    {!edit && <div><ManagerSelector idPrefix="eform-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />
-                        <small>Hanya diminta tanda tangan bila IT memerlukannya.</small></div>}
+                    <label className="req-dialog__field">
+                        <span>Departemen *</span>
+                        <input aria-label="Departemen" value={form.dept} onChange={(event) => patch({ dept: event.target.value })} />
+                        {!edit && !isLegacyFlow && (
+                            <small className="sp-hint">
+                                Terisi otomatis dari profil Anda. Bisa diganti. <b>Pilihan atasan dihapus</b>: atasan menandatangani di form kertas.
+                            </small>
+                        )}
+                    </label>
+                    {!edit && isLegacyFlow && (
+                        <div>
+                            <ManagerSelector idPrefix="eform-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />
+                            <small>Hanya diminta tanda tangan bila IT memerlukannya.</small>
+                        </div>
+                    )}
                 </div>
             </section>
 
             {!edit && <section className="req-fsec"><h3><span>5</span>Syarat & tanda tangan</h3>
                 <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
-                <SignaturePicker
-                    signerName={userName}
-                    submitActionLabel="Kirim permintaan"
-                    onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
-                />
+
+                {form.kind !== 'SYNOLOGY_NAS' && (
+                    <div className="old-flow">
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(form.useAppApproval)}
+                            aria-label="Minta persetujuan lewat aplikasi (alur lama)"
+                            className={`old-flow__sw${form.useAppApproval ? ' on' : ''}`}
+                            onClick={() => patch({ useAppApproval: !form.useAppApproval })}
+                        >
+                            <i />
+                        </button>
+                        <div>
+                            <b>Minta persetujuan lewat aplikasi (alur lama)</b>
+                            <small>Atasan dan GM menandatangani di iDesk, tanpa cetak form. Untuk kebutuhan khusus; default mati.</small>
+                        </div>
+                    </div>
+                )}
+
+                {isLegacyFlow ? (
+                    <div className={form.kind !== 'SYNOLOGY_NAS' ? 'old-flow__body' : undefined} style={form.kind === 'SYNOLOGY_NAS' ? { marginTop: 10 } : undefined}>
+                        {form.kind !== 'SYNOLOGY_NAS' && (
+                            <p className="sp-hint">
+                                Alur lama: {form.kind === 'VPN' ? 'atasan lalu GM' : 'atasan'} menandatangani di aplikasi. TTD pemohon wajib.
+                            </p>
+                        )}
+                        <SignaturePicker
+                            signerName={userName}
+                            submitActionLabel="Kirim permintaan"
+                            onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
+                        />
+                    </div>
+                ) : (
+                    <div className="opt-sig">
+                        <span className="opt-tag">OPSIONAL</span>
+                        <b>Tanda tangan saya di form</b>
+                        <small>TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.</small>
+                        <label className="opt-sig__c">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(form.useSavedSignatureOpt)}
+                                disabled={!savedSig.loading && !savedSig.hasSignature}
+                                onChange={(e) => patch({ useSavedSignatureOpt: e.target.checked })}
+                            />
+                            <span>Tempelkan TTD tersimpan saya di kolom Pemohon</span>
+                        </label>
+                        {!savedSig.loading && !savedSig.hasSignature && (
+                            <small>Belum ada TTD tersimpan di Pengaturan — Anda tetap dapat menandatangani di form kertas.</small>
+                        )}
+                        {form.useSavedSignatureOpt && savedSig.previewUrl && (
+                            <img src={savedSig.previewUrl} alt="Pratinjau TTD tersimpan" className="opt-sig__preview" />
+                        )}
+                    </div>
+                )}
             </section>}
 
-            <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>
+            {!edit && !isLegacyFlow && (
+                <>
+                    <section className="req-fsec">
+                        <h3><span>6</span>Form terisi (pratinjau)</h3>
+                        <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
+                    </section>
+                    <section className="req-fsec">
+                        <h3><span>7</span>Form ber-TTD (boleh menyusul)</h3>
+                        <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
+                    </section>
+                </>
+            )}
+
+            {isLegacyFlow && (
+                <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>
+            )}
             {error && <p role="alert" className="req-dialog__error">{error}</p>}
             <div className="req-ffoot">
                 <span>{edit ? "Perubahan belum dikirim" : "Isian tersimpan otomatis"}</span>
                 <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
-                <button type="button" className="req-btn req-btn--primary req-btn--efb" disabled={busy} onClick={() => void submit()}>{busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Kirim permintaan'}</button>
+                <button type="button" className="req-btn req-btn--primary req-btn--efb" disabled={busy} onClick={() => void submit()}>
+                    {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : (!isLegacyFlow && signedFiles.length === 0 ? 'Kirim tanpa upload (menyusul)' : 'Kirim permintaan')}
+                </button>
             </div>
         </div>
     );

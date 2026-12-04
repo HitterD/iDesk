@@ -61,10 +61,11 @@ describe('efMissing', () => {
         expect(efMissing(form({ kind: 'WEBSITE', websites: 'a.com', to: '' }))).toBe('');
     });
 
-    it('the purpose, the terms and the signature are always needed', () => {
+    it('the purpose and terms are always needed, and signature is required when using legacy app approval or NAS', () => {
         expect(efMissing(form({ to: '2027-01-01', reason: ' ' }))).toBe('Isi keperluan');
         expect(efMissing(form({ to: '2027-01-01', terms: false }))).toBe('Setujui syarat penggunaan');
-        expect(efMissing(form({ to: '2027-01-01', signature: null }))).toBe('Tanda tangan dulu');
+        expect(efMissing(form({ to: '2027-01-01', signature: null }))).toBe('');
+        expect(efMissing(form({ to: '2027-01-01', useAppApproval: true, signature: null }))).toBe('Tanda tangan dulu');
     });
 });
 
@@ -79,13 +80,20 @@ describe('addNasFolder', () => {
 });
 
 describe('toEformPayload', () => {
-    it('maps the form to the backend request: type, dates, form data, terms, signature', () => {
-        const payload = toEformPayload(form({ to: '2027-01-01', dept: 'QC', managerId: 'm-1' }), 'Leony');
-        expect(payload).toMatchObject({
-            formType: 'VPN', startDate: '2026-11-23', endDate: '2027-01-01', termsAccepted: true, managerId: 'm-1',
-            requesterName: 'Leony', requesterDepartment: 'QC', signatureData: 'data:image/png;base64,AAAA',
+    it('maps the form to the backend request: simple flow omits manager/signature, legacy sends them', () => {
+        const simple = toEformPayload(form({ to: '2027-01-01', dept: 'QC', managerId: 'm-1' }), 'Leony');
+        expect(simple).toMatchObject({
+            formType: 'VPN', startDate: '2026-11-23', endDate: '2027-01-01', termsAccepted: true, useAppApproval: false,
+            requesterName: 'Leony', requesterDepartment: 'QC',
         });
-        expect(payload.formData).toMatchObject({ alasan: 'WFH' });
+        expect(simple.managerId).toBeUndefined();
+        expect(simple.signatureData).toBeUndefined();
+        expect(simple.formData).toMatchObject({ alasan: 'WFH' });
+
+        const legacy = toEformPayload(form({ to: '2027-01-01', dept: 'QC', managerId: 'm-1', useAppApproval: true }), 'Leony');
+        expect(legacy).toMatchObject({
+            formType: 'VPN', useAppApproval: true, managerId: 'm-1', signatureData: 'data:image/png;base64,AAAA',
+        });
     });
 
     it('a permanent access sends no end date; an email address is sent in full', () => {

@@ -37,11 +37,17 @@ export interface EformForm {
     servers: NasServer[];
     folders: NasFolder[];
     shotUrls: string[];
+    useAppApproval?: boolean;
+    useSavedSignatureOpt?: boolean;
 }
+
+export const isLegacyEform = (form: Pick<EformForm, 'kind' | 'useAppApproval'>): boolean =>
+    form.kind === 'SYNOLOGY_NAS' || Boolean(form.useAppApproval);
 
 export const emptyEform = (kind: EformKind, from: string): EformForm => ({
     kind, from, to: '', reason: '', dept: '', managerId: '', terms: false, signature: null, need: '', websites: '', net: '', host: '',
     usb: 'RO', fdInfo: '', email: '', emailType: 'PERSONAL', acct: 'NEW', acctName: '', servers: [], folders: [], shotUrls: [],
+    useAppApproval: false, useSavedSignatureOpt: false,
 });
 
 /** The part before the @: lowercase letters, digits, dot, dash and underscore only. */
@@ -84,7 +90,7 @@ export function efMissing(form: EformForm, editing = false): string {
     if (form.to && MAX12_KINDS.includes(kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
     if (!form.reason.trim()) return 'Isi keperluan';
     if (!editing && !form.terms) return 'Setujui syarat penggunaan';
-    if (!editing && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
+    if (!editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return '';
 }
 
@@ -115,8 +121,41 @@ function typeData(form: EformForm, editing: boolean): Record<string, unknown> {
     }
 }
 
+/** Body of POST /request-flow/eform/preview-pdf (whitelisted DTO fields only). */
+export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
+    const legacy = isLegacyEform(form);
+    return {
+        formType: form.kind,
+        requesterDepartment: form.dept.trim() || undefined,
+        startDate: form.from,
+        ...(form.to ? { endDate: form.to } : {}),
+        formData: { alasan: form.reason.trim() || '-', ...typeData(form, false) },
+        ...(form.kind === 'WEBSITE' ? { requestedWebsites: form.websites.split(/\n|,/).map((x) => x.trim()).filter(Boolean).join(', ') } : {}),
+        ...(form.kind === 'NETWORK' ? { networkPurpose: form.net.trim() } : {}),
+        ...(form.kind === 'SYNOLOGY_NAS' ? {
+            synologyAccountStatus: form.acct === 'EXISTING' ? 'EXISTING_ACCOUNT' : 'NEW_ACCOUNT',
+            ...(form.acct === 'EXISTING' && form.acctName.trim() ? { synologyAccountName: form.acctName.trim() } : {}),
+            selectedNasServers: form.servers,
+        } : {}),
+        useAppApproval: Boolean(form.useAppApproval),
+        ...(!legacy && form.useSavedSignatureOpt ? { useSavedSignature: true } : {}),
+    };
+}
+
 /** The body of POST /request-flow/eform. */
 export function toEformPayload(form: EformForm, requesterName: string, editing = false): Record<string, unknown> {
+    const legacy = isLegacyEform(form);
+    const sigPayload = legacy
+        ? toSignaturePayload(
+            form.signatureSelection ??
+                (form.signature
+                    ? { signatureData: form.signature, useSavedSignature: false, signatureSource: 'draw', saveForNext: false }
+                    : null),
+        )
+        : !editing && form.useSavedSignatureOpt
+        ? { useSavedSignature: true, signatureSource: 'saved' as const }
+        : {};
+
     return {
         formType: form.kind,
         requesterName,
@@ -132,12 +171,8 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
             selectedNasServers: form.servers,
         } : {}),
         termsAccepted: form.terms,
-        ...(form.managerId ? { managerId: form.managerId } : {}),
-        ...toSignaturePayload(
-            form.signatureSelection ??
-                (form.signature
-                    ? { signatureData: form.signature, useSavedSignature: false, signatureSource: 'draw', saveForNext: false }
-                    : null),
-        ),
+        ...(!editing ? { useAppApproval: Boolean(form.useAppApproval) } : {}),
+        ...(legacy && form.managerId ? { managerId: form.managerId } : {}),
+        ...sigPayload,
     };
 }
