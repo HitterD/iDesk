@@ -58,4 +58,28 @@ describe('RequestFlowController roles', () => {
     it.each(['editItems', 'procure', 'arrivals', 'review'] as const)('%s stays processor-only too', (method) => {
         expect(rolesOf(method)).toEqual([...REQUEST_PROCESSOR_ROLES]);
     });
+
+    it('downloadSignedFormFile serves with safe derived mimeType, Content-Security-Policy sandbox, and nosniff headers', async () => {
+        const getFile = jest.fn(async () => ({
+            path: '/tmp/safe.pdf',
+            fileName: 'form.pdf',
+            mimeType: 'application/pdf',
+        }));
+        const ctrl = new RequestFlowController(
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, { getFile } as never,
+        );
+        const res = { set: jest.fn(), sendFile: jest.fn(), headersSent: false };
+        await ctrl.downloadSignedFormFile(
+            { user: { userId: 'u-1', role: UserRole.USER, siteId: 's-1' } as any },
+            't-1', 'up-1', 'f-1', undefined, res as any,
+        );
+        expect(res.set).toHaveBeenCalledWith(expect.objectContaining({
+            'Content-Type': 'application/pdf',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff',
+        }));
+        expect(res.sendFile).toHaveBeenCalledWith('/tmp/safe.pdf', expect.any(Function));
+    });
 });

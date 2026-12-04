@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../../auth/infrastructure/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
@@ -106,6 +107,7 @@ export class RequestFlowController {
 
     @Post('eform/preview-pdf')
     @HttpCode(200)
+    @Throttle({ default: { limit: 30, ttl: 60_000 } })
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'Render a draft E-Form PDF preview before submission' })
     async previewEformPdf(@Request() req: { user: AuthenticatedUser }, @Body() dto: PreviewEformPdfDto, @Res() res: Response) {
@@ -393,16 +395,15 @@ export class RequestFlowController {
     ) {
         const viewer = { userId: req.user.userId, role: req.user.role, siteId: req.user.siteId ?? null };
         const file = await this.signedUploads.getFile(viewer, ticketId, uploadId, fileId);
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'private, no-cache');
-        if (download === 'true') {
-            res.download(file.path, file.fileName, (err) => {
-                if (err && !res.headersSent) res.status(404).json({ statusCode: 404, message: 'Berkas form ber-TTD tidak ditemukan' });
-            });
-            return;
-        }
-        res.type(file.mimeType);
-        res.setHeader('Content-Disposition', `inline; filename="${file.fileName.replace(/[^\w.-]/g, '_')}"`);
+        const safeName = file.fileName.replace(/[^\w.-]/g, '_');
+        const disposition = download === 'true' ? 'attachment' : 'inline';
+        res.set({
+            'Content-Type': file.mimeType,
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-cache',
+            'Content-Disposition': `${disposition}; filename="${safeName}"`,
+        });
         res.sendFile(file.path, (err) => {
             if (err && !res.headersSent) res.status(404).json({ statusCode: 404, message: 'Berkas form ber-TTD tidak ditemukan' });
         });

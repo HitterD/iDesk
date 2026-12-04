@@ -4,8 +4,12 @@ import {
 import { promises as fs } from 'fs';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
+import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { PreviewEformPdfDto, PREVIEW_FORM_DATA_MAX_BYTES } from '../dto/preview-eform-pdf.dto';
 import type { FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { EformSignedUploadService, SIGNED_FORM_MAX_BYTES } from './eform-signed-upload.service';
@@ -133,11 +137,28 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
             expect.objectContaining({ paperApprovalSlots: false }),
         );
     });
+
+    it('rejects VPN preview period >12 months and oversized formData / string fields', async () => {
+        const { service } = setup(makeCtx());
+        await expect(service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.VPN,
+            startDate: '2026-12-01',
+            endDate: '2027-12-03',
+        })).rejects.toThrow('Maksimal 12 bulan');
+
+        const dto = plainToInstance(PreviewEformPdfDto, {
+            formType: EFormType.WEBSITE,
+            requestedWebsites: 'a'.repeat(4001),
+            formData: { alasan: 'x'.repeat(PREVIEW_FORM_DATA_MAX_BYTES) },
+        });
+        const errs = (await validate(dto)).map((e) => e.property);
+        expect(errs).toEqual(expect.arrayContaining(['requestedWebsites', 'formData']));
+    });
 });
 
 describe('EformSignedUploadService.upload', () => {
-    it('creates v1 PENDING_REVIEW upload, moves eform to PENDING_ICT, and notifies ICT', async () => {
-        const { service, manager, saved, notifier } = setup(makeCtx(), null);
+    it('creates v1 PENDING_REVIEW upload, moves eform to PENDING_ICT, and logs EFORM_SIGNED_UPLOAD', async () => {
+        const { service, manager, saved, notifier, audit } = setup(makeCtx(), null);
         const res = await service.upload(REQUESTER, TID, [pdfFile()]);
 
         expect(res.version).toBe(1);
@@ -148,14 +169,49 @@ describe('EformSignedUploadService.upload', () => {
             signedUploadReminderSentAt: null,
         });
         expect(notifier.tellIctOnUpload).toHaveBeenCalledWith(expect.anything(), 'req-1', 1, false);
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_SIGNED_UPLOAD }));
     });
 
-    it('increments version on re-upload without deleting prior versions and sets isReupload=true', async () => {
-        const { service, notifier } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), { id: 'up-1', version: 1 });
+    it('supersedes prior PENDING_REVIEW uploads on re-upload and preserves old versions', async () => {
+        const { service, manager, notifier } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), { id: 'up-1', version: 1 });
         const res = await service.upload(REQUESTER, TID, [pdfFile({ originalname: 'form-v2.png', mimetype: 'image/png', filename: '22222222-2222-4222-8222-222222222222.png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) })]);
 
         expect(res.version).toBe(2);
+        expect(manager.update).toHaveBeenCalledWith(
+            EFormSignedUpload,
+            { eformRequestId: 'ef-1', status: 'PENDING_REVIEW' },
+            { status: 'SUPERSEDED' },
+        );
         expect(notifier.tellIctOnUpload).toHaveBeenCalledWith(expect.anything(), 'req-1', 2, true);
+    });
+
+    it('ignores client text/html mimetype on %PDF file and stores/serves application/pdf', async () => {
+        const { service, saved } = setup(makeCtx(), null);
+        const xssAttempt = pdfFile({
+            originalname: 'form-ttd.pdf',
+            mimetype: 'text/html',
+            filename: '33333333-3333-4333-8333-333333333333.pdf',
+            buffer: Buffer.from('%PDF-1.4\n<script>alert(1)</script>'),
+        });
+        await service.upload(REQUESTER, TID, [xssAttempt]);
+
+        expect(saved[0].files[0].mimeType).toBe('application/pdf');
+        const served = await setup(makeCtx(), {
+            id: UPID,
+            files: [{ id: FID, storedName: '33333333-3333-4333-8333-333333333333.pdf', fileName: 'form-ttd.pdf', mimeType: 'text/html', sizeBytes: 100 }],
+        }).service.getFile({ userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }, TID, UPID, FID);
+        expect(served.mimeType).toBe('application/pdf');
+    });
+
+    it('keeps stored files and returns success even when post-commit notifier throws', async () => {
+        const unlinkSpy = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        const { service, notifier } = setup(makeCtx(), null);
+        notifier.tellIctOnUpload.mockRejectedValueOnce(new Error('notification failed'));
+
+        const res = await service.upload(REQUESTER, TID, [pdfFile()]);
+        expect(res.version).toBe(1);
+        expect(unlinkSpy).not.toHaveBeenCalled();
+        unlinkSpy.mockRestore();
     });
 
     it('rejects >3 files, >10MB files, or spoofed magic bytes and cleans up stored files on failure', async () => {
@@ -183,9 +239,9 @@ describe('EformSignedUploadService.upload', () => {
 });
 
 describe('EformSignedUploadService.revise & getFile', () => {
-    it('marks latest upload REVISION_REQUESTED, returns status to AWAITING_SIGNED_UPLOAD, and notifies requester', async () => {
+    it('marks latest upload REVISION_REQUESTED, returns status to AWAITING_SIGNED_UPLOAD, logs EFORM_SIGNED_REVISION, and notifies requester', async () => {
         const latest = { id: UPID, version: 1, status: 'PENDING_REVIEW' } as EFormSignedUpload;
-        const { service, manager, notifier } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), latest);
+        const { service, manager, notifier, audit } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), latest);
 
         const res = await service.revise(ICT, TID, 'Tanda tangan atasan belum terlihat jelas');
 
@@ -196,6 +252,7 @@ describe('EformSignedUploadService.revise & getFile', () => {
             signedUploadReminderSentAt: null,
         });
         expect(notifier.tellRequester).toHaveBeenCalledWith(expect.anything(), 'Revisi form ber-TTD diminta', expect.stringContaining('Tanda tangan atasan belum terlihat jelas'));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_SIGNED_REVISION }));
     });
 
     it('rejects short reason or non-ICT user', async () => {

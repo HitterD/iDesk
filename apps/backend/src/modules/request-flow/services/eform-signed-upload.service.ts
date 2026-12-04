@@ -20,11 +20,13 @@ import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/s
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import type { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
+import { periodError } from '../domain/eform-period';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
 import type { DocumentViewer } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
-import { RequestFlowReader } from './request-flow-reader';
+import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
 
@@ -32,6 +34,18 @@ export const SIGNED_FORM_MAX_FILES = 3;
 export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
 export const SIGNED_FORM_ALLOWED_EXT: readonly string[] = ['.pdf', '.jpg', '.jpeg', '.png'];
 export const SIGNED_FORM_UPLOAD_PATH = join(process.cwd(), 'uploads', GM_APPROVAL_UPLOAD_DIR);
+
+const SAFE_MIME_BY_EXT: Record<string, string> = {
+    '.pdf': 'application/pdf',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+};
+
+const mimeFromExt = (nameOrPath: string): string => {
+    const ext = (extname(nameOrPath) || nameOrPath).toLowerCase();
+    return SAFE_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+};
 
 const SAFE_STORED_NAME = /^[0-9a-f-]{36}\.(pdf|jpe?g|png)$/i;
 const FILE_NAME_MAX = 200;
@@ -83,6 +97,16 @@ export class EformSignedUploadService {
 
     /** Renders an unsaved draft E-Form PDF for inline preview or download prior to submission. */
     async previewDraftPdf(actor: AuthenticatedUser, dto: PreviewEformPdfDto): Promise<{ buffer: Buffer; fileName: string }> {
+        const now = new Date();
+        const startDate = dto.startDate || localDateKey(now, DEFAULT_TIMEZONE);
+        if (dto.endDate) {
+            const invalidPeriod = periodError(dto.formType, startDate, dto.endDate);
+            if (invalidPeriod) throw new BadRequestException(invalidPeriod);
+        }
+        if (dto.formData && Buffer.byteLength(JSON.stringify(dto.formData), 'utf8') > PREVIEW_FORM_DATA_MAX_BYTES) {
+            throw new BadRequestException(`Data isian terlalu besar (maks. ${PREVIEW_FORM_DATA_MAX_BYTES} byte)`);
+        }
+
         const user = await this.userRepo.findOne({
             where: { id: actor.userId },
             relations: ['department'],
@@ -103,14 +127,13 @@ export class EformSignedUploadService {
             requesterSignatureData = dto.signatureData;
         }
 
-        const now = new Date();
         const dept = dto.requesterDepartment?.trim() || user?.department?.name || '-';
         const formData = {
             ...(dto.formData ?? {}),
             ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
             ...(dto.synologyAccountName?.trim() ? { synologyAccountName: dto.synologyAccountName.trim() } : {}),
             ...(dto.selectedNasServers?.length ? { selectedNasServers: dto.selectedNasServers } : {}),
-            dariTanggal: dto.startDate || now.toISOString().slice(0, 10),
+            dariTanggal: startDate,
             sampaiTanggal: dto.endDate ?? '',
         };
         const draftRequest = {
@@ -150,6 +173,8 @@ export class EformSignedUploadService {
         files: Express.Multer.File[] | undefined,
         options?: { initial?: boolean },
     ): Promise<EFormSignedUpload> {
+        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; publish: () => Promise<void> };
+        let committed = false;
         try {
             if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
             const list = files ?? [];
@@ -162,7 +187,7 @@ export class EformSignedUploadService {
                 }
             }
 
-            const { ctx, saved, isReupload, publish } = await this.dataSource.transaction(async (manager) => {
+            txResult = await this.dataSource.transaction(async (manager) => {
                 const ctx = await this.reader.load(ticketId, manager, true);
                 if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
                 if (ctx.eform.approvalMode !== 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.notSimpleFlow);
@@ -182,13 +207,23 @@ export class EformSignedUploadService {
                 const version = (latest?.version ?? 0) + 1;
                 const isReupload = Boolean(latest);
 
-                const fileMeta: SignedUploadFileMeta[] = list.map((f) => ({
-                    id: randomUUID(),
-                    storedName: basename(f.filename || f.path),
-                    fileName: basename(f.originalname || 'form-ttd').slice(0, FILE_NAME_MAX),
-                    mimeType: f.mimetype || 'application/octet-stream',
-                    sizeBytes: f.size,
-                }));
+                await manager.update(
+                    EFormSignedUpload,
+                    { eformRequestId: ctx.eform.id, status: 'PENDING_REVIEW' },
+                    { status: 'SUPERSEDED' },
+                );
+
+                const fileMeta: SignedUploadFileMeta[] = list.map((f) => {
+                    const storedName = basename(f.filename || f.path);
+                    const safeExt = extname(storedName) || extname(f.originalname ?? '');
+                    return {
+                        id: randomUUID(),
+                        storedName,
+                        fileName: basename(f.originalname || 'form-ttd').slice(0, FILE_NAME_MAX),
+                        mimeType: mimeFromExt(safeExt),
+                        sizeBytes: f.size,
+                    };
+                });
 
                 const saved = await manager.save(EFormSignedUpload, manager.create(EFormSignedUpload, {
                     eformRequestId: ctx.eform.id,
@@ -216,22 +251,36 @@ export class EformSignedUploadService {
                 });
                 return { ctx, saved, isReupload, publish };
             });
+            committed = true;
+        } catch (err) {
+            if (!committed) await this.removeFiles(files);
+            throw err;
+        }
 
+        const { ctx, saved, isReupload, publish } = txResult;
+        try {
             await publish();
+        } catch (err: any) {
+            this.logger.warn(`Failed publishing signed-upload message for ${ticketId}: ${err?.message ?? err}`);
+        }
+        try {
             await this.notifier.tellIctOnUpload(ctx, actor.userId, saved.version, isReupload);
+        } catch (err: any) {
+            this.logger.warn(`Failed notifying ICT on signed-upload for ${ticketId}: ${err?.message ?? err}`);
+        }
+        try {
             this.audit?.logAsync({
                 userId: actor.userId,
-                action: AuditAction.EFORM_APPROVE_MANAGER2,
+                action: AuditAction.EFORM_SIGNED_UPLOAD,
                 entityType: 'EFormRequest',
                 entityId: ctx.eform!.id,
                 description: `${isReupload ? 'Re-uploaded' : 'Uploaded'} signed E-Form v${saved.version}`,
                 newValue: { ticketId, version: saved.version, files: saved.files.map((f) => f.fileName) },
             });
-            return saved;
-        } catch (err) {
-            await this.removeFiles(files);
-            throw err;
+        } catch (err: any) {
+            this.logger.warn(`Failed logging audit on signed-upload for ${ticketId}: ${err?.message ?? err}`);
         }
+        return saved;
     }
 
     /** ICT refuses the uploaded signed form with a reason and sends it back to the user for re-upload. */
@@ -279,7 +328,7 @@ export class EformSignedUploadService {
         await this.notifier.tellRequester(ctx, 'Revisi form ber-TTD diminta', `${ctx.ticket.ticketNumber}: ${trimmed}`);
         this.audit?.logAsync({
             userId: actor.userId,
-            action: AuditAction.EFORM_REJECT,
+            action: AuditAction.EFORM_SIGNED_REVISION,
             entityType: 'EFormRequest',
             entityId: ctx.eform!.id,
             description: `Requested revision on signed E-Form v${updated.version}`,
@@ -309,7 +358,7 @@ export class EformSignedUploadService {
         return {
             path: join(SIGNED_FORM_UPLOAD_PATH, meta.storedName),
             fileName: meta.fileName,
-            mimeType: meta.mimeType,
+            mimeType: mimeFromExt(meta.storedName),
         };
     }
 
