@@ -149,7 +149,7 @@ describe('ClientTicketDetailPage', () => {
         expect(screen.queryByRole('button', { name: 'Masalah sudah selesai' })).toBeNull();
         expect(screen.queryByText('Perkiraan waktu')).not.toBeInTheDocument();
         expect(screen.queryByText('SLA dijeda')).not.toBeInTheDocument();
-        expect(screen.getByText('Menunggu konfirmasi pemohon')).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Status permintaan Anda' })).toHaveTextContent('Menunggu konfirmasi pemohon');
         expect(screen.getByText(/Menunggu konfirmasi pemohon · \d+ hari/)).toBeInTheDocument();
     });
 
