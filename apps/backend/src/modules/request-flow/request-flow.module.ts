@@ -4,10 +4,12 @@ import { EFormRequestModule } from '../eform-request/eform-request.module';
 import { HardwareRequestModule } from '../hardware-request/hardware-request.module';
 import { TicketingModule } from '../ticketing/ticketing.module';
 import { EFormRequest } from '../eform-request/entities/eform-request.entity';
+import { EFormSignedUpload } from '../eform-request/entities/eform-signed-upload.entity';
 import { User } from '../users/entities/user.entity';
 import { RequestDocumentRevision } from './entities/request-document-revision.entity';
 import { RequestFlow } from './entities/request-flow.entity';
 import { RequestFlowController } from './presentation/request-flow.controller';
+import { EformSignedUploadService } from './services/eform-signed-upload.service';
 import { RequestDocumentService } from './services/request-document.service';
 import { RequestFlowNotifier } from './services/request-flow-notifier';
 import { RequestFlowQueryService } from './services/request-flow-query.service';
@@ -30,7 +32,7 @@ import { UsersModule } from '../users/users.module';
 
 @Module({
     imports: [
-        TypeOrmModule.forFeature([RequestFlow, RequestDocumentRevision, User, EFormRequest]),
+        TypeOrmModule.forFeature([RequestFlow, RequestDocumentRevision, User, EFormRequest, EFormSignedUpload]),
         forwardRef(() => TicketingModule),
         HardwareRequestModule,
         EFormRequestModule,
@@ -41,7 +43,7 @@ import { UsersModule } from '../users/users.module';
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService,
         RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
-        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService,
+        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService,
     ],
 })
 export class RequestFlowModule {}

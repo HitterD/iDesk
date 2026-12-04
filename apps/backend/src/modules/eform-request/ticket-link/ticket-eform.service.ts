@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { EFormRequest, EFormStatus, EFormType } from '../entities/eform-request.entity';
+import { EFormRequest, EFormStatus, EFormType, type EFormApprovalMode } from '../entities/eform-request.entity';
+import { EFormSignedUpload } from '../entities/eform-signed-upload.entity';
 import { EFORM_PROPOSER_ROLES } from '../eform-roles.constants';
 import { HandlingTeam, Ticket, TICKET_INACTIVE_STATUSES } from '../../ticketing/entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
@@ -24,6 +25,7 @@ export interface TicketEFormSummary {
     /** Running document number once submitted, e.g. F/ICT/04/0012. */
     documentNumber: string | null;
     formType: EFormType;
+    approvalMode: EFormApprovalMode;
     status: EFormStatus;
     note: string;
     requesterId: string;
@@ -35,6 +37,14 @@ export interface TicketEFormSummary {
     createdAt: Date;
     submittedAt: Date | null;
     resolvedAt: Date | null;
+    signedUploads?: Array<{
+        id: string;
+        version: number;
+        status: string;
+        revisionReason: string | null;
+        createdAt: Date;
+        files: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
+    }>;
 }
 
 /**
@@ -95,13 +105,28 @@ export class TicketEFormService {
         const requests = await this.repo.find({ where: { id: In(ids) }, relations: ['currentApprover'], order: { createdAt: 'ASC' } });
         const proposerIds = [...new Set(requests.map((r) => r.proposedById).filter((id): id is string => !!id))];
         const proposers = proposerIds.length ? await this.userRepo.find({ where: { id: In(proposerIds) }, select: { id: true, fullName: true } }) : [];
+        const paperIds = requests.filter((r) => r.approvalMode === 'PAPER_UPLOAD').map((r) => r.id);
+        const uploads = paperIds.length && typeof this.repo.manager?.find === 'function'
+            ? await this.repo.manager.find(EFormSignedUpload, {
+                where: { eformRequestId: In(paperIds) },
+                order: { version: 'DESC' },
+            })
+            : [];
+        const uploadsByReq = new Map<string, EFormSignedUpload[]>();
+        for (const u of uploads) {
+            const list = uploadsByReq.get(u.eformRequestId) ?? [];
+            list.push(u);
+            uploadsByReq.set(u.eformRequestId, list);
+        }
         return requests.map((request) => {
             const proposer = proposers.find((u) => u.id === request.proposedById);
+            const reqUploads = uploadsByReq.get(request.id) ?? [];
             return {
                 id: request.id,
                 code: eformCode(request.id),
                 documentNumber: request.documentNumber ?? null,
                 formType: request.formType,
+                approvalMode: request.approvalMode ?? 'IN_APP',
                 status: request.status,
                 note: String(request.formData?.alasan ?? ''),
                 requesterId: request.requesterId,
@@ -112,6 +137,18 @@ export class TicketEFormService {
                 createdAt: request.createdAt,
                 submittedAt: request.submittedAt ?? null,
                 resolvedAt: request.resolvedAt ?? null,
+                ...(reqUploads.length > 0 || request.approvalMode === 'PAPER_UPLOAD'
+                    ? {
+                        signedUploads: reqUploads.map((u) => ({
+                            id: u.id,
+                            version: u.version,
+                            status: u.status,
+                            revisionReason: u.revisionReason ?? null,
+                            createdAt: u.createdAt,
+                            files: (u.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes })),
+                        })),
+                    }
+                    : {}),
             };
         });
     }

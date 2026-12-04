@@ -164,24 +164,27 @@ export class EFormRequestService {
     manager: EntityManager,
     userId: string,
     userFullName: string,
-    dto: CreateEFormRequestDto,
+    dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP' },
     sourceTicketId: string,
   ): Promise<EFormRequest> {
     const requester = await this.userRepo.findOne({ where: { id: userId } as any });
     const requesterName = dto.requesterName?.trim() || userFullName;
+    const approvalMode = dto.approvalMode ?? 'IN_APP';
+    const isPaperUpload = approvalMode === 'PAPER_UPLOAD';
     const request = manager.create(EFormRequest, {
       formType: dto.formType,
-      status: EFormStatus.PENDING_REVIEW,
+      status: isPaperUpload ? EFormStatus.AWAITING_SIGNED_UPLOAD : EFormStatus.PENDING_REVIEW,
+      approvalMode,
       requesterId: userId,
       requesterName,
       requesterEmail: requester?.email ?? null,
       requesterDepartment: dto.requesterDepartment || '',
-      formData: formDataOf(dto),
+      formData: formDataOf(dto as CreateEFormRequestDto),
       requestedWebsites: dto.requestedWebsites,
       networkPurpose: dto.networkPurpose,
       termsAccepted: dto.termsAccepted,
       currentApproverId: null,
-      requiresGm: false,
+      requiresGm: isPaperUpload ? dto.formType === EFormType.VPN : false,
       gmApproverId: null,
       siteId: await this.handlingSites.handlingSiteId(requester?.siteId ?? null),
       sourceTicketId,
@@ -189,13 +192,15 @@ export class EFormRequestService {
       documentNumber: await nextDocumentNumber(manager, dto.formType),
     });
     const saved = await manager.save(EFormRequest, request);
-    await manager.save(EFormSignature, {
-      eformRequestId: saved.id,
-      signerId: userId,
-      signerName: requesterName,
-      signatureData: dto.signatureData,
-      signerRole: 'REQUESTER',
-    });
+    if (dto.signatureData) {
+      await manager.save(EFormSignature, {
+        eformRequestId: saved.id,
+        signerId: userId,
+        signerName: requesterName,
+        signatureData: dto.signatureData,
+        signerRole: 'REQUESTER',
+      });
+    }
     return saved;
   }
 

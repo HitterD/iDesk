@@ -1,6 +1,9 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_MESSAGE = 'Tanggal berakhir harus berformat YYYY-MM-DD';
 
 export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
 export const FULFILL_MODES: readonly FulfillMode[] = ['CREDENTIALS', 'NO_CREDENTIALS'];
@@ -34,12 +37,18 @@ export class FulfillDto {
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX) @Transform(trim)
     accountName?: string;
 
+    /** Expiry date (YYYY-MM-DD) saved to EFormCredential.accessExpiresAt and formData.sampaiTanggal. */
+    @IsOptional()
+    @Matches(ISO_DAY, { message: DATE_MESSAGE })
+    @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
+    accessExpiresAt?: string;
+
     /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */
     @IsOptional()
     @IsBoolean()
     complete?: boolean;
 
-    @ValidateIf((o: FulfillDto) => !o.useSavedSignature)
+    @ValidateIf((o: FulfillDto) => Boolean(o.signatureData))
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })

@@ -96,7 +96,12 @@ export class RequestDocumentService {
             relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
         });
         if (!request) throw new NotFoundException('Pengajuan akses tidak ditemukan');
-        return this.eformPdf.generatePdf(request, undefined, { qrText: documentQrText(ctx.ticket.ticketNumber, version), version, route: ctx.flow.route });
+        return this.eformPdf.generatePdf(request, undefined, {
+            qrText: documentQrText(ctx.ticket.ticketNumber, version),
+            version,
+            route: ctx.flow.route,
+            ...(request.approvalMode === 'PAPER_UPLOAD' ? { paperApprovalSlots: true } : {}),
+        });
     }
 
     private async hardwarePdf(ctx: FlowContext, version: number, manager: EntityManager): Promise<Buffer> {

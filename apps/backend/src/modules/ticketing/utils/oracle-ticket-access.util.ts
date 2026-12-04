@@ -3,9 +3,13 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { Ticket, TicketType, HandlingTeam } from '../entities/ticket.entity';
 import { canHandleScope, scopeOfTicket } from '../../../shared/core/utils/service-scope.util';
 
+const isRequestTicketType = (ticketType?: string | null): boolean =>
+    ticketType === TicketType.EFORM_REQUEST || ticketType === 'EFORM_REQUEST'
+    || ticketType === TicketType.HARDWARE_REQUEST || ticketType === 'HARDWARE_REQUEST';
+
 export function isMobileDevCategory(category?: string | null, ticketType?: string | null): boolean {
     if (ticketType === TicketType.MOBILE_DEV_REQUEST || ticketType === 'MOBILE_DEV_REQUEST') return true;
-    if (!category) return false;
+    if (isRequestTicketType(ticketType) || !category) return false;
     const cat = category.toLowerCase().trim();
     return (
         cat === 'mobile_dev_request' ||
@@ -21,7 +25,7 @@ export function isMobileDevCategory(category?: string | null, ticketType?: strin
 
 export function isWebDevCategory(category?: string | null, ticketType?: string | null): boolean {
     if (ticketType === TicketType.WEB_DEV_REQUEST || ticketType === 'WEB_DEV_REQUEST') return true;
-    if (!category) return false;
+    if (isRequestTicketType(ticketType) || !category) return false;
     const cat = category.toLowerCase().trim();
     return (
         cat === 'web_dev_request' ||
@@ -38,7 +42,7 @@ export function isWebDevCategory(category?: string | null, ticketType?: string |
 
 export function isOracleDevCategory(category?: string | null, ticketType?: string | null): boolean {
     if (ticketType === TicketType.ORACLE_REQUEST || ticketType === 'ORACLE_REQUEST') return true;
-    if (!category) return false;
+    if (isRequestTicketType(ticketType) || !category) return false;
     const cat = category.toLowerCase().trim();
     return cat === 'oracle' || cat === 'k2' || cat === 'oracle / k2' || cat === 'oracle/k2' || cat === 'oracle_request';
 }

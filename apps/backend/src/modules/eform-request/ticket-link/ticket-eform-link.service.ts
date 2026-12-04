@@ -13,7 +13,9 @@ const PHASE_TEXT: Record<EFormTicketPhase, (access: string, status: EFormStatus)
     PROPOSED: (a) => `Tim IT mengusulkan pengajuan ${a}. Pemohon diminta melengkapi dan menandatangani.`,
     DECLINED: (a) => `Pemohon menolak usulan ${a}.`,
     WITHDRAWN: (a) => `Tim IT menarik usulan ${a}.`,
-    SUBMITTED: (a) => `Pemohon menandatangani dan mengajukan ${a}; tiket menunggu prosesnya.`,
+    SUBMITTED: (a) => `Pemohon mengajukan ${a}.`,
+    UPLOADED: (a) => `Pemohon mengunggah form ber-TTD untuk ${a}.`,
+    REVISION_REQUESTED: (a) => `Tim ICT meminta revisi form ber-TTD untuk ${a}.`,
     MANAGER_APPROVED: (a, status) => status === EFormStatus.PENDING_GM
         ? `Pengajuan ${a} disetujui atasan; menunggu tanda tangan GM.`
         : `Pengajuan ${a} disetujui atasan; diteruskan ke ICT.`,

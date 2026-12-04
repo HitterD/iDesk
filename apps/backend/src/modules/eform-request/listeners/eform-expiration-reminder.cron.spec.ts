@@ -11,6 +11,7 @@ describe('EFormExpirationReminderCron', () => {
   beforeEach(() => {
     mockEformRepo = {
       find: jest.fn(),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockNotificationCenter = {
       send: jest.fn().mockResolvedValue({ id: 'notif-1' }),
@@ -166,5 +167,71 @@ describe('EFormExpirationReminderCron', () => {
     await cron.runDaily();
 
     expect(mockEformRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('uses eform_credentials.accessExpiresAt override when scanning confirmed expiries', async () => {
+    const endH7 = new Date();
+    endH7.setDate(endH7.getDate() + 7);
+    mockEformRepo.find.mockResolvedValue([
+      {
+        id: 'req-cred-exp',
+        formType: EFormType.VPN,
+        status: EFormStatus.CONFIRMED,
+        requesterId: 'user-9',
+        requesterName: 'Siti',
+        sourceTicketId: 'ticket-9',
+        formData: { dariTanggal: '2026-01-01', sampaiTanggal: '' },
+      },
+    ]);
+    mockDataSource.query.mockResolvedValueOnce([{ eformRequestId: 'req-cred-exp', accessExpiresAt: endH7 }]);
+
+    const count = await cron.scanAndNotify();
+
+    expect(count).toBe(1);
+    expect(mockNotificationCenter.send).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'user-9',
+      link: '/tickets/ticket-9',
+      ticketId: 'ticket-9',
+    }));
+  });
+
+  it('sends 2-business-day reminder for awaiting signed upload without auto-closing', async () => {
+    mockEformRepo.find.mockResolvedValue([
+      {
+        id: 'req-fresh',
+        formType: EFormType.VPN,
+        status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+        approvalMode: 'PAPER_UPLOAD',
+        requesterId: 'user-1',
+        requesterName: 'Leony',
+        sourceTicketId: 't-fresh',
+        documentNumber: 'F/ICT/04/0199',
+        createdAt: new Date('2026-12-03T02:00:00Z'), // 1 business day ago (< 2 days)
+      },
+      {
+        id: 'req-stale',
+        formType: EFormType.WEBSITE,
+        status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+        approvalMode: 'PAPER_UPLOAD',
+        requesterId: 'user-2',
+        requesterName: 'Andi',
+        sourceTicketId: 't-stale',
+        documentNumber: 'F/ICT/04/0150',
+        createdAt: new Date('2026-12-01T01:00:00Z'), // >= 3 business days before Dec 4 afternoon
+      },
+    ]);
+    mockDataSource.query.mockResolvedValueOnce([]); // no revision rows
+
+    const sent = await cron.scanPendingSignedUploads(new Date('2026-12-04T08:00:00Z'));
+
+    expect(sent).toBe(1);
+    expect(mockNotificationCenter.send).toHaveBeenCalledTimes(1);
+    expect(mockNotificationCenter.send).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'user-2',
+      ticketId: 't-stale',
+      link: '/tickets/t-stale',
+      title: expect.stringContaining('Upload Form ber-TTD'),
+    }));
+    expect(mockEformRepo.update).toHaveBeenCalledWith({ id: 'req-stale' }, { signedUploadReminderSentAt: expect.any(Date) });
   });
 });

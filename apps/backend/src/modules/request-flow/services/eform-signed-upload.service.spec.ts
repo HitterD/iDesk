@@ -1,0 +1,224 @@
+import {
+    BadRequestException, ConflictException, ForbiddenException, NotFoundException,
+} from '@nestjs/common';
+import { promises as fs } from 'fs';
+import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
+import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { UserRole } from '../../users/enums/user-role.enum';
+import type { FlowContext } from './request-flow-reader';
+import type { FlowActor } from './request-flow-review.service';
+import { EformSignedUploadService, SIGNED_FORM_MAX_BYTES } from './eform-signed-upload.service';
+
+const TID = '0b6d3c4e-1111-4222-8333-444455556677';
+const UPID = '11111111-2222-4333-8444-555555556666';
+const FID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const REQUESTER: FlowActor = { userId: 'req-1', role: UserRole.USER, siteId: 'site-1', fullName: 'Leony' };
+const ICT: FlowActor = { userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Bagas' };
+
+const pdfFile = (over: Partial<Express.Multer.File> = {}): Express.Multer.File => ({
+    originalname: 'form-ttd.pdf',
+    mimetype: 'application/pdf',
+    size: 2048,
+    filename: '11111111-1111-4111-8111-111111111111.pdf',
+    buffer: Buffer.from('%PDF-1.4\n'),
+    ...over,
+} as Express.Multer.File);
+
+function makeCtx(over: {
+    status?: EFormStatus;
+    approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+    formType?: EFormType;
+    siteId?: string;
+} = {}): FlowContext {
+    return {
+        flow: { id: 'flow-1', ticketId: TID, kind: 'EFORM', route: 'MANAGER', managerId: null, gmId: null } as never,
+        ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: over.siteId ?? 'site-1', status: TicketStatus.IN_PROGRESS } as never,
+        kind: 'EFORM',
+        requesterId: 'req-1',
+        requesterName: 'Leony',
+        number: 'F/ICT/04/0120',
+        hardware: null,
+        eform: {
+            id: 'ef-1',
+            formType: over.formType ?? EFormType.VPN,
+            status: over.status ?? EFormStatus.AWAITING_SIGNED_UPLOAD,
+            approvalMode: over.approvalMode ?? 'PAPER_UPLOAD',
+            formData: { alasan: 'Kerja remote' },
+        } as never,
+        signed: { manager: false, gm: false },
+        phase: 'other',
+        step: null,
+        approverId: null,
+    };
+}
+
+function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null = null) {
+    const saved: EFormSignedUpload[] = [];
+    const manager = {
+        create: jest.fn((_e: unknown, v: unknown) => v),
+        save: jest.fn(async (_e: unknown, v: any) => {
+            const row = { id: v.id ?? UPID, ...v };
+            saved.push(row);
+            return row;
+        }),
+        update: jest.fn(async () => undefined),
+        findOne: jest.fn(async () => latestUpload),
+    };
+    const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
+    const reader = { load: jest.fn(async () => ctx) };
+    const stepper = { tellWithin: jest.fn(async () => async () => undefined) };
+    const notifier = { tellIctOnUpload: jest.fn(async () => undefined), tellRequester: jest.fn(async () => undefined) };
+    const eformPdf = { generatePdf: jest.fn(async () => Buffer.from('%PDF-1.4-draft')) };
+    const userRepo = { findOne: jest.fn(async () => ({ fullName: 'Leony Rustandy', email: 'l@sja.id', jobTitle: 'QA', department: { name: 'QC' } })) };
+    const userSignatures = { prepareSigningSnapshot: jest.fn(async () => ({ signatureData: 'data:image/png;base64,AAA' })) };
+    const audit = { logAsync: jest.fn() };
+    const service = new EformSignedUploadService(
+        dataSource as never,
+        reader as never,
+        stepper as never,
+        notifier as never,
+        eformPdf as never,
+        userRepo as never,
+        userSignatures as never,
+        audit as never,
+    );
+    return { service, manager, saved, stepper, notifier, eformPdf, audit };
+}
+
+describe('EformSignedUploadService.previewDraftPdf', () => {
+    it('passes paperApprovalSlots=true for non-NAS simple flow and auto-fills department from profile', async () => {
+        const { service, eformPdf } = setup(makeCtx());
+        const res = await service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.VPN,
+            startDate: '2026-12-01',
+            endDate: '2027-02-28',
+            formData: { alasan: 'Dinas', hostname: 'PC-QC-01' },
+            useSavedSignature: true,
+        });
+
+        expect(res.fileName).toBe('Preview-EForm-VPN.pdf');
+        expect(res.buffer.toString()).toBe('%PDF-1.4-draft');
+        expect(eformPdf.generatePdf).toHaveBeenCalledWith(
+            expect.objectContaining({
+                requesterDepartment: 'QC',
+                approvalMode: 'PAPER_UPLOAD',
+                signatures: [expect.objectContaining({ signerRole: 'REQUESTER' })],
+            }),
+            undefined,
+            expect.objectContaining({ paperApprovalSlots: true }),
+        );
+    });
+
+    it('keeps paperApprovalSlots=false for SYNOLOGY_NAS or useAppApproval=true', async () => {
+        const { service, eformPdf } = setup(makeCtx());
+        await service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.SYNOLOGY_NAS,
+            startDate: '2026-12-01',
+        });
+        expect(eformPdf.generatePdf).toHaveBeenLastCalledWith(
+            expect.objectContaining({ approvalMode: 'IN_APP' }),
+            undefined,
+            expect.objectContaining({ paperApprovalSlots: false }),
+        );
+
+        await service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.WEBSITE,
+            startDate: '2026-12-01',
+            useAppApproval: true,
+        });
+        expect(eformPdf.generatePdf).toHaveBeenLastCalledWith(
+            expect.objectContaining({ approvalMode: 'IN_APP' }),
+            undefined,
+            expect.objectContaining({ paperApprovalSlots: false }),
+        );
+    });
+});
+
+describe('EformSignedUploadService.upload', () => {
+    it('creates v1 PENDING_REVIEW upload, moves eform to PENDING_ICT, and notifies ICT', async () => {
+        const { service, manager, saved, notifier } = setup(makeCtx(), null);
+        const res = await service.upload(REQUESTER, TID, [pdfFile()]);
+
+        expect(res.version).toBe(1);
+        expect(saved[0].status).toBe('PENDING_REVIEW');
+        expect(saved[0].files[0].fileName).toBe('form-ttd.pdf');
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, {
+            status: EFormStatus.PENDING_ICT,
+            signedUploadReminderSentAt: null,
+        });
+        expect(notifier.tellIctOnUpload).toHaveBeenCalledWith(expect.anything(), 'req-1', 1, false);
+    });
+
+    it('increments version on re-upload without deleting prior versions and sets isReupload=true', async () => {
+        const { service, notifier } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), { id: 'up-1', version: 1 });
+        const res = await service.upload(REQUESTER, TID, [pdfFile({ originalname: 'form-v2.png', mimetype: 'image/png', filename: '22222222-2222-4222-8222-222222222222.png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) })]);
+
+        expect(res.version).toBe(2);
+        expect(notifier.tellIctOnUpload).toHaveBeenCalledWith(expect.anything(), 'req-1', 2, true);
+    });
+
+    it('rejects >3 files, >10MB files, or spoofed magic bytes and cleans up stored files on failure', async () => {
+        const unlinkSpy = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        const { service } = setup(makeCtx());
+        const spoof = pdfFile({ originalname: 'bad.pdf', buffer: Buffer.from('not-a-pdf') });
+
+        await expect(service.upload(REQUESTER, TID, [spoof])).rejects.toBeInstanceOf(BadRequestException);
+        expect(unlinkSpy).toHaveBeenCalled();
+
+        await expect(service.upload(REQUESTER, TID, [pdfFile(), pdfFile(), pdfFile(), pdfFile()]))
+            .rejects.toThrow('Maksimal 3 file');
+        await expect(service.upload(REQUESTER, TID, [pdfFile({ size: SIGNED_FORM_MAX_BYTES + 1 })]))
+            .rejects.toBeInstanceOf(BadRequestException);
+        unlinkSpy.mockRestore();
+    });
+
+    it('forbids non-requester non-ICT users and refuses legacy IN_APP requests', async () => {
+        const unlinkSpy = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        const other: FlowActor = { userId: 'other', role: UserRole.USER, siteId: 'site-1', fullName: 'Other' };
+        await expect(setup(makeCtx()).service.upload(other, TID, [pdfFile()])).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(makeCtx({ approvalMode: 'IN_APP' })).service.upload(REQUESTER, TID, [pdfFile()])).rejects.toBeInstanceOf(ConflictException);
+        unlinkSpy.mockRestore();
+    });
+});
+
+describe('EformSignedUploadService.revise & getFile', () => {
+    it('marks latest upload REVISION_REQUESTED, returns status to AWAITING_SIGNED_UPLOAD, and notifies requester', async () => {
+        const latest = { id: UPID, version: 1, status: 'PENDING_REVIEW' } as EFormSignedUpload;
+        const { service, manager, notifier } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), latest);
+
+        const res = await service.revise(ICT, TID, 'Tanda tangan atasan belum terlihat jelas');
+
+        expect(res.status).toBe('REVISION_REQUESTED');
+        expect(res.revisionReason).toBe('Tanda tangan atasan belum terlihat jelas');
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, {
+            status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+            signedUploadReminderSentAt: null,
+        });
+        expect(notifier.tellRequester).toHaveBeenCalledWith(expect.anything(), 'Revisi form ber-TTD diminta', expect.stringContaining('Tanda tangan atasan belum terlihat jelas'));
+    });
+
+    it('rejects short reason or non-ICT user', async () => {
+        await expect(setup(makeCtx({ status: EFormStatus.PENDING_ICT })).service.revise(REQUESTER, TID, 'Kurang jelas'))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(makeCtx({ status: EFormStatus.PENDING_ICT })).service.revise(ICT, TID, 'ok'))
+            .rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('enforces auth scope on getFile download', async () => {
+        const row = {
+            id: UPID,
+            files: [{ id: FID, storedName: '11111111-1111-4111-8111-111111111111.pdf', fileName: 'ttd.pdf', mimeType: 'application/pdf', sizeBytes: 100 }],
+        };
+        const { service } = setup(makeCtx(), row);
+        const file = await service.getFile({ userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }, TID, UPID, FID);
+        expect(file.fileName).toBe('ttd.pdf');
+
+        await expect(service.getFile({ userId: 'stranger', role: UserRole.USER, siteId: 'site-1' }, TID, UPID, FID))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.getFile({ userId: 'it-other', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2' }, TID, UPID, FID))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(makeCtx(), null).service.getFile({ userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }, TID, UPID, FID))
+            .rejects.toBeInstanceOf(NotFoundException);
+    });
+});

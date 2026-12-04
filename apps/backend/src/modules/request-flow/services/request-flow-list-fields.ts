@@ -14,6 +14,10 @@ export interface FlowListFields {
     installScheduledAt: string | null;
     flowPaused: boolean;
     needsMyAction: boolean;
+    eformApprovalMode?: string | null;
+    eformFormType?: string | null;
+    eformDocumentNumber?: string | null;
+    eformRevisionRequested?: boolean;
 }
 
 export interface FlowListRow {
@@ -43,6 +47,7 @@ const NO_FLOW: FlowListFields = {
 const IT_PHASES: readonly FlowPhase[] = ['review', 'procure', 'delivery', 'schedule', 'install', 'fulfill'];
 
 function needsAction(row: FlowListRow, phase: FlowPhase, viewer: ListViewer): boolean {
+    if (phase === 'upload') return viewer.userId === row.requesterId;
     if (phase === 'appr_mgr') return viewer.userId === row.managerId;
     if (phase === 'appr_gm') return viewer.userId === row.gmId;
     if (phase === 'confirm') return viewer.userId === row.requesterId;
@@ -76,6 +81,9 @@ const FLOW_LIST_SQL = `
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
         e."formType"::text AS "formType",
+        e."approvalMode"::text AS "eformApprovalMode",
+        e."documentNumber"::text AS "eformDocumentNumber",
+        EXISTS (SELECT 1 FROM eform_signed_uploads u WHERE u."eformRequestId" = e."id" AND u."status" = 'REVISION_REQUESTED' AND u."version" = (SELECT MAX(u2."version") FROM eform_signed_uploads u2 WHERE u2."eformRequestId" = e."id")) AS "eformRevisionRequested",
         COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
         h."submittedAt" AS "hwSubmittedAt", h."approvedAt" AS "hwApprovedAt", h."procuredAt" AS "hwProcuredAt",
         h.install_marked_done_at AS "hwInstallDoneAt", h."completedAt" AS "hwCompletedAt", h."updatedAt" AS "hwUpdatedAt",
@@ -115,6 +123,9 @@ type RawFlowListRow = Omit<FlowListRow, 'signed' | 'phaseTimestamps'> & {
     hwMgrApprovedAt?: Date | string | null;
     efMgrApprovedAt?: Date | string | null;
     installStartedAt?: Date | string | null;
+    eformApprovalMode?: string | null;
+    eformDocumentNumber?: string | null;
+    eformRevisionRequested?: boolean;
 };
 
 export async function loadFlowListFields(
@@ -141,14 +152,21 @@ export async function loadFlowListFields(
             resolvedAt: r.efResolvedAt ?? null,
             updatedAt: r.hwUpdatedAt ?? r.efUpdatedAt ?? r.flowUpdatedAt ?? null,
         };
-        result.set(r.ticketId, listFieldsOf({
-            ticketId: r.ticketId, kind: r.kind, status: r.status, route: r.route, returnedReason: r.returnedReason,
+        const base = listFieldsOf({
+            ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status, route: r.route, returnedReason: r.returnedReason,
             managerId: r.managerId, gmId: r.gmId, requesterId: r.requesterId,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
             hasOpenSchedule: r.hasOpenSchedule,
             installScheduledAt: r.installScheduledAt ?? null,
             phaseTimestamps,
-        }, viewer));
+        }, viewer);
+        result.set(r.ticketId, r.kind === 'EFORM' ? {
+            ...base,
+            eformApprovalMode: r.eformApprovalMode ?? 'IN_APP',
+            eformFormType: r.formType ?? null,
+            eformDocumentNumber: r.eformDocumentNumber ?? null,
+            eformRevisionRequested: Boolean(r.eformRevisionRequested),
+        } : base);
     }
     return result;
 }
