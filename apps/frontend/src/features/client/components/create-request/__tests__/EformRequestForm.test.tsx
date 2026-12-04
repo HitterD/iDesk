@@ -86,12 +86,12 @@ describe('EformRequestForm', () => {
 
     it('a renewal does not reuse the draft of a new request', () => {
         localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ reason: 'draf pengajuan baru' }));
-        render(<EformRequestForm {...baseProps} renew={{ kind: 'VPN', to: '2026-12-31', reason: 'WFH' }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        render(<EformRequestForm {...baseProps} renew={{ ticketId: 'renew-1', eform: { formType: 'VPN', startDate: '2026-12-01', endDate: '2026-12-31', fields: { alasan: 'WFH' } } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         expect(screen.queryByDisplayValue('draf pengajuan baru')).toBeNull();
     });
 
     it('a renewal starts from the old kind and from the old end date', () => {
-        render(<EformRequestForm {...baseProps} renew={{ kind: 'VPN', to: '2026-12-31', need: 'NETWORK', reason: 'WFH' }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        render(<EformRequestForm {...baseProps} renew={{ ticketId: 'renew-1', eform: { formType: 'VPN', startDate: '2026-12-01', endDate: '2026-12-31', fields: { kebutuhanAkses: 'Akses Jaringan Kantor', alasan: 'WFH' } } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         expect(screen.getByText(/Mode perpanjangan/)).toBeInTheDocument();
         expect(screen.getByLabelText('Mulai')).toHaveValue('2026-12-31');
         expect(screen.getByLabelText('Keperluan')).toHaveValue('WFH');

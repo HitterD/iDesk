@@ -58,6 +58,7 @@ interface TicketHeaderProps {
     /** Percakapan / Aktivitas switch, rendered as the header's last row (mockup .convo-head .seg). */
     tabs?: React.ReactNode;
     notesAction?: React.ReactNode;
+    requestActions?: React.ReactNode;
     /** Optional controlled open state for ResolveTicketModal (e.g. opened via keyboard shortcut). */
     resolveOpen?: boolean;
     onResolveOpenChange?: (open: boolean) => void;
@@ -83,6 +84,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
     isSidebarOpen = true,
     tabs,
     notesAction,
+    requestActions,
     resolveOpen,
     onResolveOpenChange,
     flow,
@@ -456,6 +458,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                 <CheckCircle2 aria-hidden="true" /><span>Selesaikan</span>
                             </Button>
                         )}
+                        {requestActions}
                         {notesAction}
                         {onToggleSidebar && (
                             <Button

@@ -37,6 +37,7 @@ export interface RequestFlowView {
     installScheduledAt?: string | null;
     route: ApprovalRoute | null;
     managerId: string | null;
+    approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;
@@ -47,12 +48,12 @@ export interface RequestFlowView {
     hardware?: {
         /** The hardware request id: scheduling and install endpoints are keyed by it. */
         requestId: string;
-        requestNumber: string; division: string; recipients: string[]; items: FlowItem[];
+        requestNumber: string; division: string; justification?: string; recipients: string[]; items: FlowItem[];
         schedule: FlowSchedule | null; assets: { code: string; itemId: string }[];
     };
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;
-        fields: Record<string, string>; hasCredentials: boolean; requiresGm: boolean;
+        fields: Record<string, string>; answers?: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };
 }
 

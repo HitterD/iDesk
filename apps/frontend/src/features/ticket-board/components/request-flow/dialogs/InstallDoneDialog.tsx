@@ -26,6 +26,7 @@ export function assetCodeErrors(codes: string[]): Array<string | null> {
 
 interface InstallDoneDialogProps {
     open: boolean;
+    complete?: boolean;
     onClose: () => void;
     signerName: string;
     items: InstallItem[];
@@ -40,7 +41,7 @@ interface InstallDoneDialogProps {
 }
 
 /** The technician's report: one asset code per installed unit, then the signature. */
-export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }: InstallDoneDialogProps) {
+export function InstallDoneDialog({ open, onClose, signerName, items, complete, onSubmit }: InstallDoneDialogProps) {
     const units = useMemo(
         () => items.flatMap((item) => Array.from({ length: item.quantity }, (_, index) => ({ item, index }))),
         [items],
@@ -69,7 +70,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
 
     return (
         <FlowDialog
-            open={open} onClose={onClose} title="Selesaikan pemasangan" intro="Isi kode aset (barcode / serial) tiap unit, lalu tanda tangan."
+            open={open} onClose={onClose} title={complete ? "Resolved · Tahap akhir" : "Selesaikan pemasangan"} intro="Isi kode aset (barcode / serial) tiap unit, lalu tanda tangan."
             submitLabel="Selesaikan pemasangan" canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
@@ -77,6 +78,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, onSubmit }
                 ...(photoUrl ? { photoUrl } : {}),
             })}
         >
+            {complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div className="req-dialog__units">
                 {units.map(({ item, index }, position) => (
                     <label key={`${item.id}-${index}`} className="req-dialog__field">

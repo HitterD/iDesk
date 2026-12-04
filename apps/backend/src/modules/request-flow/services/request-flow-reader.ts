@@ -31,6 +31,7 @@ export interface FlowContext {
     approverId: string | null;
     /** Timestamp when the manager approved (if any). */
     managerApprovedAt?: Date | null;
+    gmApprovedAt?: Date | null;
 }
 
 const MANAGER_ROLE = 'MANAGER';
@@ -67,6 +68,7 @@ export class RequestFlowReader {
             status: hardware.status,
             signed: { manager: Boolean(slots.MANAGER), gm: Boolean(slots.GM) },
             managerApprovedAt: managerActivity?.createdAt ?? null,
+            gmApprovedAt: [...activities].reverse().find((a) => a.action === STEP_SIGNATURE_ACTION && a.metadata?.step === GM_ROLE)?.createdAt ?? null,
             hardware,
             eform: null,
         });
@@ -92,7 +94,7 @@ export class RequestFlowReader {
 
     private build(
         flow: RequestFlow, ticket: Ticket,
-        parts: Pick<FlowContext, 'requesterId' | 'requesterName' | 'number' | 'signed' | 'hardware' | 'eform' | 'managerApprovedAt'> & { status: string },
+        parts: Pick<FlowContext, 'requesterId' | 'requesterName' | 'number' | 'signed' | 'hardware' | 'eform' | 'managerApprovedAt' | 'gmApprovedAt'> & { status: string },
     ): FlowContext {
         const { status, ...rest } = parts;
         const phase = approvalPhaseOf(flow.kind, status, flow.route, flow.returnedReason);

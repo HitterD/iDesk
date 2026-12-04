@@ -198,7 +198,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
         setIsSidebarOpen(prev => !prev);
     };
 
-    const requestPanelProps = { ticketId: ticket.id, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
+    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
 
     return (
         <div key={id} className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">

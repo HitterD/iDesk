@@ -1,3 +1,4 @@
+import { flowApprovalLabels } from './approvalLabels';
 import { RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
@@ -103,8 +104,8 @@ function canPickSlot(schedule: NonNullable<RequestFlowView['hardware']>['schedul
 /** Who the request waits for, in words the page can show to anyone. */
 function waitingFor(view: RequestFlowView): string {
     switch (view.phase) {
-        case 'appr_mgr': return 'tanda tangan atasan';
-        case 'appr_gm': return 'tanda tangan GM';
+        case 'appr_mgr': return `tanda tangan ${flowApprovalLabels(view).manager.toLowerCase()}`;
+        case 'appr_gm': return `tanda tangan ${flowApprovalLabels(view).gm}`;
         case 'schedule': return canPickSlot(view.hardware?.schedule) ? 'pemohon memilih jadwal' : 'IT menyiapkan jadwal';
         case 'confirm': return 'konfirmasi pemohon';
         default: return 'tim IT';
@@ -133,7 +134,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
         case 'appr_mgr':
         case 'appr_gm':
             return step({
-                tone: 'navy', icon: 'pen', title: `Menunggu tanda tangan ${phase === 'appr_mgr' ? 'atasan' : 'GM'}`,
+                tone: 'navy', icon: 'pen', title: `Menunggu tanda tangan ${phase === 'appr_mgr' ? flowApprovalLabels(view).manager.toLowerCase() : flowApprovalLabels(view).gm}`,
                 sub: 'Tidak ada yang perlu Anda lakukan. Bila beliau tanda tangan di kertas, pakai "TTD kertas".',
                 second: P('remind', 'Ingatkan', 'bell', ''), more: [{ act: 'paper', label: 'TTD kertas (unduh & unggah)', icon: 'upload' }, ...editMore],
             });

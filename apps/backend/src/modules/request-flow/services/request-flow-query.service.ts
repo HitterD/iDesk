@@ -9,7 +9,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import type { ApprovalRoute } from '../domain/approval-route';
-import type { LabelSubject } from '../domain/approver-labels';
+import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -59,6 +59,7 @@ export interface RequestFlowView {
     installScheduledAt: string | null;
     route: ApprovalRoute | null;
     managerId: string | null;
+    approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;
@@ -71,6 +72,7 @@ export interface RequestFlowView {
         requestId: string;
         requestNumber: string;
         division: string;
+        justification: string;
         recipients: string[];
         items: ItemView[];
         schedule: ScheduleView | null;
@@ -122,7 +124,7 @@ export class RequestFlowQueryService {
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
-        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId]);
+        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.gmId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const hasOpenSchedule = Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status));
@@ -158,6 +160,7 @@ export class RequestFlowQueryService {
             installScheduledAt,
             route: flow.route,
             managerId: flow.managerId,
+            approvals: this.approvals(ctx, people),
             gmId: flow.gmId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
@@ -193,6 +196,15 @@ export class RequestFlowQueryService {
     private canProcessSite(viewer: FlowViewer, siteId: string | null | undefined): boolean {
         const scope = resolveSiteScope(viewer);
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
+    }
+
+    private approvals(ctx: FlowContext, people: Map<string, string>): RequestFlowView['approvals'] {
+        const { route, managerId, gmId } = ctx.flow;
+        const labels = labelsOfFlow(ctx).step;
+        const rows = [];
+        if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
+        if (gmId && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: people.get(gmId) ?? '', signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
+        return rows;
     }
 
     private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null, subject: LabelSubject): string {
@@ -244,6 +256,7 @@ export class RequestFlowQueryService {
             requestId: hardware.id,
             requestNumber: hardware.requestNumber,
             division: hardware.division ?? '',
+            justification: hardware.justification ?? '',
             recipients: (hardware.recipientName ?? '').split(RECIPIENT_SEPARATOR).filter(Boolean),
             items: items.map((item) => ({
                 id: item.id,

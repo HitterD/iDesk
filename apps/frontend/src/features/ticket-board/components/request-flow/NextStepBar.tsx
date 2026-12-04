@@ -1,3 +1,4 @@
+import { canEditRequest } from './approvalLabels';
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, Hourglass, User } from 'lucide-react';
 import type { RequestFlowView } from './flowTypes';
@@ -30,7 +31,9 @@ function ActionButton({ action, primary, onAct }: { action: StepAction; primary?
 /** The one bar under the ticket header: what happens next, who is up, and the single button to press. */
 export function NextStepBar({ view, onAct }: NextStepBarProps) {
     const { user } = useAuth();
-    const step = nextStep(view, user?.id);
+    const original = nextStep(view, user?.id);
+    const edit: StepAction = { act: 'editDetails', label: 'Ubah permintaan' };
+    const step = view.viewerRoleInFlow === 'REQUESTER' && canEditRequest(view) ? { ...original, second: original.second ?? edit, more: [...original.more, edit] } : original;
     const { stages, curIdx } = stageInfo(view);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);

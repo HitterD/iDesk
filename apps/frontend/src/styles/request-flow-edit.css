@@ -1,0 +1,26 @@
+.req-panel .req-statuscard { margin: 8px 0; }
+.req-statuscard__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.req-statuscard p, .req-appr { margin-top: 6px; }
+.req-appr { list-style: none; padding: 0; }
+.req-appr li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid hsl(var(--border)); }
+.req-appr small { display: block; color: hsl(var(--muted-foreground)); }
+.req-appr li > span { font-size: .75rem; }
+.req-editbar, .req-warn, .req-compare { padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; }
+.req-editbar, .req-compare { background: hsl(var(--muted)); }
+.req-editbar { margin-bottom: 12px; }
+.req-editbar h2, .req-statuscard h3 { margin: 0 0 4px; }
+.req-warn { display: flex; gap: 8px; background: color-mix(in srgb, currentColor 5%, hsl(var(--card))); }
+.req-warn svg, .req-statuscard svg { width: 16px; height: 16px; flex: none; }
+.req-compare { display: flex; gap: 12px; flex-wrap: wrap; }
+.req-basket.req-basket--spacious { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.req-basket.req-basket--spacious .req-basket__catalog ul { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.req-basket--spacious .req-basket__catalog li button { height: 100%; }
+.req-basket--spacious .req-basket__lines { padding: 12px; background: hsl(var(--muted)); border: 1px solid hsl(var(--border)); border-radius: 12px; min-width: 0; }
+.req-basket--spacious .req-basket__lines h4 { margin: 0 0 10px; font-size: .875rem; font-weight: 700; }
+.req-basket.req-basket--spacious .req-basket__line { grid-template-columns: minmax(0, 1fr) auto auto; background: hsl(var(--card)); }
+.req-basket--spacious .req-basket__name { grid-column: 1 / -1; overflow-wrap: anywhere; }
+@media (min-width: 850px) {
+    .req-basket.req-basket--spacious.req-basket--filled { grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr); }
+    .req-basket--spacious .req-basket__lines { position: sticky; top: 12px; }
+    .ticket-action-dialog:has(.req-edit-shell) { width: min(100% - 32px, 960px); max-width: 960px; }
+}

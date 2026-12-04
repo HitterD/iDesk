@@ -16,7 +16,7 @@ export interface HardwareForm {
 const TITLE_FALLBACK = 'Permintaan Hardware';
 
 /** The first thing still missing, in the words the form shows; empty when it can be sent. */
-export function hardwareMissing(form: HardwareForm): string {
+export function hardwareMissing(form: HardwareForm, editing = false): string {
     if (form.lines.length === 0) return 'Pilih minimal satu barang';
     for (const line of form.lines) {
         const missing = line.requiredFields.find((field) => field.required && !filled(line.fields[field.key]));
@@ -29,7 +29,7 @@ export function hardwareMissing(form: HardwareForm): string {
         const unassigned = form.lines.find((line) => !line.recipient?.trim());
         if (unassigned) return `Pilih untuk siapa ${unassigned.name}`;
     }
-    if (!form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
+    if (!editing && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return basketErrors(form.lines)[0] ?? '';
 }
 

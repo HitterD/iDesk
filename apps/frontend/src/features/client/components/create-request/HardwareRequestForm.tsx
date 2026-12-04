@@ -13,27 +13,28 @@ interface HardwareRequestFormProps {
     userName: string;
     userDepartment: string;
     catalog: CatalogEntry[];
+    edit?: { initial: HardwareForm; ticketId: string };
     onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
     onCancel: () => void;
 }
 
 /** The Hardware request form: pick items, say who they are for and why, sign, send. */
-export function HardwareRequestForm({ userId, userName, userDepartment, catalog, onSubmit, onCancel }: HardwareRequestFormProps) {
+export function HardwareRequestForm({ userId, userName, userDepartment, catalog, edit, onSubmit, onCancel }: HardwareRequestFormProps) {
     const initial: HardwareForm = { title: '', justification: '', division: userDepartment, recipients: userName.trim() ? [userName.trim()] : [], managerId: '', lines: [], signature: null };
-    const [form, setForm, clearDraft] = useRequestDraft<HardwareForm>(draftKey(userId, 'hardware'), initial);
+    const [form, setForm, clearDraft] = useRequestDraft<HardwareForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, 'hardware'), edit?.initial ?? initial);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const patch = (change: Partial<HardwareForm>) => { setError(''); setForm({ ...form, ...change }); };
     const several = form.recipients.length > 1;
 
     const submit = async () => {
-        const missing = hardwareMissing(form);
+        const missing = hardwareMissing(form, Boolean(edit));
         if (missing) { setError(missing); return; }
         setBusy(true);
         try {
             await onSubmit(toHardwarePayload(form));
             if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
-            clearDraft();
+            if (!edit) clearDraft();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Gagal mengirim permintaan. Coba lagi.');
         } finally {
@@ -44,11 +45,14 @@ export function HardwareRequestForm({ userId, userName, userDepartment, catalog,
     return (
         <div className="req-form">
             <section className="req-fsec"><h3><span>1</span>Barang apa yang dibutuhkan?</h3>
-                <CatalogBasket catalog={catalog} lines={form.lines} onChange={(lines: BasketLine[]) => patch({ lines })} />
+                <CatalogBasket spacious catalog={catalog} lines={form.lines} onChange={(lines: BasketLine[]) => patch({ lines })} />
             </section>
 
             <section className="req-fsec"><h3><span>2</span>Untuk siapa?</h3>
+                <div className="req-period__dates">
                 <RecipientInput value={form.recipients} onChange={(recipients) => patch({ recipients })} />
+                <label className="req-dialog__field"><span>Divisi penerima *</span><input aria-label="Divisi penerima" value={form.division} onChange={(event) => patch({ division: event.target.value })} /></label>
+                </div>
                 {several && (
                     <div className="req-forwho">
                         <small>Ada lebih dari satu penerima: tentukan tiap barang untuk siapa.</small>
@@ -66,29 +70,30 @@ export function HardwareRequestForm({ userId, userName, userDepartment, catalog,
                         ))}
                     </div>
                 )}
-                <label className="req-dialog__field"><span>Divisi penerima *</span><input aria-label="Divisi penerima" value={form.division} onChange={(event) => patch({ division: event.target.value })} /></label>
+
             </section>
 
             <section className="req-fsec"><h3><span>3</span>Untuk keperluan apa?</h3>
+                {edit && <label className="req-dialog__field"><span>Judul</span><input value={form.title} onChange={(event) => patch({ title: event.target.value })} /></label>}
                 <textarea aria-label="Alasan permintaan" placeholder="Jelaskan singkat kenapa barang ini dibutuhkan" value={form.justification} onChange={(event) => patch({ justification: event.target.value })} />
-                <ManagerSelector idPrefix="hardware-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />
-                <small>Hanya diminta tanda tangan bila IT memerlukannya.</small>
+                {!edit && <><ManagerSelector idPrefix="hardware-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />
+                <small>Hanya diminta tanda tangan bila IT memerlukannya.</small></>}
             </section>
 
-            <section className="req-fsec"><h3><span>4</span>Tanda tangan</h3>
+            {!edit && <section className="req-fsec"><h3><span>4</span>Tanda tangan</h3>
                 <SignaturePicker
                     signerName={userName}
                     submitActionLabel="Kirim permintaan"
                     onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
                 />
-            </section>
+            </section>}
 
             <p className="req-note">IT meninjau permintaan, menentukan sumber barang dan siapa yang perlu menyetujui. Dokumen dibuat otomatis dari isian ini.</p>
             {error && <p role="alert" className="req-dialog__error">{error}</p>}
             <div className="req-ffoot">
-                <span>Isian tersimpan otomatis</span>
+                <span>{edit ? "Perubahan belum dikirim" : "Isian tersimpan otomatis"}</span>
                 <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
-                <button type="button" className="req-btn req-btn--primary req-btn--hwb" disabled={busy} onClick={() => void submit()}>{busy ? 'Mengirim…' : 'Kirim permintaan'}</button>
+                <button type="button" className="req-btn req-btn--primary req-btn--hwb" disabled={busy} onClick={() => void submit()}>{busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Kirim permintaan'}</button>
             </div>
         </div>
     );
