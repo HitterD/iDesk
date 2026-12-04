@@ -397,9 +397,10 @@ export class RequestFlowController {
         const file = await this.signedUploads.getFile(viewer, ticketId, uploadId, fileId);
         const safeName = file.fileName.replace(/[^\w.-]/g, '_');
         const disposition = download === 'true' ? 'attachment' : 'inline';
+        const csp = file.mimeType === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox";
         res.set({
             'Content-Type': file.mimeType,
-            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Content-Security-Policy': csp,
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, no-cache',
             'Content-Disposition': `${disposition}; filename="${safeName}"`,
