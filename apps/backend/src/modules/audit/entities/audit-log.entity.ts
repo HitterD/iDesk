@@ -87,6 +87,8 @@ export enum AuditAction {
     REQUEST_CONFIRMED_ON_BEHALF = 'REQUEST_CONFIRMED_ON_BEHALF',
     REQUEST_APPROVE = 'REQUEST_APPROVE',
     HARDWARE_INSTALL_DONE = 'HARDWARE_INSTALL_DONE',
+    /** The requester or IT changed a request's answers after filing it (before/after kept in the request history). */
+    REQUEST_EDITED = 'REQUEST_EDITED',
 
     // === ICT BUDGET / HARDWARE REQUEST ===
     ICT_BUDGET_CREATE = 'ICT_BUDGET_CREATE',

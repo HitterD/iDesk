@@ -19,6 +19,8 @@ import { NotificationType } from '../../notifications/entities/notification.enti
 import { reopenAsDispute, TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
 import { SlaClockService } from './sla-clock.service';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
+import { requestFlowState } from '../utils/request-flow-state.util';
+import { assertNoRequesterCloseOverRunningFlow } from './request-flow-status-guard';
 
 /** Actor id recorded for transitions made by the auto-close cron. */
 export const SYSTEM_ACTOR_ID = 'system';
@@ -77,6 +79,7 @@ export class TicketResolutionService {
             if (ticket.status !== TicketStatus.RESOLVED) {
                 throw new BadRequestException(RESOLUTION_MESSAGES.NOT_AWAITING_CONFIRMATION);
             }
+            await assertNoRequesterCloseOverRunningFlow(manager, ticket.id);
             this.close(ticket);
             const note = await this.saveMessage(manager, ticket.id, `System: Penyelesaian tiket dikonfirmasi oleh ${owner.fullName}`, null);
             return { ticket: await manager.save(Ticket, ticket), oldStatus: TicketStatus.RESOLVED, changes: ['Status changed from RESOLVED to CLOSED (dikonfirmasi pemohon)'], messages: [note], closedReason: 'confirmed' as const };
@@ -107,6 +110,7 @@ export class TicketResolutionService {
             if (!SELF_RESOLVABLE_STATUSES.includes(ticket.status)) {
                 throw new BadRequestException(RESOLUTION_MESSAGES.NOT_SELF_RESOLVABLE);
             }
+            await assertNoRequesterCloseOverRunningFlow(manager, ticket.id);
             const oldStatus = ticket.status;
             if (oldStatus === TicketStatus.WAITING_VENDOR) {
                 this.endVendorPause(ticket, await isNonSlaTicket(manager, ticket));
@@ -143,6 +147,8 @@ export class TicketResolutionService {
             const ticket = await manager.findOne(Ticket, { where: { id: ticketId }, lock: { mode: 'pessimistic_write' } });
             // The requester may have answered between the scan and this lock.
             if (!ticket || ticket.status !== TicketStatus.RESOLVED) return null;
+            // B3: never close over a request that still runs (a stale manual RESOLVED); hand the ticket back instead.
+            if (await requestFlowState(manager, ticket.id) === 'running') return this.handBackRunningFlow(manager, ticket);
             this.close(ticket);
             const note = await this.saveMessage(manager, ticket.id, 'System: Tiket otomatis ditutup karena tidak ada konfirmasi hingga batas waktu', null);
             return { ticket: await manager.save(Ticket, ticket), oldStatus: TicketStatus.RESOLVED, changes: ['Status changed from RESOLVED to CLOSED (otomatis, batas konfirmasi terlewati)'], messages: [note], closedReason: 'auto_unconfirmed' as const };
@@ -150,6 +156,13 @@ export class TicketResolutionService {
         if (!result) return false;
         await this.publish(result, null);
         return true;
+    }
+
+    private async handBackRunningFlow(manager: EntityManager, ticket: Ticket): Promise<TransitionResult> {
+        reopenAsDispute(ticket, null);
+        ticket.disputedAt = null;
+        const note = await this.saveMessage(manager, ticket.id, 'System: Tiket tidak ditutup otomatis karena permintaannya masih berjalan; dikembalikan ke In Progress', null);
+        return { ticket: await manager.save(Ticket, ticket), oldStatus: TicketStatus.RESOLVED, changes: ['Status changed from RESOLVED to IN_PROGRESS (permintaan masih berjalan)'], messages: [note] };
     }
 
     /** Locks the ticket, verifies the caller is its requester, and runs the mutation atomically. */

@@ -44,6 +44,11 @@ export class InstallDoneDto {
     @IsBoolean()
     saveForNext?: boolean;
 
+    /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */
+    @IsOptional()
+    @IsBoolean()
+    complete?: boolean;
+
     @IsOptional() @IsString() @MaxLength(PHOTO_URL_MAX) @Matches(PHOTO_URL, { message: 'Foto harus berupa URL https atau berkas di /uploads' })
     photoUrl?: string;
 }

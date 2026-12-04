@@ -15,6 +15,7 @@ import { RequestFlowReader } from './services/request-flow-reader';
 import { RequestFlowReviewService } from './services/request-flow-review.service';
 import { RequestFlowStepper } from './services/request-flow-stepper';
 import { RequestFlowService } from './services/request-flow.service';
+import { RequestDetailsEditService } from './services/request-details-edit.service';
 import { RequestItemsService } from './services/request-items.service';
 import { RequestInstallFlowService } from './services/request-install-flow.service';
 import { RequestProcurementFlowService } from './services/request-procurement-flow.service';
@@ -39,7 +40,7 @@ import { UsersModule } from '../users/users.module';
     controllers: [RequestFlowController],
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService,
-        RequestItemsService, RequestProcurementFlowService, RequestInstallFlowService,
+        RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
         RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService,
     ],
 })

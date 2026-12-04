@@ -69,7 +69,7 @@ export function presetDates(from: string, code: string): string | null {
 }
 
 /** The first thing still missing or wrong, in the words the form shows; empty when it can be sent. */
-export function efMissing(form: EformForm): string {
+export function efMissing(form: EformForm, editing = false): string {
     const { kind } = form;
     if (kind === 'VPN' && !form.need) return 'Pilih kebutuhan VPN';
     if (kind === 'WEBSITE' && !form.websites.trim()) return 'Isi website yang diminta';
@@ -82,8 +82,8 @@ export function efMissing(form: EformForm): string {
     if (form.to && form.to < form.from) return 'Tanggal selesai sebelum mulai';
     if (form.to && MAX12_KINDS.includes(kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
     if (!form.reason.trim()) return 'Isi keperluan';
-    if (!form.terms) return 'Setujui syarat penggunaan';
-    if (!form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
+    if (!editing && !form.terms) return 'Setujui syarat penggunaan';
+    if (!editing && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return '';
 }
 

@@ -8,13 +8,14 @@ interface CatalogBasketProps {
     onChange: (lines: BasketLine[]) => void;
     /** Ask who each item is for (the request form); IT editing items keeps the recipients as they are. */
     showRecipient?: boolean;
+    spacious?: boolean;
 }
 
 /**
  * One picker for the request form and IT's item editor: click an item to add it (again to add a unit), write a
  * manual item, set quantities and extra fields, and swap a line for another item ("Ganti").
  */
-export function CatalogBasket({ catalog, lines, onChange, showRecipient = false }: CatalogBasketProps) {
+export function CatalogBasket({ catalog, lines, onChange, showRecipient = false, spacious = false }: CatalogBasketProps) {
     const [query, setQuery] = useState('');
     const [manual, setManual] = useState('');
     const [swapping, setSwapping] = useState<number | null>(null);
@@ -27,7 +28,7 @@ export function CatalogBasket({ catalog, lines, onChange, showRecipient = false 
     const patch = (index: number, change: Partial<BasketLine>) => onChange(lines.map((line, i) => (i === index ? { ...line, ...change } : line)));
 
     return (
-        <div className="req-basket">
+        <div className={`req-basket${spacious ? ` req-basket--spacious${lines.length ? " req-basket--filled" : ""}` : ""}`}>
             <div className="req-basket__catalog">
                 <label className="req-basket__search"><Search aria-hidden="true" />
                     <input placeholder="Cari barang (nama atau kode)" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -49,7 +50,8 @@ export function CatalogBasket({ catalog, lines, onChange, showRecipient = false 
                 {swapping !== null && <p className="req-dialog__hint">Pilih barang pengganti di daftar di atas, atau <button type="button" className="req-link" onClick={() => setSwapping(null)}>batal</button>.</p>}
             </div>
 
-            <div className="req-basket__lines">
+            {(!spacious || lines.length > 0) && <div className="req-basket__lines">
+                {spacious && <h4>Barang dipilih <span>({lines.reduce((total, line) => total + line.quantity, 0)})</span></h4>}
                 {lines.map((line, index) => (
                     <div key={`${line.catalogId ?? 'manual'}-${line.name}-${index}`} className="req-basket__line">
                         <div className="req-basket__name">
@@ -79,7 +81,7 @@ export function CatalogBasket({ catalog, lines, onChange, showRecipient = false 
                 ))}
                 {lines.length === 0 && <p className="req-basket__empty">Belum ada barang. Klik barang di katalog untuk menambahkannya.</p>}
                 {errors.map((error) => <p key={error} role="alert" className="req-dialog__error">{error}</p>)}
-            </div>
+            </div>}
         </div>
     );
 }

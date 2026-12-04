@@ -19,6 +19,8 @@ import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
+import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
+import { completedStepText, finishWithoutConfirmation } from './request-final-step.helper';
 import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 
 const MESSAGES = {
@@ -49,6 +51,7 @@ export class RequestFulfillFlowService {
         private readonly notifier: RequestFlowNotifier,
         private readonly audit: AuditService,
         @Optional() private readonly userSignatures?: UserSignatureService,
+        @Optional() private readonly hardware?: HardwareRequestCommandService,
     ) {}
 
     async fulfill(actor: FlowActor, ticketId: string, dto: FulfillDto, request?: Request): Promise<FulfillResult> {
@@ -63,7 +66,7 @@ export class RequestFulfillFlowService {
             saveForNext: dto.saveForNext,
         });
 
-        const { ctx, publish } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, publish, finished } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const eform = ctx.eform;
@@ -88,15 +91,16 @@ export class RequestFulfillFlowService {
                 formData: this.fulfilledFormData(eform.formData, dto) as never,
             });
             await this.documents.bump(ctx.flow.id, 'DIG', 'TTD IT — akses diberikan', actor.userId, manager);
+            const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware!, documents: this.documents }, ctx, actor) : null;
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
                 phase: 'FULFILLED',
                 target: TicketStatus.RESOLVED,
-                text: `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
+                text: finished ? completedStepText('Akses diberikan') : `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
                 signatureSource: sig.source,
                 savedForNext: sig.shouldSaveForNext,
             });
-            return { ctx, publish };
+            return { ctx, publish, finished: Boolean(finished) };
         });
 
         const savedForNext = await persistSavedSignatureAfterCommit(this.userSignatures, {
@@ -116,14 +120,17 @@ export class RequestFulfillFlowService {
             newValue: {
                 ticketId: ctx.ticket.id,
                 mode: dto.mode,
+                confirmationSkipped: finished,
                 signatureSource: sig.source,
                 savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
             },
             request,
         });
         await publish();
-        await this.notifier.tellRequester(ctx, 'Akses siap dicoba', `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Silakan coba dan konfirmasi.`);
-        return { status: EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
+        await this.notifier.tellRequester(ctx, 'Akses siap dicoba', finished
+            ? `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan dan permintaan diselesaikan IT.`
+            : `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Silakan coba dan konfirmasi.`);
+        return { status: finished ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
     }
 
     /** The requester, or ICT of the request's site. Every read is written to the audit trail (never the secrets). */

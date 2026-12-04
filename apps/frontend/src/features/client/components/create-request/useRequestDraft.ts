@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const SAVE_DELAY_MS = 500;
 
-export const draftKey = (userId: string, kind: 'hardware' | 'eform' | 'eform-renew'): string => `idesk:req-draft:${userId}:${kind}`;
+export const draftKey = (userId: string, kind: 'hardware' | 'eform' | `eform-renew-${string}`): string => `idesk:req-draft:${userId}:${kind}`;
 
 function read<T>(key: string, initial: T): T {
     try {

@@ -79,9 +79,14 @@ describe('RequestFlowQueryService.view', () => {
         expect(item).toMatchObject({ catalogId: null, fields: {} });
     });
 
-    it('view marks the current approver', async () => {
+    it('view marks the current approver, named "Atasan langsung" on hardware', async () => {
         const { service } = setup(context('HARDWARE'));
-        await expect(service.view(viewer('mgr-1'), TID)).resolves.toMatchObject({ viewerRoleInFlow: 'APPROVER_CURRENT', phase: 'appr_mgr', phaseLabel: 'Menunggu Atasan' });
+        await expect(service.view(viewer('mgr-1'), TID)).resolves.toMatchObject({ viewerRoleInFlow: 'APPROVER_CURRENT', phase: 'appr_mgr', phaseLabel: 'Menunggu Atasan langsung' });
+    });
+
+    it('a VPN e-form keeps "Menunggu Atasan"', async () => {
+        const { service } = setup(context('EFORM'));
+        await expect(service.view(viewer('mgr-1'), TID)).resolves.toMatchObject({ phase: 'appr_mgr', phaseLabel: 'Menunggu Atasan' });
     });
 
     it('marks a signed-off approver, the requester, IT and others', async () => {
@@ -183,7 +188,7 @@ describe('RequestFlowQueryService.view', () => {
         expect(view.hardware).toBeUndefined();
         expect(view.eform).toEqual({
             formType: 'VPN', documentNumber: 'F/ICT/04/0120', startDate: '2026-11-23', endDate: '2027-01-01',
-            fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, hasCredentials: true, requiresGm: true,
+            fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, answers: { department: '', nasSelections: [], screenshots: [], selectedNasServers: [] }, hasCredentials: true, requiresGm: true,
         });
         expect(view.phase).toBe('appr_mgr');
     });

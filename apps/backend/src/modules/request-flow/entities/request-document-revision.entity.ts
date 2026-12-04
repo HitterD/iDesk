@@ -19,5 +19,6 @@ export class RequestDocumentRevision {
     @Column({ type: 'varchar', length: 200 }) label: string;
     @Column({ type: 'uuid', nullable: true }) actorId: string | null;
     @Column({ type: 'varchar', nullable: true, select: false }) scanPath: string | null;
+    @Column({ type: 'varchar', nullable: true }) finalPdfName: string | null;
     @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }

@@ -2,7 +2,7 @@ import type { EntityManager } from 'typeorm';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { ApprovalRoute } from '../domain/approval-route';
-import { PHASE_LABEL, isSlaPausedPhase, phaseOf, phaseSinceOf, type FlowPhase, type PhaseTimestamps } from '../domain/flow-phase';
+import { phaseLabelOf, isSlaPausedPhase, phaseOf, phaseSinceOf, type FlowPhase, type PhaseTimestamps } from '../domain/flow-phase';
 import type { RequestKind } from '../domain/request-kind';
 
 /** What a ticket list row needs to show the type tag, the phase chip and the "your turn" marker. */
@@ -19,6 +19,8 @@ export interface FlowListFields {
 export interface FlowListRow {
     ticketId: string;
     kind: RequestKind;
+    /** E-form type, for the approver labels; null for hardware. */
+    formType?: string | null;
     status: string;
     route: ApprovalRoute | null;
     returnedReason: string | null;
@@ -60,7 +62,7 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFiel
     return {
         requestKind: row.kind,
         flowPhase,
-        flowPhaseLabel: PHASE_LABEL[flowPhase],
+        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }),
         flowPhaseSince: row.phaseTimestamps ? phaseSinceOf(flowPhase, row.phaseTimestamps) : null,
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
         flowPaused: isSlaPausedPhase(flowPhase),
@@ -73,6 +75,7 @@ const FLOW_LIST_SQL = `
     SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
+        e."formType"::text AS "formType",
         COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
         h."submittedAt" AS "hwSubmittedAt", h."approvedAt" AS "hwApprovedAt", h."procuredAt" AS "hwProcuredAt",
         h.install_marked_done_at AS "hwInstallDoneAt", h."completedAt" AS "hwCompletedAt", h."updatedAt" AS "hwUpdatedAt",

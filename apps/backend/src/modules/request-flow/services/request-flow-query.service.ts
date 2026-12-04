@@ -9,7 +9,8 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import type { ApprovalRoute } from '../domain/approval-route';
-import { PHASE_LABEL, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
+import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
+import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
@@ -58,6 +59,7 @@ export interface RequestFlowView {
     installScheduledAt: string | null;
     route: ApprovalRoute | null;
     managerId: string | null;
+    approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;
@@ -70,6 +72,7 @@ export interface RequestFlowView {
         requestId: string;
         requestNumber: string;
         division: string;
+        justification: string;
         recipients: string[];
         items: ItemView[];
         schedule: ScheduleView | null;
@@ -81,6 +84,7 @@ export interface RequestFlowView {
         startDate: string;
         endDate: string | null;
         fields: Record<string, string>;
+        answers: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
     };
@@ -120,7 +124,7 @@ export class RequestFlowQueryService {
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
-        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId]);
+        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.gmId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const hasOpenSchedule = Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status));
@@ -151,11 +155,12 @@ export class RequestFlowQueryService {
         return {
             kind: ctx.kind,
             phase,
-            phaseLabel: this.labelOf(phase, scheduleView, schedule),
+            phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }),
             phaseSince,
             installScheduledAt,
             route: flow.route,
             managerId: flow.managerId,
+            approvals: this.approvals(ctx, people),
             gmId: flow.gmId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
@@ -193,10 +198,19 @@ export class RequestFlowQueryService {
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
     }
 
-    private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null): string {
+    private approvals(ctx: FlowContext, people: Map<string, string>): RequestFlowView['approvals'] {
+        const { route, managerId, gmId } = ctx.flow;
+        const labels = labelsOfFlow(ctx).step;
+        const rows = [];
+        if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
+        if (gmId && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: people.get(gmId) ?? '', signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
+        return rows;
+    }
+
+    private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null, subject: LabelSubject): string {
         if (phase === 'schedule' && schedule && schedule.chosen === null) return LABEL_SCHEDULE_WAITING;
         if (phase === 'install' && row?.status === InstallStatus.IN_PROGRESS) return LABEL_INSTALLING;
-        return PHASE_LABEL[phase];
+        return phaseLabelOf(phase, subject);
     }
 
     /** The newest schedule that still stands; superseded and cancelled ones are history. */
@@ -242,6 +256,7 @@ export class RequestFlowQueryService {
             requestId: hardware.id,
             requestNumber: hardware.requestNumber,
             division: hardware.division ?? '',
+            justification: hardware.justification ?? '',
             recipients: (hardware.recipientName ?? '').split(RECIPIENT_SEPARATOR).filter(Boolean),
             items: items.map((item) => ({
                 id: item.id,
@@ -279,14 +294,25 @@ export class RequestFlowQueryService {
             startDate: typeof start === 'string' ? start : '',
             endDate: typeof end === 'string' && end ? end : null,
             fields,
+            answers: {
+                department: eform.requesterDepartment ?? '',
+                screenshots: stringList(rest.screenshots),
+                nasSelections: Array.isArray(rest.nasSelections) ? rest.nasSelections : [],
+                selectedNasServers: stringList(rest.selectedNasServers),
+            },
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
         };
     }
-}
+}
+
 
 /** The item's own fields: the recipient is stored beside them for older readers and is not a field. */
 function fieldsOf(customFields: Record<string, unknown> | undefined): Record<string, unknown> {
     const { recipientName: _recipient, ...rest } = customFields ?? {};
     return rest;
+}
+
+function stringList(value: unknown): string[] {
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }

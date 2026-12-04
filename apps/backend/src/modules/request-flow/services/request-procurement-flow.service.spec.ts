@@ -29,6 +29,7 @@ function context(status: string, items: HardwareRequestItem[]): FlowContext {
 
 function setup(ctx: FlowContext) {
     const manager = {
+        find: jest.fn(async () => ctx.hardware?.items ?? []),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),
@@ -108,7 +109,7 @@ describe('RequestProcurementFlowService.arrive', () => {
         expect(saved[0].arrivedAt).toBeInstanceOf(Date);
         expect(manager.update).toHaveBeenCalledWith(HardwareRequest, { id: 'hr-1' }, { status: RequestStatus.INSTALLATION });
         expect(stepper.tell).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ text: '1 barang tiba di gudang IT' }));
-        expect(hardwareLink.resumeForInstallation).toHaveBeenCalledWith('hr-1', 'it-1', undefined);
+        expect(hardwareLink.resumeForInstallation).toHaveBeenCalledWith('hr-1', 'it-1');
     });
 
     it('a later arrival during installation changes no status and does not resume again', async () => {
@@ -143,14 +144,14 @@ describe('RequestProcurementFlowService.arrive', () => {
     });
 });
 
-describe('RequestProcurementFlowService.arrive: resume retry', () => {
-    const waiting = (status: string, items: HardwareRequestItem[]) => {
+describe('RequestProcurementFlowService.arrive: resume', () => {
+    const withTicket = (status: string, items: HardwareRequestItem[], ticketStatus: TicketStatus) => {
         const ctx = context(status, items);
-        return { ...ctx, ticket: { ...(ctx.ticket as object), status: TicketStatus.WAITING_VENDOR } as never };
+        return { ...ctx, ticket: { ...(ctx.ticket as object), status: ticketStatus } as never };
     };
 
     it('a failing resume never fails the arrival', async () => {
-        const { service, hardwareLink, manager } = setup(waiting(RequestStatus.AWAITING_DELIVERY, [unit('a')]));
+        const { service, hardwareLink, manager } = setup(withTicket(RequestStatus.AWAITING_DELIVERY, [unit('a')], TicketStatus.IN_PROGRESS));
         hardwareLink.resumeForInstallation.mockRejectedValueOnce(new Error('ticket locked'));
 
         await expect(service.arrive(IT, TID, { itemIds: ['a'] })).resolves.toEqual({ arrived: 1 });
@@ -158,57 +159,19 @@ describe('RequestProcurementFlowService.arrive: resume retry', () => {
         expect(manager.update).toHaveBeenCalledWith(HardwareRequest, { id: 'hr-1' }, { status: RequestStatus.INSTALLATION });
     });
 
-    it('a second call retries the resume while the ticket still waits, then stops', async () => {
-        const { service, hardwareLink } = setup(waiting(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' })]));
+    it.each([TicketStatus.IN_PROGRESS, TicketStatus.WAITING_VENDOR, TicketStatus.TODO])(
+        'B6/C5: the first arrival resumes on the request status, whatever the ticket status (%s)',
+        async (ticketStatus) => {
+            const { service, hardwareLink } = setup(withTicket(RequestStatus.AWAITING_DELIVERY, [unit('a')], ticketStatus));
+            await service.arrive(IT, TID, { itemIds: ['a'] });
+            expect(hardwareLink.resumeForInstallation).toHaveBeenCalledWith('hr-1', 'it-1');
+        },
+    );
 
-        await expect(service.arrive(IT, TID, { itemIds: ['a'] })).resolves.toEqual({ arrived: 0 });
-
-        expect(hardwareLink.resumeForInstallation).toHaveBeenCalledTimes(1);
-        expect(hardwareLink.resumeForInstallation).toHaveBeenCalledWith('hr-1', 'it-1', { silentUnlessMoved: true });
-    });
-
-    it('a later arrival retries the resume too when the ticket never resumed', async () => {
-        const { service, hardwareLink } = setup(waiting(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' }), unit('b')]));
-
+    it('later arrivals (already INSTALLATION) do not resume again', async () => {
+        const { service, hardwareLink } = setup(withTicket(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' }), unit('b')], TicketStatus.WAITING_VENDOR));
         await service.arrive(IT, TID, { itemIds: ['b'] });
-
-        expect(hardwareLink.resumeForInstallation).toHaveBeenCalledTimes(1);
-    });
-
-    it('repeated arrivals on a ticket that stays held post the "tiba" message once and retry silently', async () => {
-        const first = setup(waiting(RequestStatus.AWAITING_DELIVERY, [unit('a'), unit('b')]));
-        first.hardwareLink.resumeForInstallation.mockResolvedValue(false);
-        await first.service.arrive(IT, TID, { itemIds: ['a'] });
-
-        const second = setup(waiting(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' }), unit('b')]));
-        second.hardwareLink.resumeForInstallation.mockResolvedValue(false);
-        await second.service.arrive(IT, TID, { itemIds: ['a'] });
-        await second.service.arrive(IT, TID, { itemIds: ['a'] });
-
-        expect(first.stepper.tell).toHaveBeenCalledTimes(1);
-        expect(second.stepper.tell).not.toHaveBeenCalled();
-        expect(second.hardwareLink.resumeForInstallation).toHaveBeenCalledTimes(2);
-        for (const call of second.hardwareLink.resumeForInstallation.mock.calls) expect(call[2]).toEqual({ silentUnlessMoved: true });
-    });
-
-    it('a failed first resume is retried silently, succeeds, and the "tiba" message was posted once', async () => {
-        const first = setup(waiting(RequestStatus.AWAITING_DELIVERY, [unit('a')]));
-        first.hardwareLink.resumeForInstallation.mockRejectedValueOnce(new Error('down'));
-        await first.service.arrive(IT, TID, { itemIds: ['a'] });
-
-        const retry = setup(waiting(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' })]));
-        retry.hardwareLink.resumeForInstallation.mockResolvedValue(true);
-        await expect(retry.service.arrive(IT, TID, { itemIds: ['a'] })).resolves.toEqual({ arrived: 0 });
-
-        expect(first.stepper.tell).toHaveBeenCalledTimes(1);
-        expect(retry.stepper.tell).not.toHaveBeenCalled();
-        expect(retry.hardwareLink.resumeForInstallation).toHaveBeenCalledWith('hr-1', 'it-1', { silentUnlessMoved: true });
-    });
-
-    it('a failed retry is swallowed as well', async () => {
-        const { service, hardwareLink } = setup(waiting(RequestStatus.INSTALLATION, [unit('a', { deliveryStatus: 'ARRIVED' })]));
-        hardwareLink.resumeForInstallation.mockRejectedValueOnce(new Error('still down'));
-        await expect(service.arrive(IT, TID, { itemIds: ['a'] })).resolves.toEqual({ arrived: 0 });
+        expect(hardwareLink.resumeForInstallation).not.toHaveBeenCalled();
     });
 
     it('writes an activity row for the arrival', async () => {

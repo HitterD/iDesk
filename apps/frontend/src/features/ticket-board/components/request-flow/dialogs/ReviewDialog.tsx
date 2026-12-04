@@ -48,23 +48,28 @@ interface ReviewDialogProps {
     proposedManagerId?: string | null;
     requesterId?: string;
     onEditItems?: () => void;
+    labels?: { manager: string; gm: string };
     onSubmit: (payload: Record<string, string>) => Promise<unknown>;
 }
 
 /** IT's review: where the items come from (hardware), who must approve, and a message for them. */
-export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, requesterId, onSubmit, onEditItems }: ReviewDialogProps) {
+export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, requesterId, onSubmit, onEditItems, labels }: ReviewDialogProps) {
     const [choice, setChoice] = useState<ReviewChoice>({
         route: proposedManagerId ? 'MANAGER' : 'NONE', managerId: proposedManagerId ?? '', gmId: '', hardwareSource: null,
     });
     const [message, setMessage] = useState('');
-    const route = ROUTES.find((r) => r.value === choice.route)!;
+    const routes = labels && labels.manager !== 'Atasan' ? ROUTES.map((entry) => entry.value === 'NONE' ? entry : {
+        ...entry, label: entry.value === 'MANAGER' ? `${labels.manager} saja` : `${labels.manager} + ${labels.gm}`,
+        hint: entry.value === 'MANAGER' ? `${labels.manager} menandatangani, lalu IT memproses.` : `${labels.manager} lalu ${labels.gm} menandatangani berurutan.`,
+    }) : ROUTES;
+    const route = routes.find((r) => r.value === choice.route)!;
 
     return (
         <FlowDialog
             open={open} onClose={onClose} title="Tinjau permintaan" intro="Tentukan siapa yang harus menyetujui. Anda yang mengatur alurnya."
             submitLabel={route.button} canSubmit={reviewReady(choice, isHardware)} onSubmit={() => onSubmit(reviewPayload(choice, isHardware, message))}
         >
-            {onEditItems && <button type="button" className="req-btn" onClick={onEditItems}>Ubah barang</button>}
+            {onEditItems && <button type="button" className="req-btn" onClick={onEditItems}>Ubah isian permintaan</button>}
             {isHardware && (
                 <div role="radiogroup" aria-label="Sumber barang" className="req-dialog__choices">
                     <b>Barang berasal dari</b>
@@ -81,7 +86,7 @@ export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, req
             )}
             <div role="radiogroup" aria-label="Alur persetujuan" className="req-dialog__choices">
                 <b>Persetujuan</b>
-                {ROUTES.map((r) => (
+                {routes.map((r) => (
                     <button
                         key={r.value} type="button" role="radio" aria-checked={choice.route === r.value}
                         aria-label={r.label} className={choice.route === r.value ? 'is-on' : ''}
@@ -93,13 +98,13 @@ export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, req
             </div>
             {choice.route !== 'NONE' && (
                 <ManagerSelector
-                    idPrefix="review-manager" label="Atasan" currentUserId={requesterId} selectedId={choice.managerId}
+                    idPrefix="review-manager" label={labels?.manager ?? "Atasan"} currentUserId={requesterId} selectedId={choice.managerId}
                     onSelect={(id) => setChoice((c) => ({ ...c, managerId: id }))}
                 />
             )}
             {choice.route === 'MANAGER_GM' && (
                 <ManagerSelector
-                    idPrefix="review-gm" label="GM" currentUserId={requesterId} selectedId={choice.gmId}
+                    idPrefix="review-gm" label={labels?.gm ?? "GM"} currentUserId={requesterId} selectedId={choice.gmId}
                     onSelect={(id) => setChoice((c) => ({ ...c, gmId: id }))}
                 />
             )}

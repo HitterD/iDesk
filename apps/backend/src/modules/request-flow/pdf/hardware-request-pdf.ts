@@ -1,3 +1,5 @@
+import type { ApprovalRoute } from '../domain/approval-route';
+import { approvalPdfSlots, NOT_REQUIRED_PDF } from './approval-pdf-slots';
 import { Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
@@ -21,6 +23,8 @@ export interface HardwarePdfData {
     routeLabel: string;
     items: HardwarePdfItem[];
     signatures: Partial<Record<HardwareSlot, SignedSlot>>;
+    jobTitles?: Partial<Record<HardwareSlot, string>>;
+    route?: ApprovalRoute | null;
 }
 
 const MARGIN = 36;
@@ -31,12 +35,6 @@ const FOOTER_Y = 760;
 const SLOT_GAP = 10;
 const SIGNATURE_HEIGHT = 50;
 const ROW_HEIGHT = 20;
-const SLOTS: ReadonlyArray<{ slot: HardwareSlot; title: string }> = [
-    { slot: 'REQUESTER', title: 'Pemohon' },
-    { slot: 'MANAGER', title: 'Atasan' },
-    { slot: 'GM', title: 'GM' },
-    { slot: 'ICT', title: 'ICT' },
-];
 const COLUMNS = [
     { title: 'No', width: 28 },
     { title: 'Barang', width: 190 },
@@ -124,13 +122,25 @@ function drawSignature(doc: PDFKit.PDFDocument, slot: SignedSlot | undefined, x:
 }
 
 function drawSignatures(doc: PDFKit.PDFDocument, data: HardwarePdfData, startY: number): void {
-    const width = (WIDTH - (SLOTS.length - 1) * SLOT_GAP) / SLOTS.length;
-    SLOTS.forEach(({ slot, title }, i) => {
+    const slots = [
+        { role: 'REQUESTER' as const, label: 'Pemohon', required: true },
+        ...approvalPdfSlots({ kind: 'HARDWARE' }, data.route ?? null),
+        { role: 'ICT' as const, label: 'ICT', required: true },
+    ];
+    const width = (WIDTH - (slots.length - 1) * SLOT_GAP) / slots.length;
+    slots.forEach(({ role, label, required }, i) => {
         const x = MARGIN + i * (width + SLOT_GAP);
-        doc.font('Helvetica-Bold').fontSize(9).fillColor('#000000').text(title, x, startY, { width, align: 'center' });
-        drawSignature(doc, data.signatures[slot], x, startY + 14, width);
+        const centered = { width, align: 'center' as const };
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#000000').text(label, x, startY, centered);
+        if (!required) {
+            doc.font('Helvetica').text(NOT_REQUIRED_PDF, x, startY + 30, centered);
+            return;
+        }
+        drawSignature(doc, data.signatures[role], x, startY + 14, width);
         doc.font('Helvetica').fontSize(8).fillColor('#000000')
-            .text(data.signatures[slot]?.name || '( ................ )', x, startY + 18 + SIGNATURE_HEIGHT, { width, align: 'center' });
+            .text(data.signatures[role]?.name || '( ................ )', x, startY + 18 + SIGNATURE_HEIGHT, centered);
+        const jobTitle = data.jobTitles?.[role];
+        if (jobTitle) doc.text(jobTitle, x, doc.y, centered);
     });
 }
 

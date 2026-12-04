@@ -143,7 +143,7 @@ describe('DevicesAccessService.summary: the cards of the mockup', () => {
 describe('DevicesAccessService.approvals', () => {
     it('lists only tickets waiting for my signature', async () => {
         const waiting = {
-            ticketId: 't-1', ticketNumber: 'A', title: 'Akses VPN', requesterName: 'Andi', kind: 'EFORM', status: 'PENDING_MANAGER', route: 'MANAGER',
+            ticketId: 't-1', ticketNumber: 'A', title: 'Akses VPN', requesterName: 'Andi', kind: 'EFORM', formType: 'VPN', status: 'PENDING_MANAGER', route: 'MANAGER',
             returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: false,
         };
         const other = { ...waiting, ticketId: 't-2', ticketNumber: 'B', status: 'PENDING_GM', gmId: 'gm-9', route: 'MANAGER_GM', managerSigned: true };
@@ -169,7 +169,7 @@ describe('DevicesAccessService.approvalHistory', () => {
     });
 
     it('returns the ticket, the requester and where the request stands now', async () => {
-        const row = { ticketId: 't-1', ticketNumber: 'A', title: 'Akses VPN', requesterName: 'Andi', kind: 'EFORM', status: 'CONFIRMED', route: 'MANAGER', returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: true, gmSigned: false, hasOpenSchedule: false, signedAt: '2026-11-20T01:00:00.000Z' };
+        const row = { ticketId: 't-1', ticketNumber: 'A', title: 'Akses VPN', requesterName: 'Andi', kind: 'EFORM', formType: 'VPN', status: 'CONFIRMED', route: 'MANAGER', returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: true, gmSigned: false, hasOpenSchedule: false, signedAt: '2026-11-20T01:00:00.000Z' };
         const { service } = setup([['APPROVAL_HISTORY', [row]]]);
         const result = await service.approvalHistory(actor);
         expect(result[0]).toMatchObject({ ticketId: 't-1', ticketNumber: 'A', requesterName: 'Andi', requestKind: 'EFORM', signedAt: '2026-11-20T01:00:00.000Z' });

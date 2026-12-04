@@ -1,3 +1,4 @@
+import { canEditRequest } from '../components/request-flow/approvalLabels';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -119,6 +120,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     // A Hardware / E-Form ticket is driven by its request flow; ordinary tickets never load it.
     const isRequestTicket = Boolean(ticket?.isNonSla || ticket?.requestKind) || ticket?.ticketType === 'HARDWARE_REQUEST' || ticket?.ticketType === 'EFORM_REQUEST';
     const { data: requestFlow } = useRequestFlow(id, isRequestTicket);
+    const [requestAction, setRequestAction] = useState<{ kind: 'edit' | 'resolve'; ticketId: string } | null>(null);
 
     const isAdmin = user?.role === 'ADMIN';
     const resolvedTicketType = useMemo(() => {
@@ -436,7 +438,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         }
     };
 
-    const requestPanelProps = { ticketId: ticket.id, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
+    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
 
     return (
         <div className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">
@@ -448,7 +450,13 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 notesAction={ticket.viewerAccess === 'handler' && user?.id ? <TicketNotesAction ticketId={ticket.id} userId={user.id} /> : undefined}
                 onCancel={canAct && !isRequestTicket ? handleCancelTicket : undefined}
                 isCancelling={cancelMutation.isPending}
-                onResolve={canAct ? handleResolveTicket : undefined}
+                onResolve={canAct && !isRequestTicket ? handleResolveTicket : undefined}
+                requestActions={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? <>
+                    <button type="button" className="req-btn" onClick={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}>Ubah</button>
+                    <button type="button" className="req-btn req-btn--primary" disabled={!['install', 'fulfill'].includes(requestFlow.phase)}
+                        title="Resolved tersedia setelah permintaan masuk tahap akhir"
+                        onClick={() => setRequestAction({ kind: 'resolve', ticketId: ticket.id })}>Resolved</button>
+                </> : undefined}
                 isResolving={isResolving}
                 onForward={canAct ? () => setForwardOpen(true) : undefined}
                 onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
@@ -482,7 +490,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
             />
 
             {/* Mockup ticket-unify: only the next-step bar sits above the conversation; the cards live in the inspector. */}
-            {isRequestTicket && <RequestFlowPanel slot="bar" {...requestPanelProps} />}
+            {isRequestTicket && <RequestFlowPanel slot="bar" {...requestPanelProps} externalAction={requestAction?.ticketId === ticket.id ? requestAction : null} />}
 
             {/* Critical Priority Banner Alert for Agents */}
             {ticket.priority === 'CRITICAL' && (

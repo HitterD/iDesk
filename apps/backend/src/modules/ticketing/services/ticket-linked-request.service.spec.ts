@@ -30,7 +30,7 @@ function setup(ticket: Partial<Ticket>, running = '0', proposals = '0', hasFlow 
     const phase = (target: TicketStatus, extra: { reopenResolved?: true; silentUnlessMoved?: boolean } = {}) => ({
         ...extra, ticketId: 't-1', actorId: null, target, text: 'x', event: { hardwareRequest: { id: 'hr-1', number: 'HR-1', phase: 'INSTALLED' as const } },
     });
-    return { service, row, slaClock, phase, businessHours, surveys };
+    return { service, row, slaClock, phase, businessHours, surveys, manager };
 }
 
 describe('TicketLinkedRequestService RESOLVED target', () => {
@@ -168,5 +168,39 @@ describe('TicketLinkedRequestService RESOLVED target', () => {
         const flow = setup({ ticketType: TicketType.SERVICE, status: TicketStatus.RESOLVED, resolutionDeadlineAt: DEADLINE }, '0', '0', true);
         await expect(flow.service.record(flow.phase(TicketStatus.IN_PROGRESS, { reopenResolved: true }))).resolves.toBe(true);
         expect(flow.slaClock.resumeOnOriginalTarget).not.toHaveBeenCalled();
+    });
+
+    describe('recordWithin (strict, request-flow)', () => {
+        it('B1: a step whose target equals the ticket status is a no-op, not a 409', async () => {
+            const { service, row, phase, manager } = setup({ status: TicketStatus.IN_PROGRESS }, '0', '0', true);
+            await expect(service.recordWithin(manager as never, phase(TicketStatus.IN_PROGRESS))).resolves.toEqual(expect.any(Function));
+            expect(row.status).toBe(TicketStatus.IN_PROGRESS);
+        });
+
+        it('B1: a new (TODO) ticket moves to IN_PROGRESS on review', async () => {
+            const { service, row, phase, manager } = setup({ status: TicketStatus.TODO }, '0', '0', true);
+            await service.recordWithin(manager as never, phase(TicketStatus.IN_PROGRESS));
+            expect(row.status).toBe(TicketStatus.IN_PROGRESS);
+        });
+
+        it('a RESOLVED ticket is taken back without being marked as a dispute', async () => {
+            const { service, row, phase, manager } = setup({ status: TicketStatus.RESOLVED, resolutionDeadlineAt: DEADLINE }, '0', '0', true);
+            await service.recordWithin(manager as never, phase(TicketStatus.IN_PROGRESS));
+            expect(row.status).toBe(TicketStatus.IN_PROGRESS);
+            expect(row.disputedAt).toBeNull();
+            expect(row.resolutionDeadlineAt).toBeNull();
+        });
+
+        it('B4: reject/withdraw cancels a RESOLVED ticket', async () => {
+            const { service, row, phase, manager } = setup({ status: TicketStatus.RESOLVED, resolutionDeadlineAt: DEADLINE }, '0', '0', true);
+            await service.recordWithin(manager as never, phase(TicketStatus.CANCELLED));
+            expect(row.status).toBe(TicketStatus.CANCELLED);
+            expect(row.resolutionDeadlineAt).toBeNull();
+        });
+
+        it('B5: a closed ticket fails with a message naming the cause', async () => {
+            const { service, phase, manager } = setup({ status: TicketStatus.CLOSED }, '0', '0', true);
+            await expect(service.recordWithin(manager as never, phase(TicketStatus.IN_PROGRESS))).rejects.toThrow('sudah ditutup atau dibatalkan');
+        });
     });
 });

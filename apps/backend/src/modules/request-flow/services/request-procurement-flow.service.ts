@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
@@ -63,6 +63,8 @@ export class RequestProcurementFlowService {
                     text: reason ? `Semua barang ditolak pada pengadaan: ${reason}` : 'Semua barang ditolak pada pengadaan — permintaan ditolak',
                 });
             }
+            // Re-approved after an edit: if every bought unit is already in, nothing is left to arrive.
+            if (outcome.approvedItems > 0) await this.skipDeliveryWhenAllArrived(manager, ctx.hardware!.id, outcome);
             return { ctx, outcome, publish };
         });
 
@@ -107,26 +109,27 @@ export class RequestProcurementFlowService {
         if (result.arrived > 0) {
             await this.stepper.tell(result.ctx, { actorId: actor.userId, phase: 'REVIEWED', text: `${result.arrived} barang tiba di gudang IT` });
         }
-        // The first arrival ends the delivery wait: scheduling is IT's turn and the ticket's SLA runs again. Should that
-        // step have failed, any later call retries it while the ticket is still waiting (the request is already in
-        // INSTALLATION by then); a failure never fails the arrival itself.
+        // The first arrival hands the request to scheduling. The decision rests on the request's own status, never on the
+        // ticket's (B6/C5): a request ticket stays IN_PROGRESS throughout. A failure never fails the arrival itself.
         if (result.entered) await this.resume(result.ctx.hardware!.id, actor.userId);
-        else if (this.stillWaiting(result.ctx)) await this.resume(result.ctx.hardware!.id, actor.userId, true);
         return { arrived: result.arrived };
     }
 
-    /** The request is installing but its ticket never left the vendor wait: the resume did not happen (yet). */
-    private stillWaiting(ctx: FlowContext): boolean {
-        return ctx.hardware?.status === RequestStatus.INSTALLATION && ctx.ticket.status === TicketStatus.WAITING_VENDOR;
-    }
-
-    /** A retry is silent: it posts nothing unless the ticket really leaves the vendor wait. */
-    private async resume(requestId: string, actorId: string, retry = false): Promise<void> {
+    private async resume(requestId: string, actorId: string): Promise<void> {
         try {
-            await this.hardwareLink.resumeForInstallation(requestId, actorId, retry ? { silentUnlessMoved: true } : undefined);
+            await this.hardwareLink.resumeForInstallation(requestId, actorId);
         } catch (err) {
             this.logger.error(`Resuming the ticket of request ${requestId} after arrival failed: ${err instanceof Error ? err.message : err}`);
         }
+    }
+
+    private async skipDeliveryWhenAllArrived(manager: EntityManager, requestId: string, outcome: { request: { status: string } }): Promise<void> {
+        if (outcome.request.status !== RequestStatus.AWAITING_DELIVERY) return;
+        const units = await manager.find(HardwareRequestItem, { where: { requestId } });
+        const bought = units.filter((unit) => unit.procurementDecision === 'APPROVED');
+        if (bought.length === 0 || bought.some((unit) => unit.deliveryStatus !== 'ARRIVED')) return;
+        await manager.update(HardwareRequest, { id: requestId }, { status: RequestStatus.INSTALLATION });
+        outcome.request.status = RequestStatus.INSTALLATION;
     }
 
     private assertIct(actor: FlowActor, ticketId: string): void {

@@ -120,8 +120,8 @@ describe('RequestFlowPanel', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Tinjau sekarang' }));
         fireEvent.click(screen.getByRole('radio', { name: 'Stok IT' }));
         const review = screen.getByRole('dialog', { name: 'Tinjau permintaan' });
-        fireEvent.click(within(review).getByRole('button', { name: 'Ubah barang' }));
-        const editor = await screen.findByRole('dialog', { name: 'Ubah / ganti barang' });
+        fireEvent.click(within(review).getByRole('button', { name: 'Ubah isian permintaan' }));
+        const editor = await screen.findByRole('dialog', { name: 'Mode Ubah · 221126-QC-0035' });
         fireEvent.click(within(editor).getByRole('button', { name: 'Batal' }));
         expect(await screen.findByRole('radio', { name: 'Stok IT' })).toHaveAttribute('aria-checked', 'true');
         expect(api.post).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { Ticket, TicketStatus, TICKET_INACTIVE_STATUSES } from '../entities/ticket.entity';
+import { Ticket, TicketStatus } from '../entities/ticket.entity';
 import { TicketMessage } from '../entities/ticket-message.entity';
 import { User } from '../../users/entities/user.entity';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
@@ -14,6 +14,8 @@ import { BusinessHoursService } from '../../sla-config/business-hours.service';
 import { SurveysService } from '../surveys.service';
 import { computeResolutionDeadline, reopenAsDispute } from '../utils/resolution-deadline.util';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
+import { EFORM_ENDED_STATUSES, HARDWARE_ENDED_STATUSES } from '../utils/request-flow-state.util';
+import { decideLinkedMove, LINKED_MOVE_CONFLICT } from '../utils/linked-request-transition.util';
 
 interface RecordedPhase { ticket: Ticket; message: TicketMessage; moved: boolean }
 
@@ -25,8 +27,8 @@ const MINUTE_MS = 60_000;
  * requester has not answered: it does not hold the ticket, but the ticket must not be closed over it either.
  */
 const LINKED_SOURCES: ReadonlyArray<{ table: string; ended: readonly string[] }> = [
-    { table: 'hardware_requests', ended: ['REJECTED', 'CANCELLED', 'COMPLETED', 'CLOSED'] },
-    { table: 'eform_requests', ended: ['CONFIRMED', 'REJECTED', 'CANCELLED'] },
+    { table: 'hardware_requests', ended: HARDWARE_ENDED_STATUSES },
+    { table: 'eform_requests', ended: EFORM_ENDED_STATUSES },
 ];
 const PROPOSAL_STATUS = 'DRAFT';
 
@@ -103,10 +105,10 @@ export class TicketLinkedRequestService {
         }
         const actor = phase.actorId ? await manager.findOne(User, { where: { id: phase.actorId } }) : null;
         const target = await this.settleTarget(manager, ticket.id, phase);
-        const changes = await this.moveTicket(manager, ticket, target, phase.reopenResolved === true);
-        if (strict && phase.target && (ticket.status !== phase.target || !changes.length)) {
-            throw new ConflictException('Status tiket berubah. Muat ulang detail tiket.');
-        }
+        const move = decideLinkedMove({ from: ticket.status, target, reopenResolved: phase.reopenResolved === true, strict });
+        // Strict (request-flow) steps fail only when the ticket refuses the move; already being there is a no-op (B1).
+        if (strict && move.kind === 'blocked') throw new ConflictException(LINKED_MOVE_CONFLICT[move.reason]);
+        const changes = move.kind === 'move' ? await this.moveTicket(manager, ticket, target!, phase.reopenResolved === true) : [];
         if (changes.length > 0) await manager.save(Ticket, ticket);
         if (phase.silentUnlessMoved && changes.length === 0) return null;
         const systemEvent: TicketSystemEvent = {
@@ -164,18 +166,8 @@ export class TicketLinkedRequestService {
         return ticket?.status === TicketStatus.RESOLVED;
     }
 
-    /** Same clock rules as a manual WAITING_VENDOR wait, without a vendor appointment. */
-    private async moveTicket(manager: EntityManager, ticket: Ticket, target: TicketStatus | undefined, reopenResolved = false): Promise<TicketActivityChange[]> {
-        if (!target || ticket.status === target) return [];
-        // An issue report only reopens a resolved ticket; it never resumes another wait.
-        if (reopenResolved && ticket.status !== TicketStatus.RESOLVED) return [];
-        // CLOSED and CANCELLED are final. A RESOLVED ticket waits for the requester: it may still be closed (confirmed)
-        // or, only when asked to (`reopenResolved`), taken back because an issue was reported; nothing else moves it.
-        if (ticket.status === TicketStatus.RESOLVED) {
-            if (target !== TicketStatus.CLOSED && !(target === TicketStatus.IN_PROGRESS && reopenResolved)) return [];
-        } else if (TICKET_INACTIVE_STATUSES.includes(ticket.status)) return [];
-        // Only a ticket that is waiting on the request resumes (or a resolved one taken back); one an agent already moved on is left alone.
-        if (target === TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.WAITING_VENDOR && ticket.status !== TicketStatus.RESOLVED) return [];
+    /** Same clock rules as a manual WAITING_VENDOR wait, without a vendor appointment. The move is already allowed. */
+    private async moveTicket(manager: EntityManager, ticket: Ticket, target: TicketStatus, reopenResolved: boolean): Promise<TicketActivityChange[]> {
         const from = ticket.status;
         const now = new Date();
         const nonSla = await isNonSlaTicket(manager, ticket);
@@ -198,6 +190,8 @@ export class TicketLinkedRequestService {
             }
         } else if (target === TicketStatus.IN_PROGRESS && from === TicketStatus.RESOLVED) {
             reopenAsDispute(ticket, nonSla ? null : this.slaClock, now);
+            // Only a reported issue is a dispute; a request-flow step taking back a stale RESOLVED ticket is not.
+            if (!reopenResolved) ticket.disputedAt = null;
         } else if (target === TicketStatus.IN_PROGRESS) {
             if (!nonSla) await this.slaClock.release(ticket, now);
         } else if (target === TicketStatus.RESOLVED) {
@@ -208,6 +202,8 @@ export class TicketLinkedRequestService {
             if (!nonSla) await this.slaClock.hold(ticket, now);
         } else if (target === TicketStatus.CLOSED) {
             ticket.closedAt = now;
+            ticket.resolutionDeadlineAt = null;
+        } else if (target === TicketStatus.CANCELLED) {
             ticket.resolutionDeadlineAt = null;
         }
         ticket.status = target;

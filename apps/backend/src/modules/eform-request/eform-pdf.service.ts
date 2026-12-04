@@ -1,3 +1,5 @@
+import { drawFlowApprovals } from './eform-flow-approval-pdf';
+import type { ApprovalRoute } from '../request-flow/domain/approval-route';
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
@@ -27,7 +29,7 @@ const formatDateId = (dateObj?: Date | string | null): string => {
 };
 
 /** The unified request's document identity, printed bottom-right: a QR of `<ticketNumber>/v<N>` and the version. */
-export interface DocumentFooter { qrText: string; version: number }
+export interface DocumentFooter { qrText: string; version: number; route?: ApprovalRoute | null }
 
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
@@ -486,7 +488,9 @@ export class EFormPdfService {
         const skipManagerApproval = eformRequest.formType === EFormType.SYNOLOGY_NAS;
         let approvalLineY = sigLineY + 12;
 
-        if (!skipManagerApproval) {
+        if (footer?.route !== undefined) {
+          approvalLineY = drawFlowApprovals(doc, eformRequest, footer.route, startX, sigLineY + 12, pageWidth);
+        } else if (!skipManagerApproval) {
           curY = sigLineY + 12;
           doc.font('Helvetica-Bold').fontSize(7.5).text('DISETUJUI KADEP & KADIV, MENGETAHUI (GM/DIRECTOR LEVEL)', startX, curY);
 

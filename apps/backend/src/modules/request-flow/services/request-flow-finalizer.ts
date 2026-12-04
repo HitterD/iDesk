@@ -32,7 +32,8 @@ export class RequestFlowFinalizer {
 
     @OnEvent('ticket.updated', { async: true })
     async onTicketUpdated(event: TicketUpdatedEvent): Promise<void> {
-        const closed = event.closedReason === 'confirmed' || event.closedReason === 'auto_unconfirmed';
+        // 'manual' is the requester closing it themselves (selfResolve): the request follows like a confirmation (B3).
+        const closed = event.closedReason === 'confirmed' || event.closedReason === 'auto_unconfirmed' || event.closedReason === 'manual';
         const disputed = !closed && Boolean(event.reason);
         if (!closed && !disputed) return;
         try {
@@ -60,6 +61,8 @@ export class RequestFlowFinalizer {
             } else if (locked.eform?.status === EFormStatus.AWAITING_CONFIRMATION) {
                 await manager.update(EFormRequest, { id: locked.eform.id }, { status: EFormStatus.CONFIRMED, resolvedAt: new Date() });
             } else if (!this.isFinished(locked)) {
+                // The ticket side refuses to close over a running request; reaching here means a legacy row.
+                this.logger.warn(`Ticket ${ctx.ticket.id} closed while its request still runs; request left as is`);
                 return;
             }
             const latest = await manager.findOne(RequestDocumentRevision, { where: { flowId: locked.flow.id }, order: { version: 'DESC' } });

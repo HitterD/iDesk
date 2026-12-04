@@ -24,6 +24,7 @@ import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
+import { completedStepText, finishWithoutConfirmation } from './request-final-step.helper';
 import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 
 /** A schedule IT and the requester agreed on: the installation can be reported. */
@@ -67,7 +68,7 @@ export class RequestInstallFlowService {
             saveForNext: dto.saveForNext,
         });
 
-        const { ctx, saved, publish } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, saved, publish, finished } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const request = ctx.hardware;
@@ -96,17 +97,18 @@ export class RequestInstallFlowService {
                 metadata: { change: 'ASSETS_REGISTERED', count: assets.length, ...(dto.photoUrl ? { photoUrl: dto.photoUrl } : {}) },
             }));
             await this.documents.bump(ctx.flow.id, 'DIG', `TTD teknisi — ${assets.length} aset tercatat`, actor.userId, manager);
+            const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor) : null;
             // The ticket goes to RESOLVED in the same commit: a ticket that changed meanwhile rolls the report back instead of
             // leaving an installed request whose ticket keeps running the SLA and never opens the survey.
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
                 phase: 'INSTALLED',
                 target: TicketStatus.RESOLVED,
-                text: `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
+                text: finished ? completedStepText('Pemasangan selesai') : `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
                 signatureSource: sig.source,
                 savedForNext: sig.shouldSaveForNext,
             });
-            return { ctx, saved, publish };
+            return { ctx, saved, publish, finished };
         });
 
         const savedForNext = await persistSavedSignatureAfterCommit(this.userSignatures, {
@@ -125,6 +127,7 @@ export class RequestInstallFlowService {
             newValue: {
                 ticketId: ctx.ticket.id,
                 assets: dto.assets.length,
+                confirmationSkipped: Boolean(finished),
                 signatureSource: sig.source,
                 savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
             },
@@ -132,9 +135,10 @@ export class RequestInstallFlowService {
         });
 
         // After the commit: the listeners tell the requester and the ticket's message and survey go out.
-        this.hardware.announceInstallCompleted(saved, actor.userId);
+        if (finished) finished();
+        else this.hardware.announceInstallCompleted(saved, actor.userId);
         await publish();
-        return { status: saved.status, assets: dto.assets.length };
+        return { status: finished ? RequestStatus.COMPLETED : saved.status, assets: dto.assets.length };
     }
 
     /** Units of this request that already have an asset registered (an earlier report that came back with an issue). */

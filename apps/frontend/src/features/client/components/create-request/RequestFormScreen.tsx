@@ -8,9 +8,9 @@ import { getApiErrorMessage } from '@/features/client/components/resolution/reso
 import { RequestTypeTag } from '@/features/ticket-board/components/request-flow/RequestTypeTag';
 import type { CatalogEntry } from '@/features/ticket-board/components/request-flow/picker/basket';
 import type { RequestTicketType } from '../create-ticket/createTicketConfig';
-import { EformRequestForm, type RenewSource } from './EformRequestForm';
+import { EformRequestForm } from './EformRequestForm';
 import { HardwareRequestForm } from './HardwareRequestForm';
-import type { EformKind } from './eformRules';
+import type { RenewSource } from './eformPrefill';
 
 interface RequestFormScreenProps {
     type: RequestTicketType;
@@ -53,7 +53,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
             const flow = (await api.get(`/request-flow/${renewFrom}`)).data;
             const eform = flow?.eform;
             if (!eform) return null;
-            return { kind: eform.formType as EformKind, to: eform.endDate ?? '', need: eform.fields?.kebutuhanAkses === 'Remote PC Kantor' ? 'REMOTE' : 'NETWORK', reason: eform.fields?.alasan ?? '' };
+            return { ticketId: renewFrom!, eform, managerId: flow.managerId };
         },
     });
 

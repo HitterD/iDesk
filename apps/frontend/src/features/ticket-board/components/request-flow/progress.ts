@@ -1,3 +1,4 @@
+import { flowApprovalLabels } from './approvalLabels';
 import type { FlowPhase, RequestFlowView } from './flowTypes';
 
 export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
@@ -11,6 +12,7 @@ interface Blueprint { k: string; label: string; who: string; skip?: boolean; for
 interface StageBlueprint { name: string; subs: Blueprint[] }
 
 function blueprint(view: RequestFlowView): StageBlueprint[] {
+    const labels = flowApprovalLabels(view);
     const decided = view.route !== null;
     const head: StageBlueprint[] = [
         { name: 'Pengajuan', subs: [{ k: '_', label: 'Diajukan & ditandatangani', who: 'Pemohon', forceDone: true }] },
@@ -18,8 +20,8 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
             name: 'Review & persetujuan',
             subs: [
                 { k: 'review', label: 'Review IT', who: 'IT meninjau & memilih alur persetujuan' },
-                { k: 'appr_mgr', label: 'Tanda tangan atasan', who: 'Atasan pemohon', skip: decided && view.route === 'NONE' },
-                { k: 'appr_gm', label: 'Tanda tangan GM', who: 'GM', skip: decided && view.route !== 'MANAGER_GM' },
+                { k: 'appr_mgr', label: `Tanda tangan ${labels.manager}`, who: labels.manager, skip: decided && view.route === 'NONE' },
+                { k: 'appr_gm', label: `Tanda tangan ${labels.gm}`, who: labels.gm, skip: decided && view.route !== 'MANAGER_GM' },
             ],
         },
     ];

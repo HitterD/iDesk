@@ -200,7 +200,7 @@ export class DevicesAccessService {
     async approvals(actor: FlowActor): Promise<ApprovalItem[]> {
         const rows: Array<FlowListRow & { ticketNumber: string; title: string; requesterName: string; managerSigned: boolean; gmSigned: boolean }> = await this.dataSource.query(`/* APPROVAL_ROWS */
             SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
-                COALESCE(h."status"::text, e."status"::text) AS "status",
+                COALESCE(h."status"::text, e."status"::text) AS "status", e."formType"::text AS "formType",
                 COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
                 COALESCE(ru."fullName", e."requesterName") AS "requesterName",
                 (f."kind" = 'HARDWARE' AND EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'MANAGER'))
@@ -227,7 +227,7 @@ export class DevicesAccessService {
         const rows: Array<FlowListRow & { ticketNumber: string; title: string; requesterName: string; managerSigned: boolean; gmSigned: boolean; signedAt: Date | string }> = await this.dataSource.query(`/* APPROVAL_HISTORY */
             SELECT * FROM (
                 SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
-                    COALESCE(h."status"::text, e."status"::text) AS "status",
+                    COALESCE(h."status"::text, e."status"::text) AS "status", e."formType"::text AS "formType",
                     COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
                     COALESCE(ru."fullName", e."requesterName") AS "requesterName",
                     true AS "managerSigned", false AS "gmSigned", false AS "hasOpenSchedule",

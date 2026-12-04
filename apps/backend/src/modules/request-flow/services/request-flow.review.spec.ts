@@ -106,7 +106,7 @@ describe('RequestFlowReviewService.review', () => {
     it('bumps a GEN revision labelled with the route and source', async () => {
         const { service, documents } = setup(context({}, 'HARDWARE'));
         await service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-1', hardwareSource: 'ANNUAL_BUDGET' });
-        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', 'Ditinjau IT: Atasan saja · Budget Tahunan', 'it-1', expect.anything());
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', 'Ditinjau IT: Atasan langsung saja · Budget Tahunan', 'it-1', expect.anything());
     });
 
     it('cannot change MANAGER to NONE after the manager signed', async () => {
@@ -373,47 +373,31 @@ describe('scan storage', () => {
     });
 });
 
-describe('ticket SLA hold follows the flow phase', () => {
+describe('a request ticket stays IN_PROGRESS through the flow (no WAITING_VENDOR hold)', () => {
     const lastTarget = (linked: { recordWithin: jest.Mock }) => (linked.recordWithin.mock.calls.at(-1)![1] as { target?: TicketStatus }).target;
 
-    it('review with an approval route holds the SLA (WAITING_VENDOR)', async () => {
-        const { service, linked } = setup(context());
-        await service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-1' });
-        expect(lastTarget(linked)).toBe(TicketStatus.WAITING_VENDOR);
+    it.each([
+        ['MANAGER route', {}, 'EFORM', { route: 'MANAGER', managerId: 'mgr-1' }],
+        ['NONE + purchase', {}, 'HARDWARE', { route: 'NONE', hardwareSource: 'NON_BUDGET' }],
+        ['NONE + IT stock', {}, 'HARDWARE', { route: 'NONE', hardwareSource: 'IT_STOCK' }],
+        ['NONE e-form', {}, 'EFORM', { route: 'NONE' }],
+    ] as const)('review (%s) targets IN_PROGRESS', async (_label, over, kind, dto) => {
+        const { service, linked } = setup(kind === 'HARDWARE' ? context(over, 'HARDWARE') : context(over));
+        await service.review(IT, TID, dto as never);
+        expect(lastTarget(linked)).toBe(TicketStatus.IN_PROGRESS);
     });
 
-    it('review with route NONE keeps holding when hardware goes to procurement, and runs when it is from stock or an e-form', async () => {
-        const buy = setup(context({}, 'HARDWARE'));
-        await buy.service.review(IT, TID, { route: 'NONE', hardwareSource: 'NON_BUDGET' });
-        expect(lastTarget(buy.linked)).toBe(TicketStatus.WAITING_VENDOR);
+    it('every signature targets IN_PROGRESS, including a first of two on MANAGER_GM (B1: was WAITING_VENDOR → 409)', async () => {
+        const hw = setup(context({ flow: { route: 'MANAGER', managerId: 'mgr-1', hardwareSource: 'NON_BUDGET' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }, 'HARDWARE'));
+        await hw.service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
+        expect(lastTarget(hw.linked)).toBe(TicketStatus.IN_PROGRESS);
 
-        const stock = setup(context({}, 'HARDWARE'));
-        await stock.service.review(IT, TID, { route: 'NONE', hardwareSource: 'IT_STOCK' });
-        expect(lastTarget(stock.linked)).toBe(TicketStatus.IN_PROGRESS);
-
-        const eform = setup(context());
-        await eform.service.review(IT, TID, { route: 'NONE' });
-        expect(lastTarget(eform.linked)).toBe(TicketStatus.IN_PROGRESS);
+        const gm = setup(context({ flow: { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-1' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }));
+        await gm.service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
+        expect(lastTarget(gm.linked)).toBe(TicketStatus.IN_PROGRESS);
     });
 
-    it('the last signature of purchased hardware does not release the SLA (procurement is next), an e-form does', async () => {
-        const hw = context({ flow: { route: 'MANAGER', managerId: 'mgr-1', hardwareSource: 'NON_BUDGET' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }, 'HARDWARE');
-        const buy = setup(hw);
-        await buy.service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
-        expect(lastTarget(buy.linked)).toBe(TicketStatus.WAITING_VENDOR);
-
-        const ef = setup(context({ flow: { route: 'MANAGER', managerId: 'mgr-1' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }));
-        await ef.service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
-        expect(lastTarget(ef.linked)).toBe(TicketStatus.IN_PROGRESS);
-    });
-
-    it('the last signature of hardware from IT stock resumes the SLA (straight to installation)', async () => {
-        const stock = setup(context({ flow: { route: 'MANAGER', managerId: 'mgr-1', hardwareSource: 'IT_STOCK' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }, 'HARDWARE'));
-        await stock.service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
-        expect(lastTarget(stock.linked)).toBe(TicketStatus.IN_PROGRESS);
-    });
-
-    it('returning to IT resumes the SLA', async () => {
+    it('returning to IT targets IN_PROGRESS', async () => {
         const { service, linked } = setup(context({ flow: { route: 'MANAGER', managerId: 'mgr-1' }, phase: 'approval', step: 'MANAGER', approverId: 'mgr-1' }));
         await service.decide(MGR, TID, { decision: 'RETURN', note: 'Ganti barangnya' });
         expect(lastTarget(linked)).toBe(TicketStatus.IN_PROGRESS);

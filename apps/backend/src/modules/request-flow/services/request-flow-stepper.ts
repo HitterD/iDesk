@@ -11,8 +11,10 @@ import { HardwareRequestCommandService } from '../../hardware-request/services/h
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketLinkedRequestService, type LinkedPhase } from '../../ticketing/services/ticket-linked-request.service';
 import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
-import { activeStep, STEP_LABEL, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
+import { activeStep, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
+import { labelsOfFlow } from '../domain/approver-labels';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
+import { approveAgainWith, isReapproval } from './hardware-reapproval';
 import { RequestDocumentService } from './request-document.service';
 import type { FlowContext, SignedSteps } from './request-flow-reader';
 
@@ -76,8 +78,8 @@ export class RequestFlowStepper {
         const step = ctx.step!;
         await this.saveSignature(manager, ctx, step, input);
         const label = input.how === 'paper'
-            ? `Impor scan TTD basah — ${STEP_LABEL[step]} (${input.signer.name})`
-            : `TTD ${STEP_LABEL[step]} (digital) — ${input.signer.name}`;
+            ? `Impor scan TTD basah — ${labelsOfFlow(ctx).step[step]} (${input.signer.name})`
+            : `TTD ${labelsOfFlow(ctx).step[step]} (digital) — ${input.signer.name}`;
         const version = await this.documents.bump(ctx.flow.id, input.how === 'paper' ? 'IMP' : 'DIG', label, input.actorId, manager);
         if (input.scanPath) await this.documents.attachScan(ctx.flow.id, version, input.scanPath, manager);
         const signed = { ...ctx.signed, [step === 'MANAGER' ? 'manager' : 'gm']: true };
@@ -86,12 +88,12 @@ export class RequestFlowStepper {
     }
 
     /**
-     * Where the ticket goes once a step is done: held (WAITING_VENDOR) while an approver is awaited and, for hardware
-     * that has to be bought, through procurement and delivery; otherwise IT carries on (IN_PROGRESS).
+     * Where the ticket goes once a step is done: a request ticket stays IN_PROGRESS for the whole flow (no SLA runs on
+     * it, see `isNonSlaTicket`); the phase chip tells who it waits on. WAITING_VENDOR is no longer used, so a vendor
+     * appointment is never faked and a step that finds the ticket already IN_PROGRESS is a no-op.
      */
-    holdTarget(ctx: FlowContext, next: ApprovalStep | null): TicketStatus {
-        const buying = Boolean(ctx.hardware) && ctx.flow.hardwareSource !== 'IT_STOCK';
-        return next || buying ? TicketStatus.WAITING_VENDOR : TicketStatus.IN_PROGRESS;
+    holdTarget(_ctx: FlowContext, _next: ApprovalStep | null): TicketStatus {
+        return TicketStatus.IN_PROGRESS;
     }
 
     /** The structured twin of a system message: who did it and which request card it belongs to. */
@@ -177,7 +179,10 @@ export class RequestFlowStepper {
     /** Nothing is left to sign: hardware is approved (and starts procurement or installation), e-form goes to IT. */
     private async approveAll(manager: EntityManager, ctx: FlowContext, actorId: string): Promise<void> {
         if (ctx.hardware) {
-            await this.hardware.approveAndStartWith(manager, actorId, ctx.hardware.id, { fromStock: ctx.flow.hardwareSource === 'IT_STOCK' });
+            const fromStock = ctx.flow.hardwareSource === 'IT_STOCK';
+            // Approved again after an edit: what was bought stays bought, only the rest is procured.
+            if (isReapproval(ctx.hardware.items ?? [])) await approveAgainWith(manager, this.hardware, actorId, ctx.hardware.id, fromStock);
+            else await this.hardware.approveAndStartWith(manager, actorId, ctx.hardware.id, { fromStock });
             return;
         }
         await manager.delete(EFormApproval, { eformRequestId: ctx.eform!.id, action: PENDING });

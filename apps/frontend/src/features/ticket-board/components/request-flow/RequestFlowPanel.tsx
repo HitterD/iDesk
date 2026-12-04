@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { RequestStatusCard } from './RequestStatusCard';
+import { canEditRequest, flowApprovalLabels } from './approvalLabels';
+import { RequestEditDialog } from './dialogs/RequestEditDialog';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -35,6 +38,7 @@ import { basketFromItems, type BasketLine, type CatalogEntry } from './picker/ba
 interface RequestFlowPanelProps {
     ticketId: string;
     ticketNumber: string;
+    ticketTitle?: string;
     requesterId?: string;
     requesterName?: string;
     /**
@@ -43,9 +47,11 @@ interface RequestFlowPanelProps {
      */
     slot?: 'bar' | 'rail' | 'details' | 'document';
     onOpenDocument?: () => void;
+    externalAction?: { kind: 'edit' | 'resolve' } | null;
 }
 
 type Dialog =
+    | 'editDetails' | 'reviewDetails'
     | 'review' | 'approve' | 'paper' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'fulfill' | 'issue'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
@@ -67,13 +73,22 @@ const DIALOG_ACTS: Record<string, Dialog> = {
 };
 
 /** Hardware / E-Form ticket: the next-step bar, the progress, the items or access, the document, and every dialog behind a step. */
-export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requesterName = 'Pemohon', slot, onOpenDocument }: RequestFlowPanelProps) {
+export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", requesterId, requesterName = 'Pemohon', slot, onOpenDocument, externalAction }: RequestFlowPanelProps) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
     const action = useRequestFlowAction(ticketId);
     const [dialog, setDialog] = useState<Dialog>(null);
+    const [complete, setComplete] = useState(false);
+    useEffect(() => {
+        if (!externalAction || !view) return;
+        if (externalAction.kind === 'edit') setDialog('editDetails');
+        else if (view.phase === 'install' || view.phase === 'fulfill') {
+            setComplete(true);
+            setDialog(view.phase === 'install' ? 'installDone' : 'fulfill');
+        }
+    }, [externalAction]);
     const [credentials, setCredentials] = useState<Credentials | null>(null);
     const hardwareId = view?.hardware?.requestId ?? '';
     const isIt = view?.viewerRoleInFlow === 'ICT';
@@ -82,7 +97,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
 
     const catalog = useQuery<CatalogEntry[]>({
         queryKey: ['request-flow', 'catalog'],
-        enabled: dialog === 'editItems' || dialog === 'reviewItems',
+        enabled: dialog === 'editItems' || dialog === 'reviewItems' || (dialog === 'editDetails' || dialog === 'reviewDetails') && view?.kind === 'HARDWARE',
         queryFn: async () => ((await api.get('/hardware-requests/catalog', { params: { includeInactive: 'false' } })).data?.data ?? []) as CatalogEntry[],
     });
 
@@ -92,7 +107,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
     if (isError || !view) return slot === 'rail' ? null : <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>;
 
     const send = (call: FlowCall) => action.mutateAsync(call);
-    const close = () => setDialog(null);
+    const close = () => { setDialog(null); setComplete(false); };
     const refresh = () => {
         void queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId] });
         void queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
@@ -107,6 +122,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
     };
 
     const onAct = (act: string) => {
+        if (act === 'editDetails') { setDialog('editDetails'); return; }
         if (act === 'renew') { navigate(`/client/create?type=eform&renewFrom=${ticketId}`); return; }
         if (act === 'tabDoc') {
             if (onOpenDocument) onOpenDocument();
@@ -141,6 +157,9 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
     return (
         <div className={`req-panel${slot ? ` req-panel--${slot}` : ''}`}>
             {showBar && <NextStepBar view={view} onAct={onAct} />}
+            {showBar && view.viewerRoleInFlow === 'REQUESTER' && <RequestStatusCard view={view} onDocument={onOpenDocument ?? (() => void openPdf(view.documentVersion))} />}
+            {(dialog === 'editDetails' || dialog === 'reviewDetails') && canEditRequest(view) && <RequestEditDialog view={view} ticketId={ticketId} ticketNumber={ticketNumber} ticketTitle={ticketTitle} catalog={catalog.data ?? []} onClose={dialog === 'reviewDetails' ? () => setDialog('review') : close}
+                onSave={(kind, payload) => api.put(`/request-flow/${ticketId}/details/${kind}`, payload).then(() => refresh())} />}
             {showCards && (
                 <div className="req-panel__cards">
                     <ProgressCard view={view} />
@@ -155,9 +174,9 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
                     onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => setDialog('paper') : undefined} />
             )}
 
-            {(dialog === 'review' || dialog === 'reviewItems') && (
+            {(dialog === 'review' || dialog === 'reviewItems' || dialog === 'reviewDetails') && (
                 <ReviewDialog open={dialog === 'review'} onClose={close}
-                    onEditItems={canEditItems(view) ? () => setDialog('reviewItems') : undefined} isHardware={view.kind === 'HARDWARE'} proposedManagerId={view.managerId} requesterId={requesterId}
+                    onEditItems={canEditRequest(view) ? () => setDialog('reviewDetails') : undefined} labels={flowApprovalLabels(view)} isHardware={view.kind === 'HARDWARE'} proposedManagerId={view.managerId} requesterId={requesterId}
                     onSubmit={(payload) => send(flowCalls.review(ticketId, payload))} />
             )}
             {dialog === 'approve' && (
@@ -178,12 +197,12 @@ export function RequestFlowPanel({ ticketId, ticketNumber, requesterId, requeste
             {dialog === 'procure' && <ProcurementDialog open onClose={close} items={items.filter((i) => !i.procurementDecision)} onSubmit={(payload) => send(flowCalls.procure(ticketId, payload))} />}
             {dialog === 'arrived' && <ArrivalDialog open onClose={close} items={items} onSubmit={(payload) => send(flowCalls.arrivals(ticketId, payload))} />}
             {dialog === 'installDone' && (
-                <InstallDoneDialog open onClose={close} signerName={user?.fullName ?? ''}
-                    items={flowItems.filter((i) => i.deliveryStatus === 'ARRIVED' && !installedIds.has(i.id))} onSubmit={(payload) => send(flowCalls.installDone(ticketId, payload))} />
+                <InstallDoneDialog open onClose={close} signerName={user?.fullName ?? ''} complete={complete}
+                    items={flowItems.filter((i) => i.deliveryStatus === 'ARRIVED' && !installedIds.has(i.id))} onSubmit={(payload) => send(flowCalls.installDone(ticketId, { ...payload, ...(complete ? { complete: true } : {}) }))} />
             )}
             {dialog === 'fulfill' && (
-                <FulfillDialog open onClose={close} signerName={user?.fullName ?? ''} formType={view.eform?.formType ?? ''}
-                    onSubmit={(payload) => send(flowCalls.fulfill(ticketId, payload))} />
+                <FulfillDialog open onClose={close} signerName={user?.fullName ?? ''} formType={view.eform?.formType ?? ''} complete={complete}
+                    onSubmit={(payload) => send(flowCalls.fulfill(ticketId, { ...payload, ...(complete ? { complete: true } : {}) }))} />
             )}
             {dialog === 'issue' && <IssueDialog open onClose={close} kind={view.kind} onSubmit={(note) => send(flowCalls.confirm(ticketId, { result: 'ISSUE', note }))} />}
             {(dialog === 'editItems' || dialog === 'reviewItems') && (

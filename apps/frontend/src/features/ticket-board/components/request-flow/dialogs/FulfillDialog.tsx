@@ -15,6 +15,7 @@ export function fulfillReady(form: FulfillForm): boolean {
 
 interface FulfillDialogProps {
     open: boolean;
+    complete?: boolean;
     onClose: () => void;
     signerName: string;
     formType: string;
@@ -22,7 +23,7 @@ interface FulfillDialogProps {
 }
 
 /** IT gives the access: with credentials (stored encrypted) or without (a note says what was done), and signs. */
-export function FulfillDialog({ open, onClose, signerName, formType, onSubmit }: FulfillDialogProps) {
+export function FulfillDialog({ open, onClose, signerName, formType, complete, onSubmit }: FulfillDialogProps) {
     const [form, setForm] = useState<FulfillForm>({ mode: NO_CREDENTIAL_KINDS.includes(formType) ? 'NO_CREDENTIALS' : 'CREDENTIALS', username: '', password: '', note: '' });
     const [server, setServer] = useState('');
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
@@ -43,9 +44,10 @@ export function FulfillDialog({ open, onClose, signerName, formType, onSubmit }:
 
     return (
         <FlowDialog
-            open={open} onClose={onClose} title="Berikan akses" intro="Aktifkan akses di sistem terlebih dahulu, lalu catat di sini."
+            open={open} onClose={onClose} title={complete ? "Resolved · Tahap akhir" : "Berikan akses"} intro="Aktifkan akses di sistem terlebih dahulu, lalu catat di sini."
             submitLabel="Berikan akses" canSubmit={fulfillReady(form) && signatureReady} onSubmit={send}
         >
+            {complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
                 {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([mode, text]) => (
                     <button key={mode} type="button" role="radio" aria-checked={form.mode === mode} className={form.mode === mode ? 'is-on' : ''} onClick={() => set({ mode })}>{text}</button>
