@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
-import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
+import { EFormSignedUpload, type SignedUploadStatus } from '../../eform-request/entities/eform-signed-upload.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { InstallStatus } from '../../hardware-request/domain/enums/install-status.enum';
@@ -92,7 +92,7 @@ export interface RequestFlowView {
         signedUploads: Array<{
             id: string;
             version: number;
-            status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED';
+            status: SignedUploadStatus;
             revisionReason: string | null;
             uploadedByName: string;
             reviewedByName: string | null;

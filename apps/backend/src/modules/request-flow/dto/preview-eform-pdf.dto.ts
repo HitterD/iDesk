@@ -1,30 +1,56 @@
-import { IsArray, IsBoolean, IsEnum, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+    IsArray, IsBoolean, IsEnum, IsIn, IsISO8601, IsObject, IsOptional, IsString, Matches, MaxLength, Validate,
+    type ValidatorConstraintInterface, ValidatorConstraint,
+} from 'class-validator';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { SynologyAccountStatus } from '../../eform-request/eform-roles.constants';
 import { NAS_SERVER_IDS, type NasServerId } from '../../eform-request/dto/create-eform-request.dto';
 import { HARDWARE_TICKET_LIMITS } from './create-hardware-ticket.dto';
+
+export const PREVIEW_FORM_DATA_MAX_BYTES = 32_768;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+@ValidatorConstraint({ name: 'maxJsonBytes', async: false })
+class MaxFormDataBytesConstraint implements ValidatorConstraintInterface {
+    validate(value: unknown): boolean {
+        if (value == null) return true;
+        try {
+            return Buffer.byteLength(JSON.stringify(value), 'utf8') <= PREVIEW_FORM_DATA_MAX_BYTES;
+        } catch {
+            return false;
+        }
+    }
+
+    defaultMessage(): string {
+        return `Data isian terlalu besar (maks. ${PREVIEW_FORM_DATA_MAX_BYTES} byte)`;
+    }
+}
 
 /** Draft payload sent by the Create E-Form page to render a live inline/downloadable PDF before submission. */
 export class PreviewEformPdfDto {
     @IsEnum(EFormType)
     formType: EFormType;
 
-    @IsOptional() @IsString()
+    @IsOptional() @IsString() @MaxLength(120)
     requesterDepartment?: string;
 
-    @IsOptional() @IsString()
+    @IsOptional() @IsString() @MaxLength(32)
+    @Matches(ISO_DAY, { message: 'Tanggal mulai harus YYYY-MM-DD' })
+    @IsISO8601({ strict: true })
     startDate?: string;
 
-    @IsOptional() @IsString()
+    @IsOptional() @IsString() @MaxLength(32)
+    @Matches(ISO_DAY, { message: 'Tanggal selesai harus YYYY-MM-DD' })
+    @IsISO8601({ strict: true })
     endDate?: string;
 
-    @IsOptional() @IsObject()
+    @IsOptional() @IsObject() @Validate(MaxFormDataBytesConstraint)
     formData?: Record<string, unknown>;
 
-    @IsOptional() @IsString()
+    @IsOptional() @IsString() @MaxLength(4000)
     requestedWebsites?: string;
 
-    @IsOptional() @IsString()
+    @IsOptional() @IsString() @MaxLength(2000)
     networkPurpose?: string;
 
     @IsOptional() @IsEnum(SynologyAccountStatus)

@@ -38,6 +38,9 @@ export class EformSimpleUploadFlow1794930000000 implements MigrationInterface {
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
+        await queryRunner.query(
+            `UPDATE "eform_requests" SET "status" = 'PENDING_ICT' WHERE "status" = 'AWAITING_SIGNED_UPLOAD'`,
+        );
         await queryRunner.query(`DROP INDEX IF EXISTS "IDX_eform_signed_uploads_eformRequestId"`);
         await queryRunner.query(`DROP TABLE IF EXISTS "eform_signed_uploads"`);
         await queryRunner.query(`ALTER TABLE "eform_requests" DROP COLUMN IF EXISTS "signedUploadReminderSentAt"`);

@@ -10,7 +10,7 @@ import {
 } from 'typeorm';
 import { EFormRequest } from './eform-request.entity';
 
-export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED';
+export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED';
 
 export interface SignedUploadFileMeta {
   id: string;

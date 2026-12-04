@@ -1,9 +1,26 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import {
+    IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, Validate, ValidateIf,
+    ValidatorConstraint, type ValidatorConstraintInterface,
+} from 'class-validator';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MESSAGE = 'Tanggal berakhir harus berformat YYYY-MM-DD';
+const PAST_DATE_MESSAGE = 'Tanggal berakhir tidak boleh sebelum hari ini';
+
+@ValidatorConstraint({ name: 'notPastWibDate', async: false })
+class NotPastWibDateConstraint implements ValidatorConstraintInterface {
+    validate(value: unknown): boolean {
+        if (typeof value !== 'string' || !ISO_DAY.test(value)) return true;
+        return value >= localDateKey(new Date(), DEFAULT_TIMEZONE);
+    }
+
+    defaultMessage(): string {
+        return PAST_DATE_MESSAGE;
+    }
+}
 
 export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
 export const FULFILL_MODES: readonly FulfillMode[] = ['CREDENTIALS', 'NO_CREDENTIALS'];
@@ -41,6 +58,7 @@ export class FulfillDto {
     @IsOptional()
     @Matches(ISO_DAY, { message: DATE_MESSAGE })
     @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
+    @Validate(NotPastWibDateConstraint)
     accessExpiresAt?: string;
 
     /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */

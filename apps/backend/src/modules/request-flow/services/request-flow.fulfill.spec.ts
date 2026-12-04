@@ -6,6 +6,7 @@ import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upl
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import type { FulfillDto } from '../dto/fulfill.dto';
 import type { FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
@@ -155,7 +156,9 @@ describe('RequestFulfillFlowService.fulfill', () => {
     });
 
     it('PAPER_UPLOAD Form valid completes immediately, marks signed upload VALIDATED, and saves accessExpiresAt without signature', async () => {
-        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH', dariTanggal: '2026-12-01', sampaiTanggal: '2027-02-28' } });
+        const startStr = localDateKey(new Date(), DEFAULT_TIMEZONE);
+        const expiryStr = localDateKey(new Date(Date.now() + 90 * 86_400_000), DEFAULT_TIMEZONE);
+        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH', dariTanggal: startStr, sampaiTanggal: expiryStr } });
         const { service, manager, documents, stepper } = setup(ctx, null, { id: 'up-1', version: 1 });
 
         const result = await service.fulfill(IT, TID, {
@@ -163,13 +166,13 @@ describe('RequestFulfillFlowService.fulfill', () => {
             username: 'leony.r',
             password: 'S3cret!x',
             server: 'vpn.example.com',
-            accessExpiresAt: '2027-03-15',
+            accessExpiresAt: expiryStr,
         } as FulfillDto);
 
         expect(result).toEqual({ status: EFormStatus.CONFIRMED, mode: 'CREDENTIALS' });
         expect(manager.save).toHaveBeenCalledWith(EFormCredential, expect.objectContaining({
             eformRequestId: 'ef-1',
-            accessExpiresAt: new Date('2027-03-15T00:00:00+07:00'),
+            accessExpiresAt: new Date(`${expiryStr}T00:00:00+07:00`),
         }));
         expect(manager.update).toHaveBeenCalledWith(EFormSignedUpload, { id: 'up-1' }, expect.objectContaining({
             status: 'VALIDATED',
@@ -178,13 +181,29 @@ describe('RequestFulfillFlowService.fulfill', () => {
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
             status: EFormStatus.CONFIRMED,
             resolvedAt: expect.any(Date),
-            formData: expect.objectContaining({ sampaiTanggal: '2027-03-15' }),
+            formData: expect.objectContaining({ sampaiTanggal: expiryStr }),
         }));
         expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Form valid'), 'it-1', manager);
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
             target: TicketStatus.CLOSED,
             phase: 'CONFIRMED',
         }));
+    });
+
+    it('rejects accessExpiresAt before today or >366 days from startDate for VPN/Network/Flashdisk', async () => {
+        const todayStr = localDateKey(new Date(), DEFAULT_TIMEZONE);
+        const yesterdayStr = localDateKey(new Date(Date.now() - 86_400_000), DEFAULT_TIMEZONE);
+        const overYearStr = localDateKey(new Date(Date.now() + 370 * 86_400_000), DEFAULT_TIMEZONE);
+
+        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN, formData: { alasan: 'WFH', dariTanggal: todayStr } });
+        await expect(setup(ctx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Aktifkan akses', accessExpiresAt: yesterdayStr } as FulfillDto))
+            .rejects.toThrow('Tanggal berakhir tidak boleh sebelum hari ini');
+        await expect(setup(ctx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Aktifkan akses', accessExpiresAt: overYearStr } as FulfillDto))
+            .rejects.toThrow('Maksimal 12 bulan');
+
+        const webCtx = context({ approvalMode: 'PAPER_UPLOAD', formType: EFormType.WEBSITE, formData: { alasan: 'Riset', dariTanggal: todayStr } });
+        await expect(setup(webCtx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Dibuka di firewall', accessExpiresAt: overYearStr } as FulfillDto))
+            .resolves.toEqual({ status: EFormStatus.CONFIRMED, mode: 'NO_CREDENTIALS' });
     });
 });
 

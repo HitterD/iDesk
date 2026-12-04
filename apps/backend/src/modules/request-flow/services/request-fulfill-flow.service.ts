@@ -13,6 +13,8 @@ import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { periodError } from '../domain/eform-period';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource } from 'typeorm';
 import { RequestDocumentService } from './request-document.service';
@@ -78,6 +80,7 @@ export class RequestFulfillFlowService {
             if (!eform) throw new ConflictException(MESSAGES.notEform);
             if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
             if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
+            this.checkExpiry(eform, dto.accessExpiresAt);
 
             // A retry after an issue replaces what IT gave before.
             await manager.delete(EFormCredential, { eformRequestId: eform.id });
@@ -204,6 +207,19 @@ export class RequestFulfillFlowService {
         } else if ((dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
             throw new BadRequestException(MESSAGES.noteRequired);
         }
+    }
+
+    private checkExpiry(eform: EFormRequest, accessExpiresAt?: string): void {
+        if (!accessExpiresAt) return;
+        const today = localDateKey(new Date(), DEFAULT_TIMEZONE);
+        if (accessExpiresAt < today) {
+            throw new BadRequestException('Tanggal berakhir tidak boleh sebelum hari ini');
+        }
+        const rawStart = typeof eform.formData?.dariTanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(eform.formData.dariTanggal)
+            ? eform.formData.dariTanggal
+            : localDateKey(eform.submittedAt ?? eform.createdAt ?? new Date(), DEFAULT_TIMEZONE);
+        const err = periodError(eform.formType, rawStart, accessExpiresAt);
+        if (err) throw new BadRequestException(err);
     }
 
     private async storeCredentials(manager: import('typeorm').EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto): Promise<void> {
