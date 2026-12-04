@@ -153,7 +153,7 @@ describe('BentoCreateTicketPage catalogue', () => {
     it('the E-Form Request card opens the e-form form on this page, not another module', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: 'Pilih E-Form Request' }));
-        expect(screen.getByRole('heading', { level: 1, name: /E-Form Request/ })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: /Permintaan akses · E-Form/ })).toBeInTheDocument();
         // The first numbered step of the e-form form is on screen: nothing navigated away.
         expect(screen.getByText('Akses apa yang dibutuhkan?')).toBeInTheDocument();
     });
