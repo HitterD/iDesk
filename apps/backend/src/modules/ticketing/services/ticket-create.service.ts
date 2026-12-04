@@ -173,7 +173,7 @@ export class TicketCreateService {
             software: createTicketDto.software,
             user,
             createdById: external?.filedById && external.filedById !== user.id ? external.filedById : creator.id === user.id ? null : creator.id,
-            status: TicketStatus.TODO,
+            status: isNonSlaTicketType({ ticketType: createTicketDto.ticketType }) ? TicketStatus.IN_PROGRESS : TicketStatus.TODO,
             // The site that handles the requester's site (Sukodono → Sepanjang); routing, auto-assign
             // and notifications all follow it. The requester keeps access as the ticket's owner.
             siteId: await this.handlingSite.handlingSiteId(user.siteId),

@@ -189,9 +189,14 @@ describe('RequestFlowFinalizer (ticket closed or disputed outside the request ca
         expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.any(String), 'req-1', expect.anything());
     });
 
+    it('manual requester close finalizes the awaiting request', async () => {
+        const { finalizer, documents } = finalizerSetup(context('EFORM'));
+        await finalizer.onTicketUpdated(event({ closedReason: 'manual', userId: 'req-1' }));
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.any(String), 'req-1', expect.anything());
+    });
+
     it('is a no-op for other closes, tickets without a request, and a request that is already final', async () => {
         const a = finalizerSetup(context('EFORM'));
-        await a.finalizer.onTicketUpdated(event({ closedReason: 'manual' }));
         await a.finalizer.onTicketUpdated(event());
         expect(a.documents.bump).not.toHaveBeenCalled();
 

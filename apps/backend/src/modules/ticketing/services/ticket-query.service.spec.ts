@@ -241,11 +241,11 @@ describe('TicketQueryService request kind filter', () => {
 
     it('puts the request kind and phase on each ticket of the page', async () => {
         const { qb, service } = build();
-        const manager = { query: jest.fn(async () => [{ ticketId: 't-1', kind: 'EFORM', status: 'PENDING_MANAGER', route: 'MANAGER', returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: false }]) };
+        const manager = { query: jest.fn(async () => [{ ticketId: 't-1', kind: 'EFORM', formType: 'WEBSITE', status: 'PENDING_MANAGER', route: 'MANAGER', returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: false }]) };
         service.ticketRepo.manager = manager;
         qb.getManyAndCount.mockResolvedValue([[{ id: 't-1', ticketType: 'EFORM_REQUEST' }, { id: 't-2', ticketType: 'SERVICE' }], 2]);
         const page = await service.findAllPaginated('mgr-1', UserRole.MANAGER, 'site-1', {});
-        expect(page.data[0]).toMatchObject({ requestKind: 'EFORM', flowPhase: 'appr_mgr', flowPhaseLabel: 'Menunggu Atasan', flowPaused: true, needsMyAction: true });
+        expect(page.data[0]).toMatchObject({ requestKind: 'EFORM', flowPhase: 'appr_mgr', flowPhaseLabel: 'Menunggu Atasan langsung', flowPaused: true, needsMyAction: true });
         expect(page.data[1]).toMatchObject({ requestKind: null, flowPhase: null, needsMyAction: false });
     });
 

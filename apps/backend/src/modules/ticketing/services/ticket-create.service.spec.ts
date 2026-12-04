@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { TicketCreateService } from './ticket-create.service';
-import { HandlingTeam, TicketPriority, TicketType } from '../entities/ticket.entity';
+import { HandlingTeam, TicketPriority, TicketStatus, TicketType } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { createTestSlaClock } from './sla-clock.testing';
 
@@ -205,7 +205,7 @@ describe('TicketCreateService', () => {
 
             await service.createTicketWithin('user-1', { ...REQUEST_DTO, ticketType }, async () => undefined);
 
-            expect(ticketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ ticketType }));
+            expect(ticketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ ticketType, status: TicketStatus.IN_PROGRESS }));
             const savedArg = manager.save.mock.calls[0][0];
             expect(savedArg.firstResponseTarget).toBeNull();
             expect(savedArg.slaTarget).toBeNull();
