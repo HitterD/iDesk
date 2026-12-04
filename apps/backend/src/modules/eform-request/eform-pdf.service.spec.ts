@@ -272,5 +272,37 @@ describe('EFormPdfService', () => {
       expect(warnSpy).toHaveBeenCalled();
       warnSpy.mockRestore();
     });
+
+    it('renders empty wet-signature slots (Atasan + GM for VPN, Atasan langsung + Atasan tidak langsung for non-VPN) when paperApprovalSlots is enabled', async () => {
+      const pdfParseLocal = require('pdf-parse');
+      const vpnReq: Partial<EFormRequest> = {
+        id: 'req-paper-vpn',
+        formType: EFormType.VPN,
+        status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+        requesterName: 'Leony',
+        requesterDepartment: 'QC',
+        formData: { dariTanggal: '2026-12-01', sampaiTanggal: '2027-02-28', alasan: 'WFH', hostname: 'PC-QC-09' },
+        signatures: [],
+        createdAt: new Date('2026-12-01T08:00:00Z'),
+      };
+      const vpnBuf = await service.generatePdf(vpnReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1, paperApprovalSlots: true });
+      const vpnText = ((await pdfParseLocal(vpnBuf)).text as string).replace(/\s+/g, ' ');
+      expect(vpnText).toContain('Atasan Nama Jabatan Tanggal GM Nama Jabatan Tanggal');
+      expect(vpnText).toContain('Hostname PC:');
+      expect(vpnText).toContain('PC-QC-09');
+      expect(vpnText).not.toContain('KADEP');
+
+      const webReq: Partial<EFormRequest> = {
+        ...vpnReq,
+        id: 'req-paper-web',
+        formType: EFormType.WEBSITE,
+        requestedWebsites: 'github.com',
+      };
+      const webBuf = await service.generatePdf(webReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1, paperApprovalSlots: true });
+      const webText = ((await pdfParseLocal(webBuf)).text as string).replace(/\s+/g, ' ');
+      expect(webText).toContain('Atasan langsung');
+      expect(webText).toContain('Atasan tidak langsung');
+      expect(webText).not.toContain('KADEP');
+    });
   });
 });

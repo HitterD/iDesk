@@ -38,8 +38,8 @@ export function nextStep(view: RequestFlowView, viewerId?: string): NextStep {
 }
 
 /** Mirrors the backend: the requester may withdraw while it is in review or waiting for a signature; IT any time before installing. */
-const REQUESTER_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm'];
-const IT_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'fulfill'];
+const REQUESTER_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm'];
+const IT_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'fulfill'];
 function canCancel(view: RequestFlowView): boolean {
     if (view.viewerRoleInFlow === 'REQUESTER') return REQUESTER_CANCEL_PHASES.includes(view.phase);
     if (view.viewerRoleInFlow === 'ICT') return IT_CANCEL_PHASES.includes(view.phase);
@@ -74,6 +74,17 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
 
     if (role === 'ICT') return forIt(view, step, P, slotsOffered, viewerId);
     if (role === 'REQUESTER') {
+        if (phase === 'upload') {
+            const latest = view.eform?.signedUploads?.[0];
+            const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
+            return step({
+                mine: true,
+                icon: 'upload',
+                title: revReason ? 'Revisi form ber-TTD diminta' : 'Upload form ber-TTD',
+                sub: revReason ? `Alasan revisi: ${revReason}` : 'Cetak form terisi, mintakan tanda tangan, lalu unggah ke sini.',
+                primary: P('uploadSigned', revReason ? 'Upload ulang' : 'Upload form ber-TTD', 'upload', 'efb'),
+            });
+        }
         if (phase === 'schedule' && slotsOffered) {
             return step({ mine: true, icon: 'cal', title: 'Pilih waktu pemasangan', sub: 'IT mengusulkan beberapa waktu. Pilih yang Anda bisa, atau minta waktu lain.', primary: P('pickSlot', 'Pilih waktu', 'cal', 'navy') });
         }
@@ -104,6 +115,7 @@ function canPickSlot(schedule: NonNullable<RequestFlowView['hardware']>['schedul
 /** Who the request waits for, in words the page can show to anyone. */
 function waitingFor(view: RequestFlowView): string {
     switch (view.phase) {
+        case 'upload': return 'pemohon mengunggah form ber-TTD';
         case 'appr_mgr': return `tanda tangan ${flowApprovalLabels(view).manager.toLowerCase()}`;
         case 'appr_gm': return `tanda tangan ${flowApprovalLabels(view).gm}`;
         case 'schedule': return canPickSlot(view.hardware?.schedule) ? 'pemohon memilih jadwal' : 'IT menyiapkan jadwal';
@@ -126,6 +138,14 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
     const editMore: StepAction[] = canEditItems(view)
         ? [{ act: 'editItems', label: 'Ubah / ganti barang', icon: 'pen' }] : NO_ACTIONS;
     switch (phase) {
+        case 'upload':
+            return step({
+                tone: 'navy',
+                icon: 'hourglass',
+                title: 'Menunggu form ber-TTD',
+                sub: 'Pemohon belum mengunggah form yang sudah ditandatangani.',
+                more: [{ act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' }],
+            });
         case 'review':
             return step({
                 mine: true, icon: 'shield', title: 'Tinjau permintaan ini', sub: 'Periksa barang, ubah bila perlu, lalu pilih siapa yang harus menyetujui.',
@@ -176,6 +196,16 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 });
         }
         case 'fulfill':
+            if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
+                return step({
+                    mine: true,
+                    icon: 'check',
+                    title: 'Form ber-TTD diunggah — Konfirmasi ICT',
+                    sub: 'Periksa form ber-TTD. Pilih Form valid untuk memberi akses, atau Minta revisi.',
+                    primary: P('fulfill', 'Form valid', 'check', 'green'),
+                    second: P('reviseSigned', 'Minta revisi', 'undo', ''),
+                });
+            }
             return step({
                 mine: true, icon: 'key', title: 'Berikan akses', sub: 'Aktifkan akses di sistem, lalu simpan kredensialnya di sini (terenkripsi).',
                 primary: P('fulfill', NO_CREDENTIAL_KINDS.includes(view.eform?.formType ?? '') ? 'Akses sudah aktif' : 'Isi kredensial', 'key'),

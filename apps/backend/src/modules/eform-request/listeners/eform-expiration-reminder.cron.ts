@@ -1,13 +1,27 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { EFormRequest, EFormStatus } from '../entities';
 import { NotificationCenterService } from '../../notifications/notification-center.service';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { runOncePerPeriod } from '../../../shared/core/utils/run-exclusive';
-import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+import { businessMinutesBetween, type BusinessSchedule, DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+import { BusinessHoursService } from '../../sla-config/business-hours.service';
+import { DEFAULT_HOLIDAYS } from '../../sla-config/default-holidays';
+import { MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
+import { buildAppUrl } from '../../../shared/mail/app-url.util';
+import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+
+const DEFAULT_WORK_SCHEDULE: BusinessSchedule = {
+  workDays: [1, 2, 3, 4, 5],
+  startTime: 480,
+  endTime: 1020,
+  timezone: DEFAULT_TIMEZONE,
+  holidays: DEFAULT_HOLIDAYS,
+};
+const UPLOAD_REMINDER_BUSINESS_DAYS = 2;
 
 @Injectable()
 export class EFormExpirationReminderCron {
@@ -18,6 +32,9 @@ export class EFormExpirationReminderCron {
     private readonly eformRepo: Repository<EFormRequest>,
     private readonly notificationCenter: NotificationCenterService,
     private readonly dataSource: DataSource,
+    @Optional() private readonly businessHours?: BusinessHoursService,
+    @Optional() private readonly mailDispatch?: MailDispatchService,
+    @Optional() @InjectRepository(User) private readonly userRepo?: Repository<User>,
   ) {}
 
   @Cron('30 7 * * *', { timeZone: 'Asia/Jakarta', name: 'eform-expiration-reminder' })
@@ -65,10 +82,14 @@ export class EFormExpirationReminderCron {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
 
+    const credExpiresByReq = await this.loadCredentialExpiries(confirmedRequests.map((r) => r.id));
     let reminderCount = 0;
 
     for (const req of confirmedRequests) {
-      const sampaiTanggalStr = req.formData?.sampaiTanggal;
+      const credDate = credExpiresByReq.get(req.id);
+      const sampaiTanggalStr = credDate
+        ? localDateKey(credDate, DEFAULT_TIMEZONE)
+        : req.formData?.sampaiTanggal;
       if (!sampaiTanggalStr) {
         // Permanent access (e.g. Website permanent), skip
         continue;
@@ -100,6 +121,7 @@ export class EFormExpirationReminderCron {
 
       if (reminderTitle) {
         reminderCount++;
+        const link = req.sourceTicketId ? `/tickets/${req.sourceTicketId}` : `/eform-access/${req.id}`;
 
         // 1. Notify user pemohon
         if (req.requesterId) {
@@ -109,8 +131,9 @@ export class EFormExpirationReminderCron {
               type: NotificationType.EFORM_EXPIRY_REMINDER,
               title: reminderTitle,
               message: reminderMessageForUser,
+              ticketId: req.sourceTicketId ?? undefined,
               referenceId: req.id,
-              link: `/eform-access/${req.id}`,
+              link,
             });
           } catch (err: any) {
             this.logger.warn(`Failed to send reminder to user ${req.requesterId}: ${err.message}`);
@@ -128,8 +151,9 @@ export class EFormExpirationReminderCron {
               type: NotificationType.EFORM_EXPIRY_REMINDER,
               title: reminderTitle,
               message: reminderMessageForIct,
+              ticketId: req.sourceTicketId ?? undefined,
               referenceId: req.id,
-              link: `/eform-access/${req.id}`,
+              link,
             });
           } catch (err: any) {
             this.logger.warn(`Failed to send expiry reminder to ICT for ${req.id}: ${err.message}`);
@@ -139,5 +163,123 @@ export class EFormExpirationReminderCron {
     }
 
     return reminderCount;
+  }
+
+  /** Daily check at 08:00 WIB: reminds users who have not uploaded their signed E-Form after 2 business days. Never auto-closes. */
+  @Cron('0 8 * * *', { timeZone: 'Asia/Jakarta', name: 'eform-signed-upload-reminder' })
+  async runSignedUploadReminders(): Promise<void> {
+    try {
+      const sent = await runOncePerPeriod(
+        this.dataSource,
+        'eform-signed-upload-reminder',
+        localDateKey(new Date(), DEFAULT_TIMEZONE),
+        () => this.scanPendingSignedUploads(),
+      );
+      if (sent !== undefined && sent > 0) {
+        this.logger.log(`Sent ${sent} signed-form upload reminder(s).`);
+      }
+    } catch (error: any) {
+      this.logger.error(`Error during signed-form upload reminder scan: ${error.message}`, error.stack);
+    }
+  }
+
+  async scanPendingSignedUploads(now = new Date()): Promise<number> {
+    const waiting = await this.eformRepo.find({
+      where: {
+        status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+        approvalMode: 'PAPER_UPLOAD',
+        signedUploadReminderSentAt: IsNull(),
+      },
+    });
+    if (waiting.length === 0) return 0;
+
+    const schedule = this.businessHours ? await this.businessHours.getSchedule() : DEFAULT_WORK_SCHEDULE;
+    const dayMinutes = Math.max(1, schedule.endTime - schedule.startTime);
+    const thresholdMinutes = UPLOAD_REMINDER_BUSINESS_DAYS * dayMinutes;
+    const revSince = await this.loadLatestRevisionDates(waiting.map((r) => r.id));
+
+    let sentCount = 0;
+    for (const req of waiting) {
+      const refTime = revSince.get(req.id) ?? req.submittedAt ?? req.createdAt;
+      if (!refTime) continue;
+      if (businessMinutesBetween(new Date(refTime), now, schedule) < thresholdMinutes) continue;
+
+      const docLabel = req.documentNumber || req.formType;
+      const link = req.sourceTicketId ? `/tickets/${req.sourceTicketId}` : `/eform-access/${req.id}`;
+      const title = `Pengingat: Upload Form ber-TTD (${docLabel})`;
+      const message = `Pengajuan E-Form ${req.formType} (${docLabel}) masih menunggu form yang sudah ditandatangani atasan. Silakan unggah agar tim ICT dapat memproses akses Anda.`;
+
+      try {
+        await this.notificationCenter.send({
+          userId: req.requesterId,
+          type: NotificationType.EFORM_SUBMITTED,
+          title,
+          message,
+          ticketId: req.sourceTicketId ?? undefined,
+          referenceId: `${req.id}_upload_reminder`,
+          link,
+        });
+        const email = req.requesterEmail || (this.userRepo
+          ? (await this.userRepo.findOne({ where: { id: req.requesterId }, select: ['id', 'email'] }))?.email
+          : null);
+        if (email && this.mailDispatch) {
+          await this.mailDispatch.send({
+            to: email,
+            subject: title,
+            template: 'eform-request',
+            context: {
+              request: req,
+              recipientName: req.requesterName,
+              message,
+              link: buildAppUrl(link),
+              year: new Date().getFullYear(),
+            },
+          });
+        }
+        await this.eformRepo.update({ id: req.id }, { signedUploadReminderSentAt: now });
+        sentCount++;
+      } catch (err: any) {
+        this.logger.warn(`Failed sending upload reminder for ${req.id}: ${err?.message ?? err}`);
+      }
+    }
+    return sentCount;
+  }
+
+  private async loadCredentialExpiries(eformIds: string[]): Promise<Map<string, Date>> {
+    const map = new Map<string, Date>();
+    if (eformIds.length === 0 || typeof this.dataSource?.query !== 'function') return map;
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT "eformRequestId", "accessExpiresAt" FROM eform_credentials WHERE "eformRequestId" = ANY($1::uuid[]) AND "accessExpiresAt" IS NOT NULL`,
+        [eformIds],
+      );
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (r?.eformRequestId && r?.accessExpiresAt) map.set(r.eformRequestId, new Date(r.accessExpiresAt));
+        }
+      }
+    } catch {
+      // Tolerate unit-test mocks without eform_credentials rows.
+    }
+    return map;
+  }
+
+  private async loadLatestRevisionDates(eformIds: string[]): Promise<Map<string, Date>> {
+    const map = new Map<string, Date>();
+    if (eformIds.length === 0 || typeof this.dataSource?.query !== 'function') return map;
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT "eformRequestId", MAX("reviewedAt") AS "reviewedAt" FROM eform_signed_uploads WHERE "eformRequestId" = ANY($1::uuid[]) AND "status" = 'REVISION_REQUESTED' GROUP BY "eformRequestId"`,
+        [eformIds],
+      );
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (r?.eformRequestId && r?.reviewedAt) map.set(r.eformRequestId, new Date(r.reviewedAt));
+        }
+      }
+    } catch {
+      // Tolerate unit-test mocks.
+    }
+    return map;
   }
 }

@@ -61,9 +61,20 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     if (!user) return null;
     const waiting = (type === 'hardware' && catalog.isLoading) || (type === 'eform' && Boolean(renewFrom) && renew.isLoading);
 
-    const create = async (payload: Record<string, unknown>) => {
+    const create = async (payload: Record<string, unknown>, files?: File[]) => {
         try {
             const created = (await api.post(`/request-flow/${type}`, payload)).data as { ticketId: string; ticketNumber: string };
+            if (files?.length) {
+                try {
+                    const formData = new FormData();
+                    files.forEach((f) => formData.append('files', f));
+                    await api.post(`/request-flow/${created.ticketId}/signed-form?initial=true`, formData, {
+                        headers: { 'Content-Type': 'multipart/form-data' },
+                    });
+                } catch {
+                    toast.warning(`Tiket ${created.ticketNumber} dibuat, namun form ber-TTD gagal diunggah. Unggah ulang di halaman tiket.`);
+                }
+            }
             toast.success(`Tiket ${created.ticketNumber} dibuat`);
             navigate(`${user.role === 'USER' ? '/client' : ''}/tickets/${created.ticketId}`);
         } catch (err) {
@@ -78,7 +89,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                 {newEform && <span className="ct-eform-create__icon"><KeyRound aria-hidden="true" /></span>}
                 <div className="min-w-0">
                     <h1>{newEform ? 'Permintaan akses · E-Form' : copy.title} <RequestTypeTag kind={copy.kind} size={newEform ? 'sm' : 'lg'} /></h1>
-                    <p>{newEform ? 'Isi formulir, tanda tangani, lalu kirim ke IT.' : copy.sub}</p>
+                    <p>{newEform ? 'Isi, cetak form terisi, mintakan tanda tangan, lalu unggah.' : copy.sub}</p>
                 </div>
             </header>
             {waiting ? <p aria-busy="true">Memuat…</p> : type === 'hardware' ? (

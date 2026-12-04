@@ -5,6 +5,7 @@ import { EntityManager, Repository } from 'typeorm';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { EFormRequestService } from '../../eform-request/eform-request.service';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
+import { eformCode } from '../../eform-request/ticket-link/eform-ticket.util';
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
 import { Ticket, TicketPriority } from '../../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
@@ -34,6 +35,15 @@ const EFORM_TITLE: Record<EFormType, string> = {
     [EFormType.FLASHDISK]: 'Akses Flashdisk',
     [EFormType.EMAIL]: 'Akses Email',
     [EFormType.SYNOLOGY_NAS]: 'Akses Synology NAS',
+};
+
+const EFORM_CATEGORY_SUFFIX: Record<EFormType, string> = {
+    [EFormType.VPN]: 'VPN',
+    [EFormType.WEBSITE]: 'Website',
+    [EFormType.NETWORK]: 'Network',
+    [EFormType.FLASHDISK]: 'Flashdisk',
+    [EFormType.EMAIL]: 'Email',
+    [EFormType.SYNOLOGY_NAS]: 'Synology NAS',
 };
 
 const MESSAGES = {
@@ -101,22 +111,31 @@ export class RequestFlowService {
         if (!dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
         const invalidPeriod = periodError(dto.formType, dto.startDate, dto.endDate);
         if (invalidPeriod) throw new BadRequestException(invalidPeriod);
-        await this.assertProposedManager(actor.userId, dto.managerId);
-        const sig = await prepareSigningSnapshot(this.userSignatures, {
-            userId: actor.userId,
-            signatureData: dto.signatureData,
-            useSavedSignature: dto.useSavedSignature,
-            signatureSource: dto.signatureSource,
-            saveForNext: dto.saveForNext,
-        });
 
-        const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, ...reqPayload } = dto;
+        const isLegacyFlow = dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS;
+        const approvalMode = isLegacyFlow ? 'IN_APP' as const : 'PAPER_UPLOAD' as const;
+        if (isLegacyFlow) await this.assertProposedManager(actor.userId, dto.managerId);
+
+        const wantsSignature = isLegacyFlow || Boolean(dto.signatureData || dto.useSavedSignature);
+        const sig = wantsSignature
+            ? await prepareSigningSnapshot(this.userSignatures, {
+                userId: actor.userId,
+                signatureData: dto.signatureData,
+                useSavedSignature: dto.useSavedSignature,
+                signatureSource: dto.signatureSource,
+                saveForNext: dto.saveForNext,
+            })
+            : null;
+
+        const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, useAppApproval: _a, ...reqPayload } = dto;
         // Same keys the e-form pages, PDF and expiry reminders read; an empty end date means permanent.
         const formData = { ...(dto.formData ?? {}), dariTanggal: startDate, sampaiTanggal: endDate ?? '' };
         const title = EFORM_TITLE[dto.formType];
+        const category = `E-Form/${EFORM_CATEGORY_SUFFIX[dto.formType]}`;
         const ticket = await this.tickets.createTicketWithin(actor.userId, {
             title,
             description: String(dto.formData?.alasan ?? '').trim() || title,
+            category,
             priority: TicketPriority.MEDIUM,
             ticketType: ticketTypeOf('EFORM'),
         }, async (manager, saved, requester) => {
@@ -124,23 +143,34 @@ export class RequestFlowService {
                 manager,
                 actor.userId,
                 actor.fullName,
-                { ...reqPayload, signatureData: sig.signatureData, formData },
+                {
+                    ...reqPayload,
+                    managerId: isLegacyFlow ? dto.managerId : undefined,
+                    signatureData: sig?.signatureData,
+                    approvalMode,
+                    formData,
+                },
                 saved.id,
             );
             await this.openFlow(manager, saved, requester, {
                 kind: 'EFORM',
                 eformRequestId: eform.id,
-                managerId: dto.managerId,
-                signatureSource: sig.source,
-                savedForNext: sig.shouldSaveForNext,
+                formType: dto.formType,
+                approvalMode,
+                managerId: isLegacyFlow ? dto.managerId : undefined,
+                route: isLegacyFlow ? null : (dto.formType === EFormType.VPN ? 'MANAGER_GM' : 'MANAGER'),
+                signatureSource: sig?.source,
+                savedForNext: sig?.shouldSaveForNext,
             });
         });
-        await persistSavedSignatureAfterCommit(this.userSignatures, {
-            userId: actor.userId,
-            signatureData: sig.signatureData,
-            shouldSaveForNext: sig.shouldSaveForNext,
-            request,
-        });
+        if (sig) {
+            await persistSavedSignatureAfterCommit(this.userSignatures, {
+                userId: actor.userId,
+                signatureData: sig.signatureData,
+                shouldSaveForNext: sig.shouldSaveForNext,
+                request,
+            });
+        }
         return { ticketId: ticket.id, ticketNumber: ticket.ticketNumber };
     }
 
@@ -160,6 +190,9 @@ export class RequestFlowService {
             kind: RequestKind;
             hardwareRequestId?: string;
             eformRequestId?: string;
+            formType?: EFormType;
+            approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+            route?: 'NONE' | 'MANAGER' | 'MANAGER_GM' | null;
             managerId?: string;
             signatureSource?: TicketSignatureSource;
             savedForNext?: boolean;
@@ -170,16 +203,27 @@ export class RequestFlowService {
             kind: flow.kind,
             hardwareRequestId: flow.hardwareRequestId ?? null,
             eformRequestId: flow.eformRequestId ?? null,
-            route: null,
+            route: flow.route ?? null,
             managerId: flow.managerId ?? null,
         }));
+        const revLabel = flow.approvalMode === 'PAPER_UPLOAD'
+            ? (flow.signatureSource ? 'Dibuat dari pengajuan · TTD pemohon ditempel' : 'Dibuat dari pengajuan · menunggu TTD basah')
+            : FIRST_REVISION.label;
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
-            flowId: saved.id, ...FIRST_REVISION, actorId: requester.id,
+            flowId: saved.id, version: FIRST_REVISION.version, kind: FIRST_REVISION.kind, label: revLabel, actorId: requester.id,
         }));
         const systemEvent: TicketSystemEvent = {
             v: 1,
             actor: { id: requester.id, name: requester.fullName },
             changes: [],
+            ...(flow.eformRequestId && flow.formType ? {
+                eformRequest: {
+                    id: flow.eformRequestId,
+                    code: eformCode(flow.eformRequestId),
+                    formType: flow.formType,
+                    phase: 'SUBMITTED',
+                },
+            } : {}),
             ...(flow.signatureSource ? { signatureSource: flow.signatureSource } : {}),
             ...(flow.savedForNext ? { savedForNext: true } : {}),
         };

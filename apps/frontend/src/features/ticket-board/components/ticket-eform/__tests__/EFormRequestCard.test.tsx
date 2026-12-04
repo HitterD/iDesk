@@ -7,6 +7,11 @@ import type { TicketEFormRequest } from '../eformFlow';
 
 const api = vi.hoisted(() => ({ cancel: vi.fn(() => Promise.resolve()) }));
 vi.mock('../api', () => ({ ticketEFormApi: api }));
+vi.mock('../../request-flow/useRequestFlow', () => ({
+    useRequestFlow: () => ({ data: undefined }),
+    useRequestFlowAction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    flowCalls: {},
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const request: TicketEFormRequest = {
@@ -118,5 +123,55 @@ describe('EFormRequestCard', () => {
     it('renders signature source label on fulfillment/signature phase lines', () => {
         renderCard({ event: { ...proposed, phase: 'FULFILLED' }, signatureSource: 'upload' });
         expect(screen.getByText('memakai unggah gambar')).toBeInTheDocument();
+    });
+
+    it('renders SimpleEFormCard on SUBMITTED when approvalMode is PAPER_UPLOAD with revision reason, version history, and ICT/requester buttons', () => {
+        const paperReq: TicketEFormRequest = {
+            ...request,
+            documentNumber: 'F/ICT/04/0201',
+            status: 'AWAITING_SIGNED_UPLOAD',
+            approvalMode: 'PAPER_UPLOAD',
+            signedUploads: [
+                {
+                    id: 'up-1',
+                    version: 1,
+                    status: 'REVISION_REQUESTED',
+                    revisionReason: 'TTD atasan kurang jelas',
+                    uploadedById: 'u-1',
+                    reviewedById: 'it-1',
+                    reviewedByName: 'Bagastyo',
+                    reviewedAt: '2026-12-04T09:00:00Z',
+                    createdAt: '2026-12-04T08:00:00Z',
+                    files: [{ id: 'f-1', storedName: 'a.pdf', fileName: 'form-ttd-v1.pdf', mimeType: 'application/pdf', sizeBytes: 12000 }],
+                },
+            ],
+        };
+        const { unmount } = renderCard({
+            event: { id: 'ef-1', code: '#3F2A9C1B', formType: 'VPN', phase: 'SUBMITTED' },
+            request: paperReq,
+            isRequester: true,
+        });
+        expect(screen.getByText('Revisi diminta')).toBeInTheDocument();
+        expect(screen.getByText(/TTD atasan kurang jelas/)).toBeInTheDocument();
+        expect(screen.getByText('v1')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Upload ulang/ })).toBeInTheDocument();
+        unmount();
+
+        renderCard({
+            event: { id: 'ef-1', code: '#3F2A9C1B', formType: 'VPN', phase: 'SUBMITTED' },
+            request: {
+                ...paperReq,
+                status: 'PENDING_ICT',
+                signedUploads: [
+                    { ...paperReq.signedUploads![0], id: 'up-2', version: 2, status: 'PENDING_REVIEW', revisionReason: null },
+                    { ...paperReq.signedUploads![0], id: 'up-1', version: 1, status: 'SUPERSEDED', revisionReason: null },
+                ],
+            },
+            isRequester: false,
+        });
+        expect(screen.getByText('Menunggu konfirmasi ICT')).toBeInTheDocument();
+        expect(screen.getByText('Digantikan')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Minta revisi/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Form valid/ })).toBeInTheDocument();
     });
 });

@@ -177,26 +177,63 @@ describe('CreateHardwareTicketDto', () => {
 });
 
 describe('RequestFlowService.createEform', () => {
-    it('creates an eform ticket waiting for IT review, with the period kept in formData', async () => {
-        const { service, ticketCreate, eform, manager, saved } = setup();
+    it('defaults non-NAS requests to simple paper-upload flow without manager and sets E-Form/<jenis> category', async () => {
+        const { service, ticketCreate, eform, saved } = setup();
 
-        await expect(service.createEform(actor, eformBody({ managerId: MANAGER_ID })))
+        await expect(service.createEform(actor, eformBody({ signatureData: undefined })))
             .resolves.toEqual({ ticketId: 't-1', ticketNumber: '221126-QC-0035' });
 
         expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith('u-1', {
             title: 'Akses VPN',
             description: 'Kerja remote saat dinas',
+            category: 'E-Form/VPN',
             priority: TicketPriority.MEDIUM,
             ticketType: TicketType.EFORM_REQUEST,
         }, expect.any(Function));
         const [mgr, userId, name, dto, ticketId] = eform.createForTicket.mock.calls[0] as any[];
-        expect([mgr, userId, name, ticketId]).toEqual([manager, 'u-1', 'Leony Rustandy', 't-1']);
+        expect([mgr, userId, name, ticketId]).toEqual([expect.anything(), 'u-1', 'Leony Rustandy', 't-1']);
+        expect(dto.approvalMode).toBe('PAPER_UPLOAD');
+        expect(dto.managerId).toBeUndefined();
+        expect(dto.signatureData).toBeUndefined();
         expect(dto.formData).toEqual({
             alasan: 'Kerja remote saat dinas', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-01', sampaiTanggal: '2027-02-28',
         });
-        expect(saved.flows).toEqual([expect.objectContaining({ kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: null, managerId: MANAGER_ID })]);
-        expect(saved.revisions).toEqual([expect.objectContaining({ version: 1, kind: 'GEN', label: 'Dibuat dari pengajuan · TTD pemohon' })]);
-        expect(saved.messages).toEqual([expect.objectContaining({ content: 'System: Leony Rustandy membuat E-Form Request' })]);
+        expect(saved.flows).toEqual([expect.objectContaining({
+            kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: 'MANAGER_GM', managerId: null,
+        })]);
+        expect(saved.revisions).toEqual([expect.objectContaining({
+            version: 1, kind: 'GEN', label: 'Dibuat dari pengajuan · menunggu TTD basah',
+        })]);
+        expect(saved.messages).toEqual([expect.objectContaining({
+            content: 'System: Leony Rustandy membuat E-Form Request',
+            systemEvent: expect.objectContaining({
+                eformRequest: expect.objectContaining({ id: 'ef-1', formType: EFormType.VPN, phase: 'SUBMITTED' }),
+            }),
+        })]);
+    });
+
+    it('uses legacy IN_APP approval flow when useAppApproval is true', async () => {
+        const { service, eform, saved } = setup();
+
+        await service.createEform(actor, eformBody({ managerId: MANAGER_ID, useAppApproval: true }));
+
+        const dto = (eform.createForTicket.mock.calls[0] as any[])[3];
+        expect(dto.approvalMode).toBe('IN_APP');
+        expect(dto.managerId).toBe(MANAGER_ID);
+        expect(dto.signatureData).toBe(SIGNATURE);
+        expect(saved.flows[0]).toEqual(expect.objectContaining({ route: null, managerId: MANAGER_ID }));
+        expect(saved.revisions[0].label).toBe('Dibuat dari pengajuan · TTD pemohon');
+    });
+
+    it('keeps SYNOLOGY_NAS on legacy IN_APP flow by default', async () => {
+        const { service, ticketCreate, eform, saved } = setup();
+
+        await service.createEform(actor, eformBody({ formType: EFormType.SYNOLOGY_NAS, endDate: undefined, managerId: MANAGER_ID }));
+
+        expect((ticketCreate.createTicketWithin.mock.calls[0] as any[])[1].category).toBe('E-Form/Synology NAS');
+        const dto = (eform.createForTicket.mock.calls[0] as any[])[3];
+        expect(dto.approvalMode).toBe('IN_APP');
+        expect(saved.flows[0].managerId).toBe(MANAGER_ID);
     });
 
     it('rejects VPN longer than 366 days', async () => {

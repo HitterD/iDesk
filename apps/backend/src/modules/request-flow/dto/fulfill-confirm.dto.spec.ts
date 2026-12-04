@@ -1,9 +1,15 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { ConfirmDto } from './confirm.dto';
 import { DocumentNumberDto } from './document-number.dto';
 import { FulfillDto } from './fulfill.dto';
+
+const wibOffsetDay = (days: number): string => {
+    const d = new Date(Date.now() + days * 86_400_000);
+    return localDateKey(d, DEFAULT_TIMEZONE);
+};
 
 const SIGNATURE = 'data:image/png;base64,AAAA';
 const ok = async (cls: new () => object, plain: Record<string, unknown>) =>
@@ -17,11 +23,14 @@ describe('FulfillDto', () => {
         expect(await ok(FulfillDto, { mode: 'NO_CREDENTIALS', note: 'Folder ditambahkan', accountName: 'leony.r', signatureData: SIGNATURE })).toBe(true);
     });
 
-    it('needs a known mode and a PNG signature of at most 300 KB', async () => {
+    it('needs a known mode, allows optional signature (enforced per approvalMode in service), and validates PNG <= 300 KB + accessExpiresAt', async () => {
         expect(await ok(FulfillDto, { ...base, mode: 'OTHER' })).toBe(false);
-        expect(await ok(FulfillDto, { ...base, signatureData: undefined })).toBe(false);
+        expect(await ok(FulfillDto, { ...base, signatureData: undefined })).toBe(true);
         expect(await ok(FulfillDto, { ...base, signatureData: 'data:image/jpeg;base64,AAAA' })).toBe(false);
         expect(await ok(FulfillDto, { ...base, signatureData: `data:image/png;base64,${'A'.repeat(300 * 1024)}` })).toBe(false);
+        expect(await ok(FulfillDto, { ...base, accessExpiresAt: wibOffsetDay(30) })).toBe(true);
+        expect(await ok(FulfillDto, { ...base, accessExpiresAt: wibOffsetDay(-1) })).toBe(false);
+        expect(await ok(FulfillDto, { ...base, accessExpiresAt: '15-03-2027' })).toBe(false);
     });
 
     it('limits the text fields', async () => {

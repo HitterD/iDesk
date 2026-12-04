@@ -8,10 +8,11 @@ import { approverLabels, type LabelSubject } from './approver-labels';
 
 /** The stage a request ticket is in, as the ticket page and lists show it (mockups/ticket-unify.js `PHASE_SUB`). */
 export type FlowPhase =
-    | 'review' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
+    | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
 
 export const PHASE_LABEL: Record<FlowPhase, string> = {
     review: 'Review IT',
+    upload: 'Menunggu form ber-TTD',
     appr_mgr: 'Menunggu Atasan',
     appr_gm: 'Menunggu GM',
     procure: 'Pengadaan',
@@ -58,6 +59,7 @@ const HARDWARE_PHASE: Partial<Record<string, FlowPhase>> = {
 };
 
 const EFORM_PHASE: Partial<Record<string, FlowPhase>> = {
+    [EFormStatus.AWAITING_SIGNED_UPLOAD]: 'upload',
     [EFormStatus.PENDING_REVIEW]: 'review',
     [EFormStatus.PENDING_MANAGER]: 'appr_mgr',
     [EFormStatus.PENDING_GM]: 'appr_gm',
@@ -125,6 +127,7 @@ function firstIso(...values: Array<Date | string | null | undefined>): string | 
 export function phaseSinceOf(phase: FlowPhase, ts: PhaseTimestamps): string | null {
     switch (phase) {
         case 'review':
+        case 'upload':
             return firstIso(ts.submittedAt, ts.flowCreatedAt, ts.ticketCreatedAt);
         case 'appr_mgr':
             return firstIso(ts.reviewedAt, ts.submittedAt, ts.flowCreatedAt, ts.ticketCreatedAt);

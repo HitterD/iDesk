@@ -1,8 +1,9 @@
 import {
-    Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Request, Res, UploadedFile, UseGuards, UseInterceptors,
+    Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Request, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../../auth/infrastructure/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
@@ -22,9 +23,18 @@ import { EditItemsDto } from '../dto/edit-items.dto';
 import { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { InstallDoneDto } from '../dto/install-done.dto';
 import { PaperSignDto } from '../dto/paper-sign.dto';
+import { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { ProcureDto } from '../dto/procure.dto';
 import { RejectDto } from '../dto/reject.dto';
 import { ReviewDto } from '../dto/review.dto';
+import { ReviseSignedFormDto } from '../dto/revise-signed-form.dto';
+import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
+import {
+    EformSignedUploadService,
+    SIGNED_FORM_MAX_BYTES,
+    SIGNED_FORM_MAX_FILES,
+    signedFormFileFilter,
+} from '../services/eform-signed-upload.service';
 import { ACCESS_GROUPS, type AccessGroup } from '../domain/access-groups';
 import { RequestFlowLegacyService, type LegacyKind } from '../services/request-flow-legacy.service';
 import { DevicesAccessService } from '../services/devices-access.service';
@@ -47,6 +57,12 @@ const SCAN_UPLOAD = {
     storage: createStorage(`./uploads/${REQUEST_SCANS_DIR}`),
     fileFilter: scanFileFilter,
     limits: { fileSize: FILE_SIZE_LIMITS.DOCUMENT },
+};
+
+const SIGNED_FORM_UPLOAD = {
+    storage: createStorage(`./uploads/${GM_APPROVAL_UPLOAD_DIR}`),
+    fileFilter: signedFormFileFilter,
+    limits: { fileSize: SIGNED_FORM_MAX_BYTES, files: SIGNED_FORM_MAX_FILES },
 };
 
 const actorOf = (req: { user: AuthenticatedUser }): FlowActor => ({
@@ -72,6 +88,7 @@ export class RequestFlowController {
         private readonly center: DevicesAccessService,
         private readonly legacy: RequestFlowLegacyService,
         private readonly details: RequestDetailsEditService,
+        private readonly signedUploads: EformSignedUploadService,
     ) {}
 
     @Post('hardware')
@@ -86,6 +103,22 @@ export class RequestFlowController {
     @ApiOperation({ summary: 'Create an E-Form Request ticket from the unified form' })
     createEform(@Request() req: any, @Body() dto: CreateEformTicketDto): Promise<CreatedRequestTicket> {
         return this.flows.createEform(req.user, dto, req);
+    }
+
+    @Post('eform/preview-pdf')
+    @HttpCode(200)
+    @Throttle({ default: { limit: 30, ttl: 60_000 } })
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Render a draft E-Form PDF preview before submission' })
+    async previewEformPdf(@Request() req: { user: AuthenticatedUser }, @Body() dto: PreviewEformPdfDto, @Res() res: Response) {
+        const { buffer, fileName } = await this.signedUploads.previewDraftPdf(req.user, dto);
+        res.set({
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `inline; filename="${fileName.replace(/[^\w.-]/g, '_')}"`,
+            'Content-Length': buffer.length.toString(),
+            'Cache-Control': 'private, no-store',
+        });
+        res.end(buffer);
     }
 
     // Every signed-in role passes the guard; the service decides (requester, the flow's approvers, IT and their site).
@@ -320,5 +353,60 @@ export class RequestFlowController {
         @Body() dto: PaperSignDto,
     ) {
         return this.reviews.paperSign(actorOf(req), ticketId, file, dto.qr);
+    }
+
+    @Post(':ticketId/signed-form')
+    @HttpCode(200)
+    @Roles(...REQUESTER_ROLES)
+    @ApiConsumes('multipart/form-data')
+    @ApiOperation({ summary: 'Upload 1-3 signed form files (PDF/JPG/PNG, max 10MB each) as a new version' })
+    @UseInterceptors(FilesInterceptor('files', SIGNED_FORM_MAX_FILES, SIGNED_FORM_UPLOAD))
+    uploadSignedForm(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId') ticketId: string,
+        @UploadedFiles() files: Express.Multer.File[] | undefined,
+        @Query('initial') initial?: string,
+    ) {
+        return this.signedUploads.upload(actorOf(req), ticketId, files, { initial: initial === 'true' });
+    }
+
+    @Post(':ticketId/signed-form/revise')
+    @HttpCode(200)
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'ICT requests revision of the uploaded signed form with a reason' })
+    reviseSignedForm(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Body() dto: ReviseSignedFormDto,
+    ) {
+        return this.signedUploads.revise(actorOf(req), ticketId, dto.reason);
+    }
+
+    @Get(':ticketId/signed-form/:uploadId/files/:fileId')
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Download or preview a file from a signed-form upload version' })
+    async downloadSignedFormFile(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Param('uploadId', ParseUUIDPipe) uploadId: string,
+        @Param('fileId', ParseUUIDPipe) fileId: string,
+        @Query('download') download: string | undefined,
+        @Res() res: Response,
+    ) {
+        const viewer = { userId: req.user.userId, role: req.user.role, siteId: req.user.siteId ?? null };
+        const file = await this.signedUploads.getFile(viewer, ticketId, uploadId, fileId);
+        const safeName = file.fileName.replace(/[^\w.-]/g, '_');
+        const disposition = download === 'true' ? 'attachment' : 'inline';
+        const csp = file.mimeType === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox";
+        res.set({
+            'Content-Type': file.mimeType,
+            'Content-Security-Policy': csp,
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-cache',
+            'Content-Disposition': `${disposition}; filename="${safeName}"`,
+        });
+        res.sendFile(file.path, (err) => {
+            if (err && !res.headersSent) res.status(404).json({ statusCode: 404, message: 'Berkas form ber-TTD tidak ditemukan' });
+        });
     }
 }

@@ -6,6 +6,7 @@ import { buildAppUrl } from '../../../shared/mail/app-url.util';
 import { MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
 import { Notification, NotificationType } from '../../notifications/entities/notification.entity';
 import { NotificationCenterService } from '../../notifications/notification-center.service';
+import { ICT_ROLES } from '../../eform-request/eform-roles.constants';
 import { User } from '../../users/entities/user.entity';
 import type { ApprovalStep } from '../domain/approval-phase';
 import { labelsOfFlow, usesVpnLabels } from '../domain/approver-labels';
@@ -62,6 +63,27 @@ export class RequestFlowNotifier {
     /** Any other person in the flow (IT, when a request comes back). */
     async tellUser(ctx: FlowContext, userId: string, title: string, message: string): Promise<void> {
         await this.send(userId, NotificationType.TICKET_UPDATED, title, message, ctx);
+    }
+
+    /** Notifies the ticket's assignee (or site ICT pool when unassigned) that the signed E-Form was uploaded/re-uploaded. */
+    async tellIctOnUpload(ctx: FlowContext, actorUserId: string, version: number, isReupload: boolean): Promise<void> {
+        const title = isReupload ? 'Form ber-TTD diunggah ulang' : 'Form ber-TTD diunggah';
+        const message = `${ctx.requesterName} mengunggah ${isReupload ? `ulang (v${version}) ` : ''}form ber-TTD untuk ${ctx.ticket.ticketNumber}. Silakan periksa dan konfirmasi.`;
+        const window = `upload-v${version}`;
+        if (ctx.ticket.assignedToId) {
+            if (ctx.ticket.assignedToId !== actorUserId) {
+                await this.send(ctx.ticket.assignedToId, NotificationType.TICKET_UPDATED, title, message, ctx, window);
+            }
+            return;
+        }
+        try {
+            const staff = await this.notifications.findStaffAtSite(ICT_ROLES, ctx.ticket.siteId ?? null, [actorUserId]);
+            for (const u of staff) {
+                await this.send(u.id, NotificationType.TICKET_UPDATED, title, message, ctx, window);
+            }
+        } catch (err: any) {
+            this.logger.warn(`Failed notifying ICT pool on signed upload for ${ctx.ticket.id}: ${err?.message ?? err}`);
+        }
     }
 
     private async send(userId: string, type: NotificationType, title: string, message: string, ctx: FlowContext, window = ''): Promise<void> {

@@ -183,3 +183,32 @@ describe('nextStep: only the assigned technician starts the installation', () =>
         expect(nextStep(confirmed(null), 'it-2').primary?.act).toBe('startInstall');
     });
 });
+
+describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
+    const paperView = (phase: FlowPhase, rev?: string) => view({
+        kind: 'EFORM',
+        phase,
+        hardware: undefined,
+        eform: {
+            formType: 'VPN', documentNumber: 'F/01', startDate: '2026-12-01', endDate: '2027-02-28',
+            approvalMode: 'PAPER_UPLOAD', fields: {}, hasCredentials: false, requiresGm: true,
+            signedUploads: rev ? [{ id: 'u1', version: 1, status: 'REVISION_REQUESTED', revisionReason: rev, uploadedById: 'u-1', reviewedById: 'it-1', reviewedAt: '2026-12-01', createdAt: '2026-12-01', files: [] }] : [],
+        },
+    });
+
+    it('requester on upload phase gets Upload form ber-TTD or Upload ulang with reason', () => {
+        expect(as(paperView('upload'), 'REQUESTER')).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' } });
+        const withRev = as(paperView('upload', 'Kurang TTD GM'), 'REQUESTER');
+        expect(withRev).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload ulang' } });
+        expect(withRev.sub).toContain('Kurang TTD GM');
+    });
+
+    it('ICT on upload phase waits for requester; on fulfill phase gets Form valid + Minta revisi', () => {
+        expect(as(paperView('upload'), 'ICT')).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD' });
+        expect(as(paperView('fulfill'), 'ICT')).toMatchObject({
+            mine: true,
+            primary: { act: 'fulfill', label: 'Form valid' },
+            second: { act: 'reviseSigned', label: 'Minta revisi' },
+        });
+    });
+});

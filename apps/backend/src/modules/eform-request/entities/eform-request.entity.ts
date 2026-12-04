@@ -14,6 +14,8 @@ export enum EFormType {
 
 export enum EFormStatus {
   DRAFT = 'DRAFT',
+  /** Simple flow: user submitted form data and must upload the wet-signed paper form (or re-upload after revision). */
+  AWAITING_SIGNED_UPLOAD = 'AWAITING_SIGNED_UPLOAD',
   /** Filed from the unified ticket form; IT reviews it and picks the approval route before anyone approves. */
   PENDING_REVIEW = 'PENDING_REVIEW',
   PENDING_MANAGER = 'PENDING_MANAGER',
@@ -27,6 +29,8 @@ export enum EFormStatus {
   /** A proposal from a ticket that the requester declined or IT withdrew before it was signed. */
   CANCELLED = 'CANCELLED',
 }
+
+export type EFormApprovalMode = 'PAPER_UPLOAD' | 'IN_APP';
 
 @Entity('eform_requests')
 export class EFormRequest {
@@ -108,6 +112,14 @@ export class EFormRequest {
   /** Whether the GM must approve after the manager. Defaults per type on submit (VPN); ICT may switch it. */
   @Column({ type: 'boolean', default: false })
   requiresGm: boolean;
+
+  /** PAPER_UPLOAD = simple wet-signature upload flow (default); IN_APP = legacy in-app manager/GM approval. */
+  @Column({ type: 'varchar', length: 16, default: 'IN_APP' })
+  approvalMode: EFormApprovalMode;
+
+  /** Timestamp when the 2-business-day reminder for missing signed form upload was sent. */
+  @Column({ type: 'timestamptz', nullable: true })
+  signedUploadReminderSentAt: Date | null;
 
   /** The GM who approves in iDesk; picked by the requester or ICT. Without one, ICT uploads the paper-signed form. */
   @Column({ type: 'uuid', nullable: true })

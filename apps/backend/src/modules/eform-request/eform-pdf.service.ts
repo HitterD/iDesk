@@ -1,4 +1,4 @@
-import { drawFlowApprovals } from './eform-flow-approval-pdf';
+import { drawFlowApprovals, drawPaperApprovalSlots } from './eform-flow-approval-pdf';
 import type { ApprovalRoute } from '../request-flow/domain/approval-route';
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
@@ -29,7 +29,7 @@ const formatDateId = (dateObj?: Date | string | null): string => {
 };
 
 /** The unified request's document identity, printed bottom-right: a QR of `<ticketNumber>/v<N>` and the version. */
-export interface DocumentFooter { qrText: string; version: number; route?: ApprovalRoute | null }
+export interface DocumentFooter { qrText: string; version: number; route?: ApprovalRoute | null; paperApprovalSlots?: boolean }
 
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
@@ -238,6 +238,12 @@ export class EFormPdfService {
             .text('(Perangkat yang terkoneksi menggunakan VPN digunakan untuk akses jaringan kantor. Aplikasi kantor diakses menggunakan perangkat yang terkoneksi menggunakan VPN.)', cbX + 95, cb2Y + 1, { width: 340 });
 
           nextDetailY = cb2Y + 18;
+          if (eformRequest.formData?.hostname) {
+            doc.fillColor('#000000').font('Helvetica').fontSize(8).text('Hostname PC:', startX, nextDetailY + 2);
+            doc.rect(startX + 65, nextDetailY, 160, 14).lineWidth(0.6).stroke('#000000');
+            doc.font('Helvetica').fontSize(8).text(String(eformRequest.formData.hostname), startX + 71, nextDetailY + 3, { width: 150 });
+            nextDetailY += 18;
+          }
         } else if (eformRequest.formType === EFormType.WEBSITE) {
           doc.font('Helvetica').fontSize(8).text('Website / URL:', startX, curY);
           doc.rect(startX + 65, curY - 2, 260, 24).lineWidth(0.6).stroke('#000000');
@@ -488,7 +494,10 @@ export class EFormPdfService {
         const skipManagerApproval = eformRequest.formType === EFormType.SYNOLOGY_NAS;
         let approvalLineY = sigLineY + 12;
 
-        if (footer?.route !== undefined) {
+        const usePaperSlots = Boolean(footer?.paperApprovalSlots ?? eformRequest.approvalMode === 'PAPER_UPLOAD');
+        if (usePaperSlots && !skipManagerApproval) {
+          approvalLineY = drawPaperApprovalSlots(doc, eformRequest.formType, startX, sigLineY + 12, pageWidth);
+        } else if (footer?.route !== undefined) {
           approvalLineY = drawFlowApprovals(doc, eformRequest, footer.route, startX, sigLineY + 12, pageWidth);
         } else if (!skipManagerApproval) {
           curY = sigLineY + 12;

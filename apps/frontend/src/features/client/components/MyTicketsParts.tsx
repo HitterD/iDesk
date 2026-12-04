@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronRight, Users } from 'lucide-react';
+import { ArrowRight, ChevronRight, Upload, Users } from 'lucide-react';
 import { STATUS_CONFIG, PRIORITY_CONFIG } from '@/lib/constants/ticket.constants';
 import { TicketPill, PRIORITY_TONES, STATUS_TONES, type TicketPillTone } from '@/components/ui/ticket-pill';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -29,6 +29,10 @@ export interface MyTicketItem {
     installScheduledAt?: string | null;
     flowPaused?: boolean;
     needsMyAction?: boolean;
+    eformApprovalMode?: 'PAPER_UPLOAD' | 'IN_APP' | null;
+    eformFormType?: string | null;
+    eformDocumentNumber?: string | null;
+    eformRevisionRequested?: boolean | null;
     createdAt: string;
     updatedAt: string;
     hasUnreadChat?: boolean;
@@ -140,8 +144,8 @@ const AssigneePill: React.FC<{ assignee: MyTicketItem['assignedTo'] }> = ({ assi
         <span className="text-xs italic font-medium text-muted-foreground">{UNASSIGNED_LABEL}</span>
     );
 
-/** One requester ticket: card below lg, table row at lg+. All values are readonly. */
-export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
+/** One requester ticket: card below lg, table row at lg+. All values are readonly except the inline Upload form action. */
+export const MyTicketRow: React.FC<{ ticket: MyTicketItem; onUploadForm?: (ticket: MyTicketItem) => void }> = ({ ticket, onUploadForm }) => {
     const statusConfig = STATUS_CONFIG[ticket.status] || STATUS_CONFIG.TODO;
     const priorityConfig = PRIORITY_CONFIG[ticket.priority] || PRIORITY_CONFIG.MEDIUM;
     const PriorityIcon = priorityConfig.icon;
@@ -149,14 +153,22 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
     const priorityTone = PRIORITY_TONES[ticket.priority] || PRIORITY_TONES.MEDIUM;
     const timeDisplay = formatUpdatedAtRelative(ticket.updatedAt);
     const number = ticket.ticketNumber || ticket.id.slice(0, SHORT_ID_LENGTH);
+    const waitingTtd = ticket.flowPhase === 'upload';
 
     const statusPill = (
         <span className="flex flex-col items-start gap-1">
-            <TicketPill tone={statusTone}>
-                {/* Mockup requester rows: status dot, not an icon. */}
-                <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
-                {statusConfig.label}
-            </TicketPill>
+            {waitingTtd ? (
+                <TicketPill tone={ticket.eformRevisionRequested ? 'red' : 'amber'}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+                    {ticket.eformRevisionRequested ? 'Revisi diminta' : 'Menunggu TTD'}
+                </TicketPill>
+            ) : (
+                <TicketPill tone={statusTone}>
+                    {/* Mockup requester rows: status dot, not an icon. */}
+                    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+                    {statusConfig.label}
+                </TicketPill>
+            )}
             <FlowPhaseLine ticket={ticket} />
             {ticket.needsMyAction && <span className="queue-act-needed"><i aria-hidden="true" />{nextActionLabel(ticket.flowPhase)}</span>}
         </span>
@@ -171,6 +183,7 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
     const meta = (
         <>
             <span>#{number}</span>
+            {ticket.eformDocumentNumber && <span className="text-[11px] font-medium text-muted-foreground">{ticket.eformDocumentNumber}</span>}
             {ticket.requestKind && <RequestTypeTag kind={ticket.requestKind} />}
             {ticket.category && !ticket.requestKind && <span className="queue-src">{ticket.category}</span>}
             {ticket.isParticipant && (
@@ -191,10 +204,25 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
         </span>
     );
 
+    const uploadBtn = waitingTtd && onUploadForm ? (
+        <button
+            type="button"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shrink-0 cursor-pointer"
+            onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onUploadForm(ticket);
+            }}
+        >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{ticket.eformRevisionRequested ? 'Upload ulang' : 'Upload form'}</span>
+        </button>
+    ) : null;
+
     return (
         <Link
             to={`/client/tickets/${ticket.id}`}
-            className="portal-row group"
+            className={cn('portal-row group', waitingTtd && 'ring-1 ring-inset ring-amber-400/70')}
             aria-label={`Buka tiket #${number}: ${ticket.title}`}
             title="Klik untuk melihat percakapan & perkembangan tiket"
         >
@@ -209,7 +237,10 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
                     <div className="flex items-center gap-1.5">{statusPill}{priorityPill}</div>
                     <div className="min-w-0 max-w-full"><AssigneePill assignee={ticket.assignedTo} /></div>
                 </div>
-                <OpenCta unread={Boolean(ticket.hasUnreadChat)} block />
+                <div className="flex items-center gap-2 flex-wrap">
+                    {uploadBtn}
+                    <OpenCta unread={Boolean(ticket.hasUnreadChat)} block={!uploadBtn} />
+                </div>
             </div>
 
             {/* Table row (>= lg) */}
@@ -222,7 +253,9 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem }> = ({ ticket }) => {
                 <div>{statusPill}</div>
                 <div className="min-w-0"><AssigneePill assignee={ticket.assignedTo} /></div>
                 {updated}
-                <OpenCta unread={Boolean(ticket.hasUnreadChat)} />
+                <div className="flex items-center justify-end gap-2">
+                    {uploadBtn ?? <OpenCta unread={Boolean(ticket.hasUnreadChat)} />}
+                </div>
             </div>
         </Link>
     );

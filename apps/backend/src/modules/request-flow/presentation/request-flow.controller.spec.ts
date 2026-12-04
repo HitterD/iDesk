@@ -58,4 +58,33 @@ describe('RequestFlowController roles', () => {
     it.each(['editItems', 'procure', 'arrivals', 'review'] as const)('%s stays processor-only too', (method) => {
         expect(rolesOf(method)).toEqual([...REQUEST_PROCESSOR_ROLES]);
     });
+
+    it('downloadSignedFormFile serves PDF without sandbox CSP and images with sandbox CSP, both with nosniff', async () => {
+        const getFile = jest.fn()
+            .mockResolvedValueOnce({ path: '/tmp/safe.pdf', fileName: 'form.pdf', mimeType: 'application/pdf' })
+            .mockResolvedValueOnce({ path: '/tmp/safe.jpg', fileName: 'scan.jpg', mimeType: 'image/jpeg' });
+        const ctrl = new RequestFlowController(
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, { getFile } as never,
+        );
+        const res = { set: jest.fn(), sendFile: jest.fn(), headersSent: false };
+        const req = { user: { userId: 'u-1', role: UserRole.USER, siteId: 's-1' } as any };
+
+        await ctrl.downloadSignedFormFile(req, 't-1', 'up-1', 'f-1', undefined, res as any);
+        expect(res.set).toHaveBeenNthCalledWith(1, expect.objectContaining({
+            'Content-Type': 'application/pdf',
+            'Content-Security-Policy': "default-src 'none'",
+            'X-Content-Type-Options': 'nosniff',
+        }));
+        expect(res.sendFile).toHaveBeenNthCalledWith(1, '/tmp/safe.pdf', expect.any(Function));
+
+        await ctrl.downloadSignedFormFile(req, 't-1', 'up-1', 'f-2', undefined, res as any);
+        expect(res.set).toHaveBeenNthCalledWith(2, expect.objectContaining({
+            'Content-Type': 'image/jpeg',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff',
+        }));
+        expect(res.sendFile).toHaveBeenNthCalledWith(2, '/tmp/safe.jpg', expect.any(Function));
+    });
 });

@@ -4,6 +4,7 @@ import { nextActionLabel } from '../nextActionLabel';
 describe('nextActionLabel', () => {
     it.each([
         ['review', 'Tinjau permintaan'],
+        ['upload', 'Menunggu TTD'],
         ['appr_mgr', 'Perlu tanda tangan Anda'],
         ['appr_gm', 'Perlu tanda tangan Anda'],
         ['procure', 'Catat pembelian'],

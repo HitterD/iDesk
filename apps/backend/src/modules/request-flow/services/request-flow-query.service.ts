@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
+import { EFormSignedUpload, type SignedUploadStatus } from '../../eform-request/entities/eform-signed-upload.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { InstallStatus } from '../../hardware-request/domain/enums/install-status.enum';
@@ -80,6 +81,7 @@ export interface RequestFlowView {
     };
     eform?: {
         formType: string;
+        approvalMode: 'PAPER_UPLOAD' | 'IN_APP';
         documentNumber: string;
         startDate: string;
         endDate: string | null;
@@ -87,6 +89,17 @@ export interface RequestFlowView {
         answers: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
+        signedUploads: Array<{
+            id: string;
+            version: number;
+            status: SignedUploadStatus;
+            revisionReason: string | null;
+            uploadedByName: string;
+            reviewedByName: string | null;
+            reviewedAt: string | null;
+            createdAt: string;
+            files: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
+        }>;
     };
 }
 
@@ -288,8 +301,14 @@ export class RequestFlowQueryService {
             if (typeof value === 'string' ? value.trim() : typeof value === 'number' || typeof value === 'boolean') fields[key] = String(value);
         }
         const credentials = await this.dataSource.manager.count(EFormCredential, { where: { eformRequestId: eform.id } });
+        const uploads = await this.dataSource.manager.find(EFormSignedUpload, {
+            where: { eformRequestId: eform.id },
+            order: { version: 'DESC' },
+        });
+        const uploadPeople = await this.names(uploads.flatMap((u) => [u.uploadedById, u.reviewedById]));
         return {
             formType: eform.formType,
+            approvalMode: eform.approvalMode ?? 'IN_APP',
             documentNumber: eform.documentNumber ?? '',
             startDate: typeof start === 'string' ? start : '',
             endDate: typeof end === 'string' && end ? end : null,
@@ -302,6 +321,17 @@ export class RequestFlowQueryService {
             },
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
+            signedUploads: uploads.map((u) => ({
+                id: u.id,
+                version: u.version,
+                status: u.status,
+                revisionReason: u.revisionReason ?? null,
+                uploadedByName: uploadPeople.get(u.uploadedById) ?? ctx.requesterName,
+                reviewedByName: u.reviewedById ? (uploadPeople.get(u.reviewedById) ?? null) : null,
+                reviewedAt: u.reviewedAt ? new Date(u.reviewedAt).toISOString() : null,
+                createdAt: new Date(u.createdAt).toISOString(),
+                files: (u.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes })),
+            })),
         };
     }
 }

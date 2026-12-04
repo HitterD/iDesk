@@ -16,6 +16,7 @@ import {
     RotateCw,
     MousePointerClick,
     ChevronDown,
+    Info,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -26,6 +27,7 @@ import { useSocket } from '@/lib/socket';
 import { toast } from 'sonner';
 import { useAuth } from '@/stores/useAuth';
 import { ActiveAccessCard, type ActiveAccess } from '../components/ActiveAccessCard';
+import { UploadSignedFormDialog } from '@/features/ticket-board/components/request-flow/dialogs/UploadSignedFormDialog';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { CLIENT_ROUTES } from '@/config/routes';
 import { CsiPendingCard } from '@/features/csi/components/CsiPendingCard';
@@ -96,6 +98,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
     });
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
+    const [uploadTarget, setUploadTarget] = useState<TicketItem | null>(null);
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const { user } = useAuth();
@@ -381,6 +384,15 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
             </div>
 
             {/* Tickets List */}
+            {tickets.filter((t) => t.flowPhase === 'upload').length > 0 && (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-800/70 text-[13px] text-amber-950 dark:text-amber-200 leading-relaxed" role="status">
+                    <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                        <b>{tickets.filter((t) => t.flowPhase === 'upload').length} E-Form menunggu form ber-TTD.</b>{' '}
+                        Cetak, tanda tangani, lalu unggah dari baris di bawah. IT baru memproses setelah form diunggah. Pengingat dikirim bila belum diunggah dalam 2 hari kerja.
+                    </span>
+                </div>
+            )}
             {tickets.length > 0 && (
                 <p className="portal-open-hint"><MousePointerClick aria-hidden="true" />{OPEN_HINT}</p>
             )}
@@ -425,7 +437,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                     </div>
                 ) : (
                     <div className="portal-rows">
-                        {tickets.map((ticket) => <MyTicketRow key={ticket.id} ticket={ticket} />)}
+                        {tickets.map((ticket) => <MyTicketRow key={ticket.id} ticket={ticket} onUploadForm={setUploadTarget} />)}
                     </div>
                 )}
 
@@ -473,6 +485,25 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                     </div>
                 )}
             </div>
+            {uploadTarget && (
+                <UploadSignedFormDialog
+                    open
+                    onClose={() => setUploadTarget(null)}
+                    formType={uploadTarget.eformFormType ?? 'VPN'}
+                    isReupload={Boolean(uploadTarget.eformRevisionRequested)}
+                    onSubmit={async (files) => {
+                        const fd = new FormData();
+                        files.forEach((f) => fd.append('files', f));
+                        await api.post(`/request-flow/${uploadTarget.id}/signed-form`, fd, {
+                            headers: { 'Content-Type': 'multipart/form-data' },
+                        });
+                        toast.success('Form ber-TTD berhasil diunggah');
+                        void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
+                        void queryClient.invalidateQueries({ queryKey: ['my-tickets-stats'] });
+                        void queryClient.invalidateQueries({ queryKey: ['request-flow', uploadTarget.id] });
+                    }}
+                />
+            )}
         </div>
     );
 };

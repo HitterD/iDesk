@@ -1,10 +1,13 @@
+import type { SignedUploadVersion } from '../request-flow/flowTypes';
+
 /** Mirrors EFormTicketPhase (backend ticketing/utils/ticket-activity.util.ts). */
 export type EFormTicketPhase =
-    | 'PROPOSED' | 'DECLINED' | 'WITHDRAWN' | 'SUBMITTED' | 'MANAGER_APPROVED' | 'GM_APPROVED' | 'GRANTED' | 'REJECTED'
+    | 'PROPOSED' | 'DECLINED' | 'WITHDRAWN' | 'SUBMITTED' | 'UPLOADED' | 'REVISION_REQUESTED'
+    | 'MANAGER_APPROVED' | 'GM_APPROVED' | 'GRANTED' | 'REJECTED'
     | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'FULFILLED' | 'CONFIRMED' | 'ISSUE_REPORTED';
 
 export type EFormStatus =
-    | 'DRAFT' | 'PENDING_REVIEW' | 'PENDING_MANAGER' | 'PENDING_GM' | 'PENDING_ICT' | 'AWAITING_CONFIRMATION'
+    | 'DRAFT' | 'AWAITING_SIGNED_UPLOAD' | 'PENDING_REVIEW' | 'PENDING_MANAGER' | 'PENDING_GM' | 'PENDING_ICT' | 'AWAITING_CONFIRMATION'
     | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
 export type EFormType = 'VPN' | 'WEBSITE' | 'NETWORK' | 'FLASHDISK' | 'EMAIL' | 'SYNOLOGY_NAS';
 
@@ -16,6 +19,8 @@ export interface TicketEFormRequest {
     documentNumber?: string | null;
     formType: EFormType;
     status: EFormStatus;
+    approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+    signedUploads?: SignedUploadVersion[];
     note: string;
     requesterId: string;
     proposedBy: { id: string; name: string } | null;
@@ -58,6 +63,7 @@ export function currentStep(type: EFormType, status: EFormStatus, requiresGm?: b
 export function statusSentence(request: Pick<TicketEFormRequest, 'status' | 'approverName'>): string {
     switch (request.status) {
         case 'DRAFT': return 'Menunggu pemohon melengkapi & tanda tangan';
+        case 'AWAITING_SIGNED_UPLOAD': return 'Menunggu form ber-TTD';
         case 'PENDING_REVIEW': return 'Menunggu review IT';
         case 'PENDING_MANAGER': return request.approverName ? `Menunggu persetujuan ${request.approverName}` : 'Menunggu persetujuan atasan';
         case 'PENDING_GM': return 'Menunggu persetujuan GM';

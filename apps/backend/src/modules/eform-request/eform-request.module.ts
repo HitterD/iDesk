@@ -7,7 +7,8 @@ import { SettingsModule } from '../settings/settings.module';
 import { User } from '../users/entities/user.entity';
 import { SiteHandlingModule } from '../sites/handling-site.module';
 import { Site } from '../sites/entities/site.entity';
-import { EFormRequest, EFormApproval, EFormSignature, EFormCredential } from './entities';
+import { EFormRequest, EFormApproval, EFormSignature, EFormCredential, EFormSignedUpload } from './entities';
+import { SlaConfigModule } from '../sla-config/sla-config.module';
 import { EFormRequestService } from './eform-request.service';
 import { EFormCredentialService } from './eform-credential.service';
 import { EFormPdfService } from './eform-pdf.service';
@@ -36,6 +37,7 @@ import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service
       EFormApproval,
       EFormSignature,
       EFormCredential,
+      EFormSignedUpload,
       User,
       Site,
       Ticket,
@@ -46,6 +48,7 @@ import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service
     ConfigModule,
     SiteHandlingModule,
     SynologyModule,
+    SlaConfigModule,
     forwardRef(() => TicketingModule),
   ],
   controllers: [EFormRequestController, EFormDocumentController, TicketEFormController],

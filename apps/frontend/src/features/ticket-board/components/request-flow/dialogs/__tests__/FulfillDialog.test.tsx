@@ -9,6 +9,9 @@ vi.mock('@/components/ui/SignaturePad', () => ({
     </button>
   ),
 }));
+vi.mock('@/features/settings/hooks/useSavedSignature', () => ({
+  useSavedSignature: () => ({ hasSignature: false, previewUrl: null }),
+}));
 
 afterEach(cleanup);
 
@@ -34,6 +37,41 @@ describe('FulfillDialog', () => {
         signatureData: 'data:image/png;base64,ICT_SIG',
         signatureSource: 'draw',
         saveForNext: true,
+      }),
+    );
+  });
+
+  it('PAPER_UPLOAD Form valid prefills accessExpiresAt from endDate and submits without signature', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <FulfillDialog
+        open
+        onClose={vi.fn()}
+        signerName="Bagastyo"
+        formType="VPN"
+        endDate="2027-02-28"
+        approvalMode="PAPER_UPLOAD"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getAllByText('Form valid: berikan akses').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Akses berakhir pada')).toHaveValue('2027-02-28');
+    expect(screen.queryByText('Simpan tanda tangan')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
+    fireEvent.change(screen.getByLabelText('Akses berakhir pada'), { target: { value: '2027-03-31' } });
+    const btn = screen.getByRole('button', { name: 'Form valid & berikan akses' });
+    expect(btn).toBeEnabled();
+    fireEvent.click(btn);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        mode: 'CREDENTIALS',
+        username: 'leony.r',
+        password: 'Pass123!',
+        accessExpiresAt: '2027-03-31',
       }),
     );
   });

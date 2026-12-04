@@ -1,0 +1,394 @@
+import {
+    BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'crypto';
+import { promises as fs } from 'fs';
+import { basename, extname, join } from 'path';
+import { isUUID } from 'class-validator';
+import { DataSource, Repository } from 'typeorm';
+import { AuditService } from '../../audit/audit.service';
+import { AuditAction } from '../../audit/entities/audit-log.entity';
+import { EFormPdfService } from '../../eform-request/eform-pdf.service';
+import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
+import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
+import { EFormSignedUpload, type SignedUploadFileMeta } from '../../eform-request/entities/eform-signed-upload.entity';
+import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { User } from '../../users/entities/user.entity';
+import { UserSignatureService } from '../../users/user-signature.service';
+import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/site-scope.util';
+import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
+import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
+import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { periodError } from '../domain/eform-period';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
+import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
+import type { DocumentViewer } from './request-document.service';
+import { RequestFlowNotifier } from './request-flow-notifier';
+import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import type { FlowActor } from './request-flow-review.service';
+import { RequestFlowStepper } from './request-flow-stepper';
+
+export const SIGNED_FORM_MAX_FILES = 3;
+export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
+export const SIGNED_FORM_ALLOWED_EXT: readonly string[] = ['.pdf', '.jpg', '.jpeg', '.png'];
+export const SIGNED_FORM_UPLOAD_PATH = join(process.cwd(), 'uploads', GM_APPROVAL_UPLOAD_DIR);
+
+const SAFE_MIME_BY_EXT: Record<string, string> = {
+    '.pdf': 'application/pdf',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+};
+
+const mimeFromExt = (nameOrPath: string): string => {
+    const ext = (extname(nameOrPath) || nameOrPath).toLowerCase();
+    return SAFE_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+};
+
+const SAFE_STORED_NAME = /^[0-9a-f-]{36}\.(pdf|jpe?g|png)$/i;
+const FILE_NAME_MAX = 200;
+
+export function signedFormFileFilter(
+    _req: unknown, file: { originalname?: string }, callback: (error: Error | null, accept: boolean) => void,
+): void {
+    const ext = extname(file.originalname ?? '').toLowerCase();
+    if (SIGNED_FORM_ALLOWED_EXT.includes(ext)) callback(null, true);
+    else callback(new BadRequestException('Format file harus PDF, JPG, atau PNG (maks. 10 MB per file)'), false);
+}
+
+const MESSAGES = {
+    badTicketId: 'ID tiket tidak valid',
+    notEform: 'Permintaan ini bukan pengajuan akses E-Form',
+    notSimpleFlow: 'Pengajuan ini memakai alur persetujuan aplikasi (alur lama)',
+    noFiles: 'Pilih minimal 1 file form yang sudah ditandatangani (PDF, JPG, atau PNG)',
+    tooManyFiles: `Maksimal ${SIGNED_FORM_MAX_FILES} file per unggahan`,
+    badFile: 'File harus PDF, JPG, atau PNG yang valid dan maksimal 10 MB',
+    uploadDenied: 'Hanya pemohon atau tim ICT yang dapat mengunggah form ber-TTD',
+    uploadWrongState: 'Pengajuan sudah selesai atau dibatalkan sehingga tidak dapat menerima unggahan baru',
+    notIct: 'Hanya tim ICT yang dapat meminta revisi',
+    reviseWrongState: 'Tidak ada form ber-TTD yang menunggu pemeriksaan ICT',
+    reasonShort: `Alasan revisi minimal ${REVISE_REASON_MIN} karakter`,
+    fileNotFound: 'Berkas form ber-TTD tidak ditemukan',
+} as const;
+
+/**
+ * Handles the simple paper-upload E-Form flow:
+ * - live draft PDF preview before submission
+ * - versioned upload/re-upload of 1-3 wet-signed files stored privately under uploads/eform-approvals
+ * - ICT revision requests (keeping previous versions intact)
+ * - authenticated file downloads
+ */
+@Injectable()
+export class EformSignedUploadService {
+    private readonly logger = new Logger(EformSignedUploadService.name);
+
+    constructor(
+        private readonly dataSource: DataSource,
+        private readonly reader: RequestFlowReader,
+        private readonly stepper: RequestFlowStepper,
+        private readonly notifier: RequestFlowNotifier,
+        private readonly eformPdf: EFormPdfService,
+        @InjectRepository(User) private readonly userRepo: Repository<User>,
+        @Optional() private readonly userSignatures?: UserSignatureService,
+        @Optional() private readonly audit?: AuditService,
+    ) {}
+
+    /** Renders an unsaved draft E-Form PDF for inline preview or download prior to submission. */
+    async previewDraftPdf(actor: AuthenticatedUser, dto: PreviewEformPdfDto): Promise<{ buffer: Buffer; fileName: string }> {
+        const now = new Date();
+        const startDate = dto.startDate || localDateKey(now, DEFAULT_TIMEZONE);
+        if (dto.endDate) {
+            const invalidPeriod = periodError(dto.formType, startDate, dto.endDate);
+            if (invalidPeriod) throw new BadRequestException(invalidPeriod);
+        }
+        if (dto.formData && Buffer.byteLength(JSON.stringify(dto.formData), 'utf8') > PREVIEW_FORM_DATA_MAX_BYTES) {
+            throw new BadRequestException(`Data isian terlalu besar (maks. ${PREVIEW_FORM_DATA_MAX_BYTES} byte)`);
+        }
+
+        const user = await this.userRepo.findOne({
+            where: { id: actor.userId },
+            relations: ['department'],
+        });
+        let requesterSignatureData: string | null = null;
+        if (dto.useSavedSignature && this.userSignatures) {
+            try {
+                const snap = await this.userSignatures.prepareSigningSnapshot({
+                    userId: actor.userId,
+                    useSavedSignature: true,
+                    signatureSource: 'saved',
+                });
+                requesterSignatureData = snap.signatureData;
+            } catch {
+                requesterSignatureData = null;
+            }
+        } else if (dto.signatureData?.startsWith('data:image/')) {
+            requesterSignatureData = dto.signatureData;
+        }
+
+        const dept = dto.requesterDepartment?.trim() || user?.department?.name || '-';
+        const formData = {
+            ...(dto.formData ?? {}),
+            ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
+            ...(dto.synologyAccountName?.trim() ? { synologyAccountName: dto.synologyAccountName.trim() } : {}),
+            ...(dto.selectedNasServers?.length ? { selectedNasServers: dto.selectedNasServers } : {}),
+            dariTanggal: startDate,
+            sampaiTanggal: dto.endDate ?? '',
+        };
+        const draftRequest = {
+            id: 'draft-preview',
+            formType: dto.formType,
+            status: EFormStatus.DRAFT,
+            approvalMode: dto.useAppApproval || dto.formType === EFormType.SYNOLOGY_NAS ? 'IN_APP' : 'PAPER_UPLOAD',
+            requesterId: actor.userId,
+            requesterName: user?.fullName || actor.fullName,
+            requesterEmail: user?.email ?? null,
+            requesterJobTitle: user?.jobTitle ?? 'Staff',
+            requesterDepartment: dept,
+            formData,
+            requestedWebsites: dto.requestedWebsites ?? '',
+            networkPurpose: dto.networkPurpose ?? '',
+            termsAccepted: true,
+            documentNumber: null,
+            createdAt: now,
+            signatures: requesterSignatureData
+                ? [{ signerRole: 'REQUESTER', signatureData: requesterSignatureData, signerName: actor.fullName }]
+                : [],
+        } as unknown as EFormRequest;
+
+        const paperApprovalSlots = !dto.useAppApproval && dto.formType !== EFormType.SYNOLOGY_NAS;
+        const buffer = await this.eformPdf.generatePdf(draftRequest, undefined, {
+            qrText: `DRAFT-${dto.formType}/v1`,
+            version: 1,
+            paperApprovalSlots,
+        });
+        return { buffer, fileName: `Preview-EForm-${dto.formType}.pdf` };
+    }
+
+    /** Uploads 1-3 signed form files as a new version (preserving all prior versions on disk and in DB). */
+    async upload(
+        actor: FlowActor,
+        ticketId: string,
+        files: Express.Multer.File[] | undefined,
+        options?: { initial?: boolean },
+    ): Promise<EFormSignedUpload> {
+        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; publish: () => Promise<void> };
+        let committed = false;
+        try {
+            if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
+            const list = files ?? [];
+            if (list.length === 0) throw new BadRequestException(MESSAGES.noFiles);
+            if (list.length > SIGNED_FORM_MAX_FILES) throw new BadRequestException(MESSAGES.tooManyFiles);
+            for (const file of list) {
+                const ext = extname(file.originalname ?? '').toLowerCase();
+                if (!SIGNED_FORM_ALLOWED_EXT.includes(ext) || file.size > SIGNED_FORM_MAX_BYTES || !validateFileMagicBytes(file)) {
+                    throw new BadRequestException(MESSAGES.badFile);
+                }
+            }
+
+            txResult = await this.dataSource.transaction(async (manager) => {
+                const ctx = await this.reader.load(ticketId, manager, true);
+                if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
+                if (ctx.eform.approvalMode !== 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.notSimpleFlow);
+
+                const isRequester = actor.userId === ctx.requesterId;
+                const isIct = this.isSiteIct(actor, ctx.ticket.siteId);
+                if (!isRequester && !isIct) throw new ForbiddenException(MESSAGES.uploadDenied);
+
+                if (ctx.eform.status !== EFormStatus.AWAITING_SIGNED_UPLOAD && ctx.eform.status !== EFormStatus.PENDING_ICT) {
+                    throw new ConflictException(MESSAGES.uploadWrongState);
+                }
+
+                const latest = await manager.findOne(EFormSignedUpload, {
+                    where: { eformRequestId: ctx.eform.id },
+                    order: { version: 'DESC' },
+                });
+                const version = (latest?.version ?? 0) + 1;
+                const isReupload = Boolean(latest);
+
+                await manager.update(
+                    EFormSignedUpload,
+                    { eformRequestId: ctx.eform.id, status: 'PENDING_REVIEW' },
+                    { status: 'SUPERSEDED' },
+                );
+
+                const fileMeta: SignedUploadFileMeta[] = list.map((f) => {
+                    const storedName = basename(f.filename || f.path);
+                    const safeExt = extname(storedName) || extname(f.originalname ?? '');
+                    return {
+                        id: randomUUID(),
+                        storedName,
+                        fileName: basename(f.originalname || 'form-ttd').slice(0, FILE_NAME_MAX),
+                        mimeType: mimeFromExt(safeExt),
+                        sizeBytes: f.size,
+                    };
+                });
+
+                const saved = await manager.save(EFormSignedUpload, manager.create(EFormSignedUpload, {
+                    eformRequestId: ctx.eform.id,
+                    version,
+                    uploadedById: actor.userId,
+                    status: 'PENDING_REVIEW',
+                    files: fileMeta,
+                }));
+
+                await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                    status: EFormStatus.PENDING_ICT,
+                    signedUploadReminderSentAt: null,
+                });
+
+                const text = options?.initial
+                    ? `${actor.fullName} melampirkan form ber-TTD (v${version})`
+                    : isReupload
+                    ? `${actor.fullName} mengunggah ulang form ber-TTD (v${version})`
+                    : `${actor.fullName} mengunggah form ber-TTD (v${version})`;
+                const publish = await this.stepper.tellWithin(manager, ctx, {
+                    actorId: actor.userId,
+                    phase: 'UPLOADED',
+                    target: TicketStatus.IN_PROGRESS,
+                    text,
+                });
+                return { ctx, saved, isReupload, publish };
+            });
+            committed = true;
+        } catch (err) {
+            if (!committed) await this.removeFiles(files);
+            throw err;
+        }
+
+        const { ctx, saved, isReupload, publish } = txResult;
+        try {
+            await publish();
+        } catch (err: any) {
+            this.logger.warn(`Failed publishing signed-upload message for ${ticketId}: ${err?.message ?? err}`);
+        }
+        try {
+            await this.notifier.tellIctOnUpload(ctx, actor.userId, saved.version, isReupload);
+        } catch (err: any) {
+            this.logger.warn(`Failed notifying ICT on signed-upload for ${ticketId}: ${err?.message ?? err}`);
+        }
+        try {
+            this.audit?.logAsync({
+                userId: actor.userId,
+                action: AuditAction.EFORM_SIGNED_UPLOAD,
+                entityType: 'EFormRequest',
+                entityId: ctx.eform!.id,
+                description: `${isReupload ? 'Re-uploaded' : 'Uploaded'} signed E-Form v${saved.version}`,
+                newValue: { ticketId, version: saved.version, files: saved.files.map((f) => f.fileName) },
+            });
+        } catch (err: any) {
+            this.logger.warn(`Failed logging audit on signed-upload for ${ticketId}: ${err?.message ?? err}`);
+        }
+        return saved;
+    }
+
+    /** ICT refuses the uploaded signed form with a reason and sends it back to the user for re-upload. */
+    async revise(actor: FlowActor, ticketId: string, reason: string): Promise<EFormSignedUpload> {
+        if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
+        if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
+        const trimmed = reason?.trim() ?? '';
+        if (trimmed.length < REVISE_REASON_MIN) throw new BadRequestException(MESSAGES.reasonShort);
+
+        const { ctx, updated, publish } = await this.dataSource.transaction(async (manager) => {
+            const ctx = await this.reader.load(ticketId, manager, true);
+            assertSiteAccess(actor, ctx.ticket.siteId);
+            if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
+            if (ctx.eform.approvalMode !== 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.notSimpleFlow);
+            if (ctx.eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.reviseWrongState);
+
+            const latest = await manager.findOne(EFormSignedUpload, {
+                where: { eformRequestId: ctx.eform.id },
+                order: { version: 'DESC' },
+            });
+            if (!latest) throw new ConflictException(MESSAGES.reviseWrongState);
+
+            latest.status = 'REVISION_REQUESTED';
+            latest.revisionReason = trimmed;
+            latest.reviewedById = actor.userId;
+            latest.reviewedAt = new Date();
+            const updated = await manager.save(EFormSignedUpload, latest);
+
+            await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+                signedUploadReminderSentAt: null,
+            });
+
+            const publish = await this.stepper.tellWithin(manager, ctx, {
+                actorId: actor.userId,
+                phase: 'REVISION_REQUESTED',
+                target: TicketStatus.IN_PROGRESS,
+                reason: trimmed,
+                text: `${actor.fullName} meminta revisi form ber-TTD (v${latest.version}): ${trimmed}`,
+            });
+            return { ctx, updated, publish };
+        });
+
+        await publish();
+        await this.notifier.tellRequester(ctx, 'Revisi form ber-TTD diminta', `${ctx.ticket.ticketNumber}: ${trimmed}`);
+        this.audit?.logAsync({
+            userId: actor.userId,
+            action: AuditAction.EFORM_SIGNED_REVISION,
+            entityType: 'EFormRequest',
+            entityId: ctx.eform!.id,
+            description: `Requested revision on signed E-Form v${updated.version}`,
+            newValue: { ticketId, version: updated.version, reason: trimmed },
+        });
+        return updated;
+    }
+
+    /** Authenticated stream/download of one stored file from a specific upload version. */
+    async getFile(
+        viewer: DocumentViewer,
+        ticketId: string,
+        uploadId: string,
+        fileId: string,
+    ): Promise<{ path: string; fileName: string; mimeType: string }> {
+        const ctx = await this.reader.load(ticketId);
+        if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
+        this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.gmId, ctx.ticket.siteId);
+
+        const upload = await this.dataSource.manager.findOne(EFormSignedUpload, {
+            where: { id: uploadId, eformRequestId: ctx.eform.id },
+        });
+        const meta = upload?.files.find((f) => f.id === fileId);
+        if (!meta || !SAFE_STORED_NAME.test(meta.storedName)) {
+            throw new NotFoundException(MESSAGES.fileNotFound);
+        }
+        return {
+            path: join(SIGNED_FORM_UPLOAD_PATH, meta.storedName),
+            fileName: meta.fileName,
+            mimeType: mimeFromExt(meta.storedName),
+        };
+    }
+
+    private isSiteIct(actor: FlowActor, siteId: string | null | undefined): boolean {
+        if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) return false;
+        const scope = resolveSiteScope(actor);
+        return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
+    }
+
+    private assertCanView(
+        viewer: DocumentViewer,
+        requesterId: string,
+        managerId: string | null,
+        gmId: string | null,
+        siteId: string | null,
+    ): void {
+        if (viewer.userId === requesterId || viewer.userId === managerId || viewer.userId === gmId) return;
+        if (!REQUEST_DOCUMENT_VIEWER_ROLES.includes(viewer.role)) {
+            throw new ForbiddenException('Tidak berhak membuka berkas form ini');
+        }
+        assertSiteAccess(viewer, siteId);
+    }
+
+    private async removeFiles(files: Express.Multer.File[] | undefined): Promise<void> {
+        for (const file of files ?? []) {
+            const name = file.filename ?? (file.path ? basename(file.path) : undefined);
+            if (!name) continue;
+            await fs.unlink(join(SIGNED_FORM_UPLOAD_PATH, basename(name))).catch((err) => {
+                if (err?.code !== 'ENOENT') this.logger.warn(`Failed cleaning upload ${name}: ${err?.message ?? err}`);
+            });
+        }
+    }
+}

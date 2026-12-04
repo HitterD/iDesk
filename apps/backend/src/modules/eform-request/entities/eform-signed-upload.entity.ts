@@ -1,0 +1,64 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
+import { EFormRequest } from './eform-request.entity';
+
+export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED';
+
+export interface SignedUploadFileMeta {
+  id: string;
+  storedName: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/**
+ * Versioned upload of a wet-signed E-Form (1–3 PDF/JPG/PNG files stored privately under uploads/eform-approvals).
+ * Re-uploading after a revision creates a new version row without deleting earlier versions.
+ */
+@Entity('eform_signed_uploads')
+@Unique('UQ_eform_signed_uploads_request_version', ['eformRequestId', 'version'])
+@Index('IDX_eform_signed_uploads_eformRequestId', ['eformRequestId'])
+export class EFormSignedUpload {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  eformRequestId: string;
+
+  @ManyToOne(() => EFormRequest, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'eformRequestId' })
+  eformRequest: EFormRequest;
+
+  @Column({ type: 'int' })
+  version: number;
+
+  @Column({ type: 'uuid' })
+  uploadedById: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'PENDING_REVIEW' })
+  status: SignedUploadStatus;
+
+  @Column({ type: 'text', nullable: true })
+  revisionReason: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  reviewedById: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reviewedAt: Date | null;
+
+  @Column({ type: 'jsonb' })
+  files: SignedUploadFileMeta[];
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+}
