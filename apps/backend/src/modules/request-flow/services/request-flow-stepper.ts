@@ -86,12 +86,12 @@ export class RequestFlowStepper {
     }
 
     /**
-     * Where the ticket goes once a step is done: held (WAITING_VENDOR) while an approver is awaited and, for hardware
-     * that has to be bought, through procurement and delivery; otherwise IT carries on (IN_PROGRESS).
+     * Where the ticket goes once a step is done: a request ticket stays IN_PROGRESS for the whole flow (no SLA runs on
+     * it, see `isNonSlaTicket`); the phase chip tells who it waits on. WAITING_VENDOR is no longer used, so a vendor
+     * appointment is never faked and a step that finds the ticket already IN_PROGRESS is a no-op.
      */
-    holdTarget(ctx: FlowContext, next: ApprovalStep | null): TicketStatus {
-        const buying = Boolean(ctx.hardware) && ctx.flow.hardwareSource !== 'IT_STOCK';
-        return next || buying ? TicketStatus.WAITING_VENDOR : TicketStatus.IN_PROGRESS;
+    holdTarget(_ctx: FlowContext, _next: ApprovalStep | null): TicketStatus {
+        return TicketStatus.IN_PROGRESS;
     }
 
     /** The structured twin of a system message: who did it and which request card it belongs to. */
