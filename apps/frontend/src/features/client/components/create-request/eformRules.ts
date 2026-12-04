@@ -11,6 +11,7 @@ export const PERMANENT_KINDS: readonly EformKind[] = ['WEBSITE', 'EMAIL', 'SYNOL
 export const MAX12_KINDS: readonly EformKind[] = ['VPN', 'NETWORK', 'FLASHDISK'];
 const MAX_DAYS = 366;
 const DAY_MS = 86_400_000;
+export const VPN_HOSTNAME_MAX = 253;
 const EMAIL_DOMAIN = '@kapalapi.co.id';
 
 export interface EformForm {
@@ -98,9 +99,12 @@ export function addNasFolder(folders: NasFolder[], next: NasFolder): { folders: 
 const NEED_LABEL: Record<string, string> = { REMOTE: 'Remote PC Kantor', NETWORK: 'Akses Jaringan Kantor' };
 
 /** The type-specific form data under the keys the document, the ticket card and IT's pages read. */
-function typeData(form: EformForm): Record<string, unknown> {
+function typeData(form: EformForm, editing: boolean): Record<string, unknown> {
     switch (form.kind) {
-        case 'VPN': return { kebutuhanAkses: NEED_LABEL[form.need] ?? form.need };
+        case 'VPN': return {
+            kebutuhanAkses: NEED_LABEL[form.need] ?? form.need,
+            ...((form.need === 'REMOTE' || editing) && form.host.trim() ? { hostname: form.host.trim() } : {}),
+        };
         case 'FLASHDISK': return { hostname: form.host.trim(), accessLevel: form.usb === 'RW' ? 'READ_WRITE' : 'READ_ONLY', ...(form.fdInfo.trim() ? { flashdiskInfo: form.fdInfo.trim() } : {}) };
         case 'EMAIL': return { proposedEmail: form.email, emailDomain: EMAIL_DOMAIN, emailAddress: `${form.email}${EMAIL_DOMAIN}`, accountType: form.emailType };
         case 'SYNOLOGY_NAS': return {
@@ -112,14 +116,14 @@ function typeData(form: EformForm): Record<string, unknown> {
 }
 
 /** The body of POST /request-flow/eform. */
-export function toEformPayload(form: EformForm, requesterName: string): Record<string, unknown> {
+export function toEformPayload(form: EformForm, requesterName: string, editing = false): Record<string, unknown> {
     return {
         formType: form.kind,
         requesterName,
         requesterDepartment: form.dept,
         startDate: form.from,
         ...(form.to ? { endDate: form.to } : {}),
-        formData: { alasan: form.reason.trim(), ...typeData(form) },
+        formData: { alasan: form.reason.trim(), ...typeData(form, editing) },
         ...(form.kind === 'WEBSITE' ? { requestedWebsites: form.websites.split(/\n|,/).map((x) => x.trim()).filter(Boolean).join(', ') } : {}),
         ...(form.kind === 'NETWORK' ? { networkPurpose: form.net.trim() } : {}),
         ...(form.kind === 'SYNOLOGY_NAS' ? {

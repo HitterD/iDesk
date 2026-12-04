@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { addNasFolder, emailLocalPart, type EformForm, type NasRights, type NasServer } from './eformRules';
+import { addNasFolder, emailLocalPart, VPN_HOSTNAME_MAX, type EformForm, type NasRights, type NasServer } from './eformRules';
 
 const NAS_SERVERS: NasServer[] = ['JKT', 'KRW', 'SMG', 'SPJ'];
 const SHOTS_MAX = 5;
@@ -21,13 +21,19 @@ export function EformTypeFields({ form, patch }: Props) {
     switch (form.kind) {
         case 'VPN':
             return (
-                <div className="req-dialog__choices" role="radiogroup" aria-label="Kebutuhan VPN">
-                    {[['REMOTE', 'Remote PC kantor', 'Mengendalikan komputer kantor dari rumah.'], ['NETWORK', 'Akses jaringan kantor', 'Memakai sistem dan folder kantor dari laptop sendiri.']].map(([value, label, hint]) => (
-                        <button key={value} type="button" role="radio" aria-checked={form.need === value} className={form.need === value ? 'is-on' : ''} onClick={() => patch({ need: value })}>
-                            <b>{label}</b><span>{hint}</span>
-                        </button>
-                    ))}
-                </div>
+                <>
+                    <div className="req-dialog__choices" role="radiogroup" aria-label="Kebutuhan VPN">
+                        {[['REMOTE', 'Remote PC kantor', 'Mengendalikan komputer kantor dari rumah.'], ['NETWORK', 'Akses jaringan kantor', 'Memakai sistem dan folder kantor dari laptop sendiri.']].map(([value, label, hint]) => (
+                            <button key={value} type="button" role="radio" aria-checked={form.need === value} className={form.need === value ? 'is-on' : ''} onClick={() => patch({ need: value })}>
+                                <b>{label}</b><span>{hint}</span>
+                            </button>
+                        ))}
+                    </div>
+                    {form.need === 'REMOTE' && <label className="req-dialog__field">
+                        <span>Hostname PC kantor <em>(opsional)</em></span>
+                        <input value={form.host} maxLength={VPN_HOSTNAME_MAX} placeholder="PC-QC-0024" onChange={(e) => patch({ host: e.target.value })} />
+                    </label>}
+                </>
             );
         case 'WEBSITE':
             return <label className="req-dialog__field"><span>Website yang diminta *</span><textarea aria-label="Website yang diminta" placeholder="Satu per baris atau pisahkan koma" value={form.websites} onChange={(e) => patch({ websites: e.target.value })} /></label>;

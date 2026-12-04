@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, KeyRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -31,6 +31,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     const navigate = useNavigate();
     const { user } = useAuth();
     const copy = COPY[type];
+    const newEform = type === 'eform' && !renewFrom;
 
     // The profile carries the department name (the auth store only has its id).
     const profile = useQuery<{ department?: { name?: string } } | null>({
@@ -71,12 +72,13 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     };
 
     return (
-        <div className="ct-page ct-page-form">
+        <div className={`ct-page ct-page-form${newEform ? ' ct-eform-create' : ''}`}>
             <header className="ct-catalog-head">
                 <button type="button" onClick={onBack} aria-label="Kembali" className="ct-back"><ArrowLeft aria-hidden="true" /></button>
+                {newEform && <span className="ct-eform-create__icon"><KeyRound aria-hidden="true" /></span>}
                 <div className="min-w-0">
-                    <h1>{copy.title} <RequestTypeTag kind={copy.kind} size="lg" /></h1>
-                    <p>{copy.sub}</p>
+                    <h1>{newEform ? 'Permintaan akses · E-Form' : copy.title} <RequestTypeTag kind={copy.kind} size={newEform ? 'sm' : 'lg'} /></h1>
+                    <p>{newEform ? 'Isi formulir, tanda tangani, lalu kirim ke IT.' : copy.sub}</p>
                 </div>
             </header>
             {waiting ? <p aria-busy="true">Memuat…</p> : type === 'hardware' ? (

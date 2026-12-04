@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import './eform-create.css';
 import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
 import { SignaturePicker } from '@/components/ui/SignaturePicker';
 import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
@@ -48,7 +49,7 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
         if (missing) { setError(missing); return; }
         setBusy(true);
         try {
-            await onSubmit(toEformPayload(form, userName));
+            await onSubmit(toEformPayload(form, userName, Boolean(edit)));
             if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             if (!edit) clearDraft();
         } catch (err) {
@@ -58,20 +59,23 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
         }
     };
 
+    const kindButton = ({ kind, label }: { kind: EformKind; label: string }) => (
+        <button key={kind} type="button" className={form.kind === kind ? 'is-on' : ''} aria-pressed={form.kind === kind}
+            disabled={Boolean(edit)} onClick={() => { if (kind !== form.kind) chooseKind(kind); }}>{label}</button>
+    );
+
     return (
         <div className="req-form">
             {renew && <div className="req-banner">Mode perpanjangan — isian disalin dari akses sebelumnya. Periksa tanggal lalu kirim.</div>}
 
             <section className="req-fsec"><h3><span>1</span>Akses apa yang dibutuhkan?</h3>
-                {EFORM_KINDS.map(({ group, kinds }) => (
-                    <div key={group}><small>{group}</small>
-                        <div className="req-kindgrid">
-                            {kinds.map(({ kind, label }) => (
-                                <button key={kind} type="button" className={form.kind === kind ? 'is-on' : ''} aria-pressed={form.kind === kind} disabled={Boolean(edit)} onClick={() => chooseKind(kind)}>{label}</button>
-                            ))}
-                        </div>
+                {edit || renew ? EFORM_KINDS.map(({ group, kinds }) => (
+                    <div key={group}><small>{group}</small><div className="req-kindgrid">{kinds.map(kindButton)}</div></div>
+                )) : (
+                    <div className="req-kindgrid req-kindgrid--create" role="group" aria-label="Jenis akses">
+                        {EFORM_KINDS.flatMap(({ kinds }) => kinds.map(kindButton))}
                     </div>
-                ))}
+                )}
             </section>
 
             <section className="req-fsec"><h3><span>2</span>Detail akses {LABEL[form.kind]}</h3>

@@ -33,6 +33,24 @@ describe('EformRequestForm', () => {
         expect(onSubmit).not.toHaveBeenCalled();
     });
 
+    it('shows optional hostname for Remote PC only and submits it as VPN metadata', async () => {
+        const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+        render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
+        expect(screen.queryByRole('textbox', { name: /Hostname PC kantor/i })).toBeNull();
+        fireEvent.click(screen.getByRole('radio', { name: /Remote PC kantor/ }));
+        const hostname = screen.getByRole('textbox', { name: /Hostname PC kantor/i });
+        expect(hostname).not.toBeRequired();
+        fireEvent.change(hostname, { target: { value: ' PC-QC-0024 ' } });
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Uji sintetis' } });
+        acceptTerms();
+        fireEvent.click(screen.getByText('Simpan tanda tangan'));
+        click('Kirim permintaan');
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+            formData: { alasan: 'Uji sintetis', kebutuhanAkses: 'Remote PC Kantor', hostname: 'PC-QC-0024' },
+        })));
+    });
+
     it('VPN longer than 12 months is refused with "Maksimal 12 bulan"', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
