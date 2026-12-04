@@ -29,6 +29,7 @@ function context(status: string, items: HardwareRequestItem[]): FlowContext {
 
 function setup(ctx: FlowContext) {
     const manager = {
+        find: jest.fn(async () => ctx.hardware?.items ?? []),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),

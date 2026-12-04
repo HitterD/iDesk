@@ -33,12 +33,14 @@ function setup(ctx: FlowContext, schedules = 0) {
         create: jest.fn((_e: unknown, v: unknown) => v),
         delete: jest.fn(async () => undefined),
         count: jest.fn(async () => schedules),
+        find: jest.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
+        update: jest.fn(async (..._args: unknown[]) => undefined),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)) };
     const reader = { load: jest.fn(async () => ctx) };
     const documents = { bump: jest.fn(async () => 3) };
-    const stepper = { tell: jest.fn(async () => undefined) };
-    const notifier = { tellUser: jest.fn(async () => undefined) };
+    const stepper = { tell: jest.fn(async () => undefined), advance: jest.fn(async (..._args: unknown[]) => 'MANAGER' as const) };
+    const notifier = { tellUser: jest.fn(async (..._args: unknown[]) => undefined), askApprover: jest.fn(async (..._args: unknown[]) => undefined) };
     const catalog = {
         ensureActive: jest.fn(async (id: string) => ({ id, code: 'LT2', name: 'Laptop B', category: 'LAPTOP', defaultSpecs: { ram: '16' } })),
         assertRequiredFields: jest.fn(),
@@ -118,13 +120,41 @@ describe('RequestItemsService.edit', () => {
         expect(catalog.assertRequiredFields).toHaveBeenCalledWith(expect.objectContaining({ id: 'cat-2' }), { ram: '16' });
     });
 
-    it('tells the approvers once someone has signed', async () => {
-        const { service, notifier } = setup(context([unit('a', 'Laptop A')], { status: 'UNDER_REVIEW', route: 'MANAGER', signed: { manager: true, gm: false } }));
+    it('B7: an edit after the manager signed voids the signature and asks the manager again', async () => {
+        const { service, manager, notifier, stepper, documents } = setup(context([unit('a', 'Laptop A')], { status: 'UNDER_REVIEW', route: 'MANAGER', signed: { manager: true, gm: false } }));
+        manager.find.mockResolvedValueOnce([{ id: 'sig-1', action: 'UPDATED', metadata: { step: 'MANAGER', signerId: 'mgr-1' } }]);
 
         await service.edit(IT, TID, edit([{ existingItemIds: ['a'], catalogId: 'cat-2', quantity: 1 }]));
 
-        expect(notifier.tellUser).toHaveBeenCalledWith(expect.anything(), 'mgr-1', expect.any(String), expect.stringContaining('221126-QC-0035'));
-        expect(notifier.tellUser).not.toHaveBeenCalledWith(expect.anything(), 'gm-1', expect.anything(), expect.anything());
+        const voided = manager.save.mock.calls.flatMap(([, rows]) => (Array.isArray(rows) ? rows : [rows])).find((row: any) => row?.id === 'sig-1') as any;
+        expect(voided.metadata.step).toBe('VOID_MANAGER');
+        expect(stepper.advance).toHaveBeenCalledWith(manager, expect.anything(), { manager: false, gm: false }, 'it-1');
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', expect.stringContaining('persetujuan diulang'), 'it-1', manager);
+        expect(notifier.askApprover).toHaveBeenCalledWith(expect.anything(), 'MANAGER', 'mgr-1');
+        expect(stepper.tell).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ text: expect.stringContaining('persetujuan diulang dari langkah pertama') }));
+    });
+
+    it('B7: an edit after partial purchase goes back to approval, keeps the bought unit and its purchase', async () => {
+        const bought = unit('a', 'Laptop A', { procurementDecision: 'APPROVED', deliveryStatus: 'ARRIVED', vendor: 'PT X', actualCost: '100.00' } as never);
+        const ctx = context([bought, unit('b', 'Mouse')], { status: 'AWAITING_DELIVERY', route: 'MANAGER', signed: { manager: true, gm: false } });
+        const { service, manager, stepper } = setup(ctx);
+
+        await service.edit(IT, TID, edit([
+            { existingItemIds: ['a'], manualName: 'Laptop A', quantity: 1 },
+            { existingItemIds: ['b'], manualName: 'Keyboard', quantity: 1 },
+        ]));
+
+        const kept = savedRows(manager).find((row) => row.id === 'a')!;
+        expect(kept).toMatchObject({ procurementDecision: 'APPROVED', deliveryStatus: 'ARRIVED', vendor: 'PT X', actualCost: '100.00' });
+        const statusUpdate = manager.update.mock.calls.find(([, , values]) => (values as any)?.status === 'UNDER_REVIEW');
+        expect(statusUpdate).toBeDefined();
+        expect(stepper.tell).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ text: expect.stringContaining('Barang yang sudah dibeli atau tiba tidak berubah') }));
+    });
+
+    it('B7: a bought unit still cannot be removed or swapped', async () => {
+        const bought = unit('a', 'Laptop A', { procurementDecision: 'APPROVED', deliveryStatus: 'PENDING' } as never);
+        const { service } = setup(context([bought], { status: 'AWAITING_DELIVERY', route: 'MANAGER', signed: { manager: true, gm: false } }));
+        await expect(service.edit(IT, TID, edit([{ manualName: 'Laptop Z', quantity: 1 }]))).rejects.toThrow(ConflictException);
     });
 
     it('does not bother approvers when nobody has signed', async () => {

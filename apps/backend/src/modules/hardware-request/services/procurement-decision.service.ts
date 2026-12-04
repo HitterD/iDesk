@@ -195,9 +195,10 @@ export class ProcurementDecisionService {
       throw new BadRequestException(`cannot transition ${req.status} → ${nextStatus}`);
     }
 
+    // A unit that already arrived (bought before an edit sent the request back to approval) stays arrived.
     await mgr.getRepository(HardwareRequestItem).save(req.items.map((i) => ({
       ...i,
-      deliveryStatus: i.procurementDecision === 'APPROVED' ? 'PENDING' : 'NOT_PROCURED',
+      deliveryStatus: i.deliveryStatus === 'ARRIVED' ? 'ARRIVED' : i.procurementDecision === 'APPROVED' ? 'PENDING' : 'NOT_PROCURED',
     })) as HardwareRequestItem[]);
 
     const fromStatus = req.status as RequestStatus;

@@ -14,6 +14,7 @@ import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSys
 import { activeStep, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
 import { labelsOfFlow } from '../domain/approver-labels';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
+import { approveAgainWith, isReapproval } from './hardware-reapproval';
 import { RequestDocumentService } from './request-document.service';
 import type { FlowContext, SignedSteps } from './request-flow-reader';
 
@@ -178,7 +179,10 @@ export class RequestFlowStepper {
     /** Nothing is left to sign: hardware is approved (and starts procurement or installation), e-form goes to IT. */
     private async approveAll(manager: EntityManager, ctx: FlowContext, actorId: string): Promise<void> {
         if (ctx.hardware) {
-            await this.hardware.approveAndStartWith(manager, actorId, ctx.hardware.id, { fromStock: ctx.flow.hardwareSource === 'IT_STOCK' });
+            const fromStock = ctx.flow.hardwareSource === 'IT_STOCK';
+            // Approved again after an edit: what was bought stays bought, only the rest is procured.
+            if (isReapproval(ctx.hardware.items ?? [])) await approveAgainWith(manager, this.hardware, actorId, ctx.hardware.id, fromStock);
+            else await this.hardware.approveAndStartWith(manager, actorId, ctx.hardware.id, { fromStock });
             return;
         }
         await manager.delete(EFormApproval, { eformRequestId: ctx.eform!.id, action: PENDING });

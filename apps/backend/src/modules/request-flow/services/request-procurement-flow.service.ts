@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
@@ -63,6 +63,8 @@ export class RequestProcurementFlowService {
                     text: reason ? `Semua barang ditolak pada pengadaan: ${reason}` : 'Semua barang ditolak pada pengadaan — permintaan ditolak',
                 });
             }
+            // Re-approved after an edit: if every bought unit is already in, nothing is left to arrive.
+            if (outcome.approvedItems > 0) await this.skipDeliveryWhenAllArrived(manager, ctx.hardware!.id, outcome);
             return { ctx, outcome, publish };
         });
 
@@ -119,6 +121,15 @@ export class RequestProcurementFlowService {
         } catch (err) {
             this.logger.error(`Resuming the ticket of request ${requestId} after arrival failed: ${err instanceof Error ? err.message : err}`);
         }
+    }
+
+    private async skipDeliveryWhenAllArrived(manager: EntityManager, requestId: string, outcome: { request: { status: string } }): Promise<void> {
+        if (outcome.request.status !== RequestStatus.AWAITING_DELIVERY) return;
+        const units = await manager.find(HardwareRequestItem, { where: { requestId } });
+        const bought = units.filter((unit) => unit.procurementDecision === 'APPROVED');
+        if (bought.length === 0 || bought.some((unit) => unit.deliveryStatus !== 'ARRIVED')) return;
+        await manager.update(HardwareRequest, { id: requestId }, { status: RequestStatus.INSTALLATION });
+        outcome.request.status = RequestStatus.INSTALLATION;
     }
 
     private assertIct(actor: FlowActor, ticketId: string): void {

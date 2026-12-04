@@ -82,6 +82,7 @@ export interface RequestFlowView {
         startDate: string;
         endDate: string | null;
         fields: Record<string, string>;
+        answers: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
     };
@@ -280,6 +281,12 @@ export class RequestFlowQueryService {
             startDate: typeof start === 'string' ? start : '',
             endDate: typeof end === 'string' && end ? end : null,
             fields,
+            answers: {
+                department: eform.requesterDepartment ?? '',
+                screenshots: stringList(rest.screenshots),
+                nasSelections: Array.isArray(rest.nasSelections) ? rest.nasSelections : [],
+                selectedNasServers: stringList(rest.selectedNasServers),
+            },
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
         };
@@ -291,4 +298,8 @@ export class RequestFlowQueryService {
 function fieldsOf(customFields: Record<string, unknown> | undefined): Record<string, unknown> {
     const { recipientName: _recipient, ...rest } = customFields ?? {};
     return rest;
+}
+
+function stringList(value: unknown): string[] {
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }

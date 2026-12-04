@@ -19,6 +19,7 @@ import { FulfillDto } from '../dto/fulfill.dto';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
 import { CreateHardwareTicketDto } from '../dto/create-hardware-ticket.dto';
 import { EditItemsDto } from '../dto/edit-items.dto';
+import { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { InstallDoneDto } from '../dto/install-done.dto';
 import { PaperSignDto } from '../dto/paper-sign.dto';
 import { ProcureDto } from '../dto/procure.dto';
@@ -31,6 +32,7 @@ import { RequestFlowQueryService, type RequestFlowView } from '../services/reque
 import { RequestDocumentService } from '../services/request-document.service';
 import { RequestItemsService } from '../services/request-items.service';
 import { RequestInstallFlowService } from '../services/request-install-flow.service';
+import { RequestDetailsEditService } from '../services/request-details-edit.service';
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
 import { RequestFulfillFlowService } from '../services/request-fulfill-flow.service';
@@ -69,6 +71,7 @@ export class RequestFlowController {
         private readonly numbers: RequestDocumentNumberService,
         private readonly center: DevicesAccessService,
         private readonly legacy: RequestFlowLegacyService,
+        private readonly details: RequestDetailsEditService,
     ) {}
 
     @Post('hardware')
@@ -210,6 +213,21 @@ export class RequestFlowController {
     @ApiOperation({ summary: 'IT edits the items of a hardware request (swap, add, remove units) with a reason' })
     editItems(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: EditItemsDto) {
         return this.items.edit(actorOf(req), ticketId, dto);
+    }
+
+    // The requester or IT of the site (checked in the service), any time before the final step (owner decision 22-C).
+    @Put(':ticketId/details/hardware')
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Edit every field of a hardware request after filing; signed approvals are voided and asked again' })
+    editHardwareDetails(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: EditHardwareDetailsDto) {
+        return this.details.editHardware(actorOf(req), ticketId, dto);
+    }
+
+    @Put(':ticketId/details/eform')
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Edit every answer of an e-form after filing; signed approvals are voided and asked again' })
+    editEformDetails(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: EditEformDetailsDto) {
+        return this.details.editEform(actorOf(req), ticketId, dto);
     }
 
     @Post(':ticketId/procurement')
