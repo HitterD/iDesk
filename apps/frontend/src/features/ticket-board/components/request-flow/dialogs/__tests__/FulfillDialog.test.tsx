@@ -9,6 +9,9 @@ vi.mock('@/components/ui/SignaturePad', () => ({
     </button>
   ),
 }));
+vi.mock('@/features/settings/hooks/useSavedSignature', () => ({
+  useSavedSignature: () => ({ hasSignature: false, previewUrl: null }),
+}));
 
 afterEach(cleanup);
 
