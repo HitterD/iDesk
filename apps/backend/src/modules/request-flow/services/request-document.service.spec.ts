@@ -1,3 +1,5 @@
+import { approvalPdfSlots } from '../pdf/approval-pdf-slots';
+import { readFinalPdf, storeFinalPdf } from '../pdf/final-pdf-store';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
@@ -6,9 +8,12 @@ import { signedSlots } from '../domain/hardware-signatures';
 import { renderHardwareRequestPdf } from '../pdf/hardware-request-pdf';
 import { RequestDocumentService } from './request-document.service';
 
+jest.mock('../pdf/final-pdf-store');
+
 function setup(latest?: { version: number }) {
     const manager = {
-        findOne: jest.fn(async (entity: unknown) => (entity === RequestDocumentRevision ? latest ?? null : { id: 'flow-1' })),
+        findOne: jest.fn(async (entity: unknown) => (entity === RequestDocumentRevision ? latest ?? null : { id: 'flow-1', ticketId: 't-1' })),
+        find: jest.fn(async () => []),
         create: jest.fn((_e: unknown, v: unknown) => v),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),
@@ -24,10 +29,10 @@ function setup(latest?: { version: number }) {
         eform: null,
     };
     const reader = { load: jest.fn(async () => ctx) };
-    const dataSource = { manager: { find: jest.fn(async () => []) } };
+    const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async (): Promise<{ finalPdfName: string } | null> => null) } };
     const eformPdf = { generatePdf: jest.fn(async () => Buffer.from('%PDF')) };
     const service = new RequestDocumentService(dataSource as never, reader as never, eformPdf as never, {} as never);
-    return { service, manager, ctx, eformPdf };
+    return { service, manager, ctx, eformPdf, dataSource };
 }
 
 describe('RequestDocumentService.bump', () => {
@@ -79,7 +84,7 @@ describe('RequestDocumentService.renderPdf', () => {
         Object.assign(ctx, { hardware: null, eform: { id: 'ef-1' } });
         (service as never as { eformRepo: unknown }).eformRepo = { findOne: jest.fn(async () => ({ id: 'ef-1' })) };
         await service.renderPdf(viewer, 't-1', 3);
-        expect(eformPdf.generatePdf).toHaveBeenCalledWith({ id: 'ef-1' }, undefined, { qrText: '221126-QC-0035/v3', version: 3 });
+        expect(eformPdf.generatePdf).toHaveBeenCalledWith({ id: 'ef-1' }, undefined, { qrText: '221126-QC-0035/v3', version: 3, route: 'MANAGER' });
     });
 });
 
@@ -96,5 +101,33 @@ describe('hardware document', () => {
         });
         expect(buffer.subarray(0, 4).toString()).toBe('%PDF');
         expect(buffer.length).toBeGreaterThan(1500);
+    });
+});
+
+
+describe('snapshot PDF final', () => {
+    it('menyimpan PDF dari transaksi final, lalu unduhan membaca bytes tersimpan', async () => {
+        const { service, manager, dataSource } = setup({ version: 2 });
+        const fixed = 'f4736c35-5485-4c3e-a541-72e9e9ffa4ec.pdf';
+        jest.mocked(storeFinalPdf).mockResolvedValue(fixed);
+        await expect(service.bump('flow-1', 'FIN', 'Final', null, manager as never)).resolves.toBe(3);
+        expect(storeFinalPdf).toHaveBeenCalledWith(expect.any(Buffer));
+        expect(manager.save).toHaveBeenCalledWith(RequestDocumentRevision, expect.objectContaining({ kind: 'FIN', finalPdfName: fixed }));
+        dataSource.manager.findOne.mockResolvedValue({ finalPdfName: fixed });
+        const snapshot = Buffer.from('%PDF snapshot');
+        jest.mocked(readFinalPdf).mockResolvedValue(snapshot);
+        const viewer = { userId: 'req-1', role: UserRole.USER, siteId: 'site-1' };
+        await expect(service.renderPdf(viewer, 't-1')).resolves.toMatchObject({ buffer: snapshot });
+        expect(readFinalPdf).toHaveBeenCalledWith(fixed);
+        expect(dataSource.manager.find).not.toHaveBeenCalled();
+    });
+
+    it('rute NONE tidak membutuhkan tanda tangan; Synology menggunakan rute, bukan tipe', () => {
+        expect(approvalPdfSlots({ kind: 'HARDWARE' }, 'NONE')).toEqual([
+            { role: 'MANAGER', label: 'Atasan langsung', required: false },
+            { role: 'GM', label: 'Atasan tidak langsung', required: false },
+        ]);
+        expect(approvalPdfSlots({ kind: 'EFORM', formType: 'SYNOLOGY_NAS' }, 'MANAGER_GM').every((slot) => slot.required)).toBe(true);
+        expect(approvalPdfSlots({ kind: 'EFORM', formType: 'VPN' }, 'MANAGER')[1]).toEqual({ role: 'GM', label: 'GM', required: false });
     });
 });

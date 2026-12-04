@@ -1,4 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { In } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
+import { readFinalPdf, storeFinalPdf } from '../pdf/final-pdf-store';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
@@ -35,10 +38,18 @@ export class RequestDocumentService {
     async bump(
         flowId: string, kind: RequestDocumentRevisionKind, label: string, actorId: string | null, manager: EntityManager,
     ): Promise<number> {
-        await manager.findOne(RequestFlow, { where: { id: flowId }, lock: { mode: 'pessimistic_write' } });
+        const flow = await manager.findOne(RequestFlow, { where: { id: flowId }, lock: { mode: 'pessimistic_write' } });
         const latest = await manager.findOne(RequestDocumentRevision, { where: { flowId }, order: { version: 'DESC' } });
         const version = (latest?.version ?? 0) + 1;
-        await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, { flowId, version, kind, label, actorId }));
+        let finalPdfName: string | undefined;
+        if (kind === 'FIN') {
+            if (!flow) throw new NotFoundException('Permintaan tidak ditemukan');
+            const ctx = await this.reader.load(flow.ticketId, manager);
+            finalPdfName = await storeFinalPdf(await this.renderCurrent(ctx, version, manager));
+        }
+        await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
+            flowId, version, kind, label, actorId, ...(finalPdfName ? { finalPdfName } : {}),
+        }));
         await manager.update(RequestFlow, { id: flowId }, { documentVersion: version });
         return version;
     }
@@ -56,11 +67,19 @@ export class RequestDocumentService {
         if (version !== undefined && (!Number.isInteger(version) || version < 1 || version > latest)) {
             throw new BadRequestException(`Versi dokumen tidak ada (terbaru v${latest})`);
         }
-        // Only the latest version can be rendered faithfully: older ones have no stored snapshot of their data.
-        if (version !== undefined && version < latest) throw new ConflictException(`Versi v${version} sudah digantikan; unduh versi terbaru (v${latest})`);
         const n = version ?? latest;
-        const buffer = ctx.hardware ? await this.hardwarePdf(ctx, n) : await this.eformDocument(ctx, n);
+        const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, { where: { flowId: ctx.flow.id, version: n } });
+        if (revision?.finalPdfName) {
+            const buffer = await readFinalPdf(revision.finalPdfName);
+            return { buffer, fileName: `${ctx.ticket.ticketNumber}_v${n}.pdf` };
+        }
+        if (n < latest) throw new ConflictException(`Versi v${n} sudah digantikan; unduh versi terbaru (v${latest})`);
+        const buffer = await this.renderCurrent(ctx, n);
         return { buffer, fileName: `${ctx.ticket.ticketNumber}_v${n}.pdf` };
+    }
+
+    private renderCurrent(ctx: FlowContext, version: number, manager?: EntityManager): Promise<Buffer> {
+        return ctx.hardware ? this.hardwarePdf(ctx, version, manager ?? this.dataSource.manager) : this.eformDocument(ctx, version, manager);
     }
 
     private assertCanView(viewer: DocumentViewer, ctx: FlowContext): void {
@@ -70,20 +89,26 @@ export class RequestDocumentService {
         assertSiteAccess(viewer, ctx.ticket.siteId);
     }
 
-    private async eformDocument(ctx: FlowContext, version: number): Promise<Buffer> {
-        const request = await this.eformRepo.findOne({
+    private async eformDocument(ctx: FlowContext, version: number, manager?: EntityManager): Promise<Buffer> {
+        const repo = manager ? manager.getRepository(EFormRequest) : this.eformRepo;
+        const request = await repo.findOne({
             where: { id: ctx.eform!.id },
-            relations: ['signatures', 'approvals', 'requester', 'currentApprover'],
+            relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
         });
         if (!request) throw new NotFoundException('Pengajuan akses tidak ditemukan');
-        return this.eformPdf.generatePdf(request, undefined, { qrText: documentQrText(ctx.ticket.ticketNumber, version), version });
+        return this.eformPdf.generatePdf(request, undefined, { qrText: documentQrText(ctx.ticket.ticketNumber, version), version, route: ctx.flow.route });
     }
 
-    private async hardwarePdf(ctx: FlowContext, version: number): Promise<Buffer> {
+    private async hardwarePdf(ctx: FlowContext, version: number, manager: EntityManager): Promise<Buffer> {
         const hardware = ctx.hardware!;
-        const activities = await this.dataSource.manager.find(HardwareRequestActivity, {
+        const activities = await manager.find(HardwareRequestActivity, {
             where: { requestId: hardware.id }, order: { createdAt: 'ASC' },
         });
+        const signatures = signedSlots(activities, ctx.requesterName);
+        const ids = [ctx.requesterId, ...Object.values(signatures).map((slot) => slot?.userId)].filter((id): id is string => Boolean(id));
+        const people = await manager.find(User, { where: { id: In(ids) }, select: ['id', 'jobTitle'] });
+        const titles = new Map(people.map((person) => [person.id, person.jobTitle]));
+        const jobTitles = Object.fromEntries(Object.entries(signatures).map(([slot, value]) => [slot, titles.get(value.userId ?? ctx.requesterId)]));
         return renderHardwareRequestPdf({
             ticketNumber: ctx.ticket.ticketNumber,
             requestNumber: hardware.requestNumber,
@@ -95,7 +120,7 @@ export class RequestDocumentService {
             sourceLabel: ctx.flow.hardwareSource ? SOURCE_LABEL[ctx.flow.hardwareSource] : '',
             routeLabel: ctx.flow.route ? labelsOfFlow(ctx).route[ctx.flow.route] : '',
             items: groupItems(hardware.items ?? []),
-            signatures: signedSlots(activities, ctx.requesterName),
+            signatures, jobTitles, route: ctx.flow.route,
         });
     }
 }

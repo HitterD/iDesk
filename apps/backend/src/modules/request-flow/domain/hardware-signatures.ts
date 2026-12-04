@@ -1,7 +1,7 @@
 import type { SignatureHow } from './approval-phase';
 
 /** A signature slot of the hardware document: who signed, how, and the drawn image when it was digital. */
-export interface SignedSlot { name: string; how: SignatureHow; signature?: string }
+export interface SignedSlot { name: string; userId?: string; how: SignatureHow; signature?: string }
 export type HardwareSlot = 'REQUESTER' | 'MANAGER' | 'GM' | 'ICT';
 type StepSlot = Exclude<HardwareSlot, 'REQUESTER'>;
 
@@ -31,6 +31,7 @@ export function signedSlots(activities: SignatureActivity[], requesterName: stri
         const step = metadata.step as StepSlot | undefined;
         if (action !== STEP_SIGNATURE_ACTION || !step || !STEP_SLOTS.includes(step)) continue;
         slots[step] = {
+            ...(typeof metadata.signerId === 'string' ? { userId: metadata.signerId } : {}),
             name: String(metadata.signerName ?? ''),
             how: metadata.how === 'paper' ? 'paper' : 'digital',
             ...(typeof metadata.signature === 'string' ? { signature: metadata.signature } : {}),
