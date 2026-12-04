@@ -19,7 +19,7 @@ const REASONS: Partial<Record<EformKind, string[]>> = {
     FLASHDISK: ['Pindah data laporan', 'Backup data kerja'],
 };
 
-export interface RenewSource { kind: EformKind; to: string; need?: string; reason?: string }
+import { renewalPrefill, type RenewSource } from './eformPrefill';
 
 interface EformRequestFormProps {
     userId: string;
@@ -35,12 +35,8 @@ interface EformRequestFormProps {
 
 /** The E-Form request form: one numbered path (kind, details, period, purpose, terms and signature). */
 export function EformRequestForm({ userId, userName, userDepartment, today, renew, onSubmit, onCancel }: EformRequestFormProps) {
-    const start = renew?.to || today;
-    const initial: EformForm = {
-        ...emptyEform(renew?.kind ?? 'VPN', start), dept: userDepartment,
-        ...(renew ? { need: renew.need ?? '', reason: renew.reason ?? '' } : {}),
-    };
-    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(draftKey(userId, renew ? 'eform-renew' : 'eform'), initial);
+    const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment };
+    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), initial);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const patch = (change: Partial<EformForm>) => { setError(''); setForm({ ...form, ...change }); };
