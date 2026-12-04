@@ -1,0 +1,22 @@
+.ct-page-form.ct-eform-create { max-width: 61.25rem; }
+.ct-eform-create .ct-catalog-head { margin-bottom: 16px; gap: 10px; }
+.ct-eform-create__icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: 10px;
+    background: hsl(var(--req-ef-bg));
+    color: hsl(var(--req-ef-ink));
+}
+.ct-eform-create__icon svg { width: 22px; height: 22px; }
+.req-kindgrid.req-kindgrid--create { margin-top: 0; }
+.req-kindgrid--create button { min-height: 40px; font-size: .875rem; }
+.req-kindgrid--create button:focus-visible { outline: 2px solid hsl(var(--idesk-focus)); outline-offset: 2px; }
+@media (max-width: 480px) {
+    .ct-eform-create .ct-catalog-head { gap: 8px; }
+    .ct-eform-create__icon { width: 34px; height: 34px; }
+    .req-kindgrid.req-kindgrid--create { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .req-kindgrid--create button { min-height: 44px; padding-inline: 8px; }
+}

@@ -99,3 +99,19 @@ describe('toEformPayload', () => {
         expect(toEformPayload(form, 'Leony')).toMatchObject({ formData: { screenshots: ['/uploads/a.png', '/uploads/b.png'] } });
     });
 });
+
+
+describe('metadata hostname VPN', () => {
+    const form = { ...emptyEform('VPN', '2026-11-23'), need: 'REMOTE', to: '2026-12-23', reason: 'Uji formulir' };
+
+    it('permintaan lama dapat diubah tanpa hostname', () => {
+        expect(efMissing(form, true)).toBe('');
+        expect(toEformPayload(form, 'Pemohon', true).formData).not.toHaveProperty('hostname');
+    });
+
+    it('perubahan isian tidak menghapus hostname tersimpan meski opsi disembunyikan', () => {
+        const network = { ...form, need: 'NETWORK', host: 'PC-QC-0024' };
+        expect(toEformPayload(network, 'Pemohon', true).formData).toHaveProperty('hostname', 'PC-QC-0024');
+        expect(toEformPayload(network, 'Pemohon').formData).not.toHaveProperty('hostname');
+    });
+});
