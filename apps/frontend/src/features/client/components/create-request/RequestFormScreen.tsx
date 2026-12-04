@@ -59,7 +59,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     });
 
     if (!user) return null;
-    const waiting = (type === 'hardware' && catalog.isLoading) || (type === 'eform' && (profile.isLoading || (Boolean(renewFrom) && renew.isLoading)));
+    const waiting = (type === 'hardware' && catalog.isLoading) || (type === 'eform' && Boolean(renewFrom) && renew.isLoading);
 
     const create = async (payload: Record<string, unknown>, files?: File[]) => {
         try {
