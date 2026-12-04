@@ -23,7 +23,8 @@ import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/s
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import { canChangeRoute, type ApprovalRoute } from '../domain/approval-route';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { ROUTE_LABEL, SOURCE_LABEL, STEP_LABEL } from '../domain/approval-phase';
+import { SOURCE_LABEL } from '../domain/approval-phase';
+import { approverMessages, labelsOfFlow } from '../domain/approver-labels';
 import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText } from '../pdf/hardware-request-pdf';
 import type { ApproveDto } from '../dto/approve.dto';
@@ -55,25 +56,17 @@ export function scanFileFilter(
 
 export interface FlowActor { userId: string; role: UserRole; siteId: string | null; fullName: string }
 
-const MESSAGES = {
+const BASE_MESSAGES = {
     notIct: 'Hanya tim IT yang dapat melakukan ini',
     badTicketId: 'ID tiket tidak valid',
     badQr: 'QR tidak valid. Pastikan Anda mengunggah dokumen hasil unduhan iDesk.',
-    managerSigned: 'Atasan sudah menandatangani; atasan tidak bisa diganti',
-    gmSigned: 'GM sudah menandatangani; GM tidak bisa diganti',
     wrongPhase: 'Permintaan ini tidak sedang menunggu tinjauan IT',
     notApproval: 'Permintaan ini tidak sedang menunggu persetujuan',
     cancelDenied: 'Hanya pemohon atau tim IT yang dapat membatalkan permintaan ini',
     cancelLate: 'Permintaan sudah diproses IT dan tidak bisa dibatalkan pemohon. Hubungi IT.',
     cancelFinished: 'Permintaan ini sudah selesai atau ditutup, tidak bisa dibatalkan lagi.',
     notYourTurn: 'Bukan giliran Anda untuk menyetujui permintaan ini',
-    managerRequired: 'Pilih atasan penyetuju',
-    gmRequired: 'Pilih GM penyetuju',
     sourceRequired: 'Pilih sumber barang',
-    managerSelf: 'Atasan tidak boleh pemohon sendiri',
-    gmSelf: 'GM tidak boleh pemohon sendiri',
-    sameSigner: 'Atasan dan GM harus orang yang berbeda',
-    inactive: 'Atasan atau GM yang dipilih tidak ditemukan atau tidak aktif',
     routeLocked: 'Persetujuan yang sudah ditandatangani tidak bisa dihapus atau diturunkan',
     signatureRequired: 'Tanda tangan wajib diisi',
     reasonRequired: 'Alasan wajib diisi (minimal 5 karakter)',
@@ -81,6 +74,7 @@ const MESSAGES = {
     fileRequired: 'Pilih berkas scan (PDF, JPG, atau PNG)',
     fileInvalid: 'Berkas harus PDF, JPG, atau PNG yang valid (maks. 10 MB)',
 } as const;
+const MESSAGES = BASE_MESSAGES;
 const REASON_MIN = 5;
 const EFORM_FINISHED: readonly EFormStatus[] = [EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.CANCELLED];
 /** Hardware states the flow lets each side cancel from: the requester until IT has chosen the route and it is signed, IT any time before it is installed. */
@@ -137,13 +131,13 @@ export class RequestFlowReviewService {
             if (dto.message) await this.saveMessage(manager, ctx, actor.userId, dto.message);
 
             const source = ctx.flow.hardwareSource ? ` · ${SOURCE_LABEL[ctx.flow.hardwareSource]}` : '';
-            const version = await this.documents.bump(ctx.flow.id, 'GEN', `Ditinjau IT: ${ROUTE_LABEL[dto.route]}${source}`, actor.userId, manager);
+            const version = await this.documents.bump(ctx.flow.id, 'GEN', `Ditinjau IT: ${labelsOfFlow(ctx).route[dto.route]}${source}`, actor.userId, manager);
             const next = await this.stepper.advance(manager, ctx, ctx.signed, actor.userId);
             // The ticket moves in the same commit as the request: a ticket that changed meanwhile rolls the review back.
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
                 phase: 'REVIEWED',
-                text: `${actor.fullName} meninjau permintaan. Persetujuan: ${ROUTE_LABEL[dto.route]}${ctx.flow.hardwareSource ? ` · ${SOURCE_LABEL[ctx.flow.hardwareSource]}` : ''}.`,
+                text: `${actor.fullName} meninjau permintaan. Persetujuan: ${labelsOfFlow(ctx).route[dto.route]}${ctx.flow.hardwareSource ? ` · ${SOURCE_LABEL[ctx.flow.hardwareSource]}` : ''}.`,
                 // Waiting on an approver (or on goods to be bought) holds the ticket's SLA; otherwise IT carries on.
                 target: this.stepper.holdTarget(ctx, next),
             });
@@ -249,7 +243,7 @@ export class RequestFlowReviewService {
                 ticketId,
                 senderId: actor.userId,
                 isSystemMessage: true,
-                content: `${REMINDER_TEXT_PREFIX} persetujuan dikirim ke ${approver?.fullName ?? STEP_LABEL[ctx.step]}`,
+                content: `${REMINDER_TEXT_PREFIX} persetujuan dikirim ke ${approver?.fullName ?? labelsOfFlow(ctx).step[ctx.step]}`,
                 systemEvent: this.stepper.eventOf(ctx, actor, 'REMINDED'),
             }));
             return ctx;
@@ -274,10 +268,10 @@ export class RequestFlowReviewService {
                 }
                 const signer = await this.userRepo.findOne({ where: { id: ctx.approverId }, select: ['id', 'fullName'] });
                 const result = await this.stepper.sign(manager, ctx, {
-                    signer: { id: ctx.approverId, name: signer?.fullName ?? STEP_LABEL[ctx.step] },
+                    signer: { id: ctx.approverId, name: signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step] },
                     actorId: actor.userId, how: 'paper', scanPath: stored,
                 });
-                const signerName = signer?.fullName ?? STEP_LABEL[ctx.step];
+                const signerName = signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step];
                 const publish = await this.tellSigned(manager, ctx, actor, result.next, `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`);
                 return { ctx, signerName, ...result, publish };
             });
@@ -315,6 +309,7 @@ export class RequestFlowReviewService {
     }
 
     private async validateReview(ctx: FlowContext, dto: ReviewDto): Promise<void> {
+        const MESSAGES = { ...BASE_MESSAGES, ...approverMessages(labelsOfFlow(ctx)) };
         if (ctx.hardware && !dto.hardwareSource) throw new BadRequestException(MESSAGES.sourceRequired);
         const previous = ctx.flow.route;
         if (previous && !canChangeRoute(previous, dto.route, ctx.signed)) throw new BadRequestException(MESSAGES.routeLocked);

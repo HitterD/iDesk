@@ -8,11 +8,6 @@ export type ApprovalStep = 'MANAGER' | 'GM';
 /** `review`: IT picks the route; `approval`: the manager/GM sign; `other`: not decided here (approved, running, over). */
 export type FlowPhase = 'review' | 'approval' | 'other';
 
-export const ROUTE_LABEL: Record<ApprovalRoute, string> = {
-    NONE: 'Tanpa persetujuan',
-    MANAGER: 'Atasan saja',
-    MANAGER_GM: 'Atasan + GM',
-};
 
 export const SOURCE_LABEL: Record<HardwareSource, string> = {
     ANNUAL_BUDGET: 'Budget Tahunan',
@@ -41,7 +36,7 @@ export function approvalPhaseOf(kind: RequestKind, status: string, route: Approv
     return route && !returnedReason ? 'approval' : 'review';
 }
 
-export const STEP_LABEL: Record<ApprovalStep, string> = { MANAGER: 'Atasan', GM: 'GM' };
+// Approver wording (route and step names) lives in ./approver-labels: it depends on the kind of request.
 
 /** How a signature on the document was given. */
 export type SignatureHow = 'digital' | 'paper';

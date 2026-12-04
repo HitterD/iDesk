@@ -9,7 +9,8 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import type { ApprovalRoute } from '../domain/approval-route';
-import { PHASE_LABEL, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
+import type { LabelSubject } from '../domain/approver-labels';
+import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
@@ -151,7 +152,7 @@ export class RequestFlowQueryService {
         return {
             kind: ctx.kind,
             phase,
-            phaseLabel: this.labelOf(phase, scheduleView, schedule),
+            phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }),
             phaseSince,
             installScheduledAt,
             route: flow.route,
@@ -193,10 +194,10 @@ export class RequestFlowQueryService {
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
     }
 
-    private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null): string {
+    private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null, subject: LabelSubject): string {
         if (phase === 'schedule' && schedule && schedule.chosen === null) return LABEL_SCHEDULE_WAITING;
         if (phase === 'install' && row?.status === InstallStatus.IN_PROGRESS) return LABEL_INSTALLING;
-        return PHASE_LABEL[phase];
+        return phaseLabelOf(phase, subject);
     }
 
     /** The newest schedule that still stands; superseded and cancelled ones are history. */
@@ -283,7 +284,8 @@ export class RequestFlowQueryService {
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
         };
     }
-}
+}
+
 
 /** The item's own fields: the recipient is stored beside them for older readers and is not a field. */
 function fieldsOf(customFields: Record<string, unknown> | undefined): Record<string, unknown> {

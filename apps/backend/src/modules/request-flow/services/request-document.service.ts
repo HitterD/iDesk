@@ -6,7 +6,8 @@ import { EFormRequest } from '../../eform-request/entities/eform-request.entity'
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { assertSiteAccess, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import { REQUEST_DOCUMENT_VIEWER_ROLES } from '../domain/request-roles';
-import { ROUTE_LABEL, SOURCE_LABEL } from '../domain/approval-phase';
+import { SOURCE_LABEL } from '../domain/approval-phase';
+import { labelsOfFlow } from '../domain/approver-labels';
 import { signedSlots } from '../domain/hardware-signatures';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
 import { RequestFlow } from '../entities/request-flow.entity';
@@ -92,7 +93,7 @@ export class RequestDocumentService {
             division: hardware.division ?? '',
             justification: hardware.justification,
             sourceLabel: ctx.flow.hardwareSource ? SOURCE_LABEL[ctx.flow.hardwareSource] : '',
-            routeLabel: ctx.flow.route ? ROUTE_LABEL[ctx.flow.route] : '',
+            routeLabel: ctx.flow.route ? labelsOfFlow(ctx).route[ctx.flow.route] : '',
             items: groupItems(hardware.items ?? []),
             signatures: signedSlots(activities, ctx.requesterName),
         });

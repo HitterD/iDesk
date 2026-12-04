@@ -4,6 +4,7 @@ import type { ApprovalRoute } from './approval-route';
 import { activeStep } from './approval-phase';
 import type { RequestKind } from './request-kind';
 import { Logger } from '@nestjs/common';
+import { approverLabels, type LabelSubject } from './approver-labels';
 
 /** The stage a request ticket is in, as the ticket page and lists show it (mockups/ticket-unify.js `PHASE_SUB`). */
 export type FlowPhase =
@@ -22,6 +23,13 @@ export const PHASE_LABEL: Record<FlowPhase, string> = {
     done: 'Selesai',
     rejected: 'Ditolak',
 };
+
+/** The phase chip text; the approval phases name the approver the way this kind of request does (see approver-labels). */
+export function phaseLabelOf(phase: FlowPhase, subject: LabelSubject): string {
+    if (phase === 'appr_mgr') return approverLabels(subject).waiting.MANAGER;
+    if (phase === 'appr_gm') return approverLabels(subject).waiting.GM;
+    return PHASE_LABEL[phase];
+}
 
 /** Phases where IT waits on someone else: the ticket's SLA does not run. */
 const SLA_PAUSED_PHASES: readonly FlowPhase[] = ['appr_mgr', 'appr_gm', 'procure', 'delivery'];

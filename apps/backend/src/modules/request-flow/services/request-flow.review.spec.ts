@@ -106,7 +106,7 @@ describe('RequestFlowReviewService.review', () => {
     it('bumps a GEN revision labelled with the route and source', async () => {
         const { service, documents } = setup(context({}, 'HARDWARE'));
         await service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-1', hardwareSource: 'ANNUAL_BUDGET' });
-        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', 'Ditinjau IT: Atasan saja · Budget Tahunan', 'it-1', expect.anything());
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', 'Ditinjau IT: Atasan langsung saja · Budget Tahunan', 'it-1', expect.anything());
     });
 
     it('cannot change MANAGER to NONE after the manager signed', async () => {

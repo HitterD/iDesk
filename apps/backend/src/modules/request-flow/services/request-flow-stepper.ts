@@ -11,7 +11,8 @@ import { HardwareRequestCommandService } from '../../hardware-request/services/h
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketLinkedRequestService, type LinkedPhase } from '../../ticketing/services/ticket-linked-request.service';
 import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
-import { activeStep, STEP_LABEL, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
+import { activeStep, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
+import { labelsOfFlow } from '../domain/approver-labels';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { RequestDocumentService } from './request-document.service';
 import type { FlowContext, SignedSteps } from './request-flow-reader';
@@ -76,8 +77,8 @@ export class RequestFlowStepper {
         const step = ctx.step!;
         await this.saveSignature(manager, ctx, step, input);
         const label = input.how === 'paper'
-            ? `Impor scan TTD basah — ${STEP_LABEL[step]} (${input.signer.name})`
-            : `TTD ${STEP_LABEL[step]} (digital) — ${input.signer.name}`;
+            ? `Impor scan TTD basah — ${labelsOfFlow(ctx).step[step]} (${input.signer.name})`
+            : `TTD ${labelsOfFlow(ctx).step[step]} (digital) — ${input.signer.name}`;
         const version = await this.documents.bump(ctx.flow.id, input.how === 'paper' ? 'IMP' : 'DIG', label, input.actorId, manager);
         if (input.scanPath) await this.documents.attachScan(ctx.flow.id, version, input.scanPath, manager);
         const signed = { ...ctx.signed, [step === 'MANAGER' ? 'manager' : 'gm']: true };
