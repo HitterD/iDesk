@@ -17,11 +17,13 @@ describe('FulfillDto', () => {
         expect(await ok(FulfillDto, { mode: 'NO_CREDENTIALS', note: 'Folder ditambahkan', accountName: 'leony.r', signatureData: SIGNATURE })).toBe(true);
     });
 
-    it('needs a known mode and a PNG signature of at most 300 KB', async () => {
+    it('needs a known mode, allows optional signature (enforced per approvalMode in service), and validates PNG <= 300 KB + accessExpiresAt', async () => {
         expect(await ok(FulfillDto, { ...base, mode: 'OTHER' })).toBe(false);
-        expect(await ok(FulfillDto, { ...base, signatureData: undefined })).toBe(false);
+        expect(await ok(FulfillDto, { ...base, signatureData: undefined })).toBe(true);
         expect(await ok(FulfillDto, { ...base, signatureData: 'data:image/jpeg;base64,AAAA' })).toBe(false);
         expect(await ok(FulfillDto, { ...base, signatureData: `data:image/png;base64,${'A'.repeat(300 * 1024)}` })).toBe(false);
+        expect(await ok(FulfillDto, { ...base, accessExpiresAt: '2027-03-15' })).toBe(true);
+        expect(await ok(FulfillDto, { ...base, accessExpiresAt: '15-03-2027' })).toBe(false);
     });
 
     it('limits the text fields', async () => {
