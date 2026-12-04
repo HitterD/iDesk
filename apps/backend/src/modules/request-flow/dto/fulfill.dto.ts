@@ -34,6 +34,11 @@ export class FulfillDto {
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX) @Transform(trim)
     accountName?: string;
 
+    /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */
+    @IsOptional()
+    @IsBoolean()
+    complete?: boolean;
+
     @ValidateIf((o: FulfillDto) => !o.useSavedSignature)
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)

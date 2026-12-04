@@ -37,14 +37,35 @@ function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] =
     const reader = { load: jest.fn(async () => ctx) };
     const assets = { createAssetsWith: jest.fn(async (..._args: unknown[]): Promise<void> => undefined) };
     const schedules = { completeWith: jest.fn(async () => undefined) };
-    const hardware = { completeInstallationWith: jest.fn(async () => ({ id: 'hr-1', status: RequestStatus.AWAITING_USER_CONFIRMATION })), announceInstallCompleted: jest.fn() };
+    const finishAnnounce = jest.fn();
+    const hardware = {
+        completeInstallationWith: jest.fn(async () => ({ id: 'hr-1', status: RequestStatus.AWAITING_USER_CONFIRMATION })), announceInstallCompleted: jest.fn(),
+        confirmInstallationWith: jest.fn(async (..._args: unknown[]) => ({ saved: { id: 'hr-1', status: RequestStatus.COMPLETED }, announce: finishAnnounce })),
+    };
     const documents = { bump: jest.fn(async () => 5) };
     const stepper = { tell: jest.fn(async () => undefined), tellWithin: jest.fn(async (..._args: unknown[]) => async () => undefined) };
     const service = new RequestInstallFlowService(dataSource as never, reader as never, assets as never, schedules as never, hardware as never, documents as never, stepper as never);
-    return { service, manager, assets, schedules, hardware, documents, stepper };
+    return { service, manager, assets, schedules, hardware, documents, stepper, finishAnnounce };
 }
 
 const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, ...over });
+
+describe('RequestInstallFlowService.installDone from "Resolved" (complete)', () => {
+    it('skips the requester confirmation: request completed, FIN revision, skip recorded, ticket RESOLVED', async () => {
+        const { service, manager, hardware, documents, stepper, finishAnnounce } = setup(context([unit('a')]));
+
+        const result = await service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { complete: true }));
+
+        expect(hardware.confirmInstallationWith).toHaveBeenCalledWith(manager, 'hr-1', 'it-1', { kind: 'ACCEPT_AS_IS', comments: expect.stringContaining('Konfirmasi pemohon dilewati') }, true);
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Final'), 'it-1', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            target: TicketStatus.RESOLVED, text: expect.stringContaining('Konfirmasi pemohon dilewati'),
+        }));
+        expect(finishAnnounce).toHaveBeenCalled();
+        expect(hardware.announceInstallCompleted).not.toHaveBeenCalled();
+        expect(result.status).toBe(RequestStatus.COMPLETED);
+    });
+});
 
 describe('RequestInstallFlowService.installDone', () => {
     it('install-done requires one unique asset code per arrived unit', async () => {

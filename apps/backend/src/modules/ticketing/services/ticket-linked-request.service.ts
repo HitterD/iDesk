@@ -14,6 +14,7 @@ import { BusinessHoursService } from '../../sla-config/business-hours.service';
 import { SurveysService } from '../surveys.service';
 import { computeResolutionDeadline, reopenAsDispute } from '../utils/resolution-deadline.util';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
+import { EFORM_ENDED_STATUSES, HARDWARE_ENDED_STATUSES } from '../utils/request-flow-state.util';
 import { decideLinkedMove, LINKED_MOVE_CONFLICT } from '../utils/linked-request-transition.util';
 
 interface RecordedPhase { ticket: Ticket; message: TicketMessage; moved: boolean }
@@ -26,8 +27,8 @@ const MINUTE_MS = 60_000;
  * requester has not answered: it does not hold the ticket, but the ticket must not be closed over it either.
  */
 const LINKED_SOURCES: ReadonlyArray<{ table: string; ended: readonly string[] }> = [
-    { table: 'hardware_requests', ended: ['REJECTED', 'CANCELLED', 'COMPLETED', 'CLOSED'] },
-    { table: 'eform_requests', ended: ['CONFIRMED', 'REJECTED', 'CANCELLED'] },
+    { table: 'hardware_requests', ended: HARDWARE_ENDED_STATUSES },
+    { table: 'eform_requests', ended: EFORM_ENDED_STATUSES },
 ];
 const PROPOSAL_STATUS = 'DRAFT';
 

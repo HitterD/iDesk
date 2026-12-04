@@ -174,4 +174,30 @@ describe('TicketResolutionService', () => {
             await expect(service.autoCloseExpired()).resolves.toEqual({ closed: 1, failed: 1 });
         });
     });
+
+    describe('request-flow tickets (B3)', () => {
+        const runningFlow = () => { manager.query = jest.fn(async () => [{ hw: 'UNDER_REVIEW', ef: null }]); };
+
+        it('selfResolve refuses while the request still runs', async () => {
+            ticket = makeTicket(TicketStatus.IN_PROGRESS);
+            runningFlow();
+            await expect(service.selfResolve('t-1', owner.id)).rejects.toThrow('masih berjalan');
+            expect(saved.tickets).toHaveLength(0);
+        });
+
+        it('confirmResolution refuses on a stale RESOLVED over a running request', async () => {
+            runningFlow();
+            await expect(service.confirmResolution('t-1', owner.id)).rejects.toThrow('masih berjalan');
+        });
+
+        it('auto-close hands a stale RESOLVED request ticket back instead of closing it', async () => {
+            runningFlow();
+            deps.ticketRepo.find.mockResolvedValue([{ id: 't-1' }]);
+            await expect(service.autoCloseExpired(new Date())).resolves.toEqual({ closed: 1, failed: 0 });
+            const back = saved.tickets[0];
+            expect(back.status).toBe(TicketStatus.IN_PROGRESS);
+            expect(back.disputedAt).toBeNull();
+            expect(deps.eventEmitter.emit).not.toHaveBeenCalledWith('ticket.updated', expect.objectContaining({ closedReason: 'auto_unconfirmed' }));
+        });
+    });
 });

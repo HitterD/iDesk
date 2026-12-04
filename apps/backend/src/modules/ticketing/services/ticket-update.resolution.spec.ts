@@ -15,6 +15,7 @@ describe('TicketUpdateService — resolution confirmation', () => {
     let businessHours: { calculateSlaTarget: jest.Mock };
     let mockTicketRepo: any;
     let service: TicketUpdateService;
+    let flowRows: unknown[];
 
     const makeTicket = (status: TicketStatus): Partial<Ticket> => ({
         id: 'ticket-1', ticketNumber: 'TKT-1', status, priority: TicketPriority.MEDIUM,
@@ -25,7 +26,9 @@ describe('TicketUpdateService — resolution confirmation', () => {
     beforeEach(() => {
         ticket = makeTicket(TicketStatus.IN_PROGRESS);
         businessHours = { calculateSlaTarget: jest.fn().mockResolvedValue(DEADLINE) };
+        flowRows = [];
         const manager = {
+            query: jest.fn(async (sql: string) => (sql.includes('LEFT JOIN hardware_requests') ? flowRows : [])),
             findOne: jest.fn((entity: unknown) => Promise.resolve(entity === Ticket ? ticket : admin)),
             save: jest.fn(async (_e: unknown, t: Ticket) => t),
         };
@@ -99,6 +102,26 @@ describe('TicketUpdateService — resolution confirmation', () => {
         const bulk = await service.bulkUpdate(['ticket-1'], { priority: 'HIGH' }, admin.id);
         expect(bulk).toEqual({ updated: 0, failed: ['ticket-1'] });
     });
+    describe('request-flow tickets (B2)', () => {
+        it('refuses an agent RESOLVED while the request still runs, pointing to the final step', async () => {
+            flowRows = [{ hw: 'INSTALLATION', ef: null }];
+            const error = await service.updateTicket('ticket-1', { status: TicketStatus.RESOLVED }, admin.id).catch((e) => e);
+            expect(error.getStatus()).toBe(409);
+            expect(error.getResponse()).toMatchObject({ code: 'REQUEST_FLOW_FINAL_STEP_REQUIRED' });
+        });
+
+        it('bulk RESOLVED skips running request tickets', async () => {
+            flowRows = [{ hw: null, ef: 'PENDING_MANAGER' }];
+            await expect(service.bulkUpdate(['ticket-1'], { status: TicketStatus.RESOLVED }, admin.id)).resolves.toEqual({ updated: 0, failed: ['ticket-1'] });
+        });
+
+        it('other status changes on a request ticket still work', async () => {
+            flowRows = [{ hw: 'UNDER_REVIEW', ef: null }];
+            const saved = await service.updateTicket('ticket-1', { priority: TicketPriority.HIGH }, admin.id);
+            expect(saved.priority).toBe(TicketPriority.HIGH);
+        });
+    });
+
     describe('cancel reason', () => {
         it('stores the reason code and trimmed note on the ticket', async () => {
             const saved = await service.cancelTicket('ticket-1', admin.id, UserRole.ADMIN, TicketCancelReasonCode.DUPLICATE, '  sama dengan #TKT-2  ');

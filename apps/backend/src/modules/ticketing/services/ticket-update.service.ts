@@ -24,6 +24,7 @@ import { assertTicketRoleAccess, isOracleTicket } from './ticket-oracle-access';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 import { ModuleAssignmentPolicyService } from './module-assignment-policy.service';
 import { computeResolutionDeadline, TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
+import { assertNoManualFlowFinish, blocksManualFlowFinish } from './request-flow-status-guard';
 import { SlaClockService } from './sla-clock.service';
 import { TicketVendorVisitService } from './ticket-vendor-visit.service';
 import { TicketSystemEvent, diffActivity, snapshotTicket, systemEvent } from '../utils/ticket-activity.util';
@@ -106,6 +107,7 @@ export class TicketUpdateService {
             if (updateData.status === TicketStatus.CLOSED) {
                 throw new BadRequestException(AGENT_CLOSE_FORBIDDEN_MESSAGE);
             }
+            await assertNoManualFlowFinish(manager, ticket.id, ticket.status, updateData.status);
             const isOwner = ticket.userId === userId;
             const isParticipant = ticket.participants?.some(p => p.userId === userId);
             if (!isOwner && !isParticipant) {
@@ -538,6 +540,11 @@ export class TicketUpdateService {
 
                     if (updateData.status && updateData.status !== ticket.status) {
                         if (ticket.status === TicketStatus.RESOLVED || ticket.status === TicketStatus.CANCELLED) {
+                            failed.push(ticket.id);
+                            continue;
+                        }
+                        // B2: a running request ticket is finished through its final step, never in bulk.
+                        if (await blocksManualFlowFinish(queryRunner.manager, ticket.id, updateData.status)) {
                             failed.push(ticket.id);
                             continue;
                         }

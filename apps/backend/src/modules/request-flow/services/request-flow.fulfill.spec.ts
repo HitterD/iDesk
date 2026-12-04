@@ -50,6 +50,21 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
 
 const dto = (over: Partial<FulfillDto> = {}): FulfillDto => ({ mode: 'CREDENTIALS', username: 'leony.r', password: 'S3cret!x', signatureData: SIGNATURE, ...over }) as FulfillDto;
 
+describe('RequestFulfillFlowService.fulfill from "Resolved" (complete)', () => {
+    it('skips the requester confirmation: e-form CONFIRMED, FIN revision, skip in the chat', async () => {
+        const { service, manager, documents, stepper } = setup(context());
+
+        const result = await service.fulfill(IT, TID, dto({ complete: true }));
+
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, { status: EFormStatus.CONFIRMED, resolvedAt: expect.any(Date) });
+        expect(documents.bump).toHaveBeenCalledWith(expect.anything(), 'FIN', expect.stringContaining('Final'), 'it-1', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            target: TicketStatus.RESOLVED, text: expect.stringContaining('Konfirmasi pemohon dilewati'),
+        }));
+        expect(result.status).toBe(EFormStatus.CONFIRMED);
+    });
+});
+
 describe('RequestFulfillFlowService.fulfill', () => {
     it('fulfil with credentials moves to awaiting confirmation and resolves the ticket', async () => {
         const { service, manager, credentials, documents, stepper, notifier } = setup(context());
