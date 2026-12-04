@@ -6,12 +6,34 @@ export interface SubStage { k: string; label: string; who: string; state: SubSta
 export interface Stage { name: string; subs: SubStage[]; state: 'done' | 'cur' | 'future' | 'no'; skipped: boolean }
 
 /** The order phases happen in; a sub-step is done once the request is past it. */
-const PHASE_ORDER: readonly FlowPhase[] = ['review', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
+const PHASE_ORDER: readonly FlowPhase[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
 
 interface Blueprint { k: string; label: string; who: string; skip?: boolean; forceDone?: boolean }
 interface StageBlueprint { name: string; subs: Blueprint[] }
 
+function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
+    const latest = view.eform?.signedUploads?.[0];
+    const hasRevision = latest?.status === 'REVISION_REQUESTED';
+    const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';
+    return [
+        { name: 'Pengajuan', subs: [{ k: '_', label: 'Form terisi dibuat dari isian Anda', who: 'Pemohon', forceDone: true }] },
+        {
+            name: 'Form ber-TTD',
+            subs: [{
+                k: 'upload',
+                label: hasRevision ? 'Perlu diunggah ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
+                who: 'Pemohon',
+            }],
+        },
+        { name: 'Konfirmasi ICT', subs: [{ k: 'fulfill', label: 'ICT memeriksa form dan memberi akses', who: 'Tim IT' }] },
+        { name: 'Selesai', subs: [{ k: 'done', label: 'Akses aktif', who: view.eform?.hasCredentials ? 'Kredensial tersedia' : 'Tiket selesai' }] },
+    ];
+}
+
 function blueprint(view: RequestFlowView): StageBlueprint[] {
+    if (view.kind === 'EFORM' && view.eform?.approvalMode === 'PAPER_UPLOAD') {
+        return simpleUploadBlueprint(view);
+    }
     const labels = flowApprovalLabels(view);
     const decided = view.route !== null;
     const head: StageBlueprint[] = [

@@ -101,4 +101,44 @@ describe('BentoMyTicketsPage with request tickets', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Perpanjang' }));
         expect(await screen.findByTestId('where')).toHaveTextContent('/client/create?type=eform&renewFrom=t-9');
     });
+
+    it('shows Menunggu TTD badge, reminder banner, and Upload form dialog for awaiting signed upload rows', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => {
+            if (url.startsWith('/request-flow/my-access')) return { data: [] };
+            if (url.startsWith('/tickets/paginated')) {
+                const params = new URLSearchParams(url.split('?')[1]);
+                if (params.get('limit') === '1') return { data: { data: [], meta: { total: 1 } } };
+                return {
+                    data: {
+                        data: [{
+                            ...base,
+                            id: 't-up',
+                            ticketNumber: '041226-001',
+                            title: 'Akses VPN — F/ICT/04/0205',
+                            status: 'IN_PROGRESS',
+                            ticketType: 'EFORM_REQUEST',
+                            requestKind: 'EFORM',
+                            flowPhase: 'upload',
+                            flowPhaseLabel: 'Menunggu form ber-TTD',
+                            eformApprovalMode: 'PAPER_UPLOAD',
+                            eformFormType: 'VPN',
+                            eformDocumentNumber: 'F/ICT/04/0205',
+                            needsMyAction: true,
+                        }],
+                        meta: { total: 1, page: 1, limit: 10, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+                    },
+                };
+            }
+            return { data: {} };
+        });
+
+        renderPage('/client/my-tickets?kind=EFORM');
+        expect(await screen.findByText(/1 E-Form menunggu form ber-TTD/)).toBeInTheDocument();
+        expect(screen.getAllByText('Menunggu TTD').length).toBeGreaterThan(0);
+        const uploadButtons = screen.getAllByRole('button', { name: /Upload form/ });
+        expect(uploadButtons.length).toBeGreaterThan(0);
+        fireEvent.click(uploadButtons[0]);
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+        expect(screen.getAllByText('Upload form ber-TTD').length).toBeGreaterThan(0);
+    });
 });

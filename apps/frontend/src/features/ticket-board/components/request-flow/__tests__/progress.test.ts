@@ -42,4 +42,21 @@ describe('stageInfo', () => {
     it('done marks every stage done', () => {
         expect(stageInfo(v({ phase: 'done' })).stages.every((s) => s.state === 'done')).toBe(true);
     });
+
+    it('PAPER_UPLOAD e-form shows 4 simple stages (Pengajuan > Form ber-TTD > Konfirmasi ICT > Selesai)', () => {
+        const baseEform = { formType: 'VPN', documentNumber: 'F/ICT/04/0200', startDate: '2026-12-01', endDate: '2027-02-28', approvalMode: 'PAPER_UPLOAD' as const, fields: {}, hasCredentials: false, requiresGm: true };
+        const uploadPhase = stageInfo(v({ kind: 'EFORM', phase: 'upload', hardware: undefined, eform: baseEform }));
+        expect(uploadPhase.stages.map((s) => s.name)).toEqual(['Pengajuan', 'Form ber-TTD', 'Konfirmasi ICT', 'Selesai']);
+        expect(uploadPhase.curIdx).toBe(1);
+        expect(uploadPhase.stages[0].state).toBe('done');
+        expect(uploadPhase.stages[1].state).toBe('cur');
+
+        const ictPhase = stageInfo(v({ kind: 'EFORM', phase: 'fulfill', hardware: undefined, eform: baseEform }));
+        expect(ictPhase.curIdx).toBe(2);
+        expect(ictPhase.stages[1].state).toBe('done');
+        expect(ictPhase.stages[2].state).toBe('cur');
+
+        const donePhase = stageInfo(v({ kind: 'EFORM', phase: 'done', hardware: undefined, eform: baseEform }));
+        expect(donePhase.stages.every((s) => s.state === 'done')).toBe(true);
+    });
 });

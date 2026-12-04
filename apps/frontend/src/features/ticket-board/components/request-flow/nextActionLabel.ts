@@ -1,5 +1,6 @@
 const ACTION_BY_PHASE: Record<string, string> = {
     review: 'Tinjau permintaan',
+    upload: 'Menunggu TTD',
     appr_mgr: 'Perlu tanda tangan Anda',
     appr_gm: 'Perlu tanda tangan Anda',
     procure: 'Catat pembelian',

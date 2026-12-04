@@ -2,7 +2,29 @@ import type { RequestKind } from './requestKind';
 
 /** Mirrors the backend read model (GET /request-flow/:ticketId): what the request ticket page renders from. */
 export type FlowPhase =
-    | 'review' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
+    | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
+
+export interface SignedUploadFileMeta {
+    id: string;
+    storedName: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+}
+
+export interface SignedUploadVersion {
+    id: string;
+    version: number;
+    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED';
+    revisionReason: string | null;
+    uploadedById: string;
+    uploadedByName?: string | null;
+    reviewedById: string | null;
+    reviewedByName?: string | null;
+    reviewedAt: string | null;
+    createdAt: string;
+    files: SignedUploadFileMeta[];
+}
 export type ApprovalRoute = 'NONE' | 'MANAGER' | 'MANAGER_GM';
 export type HardwareSource = 'ANNUAL_BUDGET' | 'NON_BUDGET' | 'IT_STOCK';
 export type ViewerRoleInFlow = 'REQUESTER' | 'APPROVER_CURRENT' | 'APPROVER' | 'ICT' | 'OBSERVER';
@@ -53,6 +75,8 @@ export interface RequestFlowView {
     };
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;
+        approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+        signedUploads?: SignedUploadVersion[];
         fields: Record<string, string>; answers?: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };
 }

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
     ArrowUpRight, Bell, Check, CheckCircle2, CircleSlash, FileSignature, KeyRound, MessageSquareWarning, PenLine, RotateCcw,
-    ShieldCheck, ThumbsUp, UserCheck, XCircle,
+    ShieldCheck, ThumbsUp, Undo2, Upload, UserCheck, XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { TicketPill, type TicketPillTone } from '@/components/ui/ticket-pill';
@@ -18,6 +18,7 @@ import {
     type TicketSignatureSource,
 } from '../ticket-detail/ActivityEvent';
 import { currentStep, flowSteps, isStopped, staffTodo, statusSentence, type EFormStatus, type EFormTicketPhase, type TicketEFormRequest } from './eformFlow';
+import { SimpleEFormCard } from './SimpleEFormCard';
 import { useCancelEFormProposal } from './useTicketEForm';
 import '../ticket-hardware/ticket-hardware.css';
 import './ticket-eform.css';
@@ -50,6 +51,8 @@ interface EFormRequestCardProps {
 
 const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
     SUBMITTED: { icon: ThumbsUp, text: 'ditandatangani dan diajukan pemohon', tone: 'ok' },
+    UPLOADED: { icon: Upload, text: 'mengunggah form ber-TTD', tone: 'info' },
+    REVISION_REQUESTED: { icon: Undo2, text: 'meminta revisi form ber-TTD', tone: 'warn' },
     DECLINED: { icon: CircleSlash, text: 'ditolak pemohon', tone: 'bad' },
     WITHDRAWN: { icon: CircleSlash, text: 'ditarik tim IT', tone: 'info' },
     // Whether the GM comes next is the request's own setting (and may change); the live card shows the next step.
@@ -69,13 +72,18 @@ const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
 const FALLBACK_PHASE: PhaseLineMeta = { icon: ShieldCheck, text: 'diperbarui', tone: 'info' };
 
 const STATUS_TONE: Partial<Record<EFormStatus, TicketPillTone>> = {
-    DRAFT: 'amber', PENDING_REVIEW: 'amber', PENDING_MANAGER: 'amber', PENDING_GM: 'amber', PENDING_ICT: 'amber',
+    DRAFT: 'amber', AWAITING_SIGNED_UPLOAD: 'amber', PENDING_REVIEW: 'amber', PENDING_MANAGER: 'amber', PENDING_GM: 'amber', PENDING_ICT: 'amber',
     AWAITING_CONFIRMATION: 'amber', CONFIRMED: 'green', REJECTED: 'red', CANCELLED: 'neutral',
 };
 
-/** An e-form access message in the ticket chat: the proposal as a live card, later steps as one-line events. */
-export const EFormRequestCard: React.FC<EFormRequestCardProps> = (props) =>
-    props.event.phase === 'PROPOSED' ? <ProposalCard {...props} /> : <PhaseLine {...props} />;
+/** An e-form access message in the ticket chat: proposal card, simple-flow live card, or phase line. */
+export const EFormRequestCard: React.FC<EFormRequestCardProps> = (props) => {
+    if (props.event.phase === 'PROPOSED') return <ProposalCard {...props} />;
+    if (props.event.phase === 'SUBMITTED' && props.request?.approvalMode === 'PAPER_UPLOAD') {
+        return <SimpleEFormCard ticketId={props.ticketId} event={props.event} actorName={props.actorName} createdAt={props.createdAt} request={props.request} isRequester={props.isRequester} />;
+    }
+    return <PhaseLine {...props} />;
+};
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, eformBasePath, ticketMove }: EFormRequestCardProps) {
     const known = PHASE[event.phase as Exclude<EFormTicketPhase, 'PROPOSED'>];

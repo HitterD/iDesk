@@ -9,3 +9,27 @@
 .tef-input:focus { outline: 0; background: hsl(var(--idesk-surface)); box-shadow: inset 0 0 0 1px hsl(var(--idesk-sapphire) / .55), 0 0 0 3px hsl(var(--idesk-sapphire) / .16); }
 .thw-card-ico.is-eform { background: hsl(152 60% 40% / .12); color: hsl(152 60% 32%); }
 .dark .thw-card-ico.is-eform { color: hsl(152 55% 62%); }
+
+.up-preview { border: 1px solid hsl(var(--border)); border-radius: 12px; overflow: hidden; margin-top: 8px; }
+.up-preview__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: hsl(var(--muted)); font-size: 12.5px; }
+.up-preview__bar span { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.up-preview__bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up-preview__bar > div { display: flex; gap: 2px; flex: none; }
+.up-preview__body { padding: 10px; background: hsl(var(--muted) / .4); display: flex; justify-content: center; max-height: 240px; overflow: auto; }
+.up-preview__img { max-width: 100%; max-height: 210px; object-fit: contain; border-radius: 6px; }
+
+.ver-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.ver-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid hsl(var(--border)); border-radius: 10px; }
+.ver-row.is-cur { background: hsl(142 60% 96%); border-color: hsl(142 40% 82%); }
+.dark .ver-row.is-cur { background: hsl(142 30% 14%); border-color: hsl(142 35% 28%); }
+.ver-row.is-rej { background: hsl(0 80% 97%); border-color: hsl(0 60% 88%); }
+.dark .ver-row.is-rej { background: hsl(0 30% 14%); border-color: hsl(0 35% 30%); }
+.ver-v { width: 30px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: hsl(var(--muted)); font-size: 11.5px; font-weight: 700; flex: none; }
+.ver-t { flex: 1; min-width: 0; }
+.ver-t b { font-size: 12.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-t small { font-size: 11.5px; color: hsl(var(--muted-foreground)); }
+.ver-s { font-size: 11.5px; font-weight: 650; color: hsl(var(--muted-foreground)); flex: none; }
+
+@media (max-width: 560px) {
+    .ver-row { flex-wrap: wrap; }
+}
