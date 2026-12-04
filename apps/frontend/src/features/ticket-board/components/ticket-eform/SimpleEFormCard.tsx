@@ -183,11 +183,13 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
             {uploads.length > 0 && (
                 <ul className="ver-list" aria-label="Riwayat versi form ber-TTD">
                     {uploads.map((up, idx) => {
-                        const rowCls = up.status === 'REVISION_REQUESTED' ? 'is-rej' : idx === 0 ? 'is-cur' : '';
+                        const rowCls = up.status === 'REVISION_REQUESTED' ? 'is-rej' : up.status === 'SUPERSEDED' ? '' : idx === 0 ? 'is-cur' : '';
                         const stateLabel = up.status === 'VALIDATED'
                             ? 'Tervalidasi'
                             : up.status === 'REVISION_REQUESTED'
                             ? 'Diminta revisi'
+                            : up.status === 'SUPERSEDED'
+                            ? 'Digantikan'
                             : idx === 0
                             ? 'Terbaru'
                             : 'Tersimpan';

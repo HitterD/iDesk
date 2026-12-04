@@ -7,6 +7,11 @@ import type { TicketEFormRequest } from '../eformFlow';
 
 const api = vi.hoisted(() => ({ cancel: vi.fn(() => Promise.resolve()) }));
 vi.mock('../api', () => ({ ticketEFormApi: api }));
+vi.mock('../../request-flow/useRequestFlow', () => ({
+    useRequestFlow: () => ({ data: undefined }),
+    useRequestFlowAction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    flowCalls: {},
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const request: TicketEFormRequest = {
@@ -154,10 +159,18 @@ describe('EFormRequestCard', () => {
 
         renderCard({
             event: { id: 'ef-1', code: '#3F2A9C1B', formType: 'VPN', phase: 'SUBMITTED' },
-            request: { ...paperReq, status: 'PENDING_ICT', signedUploads: [{ ...paperReq.signedUploads![0], status: 'PENDING_REVIEW', revisionReason: null }] },
+            request: {
+                ...paperReq,
+                status: 'PENDING_ICT',
+                signedUploads: [
+                    { ...paperReq.signedUploads![0], id: 'up-2', version: 2, status: 'PENDING_REVIEW', revisionReason: null },
+                    { ...paperReq.signedUploads![0], id: 'up-1', version: 1, status: 'SUPERSEDED', revisionReason: null },
+                ],
+            },
             isRequester: false,
         });
         expect(screen.getByText('Menunggu konfirmasi ICT')).toBeInTheDocument();
+        expect(screen.getByText('Digantikan')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Minta revisi/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Form valid/ })).toBeInTheDocument();
     });

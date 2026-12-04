@@ -15,7 +15,7 @@ export interface SignedUploadFileMeta {
 export interface SignedUploadVersion {
     id: string;
     version: number;
-    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED';
+    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED';
     revisionReason: string | null;
     uploadedById: string;
     uploadedByName?: string | null;
