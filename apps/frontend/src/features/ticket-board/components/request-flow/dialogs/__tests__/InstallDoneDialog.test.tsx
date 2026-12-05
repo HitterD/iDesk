@@ -40,7 +40,7 @@ describe('InstallDoneDialog', () => {
         expect(screen.getAllByText(/Laptop/).length).toBeGreaterThan(0);
     });
 
-    it('cannot be sent with empty or duplicate codes, or without the signature', () => {
+    it('cannot be sent with empty or duplicate codes, without photo, or without the signature', async () => {
         render(<InstallDoneDialog open onClose={vi.fn()} signerName="Yudi" items={items} onSubmit={vi.fn()} />);
         const send = screen.getByRole('button', { name: 'Selesaikan pemasangan' });
         const fields = screen.getAllByRole('textbox', { name: /Kode aset/ });
@@ -51,13 +51,21 @@ describe('InstallDoneDialog', () => {
         fireEvent.change(fields[2], { target: { value: 'AST-003' } });
         expect(send).toBeDisabled();
         expect(screen.getAllByText('Kode ganda')).toHaveLength(2);
+        // Valid unique codes + signature, still blocked until mandatory handover photo is uploaded:
+        fireEvent.change(fields[1], { target: { value: 'AST-002' } });
+        expect(send).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
+        await screen.findByText(/Foto terlampir/);
+        expect(send).toBeEnabled();
     });
 
-    it('sends every unit with its own code and the signature', async () => {
+    it('sends every unit with its own code, photo, and signature', async () => {
         const onSubmit = vi.fn(async () => undefined);
         render(<InstallDoneDialog open onClose={vi.fn()} signerName="Yudi" items={items} onSubmit={onSubmit} />);
         const fields = screen.getAllByRole('textbox', { name: /Kode aset/ });
         ['AST-001', 'AST-002', 'AST-003'].forEach((code, index) => fireEvent.change(fields[index], { target: { value: code } }));
+        fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
+        await screen.findByText(/Foto terlampir/);
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         fireEvent.click(screen.getByRole('button', { name: 'Selesaikan pemasangan' }));
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
@@ -65,6 +73,7 @@ describe('InstallDoneDialog', () => {
             signatureData: 'data:image/png;base64,AAAA',
             signatureSource: 'draw',
             saveForNext: true,
+            photoUrl: '/uploads/foto.png',
         }));
     });
 
@@ -73,16 +82,5 @@ describe('InstallDoneDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Scan kode aset Monitor' }));
         fireEvent.click(screen.getByText('Hasil scan'));
         expect(screen.getByLabelText('Kode aset Monitor')).toHaveValue('SCAN-001');
-    });
-
-    it('sends the optional handover photo with the report', async () => {
-        const onSubmit = vi.fn(async () => undefined);
-        render(<InstallDoneDialog open onClose={vi.fn()} signerName="Yudi" items={[items[1]]} onSubmit={onSubmit} />);
-        fireEvent.change(screen.getByLabelText('Kode aset Monitor'), { target: { value: 'AST-009' } });
-        fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
-        await screen.findByText(/Foto terlampir/);
-        fireEvent.click(screen.getByText('Simpan tanda tangan'));
-        fireEvent.click(screen.getByRole('button', { name: 'Selesaikan pemasangan' }));
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: '/uploads/foto.png' })));
     });
 });

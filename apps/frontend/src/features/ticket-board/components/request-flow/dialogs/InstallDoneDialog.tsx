@@ -36,11 +36,11 @@ interface InstallDoneDialogProps {
         useSavedSignature?: boolean;
         signatureSource?: 'saved' | 'draw' | 'upload';
         saveForNext?: boolean;
-        photoUrl?: string;
+        photoUrl: string;
     }) => Promise<unknown>;
 }
 
-/** The technician's report: one asset code per installed unit, then the signature. */
+/** The technician's report: one asset code per installed unit, mandatory handover photo, and signature. */
 export function InstallDoneDialog({ open, onClose, signerName, items, complete, onSubmit }: InstallDoneDialogProps) {
     const units = useMemo(
         () => items.flatMap((item) => Array.from({ length: item.quantity }, (_, index) => ({ item, index }))),
@@ -50,6 +50,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [scanning, setScanning] = useState<number | null>(null);
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+    const [photoName, setPhotoName] = useState<string | null>(null);
     const [uploading, setUploading] = useState(false);
     const uploadPhoto = async (file: File | undefined) => {
         if (!file) return;
@@ -60,22 +61,27 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             body.append('files', file);
             const res = await api.post('/uploads', body, { headers: { 'Content-Type': 'multipart/form-data' } });
             const url = res.data?.urls?.[0];
-            if (res.data?.success && typeof url === 'string') setPhotoUrl(url); else toast.error('Gagal mengunggah foto.');
+            if (res.data?.success && typeof url === 'string') {
+                setPhotoUrl(url);
+                setPhotoName(file.name);
+            } else {
+                toast.error('Gagal mengunggah foto.');
+            }
         } catch { toast.error('Gagal mengunggah foto.'); } finally { setUploading(false); }
     };
     const errors = assetCodeErrors(codes);
     const touched = codes.map((code) => code !== '');
     const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
-    const canSubmit = errors.every((error) => error === null) && signatureReady && !uploading;
+    const canSubmit = errors.every((error) => error === null) && Boolean(photoUrl) && signatureReady && !uploading;
 
     return (
         <FlowDialog
-            open={open} onClose={onClose} title={complete ? "Resolved · Tahap akhir" : "Selesaikan pemasangan"} intro="Isi kode aset (barcode / serial) tiap unit, lalu tanda tangan."
+            open={open} onClose={onClose} title={complete ? "Resolved · Tahap akhir" : "Selesaikan pemasangan"} intro="Isi kode aset (barcode / serial) tiap unit, unggah foto serah terima, lalu tanda tangan."
             submitLabel="Selesaikan pemasangan" canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
                 ...toSignaturePayload(signature),
-                ...(photoUrl ? { photoUrl } : {}),
+                photoUrl: photoUrl!,
             })}
         >
             {complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
@@ -94,9 +100,15 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                 ))}
             </div>
             <label className="req-dialog__field">
-                <span>Foto serah terima (opsional)</span>
+                <span>Foto serah terima *</span>
                 <input type="file" accept="image/*" aria-label="Foto serah terima" onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
-                {photoUrl && <small>Foto terlampir</small>}
+                {uploading && <small>Mengunggah foto...</small>}
+                {photoUrl && !uploading && (
+                    <small className="ho-file">
+                        <span>Foto terlampir{photoName ? ` (${photoName})` : ''}</span>
+                        <button type="button" className="req-btn req-btn--ghost" onClick={(e) => { e.preventDefault(); setPhotoUrl(null); setPhotoName(null); }}>Hapus</button>
+                    </small>
+                )}
             </label>
             <SignaturePicker signerName={signerName} submitActionLabel="Selesaikan pemasangan" onChange={setSignature} />
             <BarcodeScannerModal open={scanning !== null} onClose={() => setScanning(null)}

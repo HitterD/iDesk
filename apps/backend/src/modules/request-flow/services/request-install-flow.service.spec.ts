@@ -48,7 +48,7 @@ function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] =
     return { service, manager, assets, schedules, hardware, documents, stepper, finishAnnounce };
 }
 
-const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, ...over });
+const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, photoUrl: '/uploads/install/a.jpg', ...over });
 
 describe('RequestInstallFlowService.installDone from "Resolved" (complete)', () => {
     it('skips the requester confirmation: request completed, FIN revision, skip recorded, ticket RESOLVED', async () => {
@@ -163,6 +163,12 @@ describe('RequestInstallFlowService.installDone', () => {
         await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, dto([{ itemId: 'a', code: 'AST-0001' }]))).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('requires handover photoUrl on install-done', async () => {
+        const { service } = setup(context([unit('a')]));
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '' })))
+            .rejects.toThrow(new BadRequestException('Foto serah terima wajib diunggah'));
+    });
+
     it('lets any other ICT in the same site finish an installation and records their identity (#6)', async () => {
         const otherIct: FlowActor = { userId: 'it-2', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Siti ICT' };
         const { service, manager, assets, schedules, hardware, documents, stepper } = setup(context([unit('a')]));
@@ -194,7 +200,7 @@ describe('RequestInstallFlowService.installDone', () => {
         );
         const req = { ip: '10.20.30.40' } as any;
 
-        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], useSavedSignature: true, signatureSource: 'saved' } as any, req);
+        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], photoUrl: '/uploads/install/a.jpg', useSavedSignature: true, signatureSource: 'saved' } as any, req);
 
         expect(userSignatures.prepareSigningSnapshot).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1', useSavedSignature: true }));
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({ signatureSource: 'saved' }));

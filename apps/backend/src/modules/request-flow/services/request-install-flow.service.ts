@@ -60,6 +60,8 @@ export class RequestInstallFlowService {
     async installDone(actor: FlowActor, ticketId: string, dto: InstallDoneDto, request?: Request): Promise<InstallDoneResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
+        const photoUrl = dto.photoUrl?.trim();
+        if (!photoUrl) throw new BadRequestException('Foto serah terima wajib diunggah');
         const sig = await prepareSigningSnapshot(this.userSignatures, {
             userId: actor.userId,
             signatureData: dto.signatureData,
@@ -94,7 +96,7 @@ export class RequestInstallFlowService {
             }));
             await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                 requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
-                metadata: { change: 'ASSETS_REGISTERED', count: assets.length, ...(dto.photoUrl ? { photoUrl: dto.photoUrl } : {}) },
+                metadata: { change: 'ASSETS_REGISTERED', count: assets.length, photoUrl },
             }));
             await this.documents.bump(ctx.flow.id, 'DIG', `TTD teknisi — ${assets.length} aset tercatat`, actor.userId, manager);
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor) : null;
