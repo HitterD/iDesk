@@ -209,4 +209,65 @@ describe('RequestFlowQueryService.view', () => {
             expect(costs(await service.view(who, TID))).toMatchObject({ vendor: null, actualCost: null, invoiceNumber: null });
         }
     });
+
+    it('falls back PENDING_GM without any GM approver to review so IT can assign a GM (#10)', async () => {
+        const base = context('EFORM', {}, { route: 'MANAGER_GM', gmId: null });
+        const broken = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: null, currentApproverId: null } as never,
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', gmId: null });
+        expect((await setup(broken).service.view(viewer('it-1', UserRole.AGENT), TID)).phase).toBe('review');
+
+        const withLegacyGm = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: 'gm-legacy', currentApproverId: 'gm-legacy' } as never,
+            phase: 'approval', step: 'GM', approverId: 'gm-legacy',
+        }, { route: 'MANAGER_GM', gmId: null });
+        const gmView = await setup(withLegacyGm).service.view(viewer('gm-legacy', UserRole.MANAGER), TID);
+        expect(gmView.phase).toBe('appr_gm');
+        expect(gmView.viewerRoleInFlow).toBe('APPROVER_CURRENT');
+
+        const inactiveGm = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: 'gm-dead', currentApproverId: 'gm-dead' } as never,
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', gmId: 'gm-dead' });
+        const inactiveView = await setup(inactiveGm).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(inactiveView.phase).toBe('review');
+        expect(inactiveView.gmId).toBeNull();
+
+        const hwInactiveGm = context('HARDWARE', {
+            hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.UNDER_REVIEW } as never,
+            signed: { manager: true, gm: false },
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-dead' });
+        const hwView = await setup(hwInactiveGm).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(hwView.phase).toBe('review');
+        expect(hwView.gmId).toBeNull();
+        expect(hwView.approvals).toEqual([expect.objectContaining({ role: 'MANAGER', signed: true })]);
+    });
+
+    it('marks installScheduleMissed when CONFIRMED schedule deadline is in the past and clears once IN_PROGRESS (#7)', async () => {
+        const ctx = context('HARDWARE', { hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.INSTALLATION } as never });
+        const confirmed = setup(ctx, { schedules: [{
+            id: 's-1', status: InstallStatus.CONFIRMED,
+            proposedSlots: [{ start: '2026-11-25T02:00:00.000Z', end: '2026-11-25T03:00:00.000Z' }],
+            scheduledStart: new Date('2026-11-25T02:00:00.000Z'), scheduledEnd: new Date('2026-11-25T03:00:00.000Z'),
+            technicianId: 'tech-1', rescheduleCount: 0, createdAt: new Date(),
+        }] });
+        confirmed.service.now = () => new Date('2026-11-26T00:00:00.000Z');
+        await expect(confirmed.service.view(viewer('it-1', UserRole.AGENT), TID)).resolves.toMatchObject({
+            phase: 'install', installScheduleMissed: true,
+        });
+
+        confirmed.service.now = () => new Date('2026-11-25T02:30:00.000Z');
+        expect((await confirmed.service.view(viewer('it-1', UserRole.AGENT), TID)).installScheduleMissed).toBeUndefined();
+    });
+
+    it('marks hardware.directHandover for IT_STOCK finished without a schedule (#5)', async () => {
+        const ctx = context('HARDWARE', {
+            hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.AWAITING_USER_CONFIRMATION } as never,
+        }, { hardwareSource: 'IT_STOCK' });
+        const view = await setup(ctx, { schedules: [] }).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(view.phase).toBe('confirm');
+        expect(view.hardware?.directHandover).toBe(true);
+    });
 });

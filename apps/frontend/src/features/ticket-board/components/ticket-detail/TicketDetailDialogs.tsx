@@ -1,44 +1,37 @@
 import React from 'react';
-import { ImageLightbox } from './ImageLightbox';
-import { SetTicketReminderModal } from './SetTicketReminderModal';
-import { ExtendSlaModal } from './ExtendSlaModal';
+import { PDFPreviewModal, type usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { TicketForwardDialog, type ForwardTargetTeam } from '../TicketForwardDialog';
-import { ReassignConfirmDialog, type ReassignConfirmDialogProps } from '../ReassignConfirmDialog';
 import { KbSuggestionDialog } from '../KbSuggestionDialog';
-import { PDFPreviewModal } from '@/features/reports/components/PDFPreviewModal';
-import type { SlaAdjustmentReasonCategory, TicketDetail } from './types';
+import { ReassignConfirmDialog, type ReassignConfirmDialogProps } from '../ReassignConfirmDialog';
+import { ImageLightbox } from './ImageLightbox';
+import { ExtendSlaModal, type ExtendSlaModalProps } from './ExtendSlaModal';
+import { SetTicketReminderModal } from './SetTicketReminderModal';
+import type { TicketDetail } from './types';
 
-interface BentoTicketDetailDialogsProps {
+interface TicketDetailDialogsProps {
+    ticketId: string;
     ticket: TicketDetail;
     lightboxImage: string | null;
     onCloseLightbox: () => void;
-    pdfPreview: {
-        isOpen: boolean;
-        closePreview: () => void;
-        previewConfig: { url: string; filename: string; title: string } | null;
-    };
+    pdfPreview: ReturnType<typeof usePDFPreview>;
     reminderOpen: boolean;
     onCloseReminder: () => void;
     onReminderCreated: () => void;
     forwardOpen: boolean;
     onCloseForward: () => void;
-    onConfirmForward: (targetTeam: ForwardTargetTeam, reason: string, targetSiteId?: string) => Promise<void>;
+    onForward: (targetTeam: ForwardTargetTeam, reason: string, targetSiteId?: string) => Promise<void>;
     canExtendSla: boolean;
     extendSlaOpen: boolean;
     onCloseExtendSla: () => void;
-    onConfirmExtendSla: (data: {
-        reasonCategory: SlaAdjustmentReasonCategory;
-        reasonText: string;
-        newTargetDate?: string;
-        minutes?: number;
-    }) => Promise<void>;
+    onExtendSla: ExtendSlaModalProps['onConfirm'];
     isExtendingSla: boolean;
-    takeoverDialogProps: ReassignConfirmDialogProps | null;
+    statusTakeoverDialogProps: ReassignConfirmDialogProps | null;
     suggestionsOpen: boolean;
     onCloseSuggestions: () => void;
 }
 
-export const BentoTicketDetailDialogs: React.FC<BentoTicketDetailDialogsProps> = ({
+export const TicketDetailDialogs: React.FC<TicketDetailDialogsProps> = ({
+    ticketId,
     ticket,
     lightboxImage,
     onCloseLightbox,
@@ -48,13 +41,13 @@ export const BentoTicketDetailDialogs: React.FC<BentoTicketDetailDialogsProps> =
     onReminderCreated,
     forwardOpen,
     onCloseForward,
-    onConfirmForward,
+    onForward,
     canExtendSla,
     extendSlaOpen,
     onCloseExtendSla,
-    onConfirmExtendSla,
+    onExtendSla,
     isExtendingSla,
-    takeoverDialogProps,
+    statusTakeoverDialogProps,
     suggestionsOpen,
     onCloseSuggestions,
 }) => (
@@ -94,7 +87,10 @@ export const BentoTicketDetailDialogs: React.FC<BentoTicketDetailDialogsProps> =
                 siteId: ticket.siteId ?? ticket.site?.id ?? null,
                 site: ticket.site ?? null,
             }}
-            onConfirm={onConfirmForward}
+            onConfirm={async (targetTeam, reason, targetSiteId) => {
+                await onForward(targetTeam, reason, targetSiteId);
+                onCloseForward();
+            }}
         />
 
         {canExtendSla && (
@@ -110,17 +106,17 @@ export const BentoTicketDetailDialogs: React.FC<BentoTicketDetailDialogsProps> =
                     slaRemainingMinutes: ticket.slaRemainingMinutes,
                     priority: ticket.priority,
                 }}
-                onConfirm={onConfirmExtendSla}
+                onConfirm={onExtendSla}
                 isLoading={isExtendingSla}
             />
         )}
 
-        {takeoverDialogProps && <ReassignConfirmDialog {...takeoverDialogProps} />}
+        {statusTakeoverDialogProps && <ReassignConfirmDialog {...statusTakeoverDialogProps} />}
 
         <KbSuggestionDialog
             isOpen={suggestionsOpen}
             onClose={onCloseSuggestions}
-            ticketId={ticket.id}
+            ticketId={ticketId}
             basePath="/kb"
         />
     </>

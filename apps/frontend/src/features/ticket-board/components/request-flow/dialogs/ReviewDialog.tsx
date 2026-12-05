@@ -46,6 +46,11 @@ interface ReviewDialogProps {
     isHardware: boolean;
     /** The manager the requester proposed, if any: the starting point. */
     proposedManagerId?: string | null;
+    initialRoute?: ApprovalRoute | null;
+    initialGmId?: string | null;
+    initialHardwareSource?: HardwareSource | null;
+    signedManager?: boolean;
+    signedGm?: boolean;
     requesterId?: string;
     onEditItems?: () => void;
     labels?: { manager: string; gm: string };
@@ -53,10 +58,21 @@ interface ReviewDialogProps {
 }
 
 /** IT's review: where the items come from (hardware), who must approve, and a message for them. */
-export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, requesterId, onSubmit, onEditItems, labels }: ReviewDialogProps) {
+export function ReviewDialog({
+    open, onClose, isHardware, proposedManagerId, initialRoute, initialGmId, initialHardwareSource,
+    signedManager = false, signedGm = false, requesterId, onSubmit, onEditItems, labels,
+}: ReviewDialogProps) {
     const [choice, setChoice] = useState<ReviewChoice>({
-        route: proposedManagerId ? 'MANAGER' : 'NONE', managerId: proposedManagerId ?? '', gmId: '', hardwareSource: null,
+        route: initialRoute ?? (proposedManagerId ? 'MANAGER' : 'NONE'),
+        managerId: proposedManagerId ?? '',
+        gmId: initialGmId ?? '',
+        hardwareSource: initialHardwareSource ?? null,
     });
+    const isRouteAllowed = (value: ApprovalRoute) => {
+        if (!signedManager && !signedGm) return true;
+        if (signedGm) return value === 'MANAGER_GM';
+        return value !== 'NONE';
+    };
     const [message, setMessage] = useState('');
     const routes = labels && labels.manager !== 'Atasan' ? ROUTES.map((entry) => entry.value === 'NONE' ? entry : {
         ...entry, label: entry.value === 'MANAGER' ? `${labels.manager} saja` : `${labels.manager} + ${labels.gm}`,
@@ -90,6 +106,7 @@ export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, req
                     <button
                         key={r.value} type="button" role="radio" aria-checked={choice.route === r.value}
                         aria-label={r.label} className={choice.route === r.value ? 'is-on' : ''}
+                        disabled={!isRouteAllowed(r.value)}
                         onClick={() => setChoice((c) => ({ ...c, route: r.value }))}
                     >
                         <b>{r.label}</b><span>{r.hint}</span>
@@ -97,16 +114,29 @@ export function ReviewDialog({ open, onClose, isHardware, proposedManagerId, req
                 ))}
             </div>
             {choice.route !== 'NONE' && (
-                <ManagerSelector
-                    idPrefix="review-manager" label={labels?.manager ?? "Atasan"} currentUserId={requesterId} selectedId={choice.managerId}
-                    onSelect={(id) => setChoice((c) => ({ ...c, managerId: id }))}
-                />
+                signedManager ? (
+                    <p className="req-dialog__hint">{labels?.manager ?? 'Atasan'} sudah menandatangani dan tetap dipertahankan.</p>
+                ) : (
+                    <ManagerSelector
+                        idPrefix="review-manager" label={labels?.manager ?? "Atasan"} currentUserId={requesterId} selectedId={choice.managerId}
+                        onSelect={(id) => setChoice((c) => ({ ...c, managerId: id }))}
+                    />
+                )
             )}
             {choice.route === 'MANAGER_GM' && (
-                <ManagerSelector
-                    idPrefix="review-gm" label={labels?.gm ?? "GM"} currentUserId={requesterId} selectedId={choice.gmId}
-                    onSelect={(id) => setChoice((c) => ({ ...c, gmId: id }))}
-                />
+                signedGm ? (
+                    <p className="req-dialog__hint">{labels?.gm ?? 'GM'} sudah menandatangani dan tetap dipertahankan.</p>
+                ) : (
+                    <>
+                        <ManagerSelector
+                            idPrefix="review-gm" label={labels?.gm ?? "GM"} currentUserId={requesterId} selectedId={choice.gmId}
+                            onSelect={(id) => setChoice((c) => ({ ...c, gmId: id }))}
+                        />
+                        {signedManager && (
+                            <p className="req-dialog__hint">Setelah disimpan, GM aktif dapat menyetujui di aplikasi atau ICT dapat mengimpor scan TTD kertas GM.</p>
+                        )}
+                    </>
+                )
             )}
             <label className="req-dialog__field">
                 <span>Pesan untuk penyetuju (opsional)</span>

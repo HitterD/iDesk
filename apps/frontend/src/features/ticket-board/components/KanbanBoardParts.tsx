@@ -30,6 +30,7 @@ export interface KanbanTicket {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
     flowScheduleAwaitingUser?: boolean;
     scheduledDate?: string;
     isOverdue?: boolean;

@@ -32,6 +32,7 @@ describe('NextStepBar', () => {
         render(
             <NextStepBar
                 view={view('appr_mgr', 'REQUESTER', {
+                    canCancel: true,
                     approvals: [
                         { role: 'MANAGER', label: 'Atasan langsung', name: 'OEI YOLANDA KOMALASARI', signed: false, signedAt: null },
                     ],
@@ -92,6 +93,33 @@ describe('NextStepBar', () => {
         expect(onAct).toHaveBeenCalledWith('reportIssue');
         fireEvent.click(screen.getByRole('button', { name: 'Lihat status lengkap di atas' }));
         expect(onJump).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Serahkan langsung inline beside Usulkan jadwal and shows Jadwal terlewat badge', () => {
+        const onAct = vi.fn();
+        const stockView = view('schedule', 'ICT', { hardwareSource: 'IT_STOCK' });
+        const { unmount } = render(<NextStepBar view={stockView} onAct={onAct} />);
+        expect(screen.getByRole('button', { name: 'Usulkan jadwal' })).toBeInTheDocument();
+        const directBtn = screen.getByRole('button', { name: 'Serahkan langsung' });
+        expect(directBtn).toBeInTheDocument();
+        fireEvent.click(directBtn);
+        expect(onAct).toHaveBeenCalledWith('directHandover');
+        unmount();
+
+        const missedView = view('install', 'ICT', {
+            installScheduleMissed: true,
+            hardware: {
+                requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [], assets: [],
+                schedule: { chosen: 0, status: 'CONFIRMED', technicianId: 't-1', technicianName: 'Budi', slots: [{ start: '2026-12-06T03:00:00Z' }] },
+            },
+        });
+        const { unmount: unmount2 } = render(<NextStepBar view={missedView} onAct={onAct} />);
+        expect(screen.getByText('Jadwal terlewat')).toBeInTheDocument();
+        unmount2();
+
+        render(<NextStepFloatBar view={stockView} onAct={onAct} />);
+        expect(screen.getByRole('button', { name: 'Usulkan jadwal' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Serahkan langsung' })).toBeInTheDocument();
     });
 });
 

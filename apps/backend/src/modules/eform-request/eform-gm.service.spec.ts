@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import 'reflect-metadata';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { SetGmStepDto } from './dto/set-gm-step.dto';
 import { EFormGmService } from './eform-gm.service';
 import { EFormStatus, EFormType } from './entities';
 import { UserRole } from '../users/enums/user-role.enum';
@@ -14,6 +18,7 @@ describe('EFormGmService', () => {
     let signatures: any;
     let requests: any;
     let audit: any;
+    let flows: { has: jest.Mock };
     let emit: jest.Mock;
     let service: EFormGmService;
 
@@ -28,12 +33,13 @@ describe('EFormGmService', () => {
 
     beforeEach(() => {
         repo = { findOne: jest.fn(), save: jest.fn(async (v: any) => v) };
-        approvals = { update: jest.fn(), save: jest.fn(), findOne: jest.fn().mockResolvedValue(null), delete: jest.fn() };
+        approvals = { update: jest.fn(), save: jest.fn(), findOne: jest.fn().mockResolvedValue(null), exists: jest.fn().mockResolvedValue(true), delete: jest.fn() };
         signatures = { save: jest.fn() };
         requests = { assertActiveUser: jest.fn() };
         audit = { logAsync: jest.fn() };
+        flows = { has: jest.fn().mockResolvedValue(false) };
         emit = jest.fn();
-        service = new EFormGmService(repo, approvals, signatures, requests, audit, { emit } as any);
+        service = new EFormGmService(repo, approvals, signatures, requests, audit, { emit } as any, flows as any);
     });
 
     describe('approveByGm', () => {
@@ -65,6 +71,13 @@ describe('EFormGmService', () => {
         it('refuses outside the GM step', async () => {
             load({ status: EFormStatus.PENDING_ICT });
             await expect(service.approveByGm(ID, 'gm-1', 'Pak GM', { action: 'APPROVE', signatureData: SIGNATURE })).rejects.toBeInstanceOf(BadRequestException);
+        });
+
+        it('refuses when the chosen GM became inactive before approving (#10)', async () => {
+            load();
+            requests.assertActiveUser.mockRejectedValueOnce(new BadRequestException('GM yang dipilih tidak ditemukan atau tidak aktif'));
+            await expect(service.approveByGm(ID, 'gm-1', 'Pak GM', { action: 'APPROVE', signatureData: SIGNATURE })).rejects.toBeInstanceOf(BadRequestException);
+            expect(repo.save).not.toHaveBeenCalled();
         });
 
         it('asks for a signature', async () => {
@@ -124,14 +137,17 @@ describe('EFormGmService', () => {
             expect(approvals.save).toHaveBeenCalledWith(expect.objectContaining({ approverId: 'gm-2' }));
         });
 
-        it('switches to the paper route by clearing the GM', async () => {
+        it('rejects enabling GM step without an active GM approver on IN_APP instead of leaving PENDING_GM/null (#10)', async () => {
             load();
-            approvals.findOne.mockResolvedValue({ id: 'ap-1', approverId: 'gm-1' });
-            const saved = await service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: null });
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: null })).rejects.toBeInstanceOf(BadRequestException);
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true })).rejects.toBeInstanceOf(BadRequestException);
+            expect(repo.save).not.toHaveBeenCalled();
+        });
 
-            expect(saved).toMatchObject({ status: EFormStatus.PENDING_GM, currentApproverId: null, gmApproverId: null });
-            expect(approvals.delete).toHaveBeenCalledWith('ap-1');
-            expect(emit).not.toHaveBeenCalledWith('eform.gm-requested', expect.anything());
+        it('rejects gm-step changes on PAPER_UPLOAD requests so paper TTD flow stays untouched', async () => {
+            load({ approvalMode: 'PAPER_UPLOAD', status: EFormStatus.AWAITING_SIGNED_UPLOAD });
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-2' })).rejects.toBeInstanceOf(BadRequestException);
+            expect(repo.save).not.toHaveBeenCalled();
         });
 
         it('does not re-ask the same GM', async () => {
@@ -149,9 +165,46 @@ describe('EFormGmService', () => {
             await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-2' })).rejects.toBeInstanceOf(BadRequestException);
         });
 
+        it('recovers a PENDING_REVIEW request after manager approved when GM became inactive (assigns active GM or skips GM)', async () => {
+            load({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, requiresGm: true, gmApproverId: null });
+            const assigned = await service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-active' });
+            expect(assigned).toMatchObject({ status: EFormStatus.PENDING_GM, currentApproverId: 'gm-active', requiresGm: true, gmApproverId: 'gm-active' });
+            expect(approvals.save).toHaveBeenCalledWith(expect.objectContaining({ approverId: 'gm-active', role: 'GM', action: 'PENDING' }));
+            expect(emit).toHaveBeenCalledWith('eform.gm-requested', { request: assigned, gmId: 'gm-active' });
+
+            load({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, requiresGm: true, gmApproverId: null });
+            const skipped = await service.setGmStep(ICT, ID, 'u-ict', { requiresGm: false, gmApproverId: null });
+            expect(skipped).toMatchObject({ status: EFormStatus.PENDING_ICT, currentApproverId: null, requiresGm: false, gmApproverId: null });
+        });
+
+        it('blocks PENDING_REVIEW recovery without prior manager approval, ticket-linked flow, or cross-site ICT', async () => {
+            load({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, gmApproverId: null });
+            approvals.exists.mockResolvedValueOnce(false);
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-active' })).rejects.toBeInstanceOf(BadRequestException);
+
+            flows.has.mockResolvedValueOnce(true);
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-active' })).rejects.toBeInstanceOf(ConflictException);
+
+            load({ siteId: 'site-2', status: EFormStatus.PENDING_REVIEW, currentApproverId: null, gmApproverId: null });
+            await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: true, gmApproverId: 'gm-active' })).rejects.toBeInstanceOf(ForbiddenException);
+        });
+
         it.each([EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.DRAFT])('is closed once %s', async (status) => {
             load({ status });
             await expect(service.setGmStep(ICT, ID, 'u-ict', { requiresGm: false })).rejects.toBeInstanceOf(BadRequestException);
+        });
+    });
+
+    describe('SetGmStepDto validation (#10)', () => {
+        const errorsOf = async (raw: Record<string, unknown>) =>
+            (await validate(plainToInstance(SetGmStepDto, raw), { whitelist: true, forbidNonWhitelisted: true })).length;
+
+        it('rejects requiresGm: true with null or missing gmApproverId and allows turning GM off cleanly', async () => {
+            expect(await errorsOf({ requiresGm: true, gmApproverId: null })).toBeGreaterThan(0);
+            expect(await errorsOf({ requiresGm: true })).toBeGreaterThan(0);
+            expect(await errorsOf({ requiresGm: true, gmApproverId: ID })).toBe(0);
+            expect(await errorsOf({ requiresGm: false, gmApproverId: null })).toBe(0);
+            expect(await errorsOf({ requiresGm: false })).toBe(0);
         });
     });
 });

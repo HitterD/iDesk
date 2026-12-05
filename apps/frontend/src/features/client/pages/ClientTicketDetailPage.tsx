@@ -247,7 +247,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                 onToggleSidebar={handleToggleSidebar}
                 canSelfResolve={canSelfResolve}
                 canCancel={isRequester && !isRequestTicket}
-                flow={requestFlow ? { kind: requestFlow.kind, phase: requestFlow.phase, phaseLabel: requestFlow.phaseLabel, phaseSince: requestFlow.phaseSince, installScheduledAt: requestFlow.installScheduledAt } : undefined}
+                flow={requestFlow ? { kind: requestFlow.kind, phase: requestFlow.phase, phaseLabel: requestFlow.phaseLabel, phaseSince: requestFlow.phaseSince, installScheduledAt: requestFlow.installScheduledAt, installScheduleMissed: requestFlow.installScheduleMissed } : undefined}
                 tabs={(
                     <DetailTabs
                         requestDocumentVersion={isRequestTicket ? requestFlow?.documentVersion ?? null : undefined}

@@ -11,6 +11,7 @@ import { useAuth } from '@/stores/useAuth';
 import { TicketDetail, Agent, SlaAdjustmentReasonCategory } from '../components/ticket-detail/types';
 import { isTerminalStatus } from '../components/ticket-detail/constants';
 import { TicketHeader } from '../components/ticket-detail/TicketHeader';
+import { TicketDetailDialogs } from '../components/ticket-detail/TicketDetailDialogs';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
 import {
     handleFinalStepConflict,
@@ -27,7 +28,6 @@ import { usePinActions } from '../components/ticket-detail/usePinActions';
 import { TicketHistory } from '../components/ticket-detail/TicketHistory';
 import { TicketSidebar, type StatusChangeExtra } from '../components/ticket-detail/TicketSidebar';
 import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../components/ticket-detail/InspectorRailStrip';
-import { BentoTicketDetailDialogs } from '../components/ticket-detail/BentoTicketDetailDialogs';
 import { type ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { TicketDetailSkeleton } from '../components/TicketDetailSkeleton';
 import '../components/ticket-detail/ticket-detail-compact.css';
@@ -555,6 +555,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     paused: ['appr_mgr', 'appr_gm', 'procure', 'delivery'].includes(requestFlow.phase),
                     phaseSince: requestFlow.phaseSince,
                     installScheduledAt: requestFlow.installScheduledAt,
+                    installScheduleMissed: requestFlow.installScheduleMissed,
                 } : undefined}
                 onDownloadPdf={requestFlow ? () => void downloadRequestPdf(ticket.id, requestFlow.documentVersion) : undefined}
                 resolveOpen={resolveOpen}
@@ -674,26 +675,24 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 )}
           </div>
 
-            <BentoTicketDetailDialogs
+            <TicketDetailDialogs
+                ticketId={id || ''}
                 ticket={ticket}
                 lightboxImage={lightboxImage}
                 onCloseLightbox={() => setLightboxImage(null)}
                 pdfPreview={pdfPreview}
                 reminderOpen={reminderOpen}
                 onCloseReminder={() => setReminderOpen(false)}
-                onReminderCreated={() => { queryClient.invalidateQueries({ queryKey: ['ticket', id] }); }}
+                onReminderCreated={() => queryClient.invalidateQueries({ queryKey: ['ticket', id] })}
                 forwardOpen={forwardOpen}
                 onCloseForward={() => setForwardOpen(false)}
-                onConfirmForward={async (targetTeam, reason, targetSiteId) => {
-                    await handleForwardTicket(targetTeam, reason, targetSiteId);
-                    setForwardOpen(false);
-                }}
+                onForward={handleForwardTicket}
                 canExtendSla={canExtendSla}
                 extendSlaOpen={extendSlaOpen}
                 onCloseExtendSla={() => setExtendSlaOpen(false)}
-                onConfirmExtendSla={handleExtendSla}
+                onExtendSla={handleExtendSla}
                 isExtendingSla={extendSlaMutation.isPending}
-                takeoverDialogProps={statusTakeover.dialogProps}
+                statusTakeoverDialogProps={statusTakeover.dialogProps}
                 suggestionsOpen={suggestionsOpen}
                 onCloseSuggestions={() => setSuggestionsOpen(false)}
             />

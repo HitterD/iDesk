@@ -119,4 +119,20 @@ describe('describeNonSlaStage', () => {
         expect(res.bottom).toBe('Hari ini');
         expect(res.chipText).toBe('Pemasangan · Hari ini');
     });
+
+    it('shows "Jadwal terlewat" marker when installScheduleMissed is set (#7)', () => {
+        const res = describeNonSlaStage(
+            {
+                status: 'IN_PROGRESS',
+                flowPhase: 'install',
+                installScheduledAt: '2026-11-25T02:00:00.000Z',
+                installScheduleMissed: true,
+            },
+            now,
+        );
+        expect(res.top).toBe('Jadwal terlewat');
+        expect(res.chipText).toMatch(/^Jadwal terlewat · /);
+        expect(res.isLong).toBe(true);
+        expect(res.isScheduled).toBe(true);
+    });
 });

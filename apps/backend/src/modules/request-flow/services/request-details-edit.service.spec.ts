@@ -2,8 +2,10 @@ import { EFormApproval } from '../../eform-request/entities/eform-approval.entit
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { RequestFlow } from '../entities/request-flow.entity';
 import { RequestDetailsEditService } from './request-details-edit.service';
 import type { FlowActor } from './request-flow-review.service';
+import { RequestFlowStepper } from './request-flow-stepper';
 
 const ID = '0b6d3c4e-1111-4222-8333-444455556677';
 const actor: FlowActor = { userId: 'requester', fullName: 'Pemohon', role: UserRole.USER, siteId: 'site-other' };
@@ -49,5 +51,36 @@ describe('Edit E-Form setelah diajukan', () => {
     it('menolak pengeditan oleh bukan pemohon/ICT dan permintaan yang sudah selesai', async () => {
         await expect(setup(false).service.editEform({ ...actor, userId: 'other' }, ID, dto)).rejects.toThrow('Hanya pemohon');
         await expect(setup(true, EFormStatus.CONFIRMED).service.editEform(actor, ID, dto)).rejects.toThrow('tidak bisa diubah lagi');
+    });
+
+    it('saat isian berubah padahal atasan ber-TTD sudah nonaktif: bukti lama ditandai VOID dan alur kembali ke tinjauan IT tanpa meminta atasan nonaktif', async () => {
+        const flow = { id: 'flow', route: 'MANAGER_GM', managerId: 'mgr-dead', gmId: 'gm-1', returnedReason: null, documentVersion: 4 };
+        const ctx = {
+            flow, ticket: { id: ID, siteId: 'site', ticketNumber: 'TKT-1' }, kind: 'EFORM', requesterId: actor.userId,
+            eform: { id: 'request', status: EFormStatus.PENDING_GM, formType: EFormType.VPN, formData: { alasan: 'Akses lama' } },
+            signed: { manager: true, gm: false },
+        };
+        const manager = {
+            update: jest.fn(async () => undefined),
+            delete: jest.fn(async () => undefined),
+            save: jest.fn(async (_e: unknown, v: unknown) => v),
+            create: jest.fn((_e: unknown, v: unknown) => v),
+            findOne: jest.fn(async () => ({ id: 'mgr-dead', isActive: false })),
+        };
+        const ds = { transaction: (cb: (m: unknown) => unknown) => cb(manager) };
+        const reader = { load: jest.fn(async () => ctx) };
+        const documents = { bump: jest.fn(async () => 5) };
+        const linked = { recordWithin: jest.fn(async () => async () => undefined) };
+        const stepper = new RequestFlowStepper({} as never, documents as never, linked as never);
+        const notifier = { tellUser: jest.fn(), askApprover: jest.fn() };
+        const svc = new RequestDetailsEditService(ds as never, reader as never, stepper, documents as never, notifier as never, {} as never, { logAsync: jest.fn() } as never);
+
+        await expect(svc.editEform(actor, ID, { ...dto, endDate: '2026-12-31' })).resolves.toEqual({ version: 5, approvalsReset: true });
+
+        expect(manager.update).toHaveBeenCalledWith(EFormApproval, expect.objectContaining({ action: 'APPROVED' }), expect.objectContaining({ action: 'VOID' }));
+        expect(manager.update).toHaveBeenCalledWith(EFormSignature, { eformRequestId: 'request', signerRole: 'MANAGER' }, { signerRole: 'VOID_MANAGER' });
+        expect(manager.update).toHaveBeenCalledWith(RequestFlow, { id: 'flow' }, { returnedReason: 'Pilih atasan penyetuju', managerId: null });
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'request' }, expect.objectContaining({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null }));
+        expect(notifier.askApprover).not.toHaveBeenCalled();
     });
 });

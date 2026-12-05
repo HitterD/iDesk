@@ -33,6 +33,12 @@ import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import { RequestFlowStepper } from './request-flow-stepper';
+import {
+    canCancelFlow,
+    EFORM_IT_BLOCKED_CANCEL_STATES,
+    HARDWARE_IT_CANCEL_STATES,
+    HARDWARE_REQUESTER_CANCEL_STATES,
+} from '../domain/cancel-policy';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 
 /** Folder (under `uploads/`) for scanned paper signatures. The /uploads handler refuses it: files leave only through the API. */
@@ -76,12 +82,9 @@ const BASE_MESSAGES = {
 } as const;
 const MESSAGES = BASE_MESSAGES;
 const REASON_MIN = 5;
-const EFORM_FINISHED: readonly EFormStatus[] = [EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.CANCELLED];
-/** Hardware states the flow lets each side cancel from: the requester until IT has chosen the route and it is signed, IT any time before it is installed. */
-const REQUESTER_CANCEL_STATES: readonly RequestStatus[] = [RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW];
-const IT_CANCEL_STATES: readonly RequestStatus[] = [
-    RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW, RequestStatus.APPROVED, RequestStatus.PROCUREMENT, RequestStatus.AWAITING_DELIVERY, RequestStatus.INSTALLATION,
-];
+const EFORM_FINISHED = EFORM_IT_BLOCKED_CANCEL_STATES;
+const REQUESTER_CANCEL_STATES = HARDWARE_REQUESTER_CANCEL_STATES;
+const IT_CANCEL_STATES = HARDWARE_IT_CANCEL_STATES;
 
 /** QR mismatch: the scan was signed on an older version of the document. */
 export const staleScanMessage = (scanned: string, latest: number): string => {
@@ -128,6 +131,14 @@ export class RequestFlowReviewService {
                 returnedReason: null,
             });
             await manager.save(RequestFlow, ctx.flow);
+            if (ctx.eform) {
+                ctx.eform.requiresGm = dto.route === 'MANAGER_GM';
+                ctx.eform.gmApproverId = dto.route === 'MANAGER_GM' ? dto.gmId ?? null : null;
+                await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                    requiresGm: ctx.eform.requiresGm,
+                    gmApproverId: ctx.eform.gmApproverId,
+                });
+            }
             if (dto.message) await this.saveMessage(manager, ctx, actor.userId, dto.message);
 
             const source = ctx.flow.hardwareSource ? ` · ${SOURCE_LABEL[ctx.flow.hardwareSource]}` : '';
@@ -203,7 +214,14 @@ export class RequestFlowReviewService {
                 if (REQUEST_PROCESSOR_ROLES.includes(actor.role)) assertSiteAccess(actor, ctx.ticket.siteId);
                 throw new ForbiddenException(MESSAGES.cancelDenied);
             }
-            if (!isIt && ctx.phase === 'other') throw new ConflictException(MESSAGES.cancelLate);
+            const currentStatus = ctx.hardware ? ctx.hardware.status : ctx.eform!.status;
+            const roleInFlow = isIt ? 'ICT' : 'REQUESTER';
+            if (!isIt && (ctx.phase === 'other' || !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow }))) {
+                throw new ConflictException(MESSAGES.cancelLate);
+            }
+            if (isIt && !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow })) {
+                throw new ConflictException(MESSAGES.cancelFinished);
+            }
 
             let announce: () => void = () => undefined;
             if (ctx.hardware) {
@@ -272,7 +290,10 @@ export class RequestFlowReviewService {
                     actorId: actor.userId, how: 'paper', scanPath: stored,
                 });
                 const signerName = signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step];
-                const publish = await this.tellSigned(manager, ctx, actor, result.next, `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`);
+                const signedMsg = ctx.flow.returnedReason
+                    ? `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName}) — dikembalikan ke IT (${ctx.flow.returnedReason})`
+                    : `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`;
+                const publish = await this.tellSigned(manager, ctx, actor, result.next, signedMsg);
                 return { ctx, signerName, ...result, publish };
             });
             await outcome.publish();
@@ -319,12 +340,14 @@ export class RequestFlowReviewService {
         if (dto.route === 'NONE') return;
         if (!dto.managerId) throw new BadRequestException(MESSAGES.managerRequired);
         if (dto.managerId === ctx.requesterId) throw new BadRequestException(MESSAGES.managerSelf);
-        const ids = [dto.managerId];
+        // Check active status only for new approvers or steps not yet signed; historical signers stay immutable.
+        const ids: string[] = [];
+        if (!ctx.signed.manager) ids.push(dto.managerId);
         if (dto.route === 'MANAGER_GM') {
             if (!dto.gmId) throw new BadRequestException(MESSAGES.gmRequired);
             if (dto.gmId === ctx.requesterId) throw new BadRequestException(MESSAGES.gmSelf);
             if (dto.gmId === dto.managerId) throw new BadRequestException(MESSAGES.sameSigner);
-            ids.push(dto.gmId);
+            if (!ctx.signed.gm) ids.push(dto.gmId);
         }
         for (const id of ids) {
             if (!(await this.userRepo.exists({ where: { id, isActive: true } }))) throw new BadRequestException(MESSAGES.inactive);
@@ -346,7 +369,8 @@ export class RequestFlowReviewService {
         const result = await this.stepper.sign(manager, ctx, {
             signer: { id: actor.userId, name: actor.fullName }, actorId: actor.userId, how: 'digital', signature: prepared.signatureData,
         });
-        const text = `${actor.fullName} menyetujui & menandatangani${dto.note ? `: ${dto.note}` : ''}`;
+        const baseText = `${actor.fullName} menyetujui & menandatangani${dto.note ? `: ${dto.note}` : ''}`;
+        const text = ctx.flow.returnedReason ? `${baseText} — dikembalikan ke IT (${ctx.flow.returnedReason})` : baseText;
         const publish = await this.tellSigned(manager, ctx, actor, result.next, text, {
             signatureSource: prepared.source,
             savedForNext: prepared.shouldSaveForNext,
@@ -475,11 +499,18 @@ export class RequestFlowReviewService {
         });
     }
 
-    /** After the commit: ask the next signer, or tell the requester it is approved. */
+    /** After the commit: ask the next signer, notify IT if redirected to review, or tell the requester it is approved. */
     private async notifyAfterSign(ctx: FlowContext, next: 'MANAGER' | 'GM' | null): Promise<void> {
         const nextApprover = next === 'GM' ? ctx.flow.gmId : next === 'MANAGER' ? ctx.flow.managerId : null;
-        if (next && nextApprover) await this.notifier.askApprover(ctx, next, nextApprover);
-        if (!next) await this.notifier.tellRequester(ctx, 'Permintaan disetujui', `Permintaan Anda (${ctx.ticket.ticketNumber}) sudah disetujui dan diproses IT.`);
+        if (next && nextApprover) {
+            await this.notifier.askApprover(ctx, next, nextApprover);
+            return;
+        }
+        if (ctx.flow.returnedReason) {
+            await this.notifyIct(ctx, ctx.flow.returnedReason);
+            return;
+        }
+        await this.notifier.tellRequester(ctx, 'Permintaan disetujui', `Permintaan Anda (${ctx.ticket.ticketNumber}) sudah disetujui dan diproses IT.`);
     }
 
     /** IT hears a request came back, reusing the "request needs attention" type of its kind. */

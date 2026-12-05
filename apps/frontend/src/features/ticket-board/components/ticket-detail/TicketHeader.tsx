@@ -65,7 +65,7 @@ interface TicketHeaderProps {
     resolveOpen?: boolean;
     onResolveOpenChange?: (open: boolean) => void;
     /** Set on a Hardware / E-Form ticket: one phase chip replaces the status, and Teruskan / Selesaikan go away. */
-    flow?: { kind: RequestKind; phase: string; phaseLabel: string; paused: boolean; phaseSince?: string | null; installScheduledAt?: string | null };
+    flow?: { kind: RequestKind; phase: string; phaseLabel: string; paused: boolean; phaseSince?: string | null; installScheduledAt?: string | null; installScheduleMissed?: boolean };
     /** The "Unduh dokumen PDF" item of a request ticket's menu. */
     onDownloadPdf?: () => void;
     /** Opens request editing when the header collapses secondary action buttons. */
@@ -242,6 +242,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
             flowPhaseLabel: flow?.phaseLabel ?? ticket.flowPhaseLabel,
             flowPhaseSince: flow?.phaseSince ?? ticket.flowPhaseSince,
             installScheduledAt: flow?.installScheduledAt ?? ticket.installScheduledAt,
+            installScheduleMissed: flow?.installScheduleMissed ?? ticket.installScheduleMissed,
         }, currentTime);
     }, [nonSla, ticket, flow, currentTime]);
 

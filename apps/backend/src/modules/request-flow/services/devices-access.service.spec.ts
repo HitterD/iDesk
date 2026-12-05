@@ -141,16 +141,18 @@ describe('DevicesAccessService.summary: the cards of the mockup', () => {
 });
 
 describe('DevicesAccessService.approvals', () => {
-    it('lists only tickets waiting for my signature', async () => {
+    it('lists only tickets waiting for my signature and queries legacy currentApproverId (#10)', async () => {
         const waiting = {
             ticketId: 't-1', ticketNumber: 'A', title: 'Akses VPN', requesterName: 'Andi', kind: 'EFORM', formType: 'VPN', status: 'PENDING_MANAGER', route: 'MANAGER',
             returnedReason: null, managerId: 'mgr-1', gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: false,
         };
         const other = { ...waiting, ticketId: 't-2', ticketNumber: 'B', status: 'PENDING_GM', gmId: 'gm-9', route: 'MANAGER_GM', managerSigned: true };
-        const { service } = setup([['APPROVAL_ROWS', [waiting, other]]]);
+        const brokenGm = { ...waiting, ticketId: 't-3', ticketNumber: 'C', status: 'PENDING_GM', gmId: null, route: 'MANAGER_GM', managerSigned: true };
+        const { service, query } = setup([['APPROVAL_ROWS', [waiting, other, brokenGm]]]);
         const result = await service.approvals({ userId: 'mgr-1', role: UserRole.MANAGER, siteId: 'site-1', fullName: 'M' });
         expect(result.map((r) => r.ticketId)).toEqual(['t-1']);
         expect(result[0]).toMatchObject({ ticketNumber: 'A', flowPhaseLabel: 'Menunggu Atasan', requestKind: 'EFORM' });
+        expect(String(query.mock.calls[0][0])).toContain('e."currentApproverId"::text = $1');
     });
 });
 

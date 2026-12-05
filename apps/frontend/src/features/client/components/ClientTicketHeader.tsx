@@ -76,7 +76,7 @@ interface ClientTicketHeaderProps {
     /** Percakapan / Aktivitas switch rendered as the header's last row. */
     tabs?: React.ReactNode;
     /** Set on a Hardware / E-Form ticket: the type tag and one phase chip replace the status pill. */
-    flow?: { kind: RequestKind; phase?: string; phaseLabel: string; phaseSince?: string | null; installScheduledAt?: string | null };
+    flow?: { kind: RequestKind; phase?: string; phaseLabel: string; phaseSince?: string | null; installScheduledAt?: string | null; installScheduleMissed?: boolean };
     /** Compact header mode when the chat stream is scrolled down. */
     isCompact?: boolean;
     /** Live socket connection state shown inside the ordinary-ticket pin popover. */
@@ -121,6 +121,7 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
             flowPhaseLabel: flow?.phaseLabel ?? ticket.flowPhaseLabel,
             flowPhaseSince: flow?.phaseSince ?? ticket.flowPhaseSince,
             installScheduledAt: flow?.installScheduledAt ?? ticket.installScheduledAt,
+            installScheduleMissed: flow?.installScheduleMissed ?? ticket.installScheduleMissed,
         }) : null,
         [nonSla, ticket, flow],
     );

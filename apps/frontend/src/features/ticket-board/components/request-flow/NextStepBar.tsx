@@ -1,12 +1,13 @@
 import { canEditRequest } from './approvalLabels';
 import { useState } from 'react';
-import { ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
 import type { RequestFlowView } from './flowTypes';
 import { useAuth } from '@/stores/useAuth';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
 import { stepIcon } from './stepIcons';
 import '../ticket-detail/ticket-detail-compact.css';
+import './request-flow-handover.css';
 
 interface NextStepBarProps {
     view: RequestFlowView;
@@ -79,6 +80,9 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                 <span className="sbar-turn" title={step.mine ? 'Giliran Anda' : `Bukan giliran Anda · ${stageText}`}>
                     {step.mine ? 'Giliran Anda' : stageShort}
                 </span>
+                {step.missedSchedule && (
+                    <span className="req-turn req-turn--warn"><AlertTriangle aria-hidden="true" />Jadwal terlewat</span>
+                )}
                 <b className="sbar-t" title={summaryLine}>{summaryLine}</b>
                 <span className="td-spacer" />
                 {inlineAction && (
@@ -169,6 +173,9 @@ export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
                 data-testid="request-status-float"
             >
                 <span className="sbar-turn">{step.mine ? 'Giliran Anda' : stageShort}</span>
+                {step.missedSchedule && (
+                    <span className="req-turn req-turn--warn"><AlertTriangle aria-hidden="true" />Jadwal terlewat</span>
+                )}
                 <b className="sbar-t" title={summaryLine}>{summaryLine}</b>
                 {inlineAction && (
                     <ActionButton action={inlineAction} primary={Boolean(step.primary)} small onAct={onAct} />

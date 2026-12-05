@@ -23,7 +23,16 @@ export interface TicketSystemEvent {
     signatureSource?: TicketSignatureSource;
     savedForNext?: boolean;
     /** A step of a hardware request proposed from this ticket (rendered by ticket-hardware, not here). */
-    hardwareRequest?: { id: string; number: string; phase: HardwareTicketPhase; at?: string | null };
+    hardwareRequest?: {
+        id: string;
+        number: string;
+        phase: HardwareTicketPhase;
+        at?: string | null;
+        directHandover?: boolean;
+        photoUrl?: string;
+        recipientName?: string | null;
+        items?: { name: string; quantity: number; codes: string[] }[];
+    };
     /** A step of an e-form access request proposed from this ticket (rendered by ticket-eform, not here). */
     eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase };
 }
