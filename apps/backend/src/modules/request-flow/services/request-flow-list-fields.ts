@@ -93,7 +93,7 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = n
 /** One query for the whole page, and none when the page has no request ticket. */
 const FLOW_LIST_SQL = `
     SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId",
-        COALESCE(f."gmId", e."gmApproverId"::text, e."currentApproverId"::text) AS "gmId",
+        COALESCE(f."gmId"::text, e."gmApproverId"::text, e."currentApproverId"::text) AS "gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
         e."formType"::text AS "formType",
