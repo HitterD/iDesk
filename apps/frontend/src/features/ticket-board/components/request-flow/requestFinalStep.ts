@@ -1,0 +1,78 @@
+import { toast } from 'sonner';
+import type { FlowPhase, RequestFlowView } from './flowTypes';
+
+export const REQUEST_FLOW_FINAL_STEP_CODE = 'REQUEST_FLOW_FINAL_STEP_REQUIRED';
+const HTTP_CONFLICT = 409;
+
+const PHASE_NEXT_STEP_MESSAGES: Partial<Record<FlowPhase, string>> = {
+    review: 'Tinjau permintaan terlebih dahulu',
+    upload: 'Menunggu form ber-TTD',
+    appr_mgr: 'Menunggu persetujuan atasan',
+    appr_gm: 'Menunggu persetujuan GM',
+    procure: 'Catat pembelian barang terlebih dahulu',
+    delivery: 'Tandai barang tiba',
+    install: 'Selesaikan pemasangan di tahap akhir',
+    fulfill: 'Selesaikan pemberian akses di tahap akhir',
+    confirm: 'Menunggu konfirmasi pemohon',
+    done: 'Permintaan sudah selesai',
+    rejected: 'Permintaan sudah ditolak atau dibatalkan',
+};
+
+const FALLBACK_MESSAGE = 'Selesaikan langkah permintaan yang berjalan terlebih dahulu';
+
+export function isFinalStepPhase(phase?: string | null): boolean {
+    return phase === 'install' || phase === 'fulfill';
+}
+
+export function hasOfferedSlots(view?: Pick<RequestFlowView, 'hardware'> | null): boolean {
+    const schedule = view?.hardware?.schedule;
+    return Boolean(schedule && schedule.status === 'PROPOSED_AWAITING_USER' && schedule.chosen === null && schedule.slots.length > 0);
+}
+
+export function requestNextStepMessage(phase?: string | null, opts?: { slotsOffered?: boolean }): string {
+    if (phase === 'schedule') {
+        return opts?.slotsOffered ? 'Menunggu pemohon memilih jadwal' : 'Usulkan jadwal pemasangan dulu';
+    }
+    return (phase && PHASE_NEXT_STEP_MESSAGES[phase as FlowPhase]) || FALLBACK_MESSAGE;
+}
+
+export function headerResolveTooltip(phase: FlowPhase, opts?: { slotsOffered?: boolean }): string {
+    if (isFinalStepPhase(phase)) return 'Selesaikan permintaan lewat tahap akhir';
+    return `Belum bisa diselesaikan: ${requestNextStepMessage(phase, opts)}`;
+}
+
+export interface FinalStepConflict {
+    phase: string | null;
+    slotsOffered?: boolean;
+    message?: string;
+}
+
+export function parseFinalStepConflict(err: unknown): FinalStepConflict | null {
+    const response = (err as { response?: { status?: number; data?: { code?: string; phase?: string | null; slotsOffered?: boolean; message?: string } } } | null | undefined)?.response;
+    if (response?.status !== HTTP_CONFLICT || response.data?.code !== REQUEST_FLOW_FINAL_STEP_CODE) {
+        return null;
+    }
+    return {
+        phase: response.data.phase ?? null,
+        slotsOffered: response.data.slotsOffered,
+        message: response.data.message,
+    };
+}
+
+/**
+ * Handles a backend 409 `REQUEST_FLOW_FINAL_STEP_REQUIRED`: opens the final-step dialog when in
+ * `install`/`fulfill`, or shows the phase-specific next-step guidance.
+ */
+export function handleFinalStepConflict(err: unknown, openFinalStep?: () => void): boolean {
+    const conflict = parseFinalStepConflict(err);
+    if (!conflict) return false;
+    if (isFinalStepPhase(conflict.phase) && openFinalStep) {
+        openFinalStep();
+        return true;
+    }
+    const msg = conflict.phase
+        ? requestNextStepMessage(conflict.phase, { slotsOffered: conflict.slotsOffered })
+        : (conflict.message || FALLBACK_MESSAGE);
+    toast.info(msg);
+    return true;
+}

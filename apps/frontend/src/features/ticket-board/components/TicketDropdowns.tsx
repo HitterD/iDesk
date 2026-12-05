@@ -78,16 +78,19 @@ interface StatusDropdownProps {
     value: string;
     onChange: (value: string) => void;
     disabled?: boolean;
+    /** Request tickets (Hardware / E-Form) hide WAITING_VENDOR. */
+    isRequestTicket?: boolean;
 }
 
-export const StatusDropdown = ({ value, onChange, disabled }: StatusDropdownProps) => {
+export const StatusDropdown = ({ value, onChange, disabled, isRequestTicket = false }: StatusDropdownProps) => {
     const config = STATUS_CONFIG[value] || STATUS_CONFIG.TODO;
     const tone = STATUS_TONES[value] || 'neutral';
     const Icon = config.icon;
     const icon = <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />;
     if (disabled) return <TicketPill tone={tone}>{icon}{config.label}</TicketPill>;
+    const hiddenStatuses = isRequestTicket ? [...NON_SELECTABLE_STATUSES, 'WAITING_VENDOR'] : NON_SELECTABLE_STATUSES;
     return <SearchablePicker value={value} onValueChange={onChange} label={`Status: ${config.label}`}
         displayValue={config.label} triggerIcon={icon} triggerClassName={`ticket-tone-${tone}`}
-        options={Object.entries(STATUS_CONFIG).filter(([key]) => !NON_SELECTABLE_STATUSES.includes(key))
+        options={Object.entries(STATUS_CONFIG).filter(([key]) => !hiddenStatuses.includes(key))
             .map(([key, cfg]) => ({ value: key, label: cfg.label, icon: optionIcon(cfg.icon, STATUS_TONES[key]) }))} />;
 };
