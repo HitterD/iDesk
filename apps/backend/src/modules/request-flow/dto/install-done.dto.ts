@@ -44,7 +44,7 @@ export class InstallDoneDto {
     @IsBoolean()
     saveForNext?: boolean;
 
-    /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */
+    /** Sent when an agent picked "Resolved" on a normal install: requester confirmation is skipped. Ignored on direct handover. */
     @IsOptional()
     @IsBoolean()
     complete?: boolean;

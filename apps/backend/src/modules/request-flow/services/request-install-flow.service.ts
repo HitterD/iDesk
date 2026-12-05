@@ -118,7 +118,9 @@ export class RequestInstallFlowService {
                 actor.userId,
                 manager,
             );
-            const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor) : null;
+            const finished = !directHandover && dto.complete
+                ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor)
+                : null;
             const handoverItems = (request.items ?? []).map((item) => ({
                 name: item.categorySnapshot.name,
                 quantity: item.quantity,

@@ -256,4 +256,20 @@ describe('RequestInstallFlowService.installDone direct handover from schedule (I
                 .rejects.toThrow('Permintaan ini tidak sedang dalam tahap pemasangan');
         },
     );
+
+    it('preserves requester confirmation on direct handover even when complete: true is sent', async () => {
+        const ctx = context([unit('a')], RequestStatus.INSTALLATION, 'IT_STOCK');
+        const { service, manager, hardware, documents, stepper } = setup(ctx, 0);
+
+        const result = await service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { complete: true }));
+
+        expect(result).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+        expect(hardware.confirmInstallationWith).not.toHaveBeenCalled();
+        expect(documents.bump).not.toHaveBeenCalledWith('flow-1', 'FIN', expect.anything(), expect.anything(), expect.anything());
+        expect(hardware.announceInstallCompleted).toHaveBeenCalledWith(expect.objectContaining({ id: 'hr-1' }), 'it-1');
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            target: TicketStatus.RESOLVED,
+            text: expect.stringContaining('Diserahkan langsung (jadwal dilewati)'),
+        }));
+    });
 });
