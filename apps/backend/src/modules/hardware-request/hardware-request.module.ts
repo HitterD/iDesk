@@ -51,6 +51,7 @@ import { Ticket } from '../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../ticketing/entities/ticket-message.entity';
 import { User } from '../users/entities/user.entity';
 import { SiteHandlingModule } from '../sites/handling-site.module';
+import { SlaConfigModule } from '../sla-config/sla-config.module';
 import { WorkloadModule } from '../workload/workload.module';
 import { TicketingModule } from '../ticketing/ticketing.module';
 
@@ -77,6 +78,7 @@ import { TicketingModule } from '../ticketing/ticketing.module';
         forwardRef(() => TicketingModule),
         WorkloadModule,
         SiteHandlingModule,
+        SlaConfigModule,
     ],
     controllers: [
         InstallationController,

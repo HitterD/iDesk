@@ -46,6 +46,7 @@ export interface TicketPreviewData {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
     device?: string;
     software?: string;
     createdAt: string;

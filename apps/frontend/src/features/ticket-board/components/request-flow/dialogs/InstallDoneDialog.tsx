@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -27,6 +28,7 @@ export function assetCodeErrors(codes: string[]): Array<string | null> {
 interface InstallDoneDialogProps {
     open: boolean;
     complete?: boolean;
+    directHandover?: boolean;
     onClose: () => void;
     signerName: string;
     items: InstallItem[];
@@ -36,12 +38,12 @@ interface InstallDoneDialogProps {
         useSavedSignature?: boolean;
         signatureSource?: 'saved' | 'draw' | 'upload';
         saveForNext?: boolean;
-        photoUrl?: string;
+        photoUrl: string;
     }) => Promise<unknown>;
 }
 
-/** The technician's report: one asset code per installed unit, then the signature. */
-export function InstallDoneDialog({ open, onClose, signerName, items, complete, onSubmit }: InstallDoneDialogProps) {
+/** The technician's report: one asset code per installed unit, mandatory handover photo, and signature. */
+export function InstallDoneDialog({ open, onClose, signerName, items, complete, directHandover, onSubmit }: InstallDoneDialogProps) {
     const units = useMemo(
         () => items.flatMap((item) => Array.from({ length: item.quantity }, (_, index) => ({ item, index }))),
         [items],
@@ -50,6 +52,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [scanning, setScanning] = useState<number | null>(null);
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+    const [photoName, setPhotoName] = useState<string | null>(null);
     const [uploading, setUploading] = useState(false);
     const uploadPhoto = async (file: File | undefined) => {
         if (!file) return;
@@ -60,28 +63,50 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             body.append('files', file);
             const res = await api.post('/uploads', body, { headers: { 'Content-Type': 'multipart/form-data' } });
             const url = res.data?.urls?.[0];
-            if (res.data?.success && typeof url === 'string') setPhotoUrl(url); else toast.error('Gagal mengunggah foto.');
+            if (res.data?.success && typeof url === 'string') {
+                setPhotoUrl(url);
+                setPhotoName(file.name);
+            } else {
+                toast.error('Gagal mengunggah foto.');
+            }
         } catch { toast.error('Gagal mengunggah foto.'); } finally { setUploading(false); }
     };
     const errors = assetCodeErrors(codes);
     const touched = codes.map((code) => code !== '');
     const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
-    const canSubmit = errors.every((error) => error === null) && signatureReady && !uploading;
+    const canSubmit = errors.every((error) => error === null) && Boolean(photoUrl) && signatureReady && !uploading;
+
+    const title = directHandover
+        ? 'Serahkan langsung & selesai'
+        : complete ? 'Resolved · Tahap akhir' : 'Selesaikan pemasangan';
+    const intro = directHandover
+        ? 'Barang dari Stok IT diserahkan sekarang tanpa jadwal pemasangan. Isi kode aset tiap unit, foto serah terima, lalu tanda tangan.'
+        : 'Isi kode aset (barcode / serial) tiap unit, unggah foto serah terima, lalu tanda tangan.';
+    const submitLabel = directHandover ? 'Serahkan & selesaikan' : 'Selesaikan pemasangan';
 
     return (
         <FlowDialog
-            open={open} onClose={onClose} title={complete ? "Resolved · Tahap akhir" : "Selesaikan pemasangan"} intro="Isi kode aset (barcode / serial) tiap unit, lalu tanda tangan."
-            submitLabel="Selesaikan pemasangan" canSubmit={canSubmit}
+            open={open} onClose={onClose} title={title} intro={intro}
+            submitLabel={submitLabel} canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
                 ...toSignaturePayload(signature),
-                ...(photoUrl ? { photoUrl } : {}),
+                photoUrl: photoUrl!,
             })}
         >
-            {complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {directHandover && (
+                <div className="req-warn req-warn--info">
+                    <span className="req-warn__ic"><Info aria-hidden="true" /></span>
+                    <div>
+                        <b>Langkah jadwal dilewati</b>
+                        <p>Usulan jadwal, pilih slot oleh pemohon, dan &quot;Mulai pemasangan&quot; tidak diperlukan. Setelah disimpan permintaan menunggu konfirmasi pemohon (tertutup otomatis 1 hari kerja) dan langkah yang dilewati dicatat di riwayat.</p>
+                    </div>
+                </div>
+            )}
+            {complete && !directHandover && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div className="req-dialog__units">
                 {units.map(({ item, index }, position) => (
-                    <label key={`${item.id}-${index}`} className="req-dialog__field">
+                    <label key={`${item.id}-${index}`} className="req-dialog__field ho-unit">
                         <span>{item.name}{item.quantity > 1 ? ` · unit ${index + 1}` : ''}{item.recipient ? ` · ${item.recipient}` : ''}</span>
                         <input
                             aria-label={`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}`}
@@ -94,11 +119,18 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                 ))}
             </div>
             <label className="req-dialog__field">
-                <span>Foto serah terima (opsional)</span>
+                <span>Foto serah terima *</span>
                 <input type="file" accept="image/*" aria-label="Foto serah terima" onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
-                {photoUrl && <small>Foto terlampir</small>}
+                {uploading && <small>Mengunggah foto...</small>}
+                {photoUrl && !uploading && (
+                    <small className="ho-file">
+                        <span>Foto terlampir{photoName ? ` (${photoName})` : ''}</span>
+                        <button type="button" className="req-btn req-btn--ghost" onClick={(e) => { e.preventDefault(); setPhotoUrl(null); setPhotoName(null); }}>Hapus</button>
+                    </small>
+                )}
             </label>
-            <SignaturePicker signerName={signerName} submitActionLabel="Selesaikan pemasangan" onChange={setSignature} />
+            <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />
+            {!canSubmit && <p className="req-dialog__hint ho-why">Tombol aktif setelah semua kode aset, foto, dan tanda tangan terisi.</p>}
             <BarcodeScannerModal open={scanning !== null} onClose={() => setScanning(null)}
                 onCapture={(code) => setCodes((current) => current.map((value, i) => (i === scanning ? code : value)))} />
         </FlowDialog>

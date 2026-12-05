@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
+import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
+import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
@@ -16,22 +18,30 @@ const unit = (id: string, over: Partial<HardwareRequestItem> = {}): HardwareRequ
     id, requestId: 'hr-1', quantity: 1, deliveryStatus: 'ARRIVED', procurementDecision: 'APPROVED', categorySnapshot: { name: 'Laptop A' }, ...over,
 }) as HardwareRequestItem;
 
-function context(items: HardwareRequestItem[], status: string = RequestStatus.INSTALLATION): FlowContext {
+function context(items: HardwareRequestItem[], status: string = RequestStatus.INSTALLATION, hardwareSource: string | null = null): FlowContext {
     return {
-        flow: { id: 'flow-1', ticketId: TID, kind: 'HARDWARE', route: 'MANAGER', returnedReason: null, documentVersion: 4 } as never,
+        flow: { id: 'flow-1', ticketId: TID, kind: 'HARDWARE', route: 'MANAGER', hardwareSource, returnedReason: null, documentVersion: 4 } as never,
         ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
         kind: 'HARDWARE', requesterId: 'req-1', requesterName: 'Leony', number: 'HR-2026-0042',
-        hardware: { id: 'hr-1', requestNumber: 'HR-2026-0042', status, items } as never,
+        hardware: { id: 'hr-1', requestNumber: 'HR-2026-0042', recipientName: 'Leony', status, items } as never,
         eform: null, signed: { manager: true, gm: false }, phase: 'other', step: null, approverId: null,
     };
 }
 
 function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] = []) {
+    const repoMap = {
+        HardwareRequest: { findOne: jest.fn(async () => ({ ...ctx.hardware })), save: jest.fn(async (v: unknown) => v) },
+        HardwareRequestActivity: { create: jest.fn((v: unknown) => v), save: jest.fn(async (v: unknown) => v) },
+    };
     const manager = {
         find: jest.fn(async (..._args: unknown[]) => installedItemIds.map((itemId) => ({ itemId }))),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
         count: jest.fn(async () => openSchedules),
+        update: jest.fn(async () => ({})),
+        getRepository: jest.fn((entity: { name?: string }) =>
+            entity?.name === HardwareRequest.name ? repoMap.HardwareRequest : repoMap.HardwareRequestActivity,
+        ),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)) };
     const reader = { load: jest.fn(async () => ctx) };
@@ -48,7 +58,7 @@ function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] =
     return { service, manager, assets, schedules, hardware, documents, stepper, finishAnnounce };
 }
 
-const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, ...over });
+const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, photoUrl: '/uploads/install/a.jpg', ...over });
 
 describe('RequestInstallFlowService.installDone from "Resolved" (complete)', () => {
     it('skips the requester confirmation: request completed, FIN revision, skip recorded, ticket RESOLVED', async () => {
@@ -163,6 +173,27 @@ describe('RequestInstallFlowService.installDone', () => {
         await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, dto([{ itemId: 'a', code: 'AST-0001' }]))).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('requires handover photoUrl on install-done', async () => {
+        const { service } = setup(context([unit('a')]));
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '' })))
+            .rejects.toThrow(new BadRequestException('Foto serah terima wajib diunggah'));
+    });
+
+    it('lets any other ICT in the same site finish an installation and records their identity (#6)', async () => {
+        const otherIct: FlowActor = { userId: 'it-2', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Siti ICT' };
+        const { service, manager, assets, schedules, hardware, documents, stepper } = setup(context([unit('a')]));
+
+        await service.installDone(otherIct, TID, dto([{ itemId: 'a', code: 'AST-0001' }]));
+
+        expect(assets.createAssetsWith).toHaveBeenCalledWith(manager, 'hr-1', [{ itemId: 'a', barcode: 'AST-0001' }], 'it-2');
+        expect(schedules.completeWith).toHaveBeenCalledWith(manager, 'hr-1', 'it-2');
+        expect(hardware.completeInstallationWith).toHaveBeenCalledWith(manager, 'hr-1', 'it-2');
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'DIG', expect.any(String), 'it-2', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            actorId: 'it-2',
+        }));
+    });
+
     it('uses saved signature snapshot, saves on request, emits history source and audits install-done with IP', async () => {
         const ctx = context([unit('a')]);
         const { manager, assets, schedules, hardware, documents, stepper } = setup(ctx);
@@ -179,7 +210,7 @@ describe('RequestInstallFlowService.installDone', () => {
         );
         const req = { ip: '10.20.30.40' } as any;
 
-        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], useSavedSignature: true, signatureSource: 'saved' } as any, req);
+        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], photoUrl: '/uploads/install/a.jpg', useSavedSignature: true, signatureSource: 'saved' } as any, req);
 
         expect(userSignatures.prepareSigningSnapshot).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1', useSavedSignature: true }));
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({ signatureSource: 'saved' }));
@@ -189,4 +220,40 @@ describe('RequestInstallFlowService.installDone', () => {
             newValue: expect.objectContaining({ signatureSource: 'saved', savedForNext: false }),
         }));
     });
+});
+
+describe('RequestInstallFlowService.installDone direct handover from schedule (IT_STOCK) (#5)', () => {
+    it('allows direct handover from schedule phase for IT_STOCK, records skipped schedule & transitions to AWAITING_USER_CONFIRMATION', async () => {
+        const ctx = context([unit('a')], RequestStatus.INSTALLATION, 'IT_STOCK');
+        const { service, manager, assets, schedules, hardware, documents, stepper } = setup(ctx, 0);
+
+        const result = await service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }]));
+
+        expect(result).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+        expect(assets.createAssetsWith).toHaveBeenCalledWith(manager, 'hr-1', [{ itemId: 'a', barcode: 'AST-0001' }], 'it-1');
+        expect(schedules.completeWith).not.toHaveBeenCalled();
+        expect(hardware.completeInstallationWith).not.toHaveBeenCalled();
+        expect(manager.update).toHaveBeenCalledWith(InstallationSchedule, expect.anything(), expect.anything());
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'DIG', expect.stringContaining('jadwal dilewati'), 'it-1', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            phase: 'INSTALLED',
+            target: TicketStatus.RESOLVED,
+            text: expect.stringContaining('Diserahkan langsung (jadwal dilewati)'),
+            handoverDetails: expect.objectContaining({
+                directHandover: true,
+                photoUrl: '/uploads/install/a.jpg',
+                items: [{ name: 'Laptop A', quantity: 1, codes: ['AST-0001'] }],
+            }),
+        }));
+    });
+
+    it.each(['ANNUAL_BUDGET', 'NON_BUDGET', null] as const)(
+        'rejects direct handover from schedule phase when hardwareSource is %s',
+        async (source) => {
+            const ctx = context([unit('a')], RequestStatus.INSTALLATION, source);
+            const { service } = setup(ctx, 0);
+            await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }])))
+                .rejects.toThrow('Permintaan ini tidak sedang dalam tahap pemasangan');
+        },
+    );
 });

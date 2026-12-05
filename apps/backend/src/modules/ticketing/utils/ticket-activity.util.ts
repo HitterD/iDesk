@@ -34,7 +34,16 @@ export interface TicketSystemEvent {
     signatureSource?: TicketSignatureSource;
     savedForNext?: boolean;
     /** Set on messages about a hardware request linked to this ticket; the chat renders it as a card. */
-    hardwareRequest?: { id: string; number: string; phase: HardwareTicketPhase; at?: string | null };
+    hardwareRequest?: {
+        id: string;
+        number: string;
+        phase: HardwareTicketPhase;
+        at?: string | null;
+        directHandover?: boolean;
+        photoUrl?: string;
+        recipientName?: string | null;
+        items?: { name: string; quantity: number; codes: string[] }[];
+    };
     eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase };
 }
 

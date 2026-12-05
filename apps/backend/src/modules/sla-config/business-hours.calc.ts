@@ -181,6 +181,14 @@ export function openingOfBusinessDay(at: Date, schedule: BusinessSchedule): Date
     return nextBusinessStart(startOfLocalDay(at, tzOf(schedule)), schedule);
 }
 
+/** Whether `at` falls on a configured working day (or always true when unconfigured). */
+export function isWorkingDay(at: Date, schedule: BusinessSchedule): boolean {
+    if (!isUsable(schedule)) return true;
+    const tz = tzOf(schedule);
+    const holidays = new Set(schedule.holidays ?? []);
+    return isWorkDay(localDayOf(at.getTime(), tz), schedule, holidays);
+}
+
 /** Closing time of the first working day strictly after the local day of `at`. */
 export function endOfNextBusinessDay(at: Date, schedule: BusinessSchedule): Date {
     const tz = tzOf(schedule);

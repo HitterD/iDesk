@@ -45,10 +45,18 @@ describe('nextStep: IT', () => {
     });
 
     it('schedule: propose slots; wait for the requester once slots exist and none is chosen', () => {
-        expect(as(view({ phase: 'schedule' }), 'ICT')).toMatchObject({ mine: true, primary: { act: 'schedule' } });
-        const waiting = as(view({ phase: 'schedule', hardware: hw(schedule()) }), 'ICT');
+        const nonStock = as(view({ phase: 'schedule' }), 'ICT');
+        expect(nonStock).toMatchObject({ mine: true, primary: { act: 'schedule' } });
+        expect(nonStock.second).toBeUndefined();
+        const stockReady = as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK' }), 'ICT');
+        expect(stockReady.primary).toMatchObject({ act: 'schedule', label: 'Usulkan jadwal' });
+        expect(stockReady.second).toMatchObject({ act: 'directHandover', label: 'Serahkan langsung' });
+        expect(as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK' }), 'REQUESTER').second).toBeUndefined();
+
+        const waiting = as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK', hardware: hw(schedule()) }), 'ICT');
         expect(waiting.mine).toBe(false);
         expect(waiting.primary).toBeUndefined();
+        expect(waiting.second).toBeUndefined();
         expect(waiting.more.map((m) => m.act)).toContain('pickSlot');
     });
 
@@ -141,20 +149,41 @@ describe('nextStep: the ends', () => {
 describe('nextStep: cancel the request', () => {
     const cancelAct = (v: RequestFlowView, role: ViewerRoleInFlow) => as(v, role).more.map((m) => m.act).includes('cancelReq');
 
-    it.each(['review', 'appr_mgr', 'appr_gm'] as const)('the requester can withdraw while %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'REQUESTER')).toBe(true);
+    it.each(['review', 'appr_mgr', 'appr_gm'] as const)('the e-form requester can withdraw while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'REQUESTER')).toBe(true);
     });
 
-    it.each(['procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the requester cannot withdraw at %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'REQUESTER')).toBe(false);
+    it.each(['upload', 'procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the e-form requester cannot withdraw at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'REQUESTER')).toBe(false);
     });
 
-    it.each(['review', 'appr_mgr', 'procure', 'delivery', 'schedule', 'fulfill'] as const)('IT can cancel while %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'ICT')).toBe(true);
+    it.each(['review'] as const)('the hardware requester can withdraw while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'REQUESTER')).toBe(true);
     });
 
-    it.each(['install', 'done', 'rejected'] as const)('IT cannot cancel at %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'ICT')).toBe(false);
+    it.each(['procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the hardware requester cannot withdraw at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'REQUESTER')).toBe(false);
+    });
+
+    it.each(['review', 'procure', 'delivery', 'schedule', 'install'] as const)('IT can cancel hardware while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'ICT')).toBe(true);
+    });
+
+    it.each(['confirm', 'done', 'rejected'] as const)('IT cannot cancel hardware at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'ICT')).toBe(false);
+    });
+
+    it.each(['review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'] as const)('IT can cancel e-form while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'ICT')).toBe(true);
+    });
+
+    it.each(['done', 'rejected'] as const)('IT cannot cancel e-form at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'ICT')).toBe(false);
+    });
+
+    it('respects explicit view.canCancel from the backend', () => {
+        expect(cancelAct(view({ phase: 'review', canCancel: false }), 'ICT')).toBe(false);
+        expect(cancelAct(view({ phase: 'confirm', canCancel: true }), 'ICT')).toBe(true);
     });
 
     it('cancel is marked dangerous and is never the primary button', () => {
@@ -171,11 +200,33 @@ describe('nextStep: only the assigned technician starts the installation', () =>
         expect(nextStep(confirmed('tech-1'), 'tech-1').primary?.act).toBe('startInstall');
     });
 
-    it('another IT person is told who installs and gets no start button (the server would refuse with 403)', () => {
+    it('another IT person at the same site can still finish the install, without a start button (#6)', () => {
         const n = nextStep(confirmed('tech-1'), 'it-2');
-        expect(n.primary).toBeUndefined();
-        expect(n.mine).toBe(false);
+        expect(n.primary?.act).toBe('installDone');
+        expect(n.mine).toBe(true);
         expect(n.sub).toContain('Yudi');
+        expect(n.more.map((m) => m.act)).not.toContain('startInstall');
+    });
+
+    it('flags missed CONFIRMED schedules for ICT and requester without flagging IN_PROGRESS (#7)', () => {
+        const missedView = view({
+            phase: 'install',
+            installScheduleMissed: true,
+            hardware: hw(schedule({ chosen: 0, status: 'CONFIRMED', technicianId: 'tech-1', technicianName: 'Yudi' })),
+        });
+        expect(nextStep(missedView, 'tech-1').missedSchedule).toBe(true);
+        expect(nextStep(missedView, 'it-2').missedSchedule).toBe(true);
+        expect(nextStep({ ...missedView, viewerRoleInFlow: 'REQUESTER' }, 'req-1')).toMatchObject({
+            missedSchedule: true,
+            title: 'Jadwal pemasangan terlewat',
+        });
+
+        const runningView = view({
+            phase: 'install',
+            installScheduleMissed: true,
+            hardware: hw(schedule({ chosen: 0, status: 'IN_PROGRESS', technicianId: 'tech-1', technicianName: 'Yudi' })),
+        });
+        expect(nextStep(runningView, 'tech-1').missedSchedule).toBeUndefined();
     });
 
     it('without a viewer id, or a technician on record, the start button stays', () => {

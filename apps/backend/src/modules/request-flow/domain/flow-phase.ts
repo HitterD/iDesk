@@ -44,6 +44,8 @@ export interface PhaseContext {
     signed?: { manager: boolean; gm: boolean };
     /** Set while the request is back with IT after an approver returned it. */
     returnedReason?: string | null;
+    /** Explicit null marks an active PENDING_GM row whose GM approver is missing so IT can re-review it. */
+    gmApproverId?: string | null;
 }
 
 const HARDWARE_PHASE: Partial<Record<string, FlowPhase>> = {
@@ -92,7 +94,10 @@ function unknownStatus(kind: RequestKind, status: string): FlowPhase {
 }
 
 export function phaseOf(kind: RequestKind, status: string, ctx: PhaseContext): FlowPhase {
-    if (kind === 'EFORM') return EFORM_PHASE[status] ?? unknownStatus(kind, status);
+    if (kind === 'EFORM') {
+        if (status === EFormStatus.PENDING_GM && ctx.gmApproverId === null) return 'review';
+        return EFORM_PHASE[status] ?? unknownStatus(kind, status);
+    }
     if (status === RequestStatus.UNDER_REVIEW) return underReview(ctx);
     if (status === RequestStatus.INSTALLATION) return ctx.hasOpenSchedule ? 'install' : 'schedule';
     return HARDWARE_PHASE[status] ?? unknownStatus(kind, status);

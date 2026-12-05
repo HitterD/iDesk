@@ -55,7 +55,7 @@ interface RequestFlowPanelProps {
 
 type Dialog =
     | 'editDetails' | 'reviewDetails'
-    | 'review' | 'approve' | 'paper' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'fulfill' | 'issue'
+    | 'review' | 'approve' | 'paper' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'issue'
     | 'uploadSigned' | 'reviseSigned'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
@@ -72,7 +72,7 @@ function directCall(act: string, ticketId: string, view: RequestFlowView): FlowC
 
 const DIALOG_ACTS: Record<string, Dialog> = {
     review: 'review', approve: 'approve', paper: 'paper', procure: 'procure', arrived: 'arrived', schedule: 'schedule', reschedule: 'schedule',
-    pickSlot: 'pickSlot', installDone: 'installDone', fulfill: 'fulfill', reportIssue: 'issue', editItems: 'editItems', rejectIT: 'rejectIT',
+    pickSlot: 'pickSlot', installDone: 'installDone', directHandover: 'directHandover', fulfill: 'fulfill', reportIssue: 'issue', editItems: 'editItems', rejectIT: 'rejectIT',
     cancelReq: 'cancelReq', showCred: 'credentials', docNumber: 'docNumber', uploadSigned: 'uploadSigned', reviseSigned: 'reviseSigned',
 };
 
@@ -233,6 +233,11 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
             {dialog === 'installDone' && (
                 <InstallDoneDialog open onClose={close} signerName={user?.fullName ?? ''} complete={complete}
                     items={flowItems.filter((i) => i.deliveryStatus === 'ARRIVED' && !installedIds.has(i.id))} onSubmit={(payload) => send(flowCalls.installDone(ticketId, { ...payload, ...(complete ? { complete: true } : {}) }))} />
+            )}
+            {dialog === 'directHandover' && (
+                <InstallDoneDialog open directHandover onClose={close} signerName={user?.fullName ?? ''}
+                    items={flowItems.filter((i) => i.deliveryStatus === 'ARRIVED' && !installedIds.has(i.id))}
+                    onSubmit={(payload) => send(flowCalls.installDone(ticketId, payload))} />
             )}
             {dialog === 'fulfill' && (
                 <FulfillDialog

@@ -29,6 +29,7 @@ export interface TargetDateCellProps {
         flowPhaseLabel?: string | null;
         flowPhaseSince?: string | null;
         installScheduledAt?: string | null;
+        installScheduleMissed?: boolean;
     };
     slaTarget?: string;
     slaRemainingMinutes?: number | null;
@@ -45,6 +46,7 @@ export interface TargetDateCellProps {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
 }
 
 /** Amber once this much working time is left. */
@@ -142,6 +144,7 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
             flowPhaseLabel: ticket?.flowPhaseLabel ?? flowPhaseLabel,
             flowPhaseSince: ticket?.flowPhaseSince ?? flowPhaseSince,
             installScheduledAt: ticket?.installScheduledAt ?? installScheduledAt,
+            installScheduleMissed: ticket?.installScheduleMissed,
             scheduledDate: effectiveScheduledDate,
             createdAt: effectiveCreatedAt,
         }, now);

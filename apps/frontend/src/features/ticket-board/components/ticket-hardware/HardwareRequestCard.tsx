@@ -19,6 +19,7 @@ import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread
 import {
     FLOW_LABEL, requesterTodo, staffTodo, statusSentence, type HardwareTicketPhase, type RequestStatus, type TicketHardwareRequest,
 } from './hardwareFlow';
+import { HandoverChatCard } from './HandoverChatCard';
 import { HardwareRequesterActions } from './HardwareRequesterActions';
 import { HardwareProgress } from './HardwareProgress';
 import { useAnswerProposal } from './useTicketHardware';
@@ -29,6 +30,10 @@ export interface HardwarePhaseEvent {
     number: string;
     phase: HardwareTicketPhase;
     at?: string | null;
+    directHandover?: boolean;
+    photoUrl?: string;
+    recipientName?: string | null;
+    items?: { name: string; quantity: number; codes: string[] }[];
 }
 
 interface HardwareRequestCardProps {
@@ -79,14 +84,35 @@ const STATUS_TONE: Partial<Record<RequestStatus, TicketPillTone>> = {
     DRAFT: 'amber', COMPLETED: 'green', CLOSED: 'green', REJECTED: 'red', CANCELLED: 'neutral', AWAITING_USER_CONFIRMATION: 'amber',
 };
 
-/** A hardware request message in the ticket chat: the proposal as a live card, later steps as one-line events. */
-export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) =>
-    props.event.phase === 'PROPOSED' ? <ProposalCard {...props} /> : <PhaseLine {...props} />;
+/** A hardware request message in the ticket chat: the proposal and direct-handover summary as cards, later steps as one-line events. */
+export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) => {
+    if (props.event.phase === 'PROPOSED') return <ProposalCard {...props} />;
+    if (props.event.phase === 'INSTALLED' && props.event.directHandover) {
+        return (
+            <>
+                <PhaseLine {...props} />
+                <HandoverChatCard
+                    event={props.event}
+                    actorName={props.actorName}
+                    signatureSource={props.signatureSource}
+                    createdAt={props.createdAt}
+                    request={props.request}
+                    hardwareBasePath={props.hardwareBasePath}
+                />
+            </>
+        );
+    }
+    return <PhaseLine {...props} />;
+};
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, hardwareBasePath, ticketMove }: HardwareRequestCardProps) {
     const known = PHASE[event.phase as Exclude<HardwareTicketPhase, 'PROPOSED'>];
-    const meta = known ?? FALLBACK_PHASE;
-    const text = phaseLineText(event.phase, known?.text, content);
+    const meta = event.phase === 'INSTALLED' && event.directHandover
+        ? { icon: PackageCheck, text: 'diserahkan langsung (jadwal dilewati), menunggu konfirmasi pemohon', tone: 'ok' as const }
+        : (known ?? FALLBACK_PHASE);
+    const text = event.phase === 'INSTALLED' && event.directHandover
+        ? meta.text
+        : phaseLineText(event.phase, known?.text, content);
     const Icon = meta.icon;
     return (
         <div className={cn('thw-line', `is-${meta.tone}`)}>

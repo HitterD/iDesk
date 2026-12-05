@@ -12,6 +12,7 @@ export interface FlowListFields {
     flowPhaseLabel: string | null;
     flowPhaseSince: string | null;
     installScheduledAt: string | null;
+    installScheduleMissed?: boolean;
     flowPaused: boolean;
     needsMyAction: boolean;
     flowScheduleAwaitingUser?: boolean;
@@ -36,6 +37,9 @@ export interface FlowListRow {
     hasOpenSchedule: boolean;
     hasProposedSchedule?: boolean;
     installScheduledAt?: Date | string | null;
+    installScheduleStatus?: string | null;
+    installScheduleDeadline?: Date | string | null;
+    installScheduleMissed?: boolean;
     phaseTimestamps?: PhaseTimestamps;
 }
 
@@ -62,16 +66,24 @@ function toIsoOrNull(v: Date | string | null | undefined): string | null {
     return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFields {
+export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = new Date()): FlowListFields {
     const flowPhase = phaseOf(row.kind, row.status, {
         hasOpenSchedule: row.hasOpenSchedule, route: row.route, signed: row.signed, returnedReason: row.returnedReason,
+        gmApproverId: row.gmId,
     });
+    const deadlineMs = row.installScheduleDeadline ? new Date(row.installScheduleDeadline).getTime() : NaN;
+    const installScheduleMissed = Boolean(
+        flowPhase === 'install'
+        && (row.installScheduleMissed
+            || (row.installScheduleStatus === 'CONFIRMED' && Number.isFinite(deadlineMs) && deadlineMs < now.getTime())),
+    );
     return {
         requestKind: row.kind,
         flowPhase,
         flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }),
         flowPhaseSince: row.phaseTimestamps ? phaseSinceOf(flowPhase, row.phaseTimestamps) : null,
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
+        ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
         flowPaused: isSlaPausedPhase(flowPhase),
         needsMyAction: needsAction(row, flowPhase, viewer),
         ...(flowPhase === 'schedule' && row.hasProposedSchedule ? { flowScheduleAwaitingUser: true } : {}),
@@ -80,7 +92,8 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFiel
 
 /** One query for the whole page, and none when the page has no request ticket. */
 const FLOW_LIST_SQL = `
-    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
+    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId",
+        COALESCE(f."gmId"::text, e."gmApproverId"::text, e."currentApproverId"::text) AS "gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
         e."formType"::text AS "formType",
@@ -102,6 +115,8 @@ const FLOW_LIST_SQL = `
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'GM')
             ELSE (e."gmApprovedAt" IS NOT NULL OR EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'GM' AND p."action" = 'APPROVED')) END AS "gmSigned",
         EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE')) AS "hasOpenSchedule",
+        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleStatus",
+        (SELECT COALESCE(s."scheduledEnd", s."scheduledStart") FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleDeadline",
         (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text NOT IN ('RESCHEDULED', 'CANCELLED', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) = 'PROPOSED_AWAITING_USER' AS "hasProposedSchedule"
     FROM request_flows f
     LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"

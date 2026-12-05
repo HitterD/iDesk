@@ -11,6 +11,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import type { ApprovalRoute } from '../domain/approval-route';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
+import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -58,6 +59,7 @@ export interface RequestFlowView {
     phaseLabel: string;
     phaseSince: string | null;
     installScheduledAt: string | null;
+    installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
     approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
@@ -68,6 +70,7 @@ export interface RequestFlowView {
     documentVersion: number;
     revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string }[];
     viewerRoleInFlow: ViewerRoleInFlow;
+    canCancel: boolean;
     hardware?: {
         /** The hardware request's id: the scheduling and install endpoints are keyed by it. */
         requestId: string;
@@ -78,6 +81,7 @@ export interface RequestFlowView {
         items: ItemView[];
         schedule: ScheduleView | null;
         assets: { code: string; itemId: string }[];
+        directHandover?: boolean;
     };
     eform?: {
         formType: string;
@@ -126,6 +130,8 @@ const isoDay = (value: Date | string | null): string | null => (value ? new Date
  */
 @Injectable()
 export class RequestFlowQueryService {
+    now = (): Date => new Date();
+
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
@@ -137,13 +143,16 @@ export class RequestFlowQueryService {
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
-        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.gmId]);
+        const gmApproverId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
+        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, gmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const hasOpenSchedule = Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status));
         const phase = phaseOf(ctx.kind, status, {
             hasOpenSchedule: Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status)),
-            route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason,
+            route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason, gmApproverId,
         });
         const scheduleView = schedule ? this.scheduleView(schedule, people) : null;
         const { flow } = ctx;
@@ -165,16 +174,24 @@ export class RequestFlowQueryService {
         const installScheduledAt = hasOpenSchedule && schedule?.scheduledStart
             ? new Date(schedule.scheduledStart).toISOString()
             : null;
+        const scheduleDeadline = schedule?.scheduledEnd ?? schedule?.scheduledStart ?? null;
+        const installScheduleMissed = Boolean(
+            phase === 'install'
+            && schedule?.status === InstallStatus.CONFIRMED
+            && scheduleDeadline
+            && new Date(scheduleDeadline).getTime() < this.now().getTime(),
+        );
         return {
             kind: ctx.kind,
             phase,
             phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }),
             phaseSince,
             installScheduledAt,
+            ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
             managerId: flow.managerId,
             approvals: this.approvals(ctx, people),
-            gmId: flow.gmId,
+            gmId: gmApproverId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
             rescheduleCount: flow.rescheduleCount,
@@ -183,6 +200,7 @@ export class RequestFlowQueryService {
                 version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
             })),
             viewerRoleInFlow: role,
+            canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
             ...(ctx.hardware ? { hardware: await this.hardwareView(ctx, scheduleView, role === 'ICT') } : { eform: await this.eformView(ctx) }),
         };
     }
@@ -194,7 +212,10 @@ export class RequestFlowQueryService {
         if (isProcessor && this.canProcessSite(viewer, ctx.ticket.siteId)) {
             return 'ICT';
         }
-        if (userId === ctx.flow.managerId || userId === ctx.flow.gmId) {
+        const gmId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
+        if (userId === ctx.flow.managerId || userId === gmId) {
             return userId === ctx.approverId ? 'APPROVER_CURRENT' : 'APPROVER';
         }
         if (userId === ctx.requesterId) return 'REQUESTER';
@@ -212,7 +233,10 @@ export class RequestFlowQueryService {
     }
 
     private approvals(ctx: FlowContext, people: Map<string, string>): RequestFlowView['approvals'] {
-        const { route, managerId, gmId } = ctx.flow;
+        const { route, managerId } = ctx.flow;
+        const gmId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
         const labels = labelsOfFlow(ctx).step;
         const rows = [];
         if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
@@ -265,6 +289,11 @@ export class RequestFlowQueryService {
         const assets = items.length
             ? await this.dataSource.manager.find(HardwareAsset, { where: { itemId: In(items.map((i) => i.id)) }, select: ['id', 'barcode', 'itemId'] })
             : [];
+        const directHandover = Boolean(
+            ctx.flow.hardwareSource === 'IT_STOCK'
+            && schedule === null
+            && [RequestStatus.AWAITING_USER_CONFIRMATION, RequestStatus.COMPLETED, RequestStatus.CLOSED].includes(hardware.status),
+        );
         return {
             requestId: hardware.id,
             requestNumber: hardware.requestNumber,
@@ -289,6 +318,7 @@ export class RequestFlowQueryService {
             })),
             schedule,
             assets: assets.map((a) => ({ code: a.barcode, itemId: a.itemId })),
+            ...(directHandover ? { directHandover: true } : {}),
         };
     }
 

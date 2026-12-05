@@ -62,10 +62,12 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
             },
             {
                 name: 'Pemasangan',
-                subs: [
-                    { k: 'schedule', label: 'Jadwal disepakati', who: schedule ? 'Pemohon memilih dari usulan IT' : 'IT mengusulkan jadwal' },
-                    { k: 'install', label: 'Instalasi', who: schedule?.technicianName ?? 'Teknisi IT' },
-                ],
+                subs: stock && view.hardware?.directHandover
+                    ? [{ k: 'confirm', label: 'Pemasangan', who: 'Diserahkan langsung (tanpa jadwal)', forceDone: true }]
+                    : [
+                        { k: 'schedule', label: 'Jadwal disepakati', who: schedule ? 'Pemohon memilih dari usulan IT' : 'IT mengusulkan jadwal' },
+                        { k: 'install', label: 'Instalasi', who: schedule?.technicianName ?? 'Teknisi IT' },
+                    ],
             },
             ...tail,
         ];
