@@ -225,5 +225,30 @@ describe('EFormDocumentService', () => {
         it('asks for a file when none came', async () => {
             await expect(service.uploadGmApproval(ICT, ID, 'agent-1', undefined)).rejects.toBeInstanceOf(BadRequestException);
         });
+
+        describe('PENDING_REVIEW legacy inactive GM recovery & guards', () => {
+            it('recovers PENDING_REVIEW via wet-signed GM PDF when manager already approved, and rejects unapproved/PAPER_UPLOAD/ticket-linked requests', async () => {
+                const approvals = { exists: jest.fn(async () => true), findOne: jest.fn() };
+                const flows = { has: jest.fn(async () => false) };
+                const guarded = new EFormDocumentService(repo, { getDetails: jest.fn() } as any, audit as any, { emit } as any, approvals as any, flows as any);
+
+                load({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, requiresGm: true, gmApproverId: null, approvalMode: 'IN_APP' });
+                const saved = await guarded.uploadGmApproval(ICT, ID, 'agent-1', pdf());
+                expect(saved).toMatchObject({ status: EFormStatus.PENDING_ICT, currentApproverId: null, gmApprovalUploadedById: 'agent-1' });
+                expect(emit).toHaveBeenCalledWith('eform.gm-approved', expect.objectContaining({ userId: 'agent-1' }));
+
+                emit.mockClear();
+                approvals.exists.mockResolvedValueOnce(false);
+                load({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, gmApproverId: null });
+                await expect(guarded.uploadGmApproval(ICT, ID, 'agent-1', pdf())).rejects.toBeInstanceOf(BadRequestException);
+                expect(unlink).toHaveBeenCalledWith(expect.stringContaining(STORED));
+
+                load({ status: EFormStatus.PENDING_REVIEW, approvalMode: 'PAPER_UPLOAD' });
+                await expect(guarded.uploadGmApproval(ICT, ID, 'agent-1', pdf())).rejects.toBeInstanceOf(BadRequestException);
+
+                flows.has.mockResolvedValueOnce(true);
+                await expect(guarded.uploadGmApproval(ICT, ID, 'agent-1', pdf())).rejects.toBeInstanceOf(ConflictException);
+            });
+        });
     });
 });
