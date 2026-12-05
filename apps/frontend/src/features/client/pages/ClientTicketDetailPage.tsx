@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { XCircle } from 'lucide-react';
 import api from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { buildReplyForm } from '@/lib/ticketReplyForm';
 import { toast } from 'sonner';
 import { useAuth } from '@/stores/useAuth';
@@ -12,6 +13,8 @@ import { usePinActions } from '../../ticket-board/components/ticket-detail/usePi
 import { TicketHistory } from '../../ticket-board/components/ticket-detail/TicketHistory';
 import { ImageLightbox } from '../../ticket-board/components/ticket-detail/ImageLightbox';
 import { CancelTicketDialog, type CancelTicketPayload } from '../../ticket-board/components/ticket-detail/CancelTicketDialog';
+import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../../ticket-board/components/ticket-detail/InspectorRailStrip';
+import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } from '../../ticket-board/hooks/useTicketViewport';
 import { Button } from '@/components/ui/button';
 import { TicketDetail } from '../../ticket-board/components/ticket-detail/types';
 import { KbSuggestionDialog } from '../../ticket-board/components/KbSuggestionDialog';
@@ -50,6 +53,11 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
     const chatRef = useRef<TicketChatHandle>(null);
     const pinActions = usePinActions(id ?? '');
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+    const isNarrow = useIsNarrowInspector();
+    const isShortViewport = useIsShortViewport();
+    const { isDrawerOpen, setDrawerOpen, toggleDrawer } = useInspectorDrawerState(user?.id);
+    const [activeSection, setActiveSection] = useState<InspectorSectionKey | null>(null);
+    const [isHeaderCompact, setIsHeaderCompact] = useState(false);
     const [suggestionsOpen, setSuggestionsOpen] = useState(() =>
         Boolean(id && !sessionStorage.getItem(`idesk_kb_suggested_${id}`)),
     );
@@ -195,20 +203,46 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
     }));
 
     const handleToggleSidebar = () => {
-        setIsSidebarOpen(prev => !prev);
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+            setMainTab(prev => (prev === 'details' ? 'chat' : 'details'));
+        } else if (isNarrow) {
+            toggleDrawer();
+        } else {
+            setIsSidebarOpen(prev => !prev);
+        }
     };
 
-    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
+    const handleSelectInspectorSection = (key: InspectorSectionKey) => {
+        if (isDrawerOpen && (activeSection === key || (!activeSection && key === 'prog'))) {
+            setDrawerOpen(false);
+        } else {
+            setActiveSection(key);
+            setDrawerOpen(true);
+        }
+    };
+
+    const handleTabChange = (tab: DetailTab) => {
+        setMainTab(tab);
+        if (tab !== 'chat') setIsHeaderCompact(false);
+    };
+
+    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => handleTabChange('document') };
+    const requestKind = requestFlow?.kind ?? ticket.requestKind ?? (ticket.ticketType === 'HARDWARE_REQUEST' ? 'HARDWARE' : 'EFORM');
+    const statusBarEl = isRequestTicket ? <RequestFlowPanel slot="bar" {...requestPanelProps} /> : null;
+    const statusBarInsideChat = Boolean(statusBarEl && isShortViewport && mainTab === 'chat');
 
     return (
         <div key={id} className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">
-          <div className="ticket-detail">
-            <section className="ticket-detail-surface flex-1" aria-label="Percakapan">
-            {/* ── Compact header: number, readonly bubbles, title, requester actions ── */}
+          <div className={cn('ticket-detail', isNarrow && 'is-narrow')}>
+            <section className="ticket-detail-surface relative flex-1" aria-label="Percakapan">
+            {/* ── Compact single-row header ── */}
             <ClientTicketHeader
                 ticket={ticket}
+                isCompact={isHeaderCompact}
+                isConnected={isConnected}
+                onJumpToRoot={() => chatRef.current?.jumpToRootIssue()}
                 onCancel={() => setIsCancelDialogOpen(true)}
-                isSidebarOpen={isSidebarOpen}
+                isSidebarOpen={isNarrow ? isDrawerOpen : isSidebarOpen}
                 onToggleSidebar={handleToggleSidebar}
                 canSelfResolve={canSelfResolve}
                 canCancel={isRequester && !isRequestTicket}
@@ -217,7 +251,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                     <DetailTabs
                         requestDocumentVersion={isRequestTicket ? requestFlow?.documentVersion ?? null : undefined}
                         value={mainTab}
-                        onChange={setMainTab}
+                        onChange={handleTabChange}
                         messageCount={countChatMessages(ticket.messages)}
                         pins={pinsWithAccess}
                         onJumpToPin={(pinId) => chatRef.current?.jumpToMessage(pinId)}
@@ -228,8 +262,8 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                 )}
             />
 
-                {/* Mockup ticket-unify: only the next-step bar sits above the conversation; the cards live in the inspector. */}
-                {isRequestTicket && <RequestFlowPanel slot="bar" {...requestPanelProps} />}
+                {/* Status bar stays above chat on tall screens (>= 800 px) or non-chat tabs; moves inside `.chat-stream` on short screens. */}
+                {!statusBarInsideChat && statusBarEl}
 
                 {/* Conversation / Activity / Mobile Details */}
                 <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
@@ -255,6 +289,8 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                                 onTypingStart={() => sendTypingStart({ fullName: user?.fullName || 'User' })}
                                 onTypingStop={sendTypingStop}
                                 showCannedResponses={false}
+                                topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                onScrollCompactChange={setIsHeaderCompact}
                             />
                         ) : mainTab === 'document' && isRequestTicket ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4">
@@ -279,10 +315,30 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                         )}
                     </div>
                 </div>
+
+                {/* Overlay inspector drawer when viewport < 1440 px */}
+                {isNarrow && (
+                    <InspectorDrawer
+                        isOpen={isDrawerOpen}
+                        activeSection={activeSection}
+                        onClose={() => setDrawerOpen(false)}
+                    >
+                        {isRequestTicket && <RequestFlowPanel slot="rail" {...requestPanelProps} />}
+                        <ClientTicketInspector ticket={ticket} />
+                    </InspectorDrawer>
+                )}
             </section>
 
-                {/* Desktop inspector panels (>= lg only) */}
-                {isSidebarOpen && (
+                {/* Narrow desktop (< 1440 px): 56 px icon strip; Wide desktop (>= 1440 px): full inspector column */}
+                {isNarrow ? (
+                    <InspectorStrip
+                        isRequestTicket={isRequestTicket}
+                        requestKind={requestKind}
+                        isOpen={isDrawerOpen}
+                        activeSection={activeSection}
+                        onSelectSection={handleSelectInspectorSection}
+                    />
+                ) : isSidebarOpen && (
                     <aside className="ticket-detail-inspector hidden lg:flex custom-scrollbar" aria-label="Info tiket">
                         {isRequestTicket && <RequestFlowPanel slot="rail" {...requestPanelProps} />}
                         <ClientTicketInspector ticket={ticket} />

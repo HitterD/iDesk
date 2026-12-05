@@ -19,6 +19,7 @@ import {
     Ellipsis,
     Forward,
     Download,
+    Pencil,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ import { formatDateTimeID } from '@/lib/utils/dateFormat';
 import { formatSlaTime, offHoursLabel, slaCountdown, useSlaClock } from '@/lib/slaCountdown';
 import { ResolveTicketModal } from './ResolveTicketModal';
 import { CancelReasonNote, CancelTicketDialog, formatCancelReason, type CancelTicketPayload } from './CancelTicketDialog';
+import { HeaderPinButton, HeaderPinPopover } from './HeaderPinButton';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -66,6 +68,14 @@ interface TicketHeaderProps {
     flow?: { kind: RequestKind; phase: string; phaseLabel: string; paused: boolean; phaseSince?: string | null; installScheduledAt?: string | null };
     /** The "Unduh dokumen PDF" item of a request ticket's menu. */
     onDownloadPdf?: () => void;
+    /** Opens request editing when the header collapses secondary action buttons. */
+    onEditRequest?: () => void;
+    /** Compact header mode when the chat stream is scrolled down. */
+    isCompact?: boolean;
+    /** Live socket connection state shown inside the ordinary-ticket pin popover. */
+    isConnected?: boolean;
+    /** Scrolls the conversation back to the opening report from the header pin popover. */
+    onJumpToRoot?: () => void;
 }
 
 type SlaState = 'none' | 'normal' | 'paused' | 'overdue' | 'warning';
@@ -89,10 +99,15 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
     onResolveOpenChange,
     flow,
     onDownloadPdf,
+    onEditRequest,
+    isCompact = false,
+    isConnected,
+    onJumpToRoot,
 }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const [copied, setCopied] = useState(false);
+    const [pinOpen, setPinOpen] = useState(false);
     const hold = useTicketHold(ticket);
     const [showCancelConfirm, setShowCancelConfirm] = useState(false);
     const [internalResolveOpen, setInternalResolveOpen] = useState(false);
@@ -369,8 +384,8 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                 </div>
             )}
 
-            <header className="ticket-detail-head">
-                <div className="td-line">
+            <header className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
+                <div className="ah-row">
                     <button
                         type="button"
                         onClick={handleBack}
@@ -390,36 +405,39 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                         <span>#{ticketNumber}</span>
                         {copied ? <Check className="text-emerald-600" aria-hidden="true" /> : <Copy aria-hidden="true" />}
                     </button>
+                    <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
                         ? <span className={`req-phase-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`}><span className="dot" aria-hidden="true" />{flow.phaseLabel}</span>
                         : <StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} />}
                     {nonSlaStage ? (
-                        <TicketPill tone="neutral" title={nonSlaStage.tooltip}>
+                        <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">
                             {nonSlaStage.isLong
                                 ? <Hourglass className="h-3 w-3 shrink-0" aria-hidden="true" />
                                 : <CircleDashed className="h-3 w-3 shrink-0" aria-hidden="true" />}
                             <span className="tabular-nums">{nonSlaStage.chipText}</span>
                         </TicketPill>
                     ) : (
-                        <TicketPill tone={slaTone} title={slaTooltip}>
+                        <TicketPill tone={slaTone} title={slaTooltip} className="td-secondary-pill">
                             <SlaIcon className={cn('h-3 w-3 shrink-0', slaStatus === 'overdue' && 'animate-pulse')} aria-hidden="true" />
                             <span className="tabular-nums">{resolutionTime}</span>
                         </TicketPill>
                     )}
                     {firstResponse && (
-                        <TicketPill tone={firstResponse.tone} title={firstResponse.tooltip}>
+                        <TicketPill tone={firstResponse.tone} title={firstResponse.tooltip} className="td-secondary-pill">
                             <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span className="tabular-nums">{firstResponse.text}</span>
                         </TicketPill>
                     )}
-                    <PriorityPill priority={ticket.priority} short />
-                    <ExternalSourceBadge source={ticket.source} externalSource={ticket.externalSource} />
-                </div>
-
-                <div className="td-line">
-                    <h1 className="ticket-detail-title min-w-0">{ticket.title}</h1>
+                    <span className={flow ? 'td-secondary-pill' : undefined}>
+                        <PriorityPill priority={ticket.priority} short />
+                    </span>
+                    <span className="td-secondary-pill">
+                        <ExternalSourceBadge source={ticket.source} externalSource={ticket.externalSource} />
+                    </span>
                     <span className="td-spacer" />
+                    {tabs && <div className="ah-tabs">{tabs}</div>}
+                    {!nonSla && <HeaderPinButton open={pinOpen} onToggle={() => setPinOpen(o => !o)} />}
                     <div className="td-acts">
                         {canCancel && (
                             <Button variant="danger" className="td-act-wide" onClick={() => setShowCancelConfirm(true)} disabled={isCancelling}
@@ -432,7 +450,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                 <Forward aria-hidden="true" /><span>Teruskan</span>
                             </Button>
                         )}
-                        {(canCancel || canForward || (flow && onDownloadPdf)) && (
+                        {(canCancel || canForward || onEditRequest || (flow && onDownloadPdf)) && (
                             <DropdownMenu modal={false}>
                                 <DropdownMenuTrigger asChild>
                                     <Button variant="subtle" size="icon" className="td-act-more" aria-label="Aksi lainnya" title="Aksi lainnya">
@@ -440,6 +458,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" variant="compact" className="ticket-action-menu" aria-label="Aksi lainnya">
+                                    {onEditRequest && <DropdownMenuItem onSelect={onEditRequest}><Pencil />Ubah permintaan</DropdownMenuItem>}
                                     {canForward && <DropdownMenuItem className="ticket-action-forward-menu" onSelect={() => onForward?.()}><Forward />Teruskan ke tim / site lain</DropdownMenuItem>}
                                     <DropdownMenuItem onSelect={handleCopyNumber}><Copy />Salin nomor tiket</DropdownMenuItem>
                                     {flow && onDownloadPdf && <DropdownMenuItem onSelect={onDownloadPdf}><Download />Unduh dokumen PDF</DropdownMenuItem>}
@@ -476,7 +495,18 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                     </div>
                 </div>
                 <CancelReasonNote ticket={ticket} />
-                {tabs}
+                {!nonSla && (
+                    <HeaderPinPopover
+                        open={pinOpen}
+                        requesterName={ticket.user?.fullName ?? 'Pemohon'}
+                        description={ticket.description}
+                        createdAt={ticket.createdAt}
+                        device={ticket.device}
+                        isConnected={isConnected}
+                        onJumpToRoot={onJumpToRoot}
+                        onClose={() => setPinOpen(false)}
+                    />
+                )}
             </header>
 
             <CancelTicketDialog

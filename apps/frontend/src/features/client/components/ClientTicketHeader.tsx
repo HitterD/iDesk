@@ -15,6 +15,7 @@ import type { RequestKind } from '../../ticket-board/components/request-flow/req
 import { describeNonSlaStage, isNonSlaTicket } from '../../ticket-board/utils/nonSlaTicket';
 import { PriorityPill, StatusPill } from '../../ticket-board/components/ticket-detail/TicketPropertyRows';
 import { CancelReasonNote, formatCancelReason } from '../../ticket-board/components/ticket-detail/CancelTicketDialog';
+import { HeaderPinButton, HeaderPinPopover } from '../../ticket-board/components/ticket-detail/HeaderPinButton';
 import { SelfResolveButton } from './resolution/SelfResolveButton';
 import { useTicketHold, type TicketHold } from '../../ticket-board/components/ticket-detail/useTicketHold';
 
@@ -76,6 +77,12 @@ interface ClientTicketHeaderProps {
     tabs?: React.ReactNode;
     /** Set on a Hardware / E-Form ticket: the type tag and one phase chip replace the status pill. */
     flow?: { kind: RequestKind; phase?: string; phaseLabel: string; phaseSince?: string | null; installScheduledAt?: string | null };
+    /** Compact header mode when the chat stream is scrolled down. */
+    isCompact?: boolean;
+    /** Live socket connection state shown inside the ordinary-ticket pin popover. */
+    isConnected?: boolean;
+    /** Scrolls the conversation back to the opening report from the header pin popover. */
+    onJumpToRoot?: () => void;
 }
 
 const MergedNotice: React.FC<{ parentNumber: string }> = ({ parentNumber }) => {
@@ -97,10 +104,11 @@ const MergedNotice: React.FC<{ parentNumber: string }> = ({ parentNumber }) => {
     );
 };
 
-export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, onCancel, isSidebarOpen, onToggleSidebar, canSelfResolve = false, canCancel = false, tabs, flow }) => {
+export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, onCancel, isSidebarOpen, onToggleSidebar, canSelfResolve = false, canCancel = false, tabs, flow, isCompact = false, isConnected, onJumpToRoot }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const [copied, setCopied] = useState(false);
+    const [pinOpen, setPinOpen] = useState(false);
     const hold = useTicketHold(ticket);
     const sla = useRequesterSla(ticket, hold);
     const SlaIcon = SLA_ICONS[sla.state];
@@ -140,8 +148,8 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
     return (
         <>
             {mergedParent && <MergedNotice parentNumber={mergedParent} />}
-            <header className="ticket-detail-head">
-                <div className="td-line">
+            <header className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
+                <div className="ah-row">
                     <button type="button" onClick={handleBack} className="ticket-detail-back" title="Kembali ke daftar" aria-label="Kembali ke daftar">
                         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -150,29 +158,30 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                         <span>#{ticketNumber}</span>
                         {copied ? <Check className="text-emerald-600" aria-hidden="true" /> : <Copy aria-hidden="true" />}
                     </button>
+                    <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
                         ? <span className={`req-phase-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`}><span className="dot" aria-hidden="true" />{flow.phaseLabel}</span>
                         : <StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} />}
                     {nonSlaStage ? (
-                        <TicketPill tone="neutral" title={nonSlaStage.tooltip}>
+                        <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">
                             {nonSlaStage.isLong
                                 ? <Hourglass className="h-3 w-3 shrink-0" aria-hidden="true" />
                                 : <CircleDashed className="h-3 w-3 shrink-0" aria-hidden="true" />}
                             <span className="tabular-nums">{nonSlaStage.chipText}</span>
                         </TicketPill>
                     ) : (
-                        <TicketPill tone={SLA_TONES[sla.state]} title={sla.tooltip}>
+                        <TicketPill tone={SLA_TONES[sla.state]} title={sla.tooltip} className="td-secondary-pill">
                             <SlaIcon className={cn('h-3 w-3 shrink-0', sla.state === 'overdue' && 'animate-pulse')} aria-hidden="true" />
                             <span className="tabular-nums">{sla.label}</span>
                         </TicketPill>
                     )}
-                    <PriorityPill priority={ticket.priority} short />
-                </div>
-
-                <div className="td-line">
-                    <h1 className="ticket-detail-title min-w-0">{ticket.title}</h1>
+                    <span className={flow ? 'td-secondary-pill' : undefined}>
+                        <PriorityPill priority={ticket.priority} short />
+                    </span>
                     <span className="td-spacer" />
+                    {tabs && <div className="ah-tabs">{tabs}</div>}
+                    {!nonSla && <HeaderPinButton open={pinOpen} onToggle={() => setPinOpen(o => !o)} />}
                     <div className="td-acts">
                         {!isTerminal && (
                             <>
@@ -211,7 +220,18 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                     </div>
                 </div>
                 <CancelReasonNote ticket={ticket} />
-                {tabs}
+                {!nonSla && (
+                    <HeaderPinPopover
+                        open={pinOpen}
+                        requesterName={ticket.user?.fullName ?? 'Pemohon'}
+                        description={ticket.description}
+                        createdAt={ticket.createdAt}
+                        device={ticket.device}
+                        isConnected={isConnected}
+                        onJumpToRoot={onJumpToRoot}
+                        onClose={() => setPinOpen(false)}
+                    />
+                )}
             </header>
         </>
     );

@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Download, Eye, FileCheck, KeyRound, Undo2, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Eye, KeyRound, Undo2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -9,12 +9,14 @@ import { useAuth } from '@/stores/useAuth';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { getTypeConfig } from '@/features/request-center/components/eform/eform-vocabulary';
 import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread';
-import type { SignedUploadFileMeta, SignedUploadVersion } from '../request-flow/flowTypes';
+import type { SignedUploadVersion } from '../request-flow/flowTypes';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from '../request-flow/useRequestFlow';
 import { FulfillDialog } from '../request-flow/dialogs/FulfillDialog';
 import { ReviseSignedFormDialog } from '../request-flow/dialogs/ReviseSignedFormDialog';
 import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedFormDialog';
+import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import { isStopped, type TicketEFormRequest } from './eformFlow';
+import { UploadedFilePreview } from './UploadedFilePreview';
 
 interface SimpleEFormCardProps {
     ticketId: string;
@@ -27,7 +29,6 @@ interface SimpleEFormCardProps {
 
 const STAGES = ['Pengajuan', 'Form ber-TTD', 'Konfirmasi ICT', 'Selesai'];
 
-const fmtSize = (b: number) => (b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const fmtShort = (iso: string) =>
     new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 
@@ -42,78 +43,14 @@ function statusBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], is
     return { text: 'Menunggu form ber-TTD', tone: 'amber', step: 1 };
 }
 
-function UploadedFilePreview({ ticketId, uploadId, file }: { ticketId: string; uploadId: string; file: SignedUploadFileMeta }) {
-    const [blobUrl, setBlobUrl] = useState<string | null>(null);
-    const isImage = file.mimeType.startsWith('image/');
-
-    useEffect(() => {
-        let active = true;
-        let objectUrl: string | null = null;
-        if (!isImage) return;
-        api.get(`/request-flow/${ticketId}/signed-form/${uploadId}/files/${file.id}`, { responseType: 'blob' })
-            .then((res) => {
-                if (!active) return;
-                objectUrl = URL.createObjectURL(res.data as Blob);
-                setBlobUrl(objectUrl);
-            })
-            .catch(() => undefined);
-        return () => {
-            active = false;
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-        };
-    }, [ticketId, uploadId, file.id, isImage]);
-
-    const openOrDownload = async (download: boolean) => {
-        try {
-            const res = await api.get(`/request-flow/${ticketId}/signed-form/${uploadId}/files/${file.id}`, { responseType: 'blob' });
-            const url = URL.createObjectURL(res.data as Blob);
-            if (download) {
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = file.fileName;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-            } else {
-                window.open(url, '_blank', 'noopener');
-            }
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        } catch (err) {
-            toast.error(getApiErrorMessage(err, 'Gagal membuka file form ber-TTD'));
-        }
-    };
-
-    return (
-        <div className="up-preview">
-            <div className="up-preview__bar">
-                <span>
-                    <FileCheck size={14} aria-hidden="true" />
-                    <b>{file.fileName}</b> · {fmtSize(file.sizeBytes)}
-                </span>
-                <div>
-                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Unduh ${file.fileName}`} onClick={() => void openOrDownload(true)}>
-                        <Download size={14} aria-hidden="true" />
-                    </button>
-                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Lihat ${file.fileName}`} onClick={() => void openOrDownload(false)}>
-                        <Eye size={14} aria-hidden="true" />
-                    </button>
-                </div>
-            </div>
-            {isImage && blobUrl && (
-                <div className="up-preview__body">
-                    <img src={blobUrl} alt={file.fileName} className="up-preview__img" />
-                </div>
-            )}
-        </div>
-    );
-}
-
-/** Chat card rendered on simple wet-signature E-Form tickets: 4 stages, file preview, version history, and ICT/user actions. */
+/** Chat card rendered on simple wet-signature E-Form tickets: compact 1-row below 1440 px, full card on wide screens or when expanded. */
 export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, event, actorName, createdAt, request, isRequester }) => {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const { data: flowView } = useRequestFlow(ticketId, true);
     const fulfillAction = useRequestFlowAction(ticketId);
+    const isNarrow = useIsNarrowInspector();
+    const [cardExpanded, setCardExpanded] = useState(false);
     const [dlg, setDlg] = useState<'upload' | 'revise' | 'valid' | null>(null);
 
     const uploads = request.signedUploads ?? [];
@@ -145,6 +82,24 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
         }
     };
 
+    if (isNarrow && !cardExpanded) {
+        const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, STAGES.length) : STAGES.length;
+        return (
+            <article className="thw-card cc-mini" aria-label={`E-Form ${request.documentNumber ?? event.code}`}>
+                <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
+                <div className="cc-mini__t">
+                    <b>E-Form {type.label} · {request.documentNumber ?? event.code}</b>
+                    <small>{badge.step >= 0 ? `Tahap ${stageNum}/${STAGES.length} · ` : ''}{badge.text}</small>
+                </div>
+                <TicketPill tone={badge.tone}>{badge.text}</TicketPill>
+                <button type="button" className="req-btn req-btn--sm" onClick={() => setCardExpanded(true)}>
+                    Lihat detail
+                    <ChevronDown aria-hidden="true" />
+                </button>
+            </article>
+        );
+    }
+
     return (
         <article className="thw-card" aria-label={`E-Form ${request.documentNumber ?? event.code}`}>
             <header className="thw-card-head">
@@ -153,6 +108,12 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     <b>E-Form {type.label}</b>
                     <small>{request.documentNumber ?? event.code} · {formatMessageTime(createdAt)}</small>
                 </span>
+                {isNarrow && (
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
+                        Tutup
+                        <ChevronUp aria-hidden="true" />
+                    </button>
+                )}
             </header>
 
             <TicketPill tone={badge.tone} className="thw-card-state">{badge.text}</TicketPill>
