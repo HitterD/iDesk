@@ -340,12 +340,14 @@ export class RequestFlowReviewService {
         if (dto.route === 'NONE') return;
         if (!dto.managerId) throw new BadRequestException(MESSAGES.managerRequired);
         if (dto.managerId === ctx.requesterId) throw new BadRequestException(MESSAGES.managerSelf);
-        const ids = [dto.managerId];
+        // Check active status only for new approvers or steps not yet signed; historical signers stay immutable.
+        const ids: string[] = [];
+        if (!ctx.signed.manager) ids.push(dto.managerId);
         if (dto.route === 'MANAGER_GM') {
             if (!dto.gmId) throw new BadRequestException(MESSAGES.gmRequired);
             if (dto.gmId === ctx.requesterId) throw new BadRequestException(MESSAGES.gmSelf);
             if (dto.gmId === dto.managerId) throw new BadRequestException(MESSAGES.sameSigner);
-            ids.push(dto.gmId);
+            if (!ctx.signed.gm) ids.push(dto.gmId);
         }
         for (const id of ids) {
             if (!(await this.userRepo.exists({ where: { id, isActive: true } }))) throw new BadRequestException(MESSAGES.inactive);

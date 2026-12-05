@@ -93,4 +93,62 @@ describe('ReviewDialog', () => {
             hardwareSource: 'NON_BUDGET',
         }));
     });
+
+    it('supports recovery option 2 (dropping unsigned GM -> Atasan saja) while keeping historical signed manager', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(
+            <ReviewDialog
+                open
+                onClose={vi.fn()}
+                isHardware
+                proposedManagerId="m-dead"
+                initialRoute="MANAGER_GM"
+                initialHardwareSource="NON_BUDGET"
+                signedManager
+                onSubmit={onSubmit}
+            />,
+        );
+        fireEvent.click(screen.getByRole('radio', { name: /Atasan saja/ }));
+        const send = screen.getByRole('button', { name: 'Kirim ke penyetuju' });
+        expect(send).toBeEnabled();
+        fireEvent.click(send);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            route: 'MANAGER',
+            managerId: 'm-dead',
+            hardwareSource: 'NON_BUDGET',
+        }));
+    });
+
+    it('keeps manager selector editable when manager has not signed (or after approval reset)', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(
+            <ReviewDialog
+                open
+                onClose={vi.fn()}
+                isHardware
+                proposedManagerId={null}
+                initialRoute="MANAGER_GM"
+                initialHardwareSource="NON_BUDGET"
+                signedManager={false}
+                onSubmit={onSubmit}
+            />,
+        );
+        const managerBtn = screen.getByRole('button', { name: /Atasan: belum dipilih/ });
+        const gmBtn = screen.getByRole('button', { name: /GM: belum dipilih/ });
+        expect(managerBtn).toBeInTheDocument();
+        expect(screen.queryByText(/sudah menandatangani dan tetap dipertahankan/i)).toBeNull();
+        const send = screen.getByRole('button', { name: 'Kirim ke penyetuju' });
+        expect(send).toBeDisabled();
+
+        fireEvent.click(managerBtn);
+        fireEvent.click(gmBtn);
+        expect(send).toBeEnabled();
+        fireEvent.click(send);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            route: 'MANAGER_GM',
+            managerId: 'Atasan-id',
+            gmId: 'GM-id',
+            hardwareSource: 'NON_BUDGET',
+        }));
+    });
 });

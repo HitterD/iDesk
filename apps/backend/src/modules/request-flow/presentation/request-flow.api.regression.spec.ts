@@ -43,6 +43,8 @@ const TICKET_ID = '0b6d3c4e-1111-4222-8333-444455556677';
 const EFORM_ID = '1c7e4d5f-1111-4222-8333-444455556688';
 const ITEM_ID = '2d8f5e6a-1111-4222-8333-444455556699';
 const GM_ID = '3e9a6f7b-1111-4222-8333-444455556600';
+const MGR_ID = '4f0b708c-1111-4222-8333-444455556611';
+const ALT_MGR_ID = '501c819d-1111-4222-8333-444455556622';
 const SIGNATURE = 'data:image/png;base64,AAAA';
 
 describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuard)', () => {
@@ -58,8 +60,12 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         completeInstallationWith: jest.Mock;
         confirmInstallationWith: jest.Mock;
         announceInstallCompleted: jest.Mock;
+        reviewWith: jest.Mock;
+        approveAndStartWith: jest.Mock;
     };
     let docsSvc: { bump: jest.Mock };
+    let activeUserIds: Set<string>;
+    let notifier: { askApprover: jest.Mock; tellRequester: jest.Mock; tellUser: jest.Mock };
 
     beforeAll(async () => {
         const sharp = require('sharp');
@@ -81,10 +87,12 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         };
         const manager = {
             find: jest.fn(async () => []),
+            findOne: jest.fn(async (_e: unknown, opts?: any) => (opts?.where?.id ? { id: opts.where.id, isActive: activeUserIds.has(opts.where.id) } : null)),
             save: jest.fn(async (_e: unknown, v: unknown) => v),
             create: jest.fn((_e: unknown, v: unknown) => v),
             count: jest.fn(async () => agreedCount),
             update: jest.fn(async () => ({})),
+            delete: jest.fn(async () => undefined),
             getRepository: jest.fn((entity: { name?: string }) =>
                 entity?.name === HardwareRequest.name ? repoMap.HardwareRequest : repoMap.HardwareRequestActivity,
             ),
@@ -93,17 +101,30 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             completeInstallationWith: jest.fn(async () => ({ id: 'hr-1', status: RequestStatus.AWAITING_USER_CONFIRMATION })),
             confirmInstallationWith: jest.fn(async () => ({ saved: { id: 'hr-1', status: RequestStatus.COMPLETED }, announce: jest.fn() })),
             announceInstallCompleted: jest.fn(),
+            reviewWith: jest.fn(async () => ({})),
+            approveAndStartWith: jest.fn(async () => ({})),
         };
         docsSvc = { bump: jest.fn(async () => 2) };
+        activeUserIds = new Set([GM_ID, ALT_MGR_ID]);
+        notifier = { askApprover: jest.fn(async () => undefined), tellRequester: jest.fn(async () => undefined), tellUser: jest.fn(async () => undefined) };
 
-        const dataSource = { transaction: async (cb: (m: unknown) => unknown) => cb(manager) };
+        const dataSource = { transaction: async (cb: (m: unknown) => unknown) => cb(manager), manager: { findOne: jest.fn(async () => null) } };
         const reader = { load: jest.fn(async () => flowCtx) };
         const assets = { createAssetsWith: jest.fn(async () => undefined) };
         const schedules = { completeWith: jest.fn(async () => undefined) };
-        const stepper = { tellWithin: jest.fn(async () => async () => undefined) };
+        const linked = { record: jest.fn(async () => undefined), recordWithin: jest.fn(async () => async () => undefined) };
+        const stepper = new RequestFlowStepper(hardwareCmd as never, docsSvc as never, linked as never);
         const installService = new RequestInstallFlowService(
             dataSource as never, reader as never, assets as never, schedules as never,
             hardwareCmd as never, docsSvc as never, stepper as never,
+        );
+        const userRepo = {
+            exists: jest.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => activeUserIds.has(where.id)),
+            findOne: jest.fn(async () => null),
+        };
+        const reviewService = new RequestFlowReviewService(
+            dataSource as never, reader as never, stepper, docsSvc as never,
+            notifier as never, hardwareCmd as never, { emit: jest.fn() } as never, userRepo as never,
         );
 
         const eformRepo = { findOne: jest.fn(async () => eformRow), save: jest.fn(async (v: any) => v) };
@@ -122,6 +143,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             controllers: [RequestFlowController, EFormDocumentController],
             providers: [
                 { provide: RequestInstallFlowService, useValue: installService },
+                { provide: RequestFlowReviewService, useValue: reviewService },
                 { provide: EFormGmService, useValue: gmService },
                 { provide: EFormDocumentService, useValue: {} },
                 { provide: RequestDocumentService, useValue: docsSvc },
@@ -134,7 +156,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                 { provide: RequestFlowReader, useValue: reader },
                 { provide: EFormRequestService, useValue: eformRequests },
                 ...([
-                    RequestFlowService, RequestFlowQueryService, RequestFlowReviewService, RequestItemsService,
+                    RequestFlowService, RequestFlowQueryService, RequestItemsService,
                     RequestProcurementFlowService, RequestFulfillFlowService, RequestConfirmFlowService,
                     RequestDocumentNumberService, DevicesAccessService, RequestFlowLegacyService,
                     RequestDetailsEditService, EformSignedUploadService,
@@ -246,5 +268,52 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             .patch(`/eform-request/${EFORM_ID}/gm-step`)
             .send({ requiresGm: false, gmApproverId: null })
             .expect(200);
+    });
+
+    it('POST /request-flow/:ticketId/review recovers signed inactive manager via both routes while rejecting unsigned inactive manager, signer swap, and cross-site ICT', async () => {
+        activeUserIds = new Set([GM_ID, ALT_MGR_ID]); // MGR_ID is inactive
+        const recoveryCtx = (): FlowContext => ({
+            flow: { id: 'flow-1', ticketId: TICKET_ID, kind: 'HARDWARE', route: 'MANAGER_GM', managerId: MGR_ID, gmId: null, hardwareSource: 'NON_BUDGET', returnedReason: 'Pilih GM penyetuju', documentVersion: 2 } as never,
+            ticket: { id: TICKET_ID, ticketNumber: '051026-GEN-0006', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
+            kind: 'HARDWARE', requesterId: 'req-1', requesterName: 'Andi', number: 'HR-2026-0001',
+            hardware: { id: 'hr-1', requestNumber: 'HR-2026-0001', recipientName: 'Andi', status: RequestStatus.UNDER_REVIEW, items: [] } as never,
+            eform: null, signed: { manager: true, gm: false }, phase: 'review', step: null, approverId: null,
+        });
+
+        flowCtx = recoveryCtx();
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/review`)
+            .send({ route: 'MANAGER_GM', managerId: MGR_ID, gmId: GM_ID, hardwareSource: 'NON_BUDGET' })
+            .expect(200);
+        expect(notifier.askApprover).toHaveBeenCalledWith(expect.anything(), 'GM', GM_ID);
+
+        notifier.askApprover.mockClear();
+        flowCtx = recoveryCtx();
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/review`)
+            .send({ route: 'MANAGER', managerId: MGR_ID, hardwareSource: 'NON_BUDGET' })
+            .expect(200);
+        expect(hardwareCmd.approveAndStartWith).toHaveBeenCalled();
+
+        // Invariants: cannot swap signed historical manager, relax site scope, or reuse inactive manager once unsigned
+        flowCtx = recoveryCtx();
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/review`)
+            .send({ route: 'MANAGER', managerId: ALT_MGR_ID, hardwareSource: 'NON_BUDGET' })
+            .expect(400);
+
+        actor = { ...actor, siteId: 'site-2' };
+        flowCtx = recoveryCtx();
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/review`)
+            .send({ route: 'MANAGER', managerId: MGR_ID, hardwareSource: 'NON_BUDGET' })
+            .expect(403);
+
+        actor = { ...actor, siteId: 'site-1' };
+        flowCtx = { ...recoveryCtx(), signed: { manager: false, gm: false } };
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/review`)
+            .send({ route: 'MANAGER', managerId: MGR_ID, hardwareSource: 'NON_BUDGET' })
+            .expect(400);
     });
 });

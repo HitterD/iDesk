@@ -608,4 +608,53 @@ describe('RequestFlowReviewService.decide missing GM guard (#10)', () => {
             status: EFormStatus.PENDING_ICT, currentApproverId: null, requiresGm: false, gmApproverId: null,
         });
     });
+
+    it('recovers when a manager who already signed later became inactive (assign new active GM OR drop GM) without swapping historical signer or relaxing site check', async () => {
+        const signedInactiveMgrCtx = () => context({
+            flow: { route: 'MANAGER_GM', managerId: 'mgr-dead', gmId: null, hardwareSource: 'NON_BUDGET', returnedReason: 'Pilih GM penyetuju' },
+            hardware: { id: 'hr-1', requestNumber: 'HR-2026-0042', status: RequestStatus.UNDER_REVIEW } as never,
+            signed: { manager: true, gm: false },
+            phase: 'review', step: null, approverId: null,
+        }, 'HARDWARE');
+        const activeIds = new Set(['gm-active']);
+        const mockUsers = (repo: { exists: jest.Mock }) => {
+            repo.exists.mockImplementation(async ({ where }: { where: { id: string } }) => activeIds.has(where.id));
+        };
+
+        // Recovery option 1: keep historical signed manager and assign a new active GM
+        const opt1 = setup(signedInactiveMgrCtx());
+        mockUsers(opt1.userRepo);
+        await opt1.service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-dead', gmId: 'gm-active', hardwareSource: 'NON_BUDGET' });
+        expect(opt1.notifier.askApprover).toHaveBeenCalledWith(expect.anything(), 'GM', 'gm-active');
+        expect(opt1.userRepo.exists).not.toHaveBeenCalledWith({ where: { id: 'mgr-dead', isActive: true } });
+
+        // Recovery option 2: keep historical signed manager and drop unsigned GM step
+        const opt2 = setup(signedInactiveMgrCtx());
+        mockUsers(opt2.userRepo);
+        await opt2.service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-dead', hardwareSource: 'NON_BUDGET' });
+        expect(opt2.hardware.approveAndStartWith).toHaveBeenCalledWith(expect.anything(), 'it-1', 'hr-1', { fromStock: false });
+        expect(opt2.notifier.askApprover).not.toHaveBeenCalled();
+
+        // Invariants preserved: cannot replace signed historical manager, drop to NONE, use inactive new GM, cross site, or use inactive unsigned manager
+        const guards = setup(signedInactiveMgrCtx());
+        mockUsers(guards.userRepo);
+        await expect(guards.service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'gm-active', gmId: 'mgr-other', hardwareSource: 'NON_BUDGET' }))
+            .rejects.toThrow(BadRequestException);
+        await expect(guards.service.review(IT, TID, { route: 'NONE', hardwareSource: 'NON_BUDGET' })).rejects.toThrow(BadRequestException);
+        await expect(guards.service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-dead', gmId: 'gm-dead', hardwareSource: 'NON_BUDGET' }))
+            .rejects.toThrow(BadRequestException);
+        await expect(guards.service.review({ ...IT, siteId: 'site-2' }, TID, { route: 'MANAGER', managerId: 'mgr-dead', hardwareSource: 'NON_BUDGET' }))
+            .rejects.toThrow(ForbiddenException);
+
+        // Unsigned manager (or after approval reset voids signed.manager -> false) still requires active manager
+        const unsignedAfterReset = setup(context({
+            flow: { route: 'MANAGER_GM', managerId: 'mgr-dead', gmId: null, hardwareSource: 'NON_BUDGET', returnedReason: 'Isian diubah' },
+            hardware: { id: 'hr-1', requestNumber: 'HR-2026-0042', status: RequestStatus.UNDER_REVIEW } as never,
+            signed: { manager: false, gm: false },
+            phase: 'review', step: null, approverId: null,
+        }, 'HARDWARE'));
+        mockUsers(unsignedAfterReset.userRepo);
+        await expect(unsignedAfterReset.service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-dead', hardwareSource: 'NON_BUDGET' }))
+            .rejects.toThrow(BadRequestException);
+    });
 });
