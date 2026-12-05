@@ -13,6 +13,7 @@ export const HR_EVT = {
     INSTALL_ISSUE_REPORTED: 'hardware-request.install.issue-reported',
     COMMENTED:             'hardware-request.commented',
     AGING_FLAGGED:         'hardware-request.aging.flagged',
+    SCHEDULE_MISSED:       'hardware-request.schedule.missed',
     CLOSED:                'hardware-request.closed',
 } as const;
 
@@ -32,6 +33,7 @@ export interface HrInstallCompleted extends HrEventBase { requesterId: string; }
 export interface HrInstallIssueReported extends HrEventBase { requesterId: string; comments: string | null; }
 export interface HrCommented extends HrEventBase { commentId: string; body: string; subscribers: string[]; }
 export interface HrAgingFlagged extends HrEventBase { requesterId: string; daysInStatus: number; status: string; }
+export interface HrScheduleMissed extends HrEventBase { scheduleId: string; technicianId: string; scheduledAt: Date; }
 export interface HrClosed extends HrEventBase { requesterId: string; }
 
 export const HardwareEvents = {

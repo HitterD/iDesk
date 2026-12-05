@@ -226,4 +226,21 @@ describe('RequestFlowQueryService.view', () => {
         expect(gmView.phase).toBe('appr_gm');
         expect(gmView.viewerRoleInFlow).toBe('APPROVER_CURRENT');
     });
+
+    it('marks installScheduleMissed when CONFIRMED schedule deadline is in the past and clears once IN_PROGRESS (#7)', async () => {
+        const ctx = context('HARDWARE', { hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.INSTALLATION } as never });
+        const confirmed = setup(ctx, { schedules: [{
+            id: 's-1', status: InstallStatus.CONFIRMED,
+            proposedSlots: [{ start: '2026-11-25T02:00:00.000Z', end: '2026-11-25T03:00:00.000Z' }],
+            scheduledStart: new Date('2026-11-25T02:00:00.000Z'), scheduledEnd: new Date('2026-11-25T03:00:00.000Z'),
+            technicianId: 'tech-1', rescheduleCount: 0, createdAt: new Date(),
+        }] });
+        confirmed.service.now = () => new Date('2026-11-26T00:00:00.000Z');
+        await expect(confirmed.service.view(viewer('it-1', UserRole.AGENT), TID)).resolves.toMatchObject({
+            phase: 'install', installScheduleMissed: true,
+        });
+
+        confirmed.service.now = () => new Date('2026-11-25T02:30:00.000Z');
+        expect((await confirmed.service.view(viewer('it-1', UserRole.AGENT), TID)).installScheduleMissed).toBeUndefined();
+    });
 });

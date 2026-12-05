@@ -10,6 +10,7 @@ export interface NonSlaStageInput extends NonSlaCheckInput {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean | null;
     scheduledDate?: string | null;
     createdAt?: string | null;
 }
@@ -96,6 +97,19 @@ export function describeNonSlaStage(input: NonSlaStageInput, now: Date = new Dat
 
     const scheduleIso = input.installScheduledAt || input.scheduledDate;
     const scheduleFormatted = scheduleIso ? formatShortWibDate(scheduleIso) : null;
+    if (input.installScheduleMissed && (scheduleFormatted || input.flowPhase === 'install')) {
+        const suffix = scheduleFormatted ? ` · ${scheduleFormatted}` : '';
+        return {
+            top: 'Jadwal terlewat',
+            bottom: scheduleFormatted ?? '',
+            chipText: `Jadwal terlewat${suffix}`,
+            tooltip: `Jadwal instalasi terlewat${scheduleFormatted ? ` (${scheduleFormatted})` : ''} · Hardware & E-Form tidak memakai SLA`,
+            isLong: true,
+            isScheduled: true,
+            isDone: false,
+            isCancelled: false,
+        };
+    }
     if (scheduleFormatted) {
         return {
             top: 'Jadwal instalasi',

@@ -59,6 +59,7 @@ export interface RequestFlowView {
     phaseLabel: string;
     phaseSince: string | null;
     installScheduledAt: string | null;
+    installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
     approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
@@ -128,6 +129,8 @@ const isoDay = (value: Date | string | null): string | null => (value ? new Date
  */
 @Injectable()
 export class RequestFlowQueryService {
+    now = (): Date => new Date();
+
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
@@ -170,12 +173,20 @@ export class RequestFlowQueryService {
         const installScheduledAt = hasOpenSchedule && schedule?.scheduledStart
             ? new Date(schedule.scheduledStart).toISOString()
             : null;
+        const scheduleDeadline = schedule?.scheduledEnd ?? schedule?.scheduledStart ?? null;
+        const installScheduleMissed = Boolean(
+            phase === 'install'
+            && schedule?.status === InstallStatus.CONFIRMED
+            && scheduleDeadline
+            && new Date(scheduleDeadline).getTime() < this.now().getTime(),
+        );
         return {
             kind: ctx.kind,
             phase,
             phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }),
             phaseSince,
             installScheduledAt,
+            ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
             managerId: flow.managerId,
             approvals: this.approvals(ctx, people),

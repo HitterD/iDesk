@@ -27,6 +27,7 @@ export interface MyTicketItem {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
     flowPaused?: boolean;
     needsMyAction?: boolean;
     eformApprovalMode?: 'PAPER_UPLOAD' | 'IN_APP' | null;

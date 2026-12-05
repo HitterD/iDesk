@@ -11,6 +11,7 @@ export interface NextStep {
     icon: string;
     title: string;
     sub: string;
+    missedSchedule?: boolean;
     primary?: StepAction;
     second?: StepAction;
     /** The "Lainnya" menu: rare actions stay out of sight. */
@@ -113,7 +114,14 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             primary: P('approve', 'Periksa & setujui', 'pen', 'green'),
         });
     }
-    return step({ tone: 'navy', icon: 'hourglass', title: `Sedang diproses: menunggu ${waitingFor(view)}`, sub: 'Tidak ada yang perlu Anda lakukan sekarang. Anda akan diberi notifikasi.' });
+    const missedSchedule = phase === 'install' && Boolean(view.installScheduleMissed) && view.hardware?.schedule?.status !== 'IN_PROGRESS';
+    return step({
+        tone: 'navy',
+        icon: 'hourglass',
+        title: missedSchedule ? 'Jadwal pemasangan terlewat' : `Sedang diproses: menunggu ${waitingFor(view)}`,
+        sub: missedSchedule ? 'Jadwal pemasangan sudah melewati waktu yang disepakati. Tim IT akan segera menindaklanjuti atau menjadwalkan ulang.' : 'Tidak ada yang perlu Anda lakukan sekarang. Anda akan diberi notifikasi.',
+        missedSchedule,
+    });
 }
 
 function canPickSlot(schedule: NonNullable<RequestFlowView['hardware']>['schedule'] | undefined): boolean {
@@ -186,13 +194,17 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             });
         case 'install': {
             const running = schedule?.status === 'IN_PROGRESS';
+            const missedSchedule = Boolean(!running && view.installScheduleMissed);
             const when = schedule && schedule.chosen !== null ? slotLabel.format(new Date(schedule.slots[schedule.chosen].start)) : '';
             // Only the assigned technician starts an installation, while any site ICT can finish it (#6).
             const otherTechnician = Boolean(!running && viewerId && schedule?.technicianId && schedule.technicianId !== viewerId);
             if (otherTechnician) {
                 return step({
                     mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
-                    sub: `Dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'} untuk memulai; ICT site dapat menyelesaikan jika sudah terpasang.`,
+                    sub: missedSchedule
+                        ? `Jadwal sudah terlewat — dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'}; ICT site dapat menyelesaikan jika sudah terpasang.`
+                        : `Dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'} untuk memulai; ICT site dapat menyelesaikan jika sudah terpasang.`,
+                    missedSchedule,
                     primary: P('installDone', 'Selesaikan pemasangan', 'barcode'),
                     more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
                 });
@@ -200,7 +212,11 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             return running
                 ? step({ mine: true, icon: 'wrench', title: 'Pemasangan sedang berjalan', sub: 'Selesai? Catat barcode aset dan foto serah terima.', primary: P('installDone', 'Selesaikan pemasangan', 'barcode') })
                 : step({
-                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`, sub: `Teknisi ${schedule?.technicianName ?? 'IT'}. Tekan saat mulai bekerja di lokasi.`,
+                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
+                    sub: missedSchedule
+                        ? `Jadwal sudah terlewat (${schedule?.technicianName ?? 'IT'}). Segera mulai pemasangan atau ubah jadwal.`
+                        : `Teknisi ${schedule?.technicianName ?? 'IT'}. Tekan saat mulai bekerja di lokasi.`,
+                    missedSchedule,
                     primary: P('startInstall', 'Mulai pemasangan', 'wrench'), more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
                 });
         }

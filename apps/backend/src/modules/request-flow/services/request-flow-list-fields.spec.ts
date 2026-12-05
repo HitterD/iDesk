@@ -17,6 +17,11 @@ describe('listFieldsOf', () => {
             flowPhase: 'schedule', flowScheduleAwaitingUser: true,
         });
         expect(listFieldsOf(row({ status: 'INSTALLATION', hasOpenSchedule: true }), IT)).toMatchObject({ flowPhase: 'install' });
+        const now = new Date('2026-11-26T00:00:00Z');
+        expect(listFieldsOf(row({ status: 'INSTALLATION', hasOpenSchedule: true, installScheduleStatus: 'CONFIRMED', installScheduleDeadline: '2026-11-25T05:00:00Z' }), IT, now))
+            .toMatchObject({ flowPhase: 'install', installScheduleMissed: true });
+        expect(listFieldsOf(row({ status: 'INSTALLATION', hasOpenSchedule: true, installScheduleStatus: 'IN_PROGRESS', installScheduleDeadline: '2026-11-25T05:00:00Z' }), IT, now).installScheduleMissed)
+            .toBeUndefined();
     });
 
     it('an e-form uses its own statuses', () => {

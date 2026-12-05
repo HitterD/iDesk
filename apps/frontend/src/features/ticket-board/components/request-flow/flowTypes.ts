@@ -57,6 +57,7 @@ export interface RequestFlowView {
     phaseLabel: string;
     phaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
     approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];

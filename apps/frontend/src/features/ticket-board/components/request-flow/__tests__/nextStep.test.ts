@@ -200,6 +200,27 @@ describe('nextStep: only the assigned technician starts the installation', () =>
         expect(n.more.map((m) => m.act)).not.toContain('startInstall');
     });
 
+    it('flags missed CONFIRMED schedules for ICT and requester without flagging IN_PROGRESS (#7)', () => {
+        const missedView = view({
+            phase: 'install',
+            installScheduleMissed: true,
+            hardware: hw(schedule({ chosen: 0, status: 'CONFIRMED', technicianId: 'tech-1', technicianName: 'Yudi' })),
+        });
+        expect(nextStep(missedView, 'tech-1').missedSchedule).toBe(true);
+        expect(nextStep(missedView, 'it-2').missedSchedule).toBe(true);
+        expect(nextStep({ ...missedView, viewerRoleInFlow: 'REQUESTER' }, 'req-1')).toMatchObject({
+            missedSchedule: true,
+            title: 'Jadwal pemasangan terlewat',
+        });
+
+        const runningView = view({
+            phase: 'install',
+            installScheduleMissed: true,
+            hardware: hw(schedule({ chosen: 0, status: 'IN_PROGRESS', technicianId: 'tech-1', technicianName: 'Yudi' })),
+        });
+        expect(nextStep(runningView, 'tech-1').missedSchedule).toBeUndefined();
+    });
+
     it('without a viewer id, or a technician on record, the start button stays', () => {
         expect(nextStep(confirmed('tech-1')).primary?.act).toBe('startInstall');
         expect(nextStep(confirmed(null), 'it-2').primary?.act).toBe('startInstall');
