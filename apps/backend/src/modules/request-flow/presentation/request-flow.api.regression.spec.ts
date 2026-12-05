@@ -1,0 +1,239 @@
+import 'reflect-metadata';
+import { BadRequestException, INestApplication, ValidationPipe } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Test } from '@nestjs/testing';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import * as request from 'supertest';
+import { AuditService } from '../../audit/audit.service';
+import { JwtAuthGuard } from '../../auth/infrastructure/guards/jwt-auth.guard';
+import { EFormDocumentController } from '../../eform-request/eform-document.controller';
+import { EFormDocumentService } from '../../eform-request/eform-document.service';
+import { EFormGmService } from '../../eform-request/eform-gm.service';
+import { EFormRequestService } from '../../eform-request/eform-request.service';
+import { EFormStatus, EFormType } from '../../eform-request/entities';
+import { NotInEformFlowGuard } from '../../eform-request/ticket-link/not-in-eform-flow.guard';
+import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
+import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
+import { HardwareAssetService } from '../../hardware-request/services/hardware-asset.service';
+import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
+import { InstallationScheduleService } from '../../hardware-request/services/installation-schedule.service';
+import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { UserRole } from '../../users/enums/user-role.enum';
+import { DevicesAccessService } from '../services/devices-access.service';
+import { EformSignedUploadService } from '../services/eform-signed-upload.service';
+import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
+import { RequestDetailsEditService } from '../services/request-details-edit.service';
+import { RequestDocumentNumberService } from '../services/request-document-number.service';
+import { RequestDocumentService } from '../services/request-document.service';
+import { RequestFlowLegacyService } from '../services/request-flow-legacy.service';
+import { RequestFlowQueryService } from '../services/request-flow-query.service';
+import { RequestFlowReader, type FlowContext } from '../services/request-flow-reader';
+import { RequestFlowReviewService } from '../services/request-flow-review.service';
+import { RequestFlowService } from '../services/request-flow.service';
+import { RequestFlowStepper } from '../services/request-flow-stepper';
+import { RequestFulfillFlowService } from '../services/request-fulfill-flow.service';
+import { RequestInstallFlowService } from '../services/request-install-flow.service';
+import { RequestItemsService } from '../services/request-items.service';
+import { RequestProcurementFlowService } from '../services/request-procurement-flow.service';
+import { RequestFlowController } from './request-flow.controller';
+
+const TICKET_ID = '0b6d3c4e-1111-4222-8333-444455556677';
+const EFORM_ID = '1c7e4d5f-1111-4222-8333-444455556688';
+const ITEM_ID = '2d8f5e6a-1111-4222-8333-444455556699';
+const GM_ID = '3e9a6f7b-1111-4222-8333-444455556600';
+const SIGNATURE = 'data:image/png;base64,AAAA';
+
+describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuard)', () => {
+    let app: INestApplication;
+    let uploadDir: string;
+    let prevUploadDir: string | undefined;
+    let actor: { userId: string; role: UserRole; siteId: string | null; fullName: string };
+    let flowCtx: FlowContext;
+    let agreedCount: number;
+    let eformRow: Record<string, any>;
+    let isGmActive: boolean;
+    let hardwareCmd: {
+        completeInstallationWith: jest.Mock;
+        confirmInstallationWith: jest.Mock;
+        announceInstallCompleted: jest.Mock;
+    };
+    let docsSvc: { bump: jest.Mock };
+
+    beforeAll(async () => {
+        prevUploadDir = process.env.UPLOAD_DIR;
+        uploadDir = mkdtempSync(join(tmpdir(), 'idesk-api-reg-'));
+        mkdirSync(join(uploadDir, 'install'), { recursive: true });
+        writeFileSync(join(uploadDir, 'install', 'proof.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+        writeFileSync(join(uploadDir, 'spoof.png'), Buffer.from('%PDF-1.4 fake'));
+        process.env.UPLOAD_DIR = uploadDir;
+
+        const repoMap = {
+            HardwareRequest: { findOne: jest.fn(async () => ({ ...flowCtx.hardware })), save: jest.fn(async (v: unknown) => v) },
+            HardwareRequestActivity: { create: jest.fn((v: unknown) => v), save: jest.fn(async (v: unknown) => v) },
+        };
+        const manager = {
+            find: jest.fn(async () => []),
+            save: jest.fn(async (_e: unknown, v: unknown) => v),
+            create: jest.fn((_e: unknown, v: unknown) => v),
+            count: jest.fn(async () => agreedCount),
+            update: jest.fn(async () => ({})),
+            getRepository: jest.fn((entity: { name?: string }) =>
+                entity?.name === HardwareRequest.name ? repoMap.HardwareRequest : repoMap.HardwareRequestActivity,
+            ),
+        };
+        hardwareCmd = {
+            completeInstallationWith: jest.fn(async () => ({ id: 'hr-1', status: RequestStatus.AWAITING_USER_CONFIRMATION })),
+            confirmInstallationWith: jest.fn(async () => ({ saved: { id: 'hr-1', status: RequestStatus.COMPLETED }, announce: jest.fn() })),
+            announceInstallCompleted: jest.fn(),
+        };
+        docsSvc = { bump: jest.fn(async () => 2) };
+
+        const dataSource = { transaction: async (cb: (m: unknown) => unknown) => cb(manager) };
+        const reader = { load: jest.fn(async () => flowCtx) };
+        const assets = { createAssetsWith: jest.fn(async () => undefined) };
+        const schedules = { completeWith: jest.fn(async () => undefined) };
+        const stepper = { tellWithin: jest.fn(async () => async () => undefined) };
+        const installService = new RequestInstallFlowService(
+            dataSource as never, reader as never, assets as never, schedules as never,
+            hardwareCmd as never, docsSvc as never, stepper as never,
+        );
+
+        const eformRepo = { findOne: jest.fn(async () => eformRow), save: jest.fn(async (v: any) => v) };
+        const approvalsRepo = { findOne: jest.fn(async () => null), delete: jest.fn(async () => undefined), save: jest.fn(async (v: any) => v) };
+        const eformRequests = {
+            assertActiveUser: jest.fn(async () => {
+                if (!isGmActive) throw new BadRequestException('GM yang dipilih tidak ditemukan atau tidak aktif');
+            }),
+        };
+        const gmService = new EFormGmService(
+            eformRepo as never, approvalsRepo as never, { save: jest.fn() } as never,
+            eformRequests as never, { logAsync: jest.fn() } as never, { emit: jest.fn() } as never,
+        );
+
+        const mod = await Test.createTestingModule({
+            controllers: [RequestFlowController, EFormDocumentController],
+            providers: [
+                { provide: RequestInstallFlowService, useValue: installService },
+                { provide: EFormGmService, useValue: gmService },
+                { provide: EFormDocumentService, useValue: {} },
+                { provide: RequestDocumentService, useValue: docsSvc },
+                { provide: RequestFlowStepper, useValue: stepper },
+                { provide: AuditService, useValue: { logAsync: jest.fn() } },
+                { provide: EventEmitter2, useValue: { emit: jest.fn() } },
+                { provide: HardwareAssetService, useValue: assets },
+                { provide: InstallationScheduleService, useValue: schedules },
+                { provide: HardwareRequestCommandService, useValue: hardwareCmd },
+                { provide: RequestFlowReader, useValue: reader },
+                { provide: EFormRequestService, useValue: eformRequests },
+                ...([
+                    RequestFlowService, RequestFlowQueryService, RequestFlowReviewService, RequestItemsService,
+                    RequestProcurementFlowService, RequestFulfillFlowService, RequestConfirmFlowService,
+                    RequestDocumentNumberService, DevicesAccessService, RequestFlowLegacyService,
+                    RequestDetailsEditService, EformSignedUploadService,
+                ].map((token) => ({ provide: token, useValue: {} }))),
+            ],
+        })
+            .overrideGuard(JwtAuthGuard)
+            .useValue({
+                canActivate: (ctx: any) => {
+                    ctx.switchToHttp().getRequest().user = actor;
+                    return true;
+                },
+            })
+            .overrideGuard(NotInEformFlowGuard)
+            .useValue({ canActivate: () => true })
+            .compile();
+
+        app = mod.createNestApplication();
+        app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+        await app.init();
+    });
+
+    afterAll(async () => {
+        await app?.close();
+        if (prevUploadDir === undefined) delete process.env.UPLOAD_DIR;
+        else process.env.UPLOAD_DIR = prevUploadDir;
+        rmSync(uploadDir, { recursive: true, force: true });
+    });
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        actor = { userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Bagas ICT' };
+        agreedCount = 0;
+        isGmActive = true;
+        flowCtx = {
+            flow: { id: 'flow-1', ticketId: TICKET_ID, kind: 'HARDWARE', route: 'NONE', hardwareSource: 'IT_STOCK', returnedReason: null, documentVersion: 1 } as never,
+            ticket: { id: TICKET_ID, ticketNumber: '051026-GEN-0006', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
+            kind: 'HARDWARE', requesterId: 'req-1', requesterName: 'Andi', number: 'HR-2026-0001',
+            hardware: {
+                id: 'hr-1', requestNumber: 'HR-2026-0001', recipientName: 'Andi', status: RequestStatus.INSTALLATION,
+                items: [{ id: ITEM_ID, deliveryStatus: 'ARRIVED', quantity: 1, categorySnapshot: { name: 'Laptop' } } as any],
+            } as never,
+            eform: null, signed: { manager: false, gm: false }, phase: 'other', step: null, approverId: null,
+        };
+        eformRow = {
+            id: EFORM_ID, formType: EFormType.VPN, siteId: 'site-1', requesterId: 'req-1', status: EFormStatus.PENDING_GM,
+            approvalMode: 'IN_APP', currentApproverId: GM_ID, requiresGm: true, gmApproverId: GM_ID, gmApprovedAt: null,
+        };
+    });
+
+    it('POST /request-flow/:ticketId/install-done keeps requester confirmation on direct handover even when complete: true', async () => {
+        const res = await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg', complete: true })
+            .expect(200);
+
+        expect(res.body).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+        expect(hardwareCmd.confirmInstallationWith).not.toHaveBeenCalled();
+        expect(hardwareCmd.announceInstallCompleted).toHaveBeenCalled();
+    });
+
+    it('POST /request-flow/:ticketId/install-done rejects external links, spoofed PNG bytes, non-IT_STOCK direct handover, and non-ICT roles', async () => {
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: 'https://evil.example.com/a.jpg' })
+            .expect(400);
+
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/spoof.png' })
+            .expect(400);
+
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/missing.jpg' })
+            .expect(400);
+
+        flowCtx.flow.hardwareSource = 'ANNUAL_BUDGET' as any;
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg' })
+            .expect(409);
+
+        actor = { ...actor, role: UserRole.USER };
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg' })
+            .expect(403);
+    });
+
+    it('PATCH /eform-request/:id/gm-step rejects null/inactive GM when requiresGm is true and allows disabling GM', async () => {
+        await request(app.getHttpServer())
+            .patch(`/eform-request/${EFORM_ID}/gm-step`)
+            .send({ requiresGm: true, gmApproverId: null })
+            .expect(400);
+
+        isGmActive = false;
+        await request(app.getHttpServer())
+            .patch(`/eform-request/${EFORM_ID}/gm-step`)
+            .send({ requiresGm: true, gmApproverId: GM_ID })
+            .expect(400);
+
+        await request(app.getHttpServer())
+            .patch(`/eform-request/${EFORM_ID}/gm-step`)
+            .send({ requiresGm: false, gmApproverId: null })
+            .expect(200);
+    });
+});
