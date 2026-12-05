@@ -6,6 +6,7 @@ import { useAuth } from '@/stores/useAuth';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
 import { stepIcon } from './stepIcons';
+import './request-flow-handover.css';
 
 interface NextStepBarProps {
     view: RequestFlowView;

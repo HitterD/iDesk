@@ -5,6 +5,7 @@ import api from '@/lib/api';
 import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { BarcodeScannerModal } from '@/features/hardware-request/components/barcode/BarcodeScannerModal';
 import { FlowDialog } from './FlowDialog';
+import '../request-flow-handover.css';
 
 export interface InstallItem { id: string; name: string; quantity: number; recipient: string }
 
