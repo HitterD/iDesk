@@ -33,6 +33,12 @@ import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import { RequestFlowStepper } from './request-flow-stepper';
+import {
+    canCancelFlow,
+    EFORM_IT_BLOCKED_CANCEL_STATES,
+    HARDWARE_IT_CANCEL_STATES,
+    HARDWARE_REQUESTER_CANCEL_STATES,
+} from '../domain/cancel-policy';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 
 /** Folder (under `uploads/`) for scanned paper signatures. The /uploads handler refuses it: files leave only through the API. */
@@ -76,12 +82,9 @@ const BASE_MESSAGES = {
 } as const;
 const MESSAGES = BASE_MESSAGES;
 const REASON_MIN = 5;
-const EFORM_FINISHED: readonly EFormStatus[] = [EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.CANCELLED];
-/** Hardware states the flow lets each side cancel from: the requester until IT has chosen the route and it is signed, IT any time before it is installed. */
-const REQUESTER_CANCEL_STATES: readonly RequestStatus[] = [RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW];
-const IT_CANCEL_STATES: readonly RequestStatus[] = [
-    RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW, RequestStatus.APPROVED, RequestStatus.PROCUREMENT, RequestStatus.AWAITING_DELIVERY, RequestStatus.INSTALLATION,
-];
+const EFORM_FINISHED = EFORM_IT_BLOCKED_CANCEL_STATES;
+const REQUESTER_CANCEL_STATES = HARDWARE_REQUESTER_CANCEL_STATES;
+const IT_CANCEL_STATES = HARDWARE_IT_CANCEL_STATES;
 
 /** QR mismatch: the scan was signed on an older version of the document. */
 export const staleScanMessage = (scanned: string, latest: number): string => {
@@ -203,7 +206,14 @@ export class RequestFlowReviewService {
                 if (REQUEST_PROCESSOR_ROLES.includes(actor.role)) assertSiteAccess(actor, ctx.ticket.siteId);
                 throw new ForbiddenException(MESSAGES.cancelDenied);
             }
-            if (!isIt && ctx.phase === 'other') throw new ConflictException(MESSAGES.cancelLate);
+            const currentStatus = ctx.hardware ? ctx.hardware.status : ctx.eform!.status;
+            const roleInFlow = isIt ? 'ICT' : 'REQUESTER';
+            if (!isIt && (ctx.phase === 'other' || !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow }))) {
+                throw new ConflictException(MESSAGES.cancelLate);
+            }
+            if (isIt && !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow })) {
+                throw new ConflictException(MESSAGES.cancelFinished);
+            }
 
             let announce: () => void = () => undefined;
             if (ctx.hardware) {

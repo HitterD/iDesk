@@ -67,6 +67,7 @@ export interface RequestFlowView {
     documentVersion: number;
     revisions: FlowRevision[];
     viewerRoleInFlow: ViewerRoleInFlow;
+    canCancel?: boolean;
     hardware?: {
         /** The hardware request id: scheduling and install endpoints are keyed by it. */
         requestId: string;

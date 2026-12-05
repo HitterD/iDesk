@@ -11,6 +11,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import type { ApprovalRoute } from '../domain/approval-route';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
+import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -68,6 +69,7 @@ export interface RequestFlowView {
     documentVersion: number;
     revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string }[];
     viewerRoleInFlow: ViewerRoleInFlow;
+    canCancel: boolean;
     hardware?: {
         /** The hardware request's id: the scheduling and install endpoints are keyed by it. */
         requestId: string;
@@ -183,6 +185,7 @@ export class RequestFlowQueryService {
                 version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
             })),
             viewerRoleInFlow: role,
+            canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
             ...(ctx.hardware ? { hardware: await this.hardwareView(ctx, scheduleView, role === 'ICT') } : { eform: await this.eformView(ctx) }),
         };
     }

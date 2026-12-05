@@ -141,20 +141,41 @@ describe('nextStep: the ends', () => {
 describe('nextStep: cancel the request', () => {
     const cancelAct = (v: RequestFlowView, role: ViewerRoleInFlow) => as(v, role).more.map((m) => m.act).includes('cancelReq');
 
-    it.each(['review', 'appr_mgr', 'appr_gm'] as const)('the requester can withdraw while %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'REQUESTER')).toBe(true);
+    it.each(['review', 'appr_mgr', 'appr_gm'] as const)('the e-form requester can withdraw while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'REQUESTER')).toBe(true);
     });
 
-    it.each(['procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the requester cannot withdraw at %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'REQUESTER')).toBe(false);
+    it.each(['upload', 'procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the e-form requester cannot withdraw at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'REQUESTER')).toBe(false);
     });
 
-    it.each(['review', 'appr_mgr', 'procure', 'delivery', 'schedule', 'fulfill'] as const)('IT can cancel while %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'ICT')).toBe(true);
+    it.each(['review'] as const)('the hardware requester can withdraw while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'REQUESTER')).toBe(true);
     });
 
-    it.each(['install', 'done', 'rejected'] as const)('IT cannot cancel at %s', (phase) => {
-        expect(cancelAct(view({ phase }), 'ICT')).toBe(false);
+    it.each(['procure', 'delivery', 'schedule', 'install', 'confirm', 'done', 'rejected'] as const)('the hardware requester cannot withdraw at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'REQUESTER')).toBe(false);
+    });
+
+    it.each(['review', 'procure', 'delivery', 'schedule', 'install'] as const)('IT can cancel hardware while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'ICT')).toBe(true);
+    });
+
+    it.each(['confirm', 'done', 'rejected'] as const)('IT cannot cancel hardware at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'HARDWARE', phase }), 'ICT')).toBe(false);
+    });
+
+    it.each(['review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'] as const)('IT can cancel e-form while %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'ICT')).toBe(true);
+    });
+
+    it.each(['done', 'rejected'] as const)('IT cannot cancel e-form at %s', (phase) => {
+        expect(cancelAct(view({ kind: 'EFORM', phase }), 'ICT')).toBe(false);
+    });
+
+    it('respects explicit view.canCancel from the backend', () => {
+        expect(cancelAct(view({ phase: 'review', canCancel: false }), 'ICT')).toBe(false);
+        expect(cancelAct(view({ phase: 'confirm', canCancel: true }), 'ICT')).toBe(true);
     });
 
     it('cancel is marked dangerous and is never the primary button', () => {

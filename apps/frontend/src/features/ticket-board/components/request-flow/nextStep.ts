@@ -37,12 +37,20 @@ export function nextStep(view: RequestFlowView, viewerId?: string): NextStep {
     return { ...base, more: [...base.more, { act: 'cancelReq', label: 'Batalkan permintaan', icon: 'xC', danger: true }] };
 }
 
-/** Mirrors the backend: the requester may withdraw while it is in review or waiting for a signature; IT any time before installing. */
-const REQUESTER_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm'];
-const IT_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'fulfill'];
+/** Fallback matrix when `view.canCancel` from the backend is omitted (tests): matches `cancel-policy.ts`. */
+const REQUESTER_HARDWARE_CANCEL_PHASES: readonly string[] = ['review'];
+const REQUESTER_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm'];
+const IT_HARDWARE_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install'];
+const IT_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'];
 function canCancel(view: RequestFlowView): boolean {
-    if (view.viewerRoleInFlow === 'REQUESTER') return REQUESTER_CANCEL_PHASES.includes(view.phase);
-    if (view.viewerRoleInFlow === 'ICT') return IT_CANCEL_PHASES.includes(view.phase);
+    if (typeof view.canCancel === 'boolean') return view.canCancel;
+    const isHardware = view.kind === 'HARDWARE';
+    if (view.viewerRoleInFlow === 'REQUESTER') {
+        return (isHardware ? REQUESTER_HARDWARE_CANCEL_PHASES : REQUESTER_EFORM_CANCEL_PHASES).includes(view.phase);
+    }
+    if (view.viewerRoleInFlow === 'ICT') {
+        return (isHardware ? IT_HARDWARE_CANCEL_PHASES : IT_EFORM_CANCEL_PHASES).includes(view.phase);
+    }
     return false;
 }
 
