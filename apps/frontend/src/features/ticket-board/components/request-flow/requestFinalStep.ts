@@ -19,9 +19,18 @@ const PHASE_NEXT_STEP_MESSAGES: Partial<Record<FlowPhase, string>> = {
 };
 
 const FALLBACK_MESSAGE = 'Selesaikan langkah permintaan yang berjalan terlebih dahulu';
+const ENDED_FLOW_PHASES: readonly string[] = ['done', 'rejected'];
 
 export function isFinalStepPhase(phase?: string | null): boolean {
     return phase === 'install' || phase === 'fulfill';
+}
+
+/**
+ * Phases where manual RESOLVED is blocked by the request flow (`running` or awaiting requester confirmation).
+ * Ended phases (`done`, `rejected`) or missing phase allow the ordinary resolve path (`PATCH` then reply).
+ */
+export function isRequestFlowResolveBlocked(phase?: string | null): boolean {
+    return Boolean(phase) && !ENDED_FLOW_PHASES.includes(phase!);
 }
 
 export function hasOfferedSlots(view?: Pick<RequestFlowView, 'hardware'> | null): boolean {

@@ -37,7 +37,12 @@ import { isNonSlaTicket } from '../utils/nonSlaTicket';
 import { nextActionLabel } from './request-flow/nextActionLabel';
 import { RequestTypeTag } from './request-flow/RequestTypeTag';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
-import { isFinalStepPhase, parseFinalStepConflict, requestNextStepMessage } from './request-flow/requestFinalStep';
+import {
+    isFinalStepPhase,
+    isRequestFlowResolveBlocked,
+    parseFinalStepConflict,
+    requestNextStepMessage,
+} from './request-flow/requestFinalStep';
 
 /** Created date in WIB like the rest of the app (SLA, timestamps), not the viewer's device zone. */
 const CREATED_SHORT = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' });
@@ -187,7 +192,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
         ? `/hardware-requests/${ticket.ictBudgetRequestId}?highlight=installation` : null;
 
     const handleResolveAction = () => {
-        if (isRequestTicket) {
+        if (isRequestTicket && isRequestFlowResolveBlocked(ticket.flowPhase)) {
             if (isFinalStepPhase(ticket.flowPhase)) {
                 setFinalStepOpen(true);
             } else {

@@ -152,4 +152,42 @@ describe('BentoTicketKanban request-flow & 409 handling', () => {
         await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Tandai barang tiba'));
         expect(toast.error).not.toHaveBeenCalled();
     });
+
+    it.each(['done', 'rejected'] as const)('request ticket in ended phase (%s): selecting Resolved sends PATCH status directly', async (endedPhase) => {
+        const user = userEvent.setup();
+        mocks.tickets = [{
+            id: `t-${endedPhase}`, ticketNumber: 'HW-END', title: 'Selesai Flow', status: 'IN_PROGRESS', priority: 'MEDIUM',
+            requestKind: 'HARDWARE', flowPhase: endedPhase,
+            assignedTo: { id: 'me', fullName: 'Agent Me' }, createdAt: '2026-10-20T01:00:00Z',
+        }];
+        vi.mocked(api.patch).mockResolvedValue({ data: {} });
+        renderKanban();
+
+        await user.click(await screen.findByRole('button', { name: 'Aksi lainnya #HW-END' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau cepat' }));
+        const [statusTrigger] = await screen.findAllByRole('combobox');
+        await user.click(statusTrigger);
+        await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+
+        await waitFor(() => expect(api.patch).toHaveBeenCalledWith(`/tickets/t-${endedPhase}/status`, { status: 'RESOLVED' }, { skipToast: true }));
+    });
+
+    it('request ticket in confirm phase: selecting Resolved shows waiting-confirmation toast without PATCH', async () => {
+        const user = userEvent.setup();
+        mocks.tickets = [{
+            id: 't-confirm', ticketNumber: 'HW-CONF', title: 'Confirm Flow', status: 'IN_PROGRESS', priority: 'MEDIUM',
+            requestKind: 'HARDWARE', flowPhase: 'confirm',
+            assignedTo: { id: 'me', fullName: 'Agent Me' }, createdAt: '2026-10-20T01:00:00Z',
+        }];
+        renderKanban();
+
+        await user.click(await screen.findByRole('button', { name: 'Aksi lainnya #HW-CONF' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau cepat' }));
+        const [statusTrigger] = await screen.findAllByRole('combobox');
+        await user.click(statusTrigger);
+        await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+
+        expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
+        expect(api.patch).not.toHaveBeenCalled();
+    });
 });

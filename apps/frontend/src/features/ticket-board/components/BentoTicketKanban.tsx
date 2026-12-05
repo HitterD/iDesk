@@ -1,5 +1,5 @@
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from './request-flow/requestKind';
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useSocket } from '@/lib/socket';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DragDropContext, DropResult } from '@hello-pangea/dnd';
@@ -47,12 +47,10 @@ import type { TicketPillTone } from '@/components/ui/ticket-pill';
 import { QueueFilterBar, PRIORITY_FILTER_OPTIONS } from './QueueFilterBar';
 import { CustomDropdown } from './TicketDropdowns';
 import { EnhancedKanbanCard, KanbanBoardColumn, type KanbanTicket } from './KanbanBoardParts';
-import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } from '../hooks/useStatusTakeover';
-import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
+import { useKanbanStatusActions } from '../hooks/useKanbanStatusActions';
 
 import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
-import { handleFinalStepConflict, isFinalStepPhase, requestNextStepMessage } from './request-flow/requestFinalStep';
 
 const CROSS_SITE_ROLES = ['ADMIN','MANAGER','AGENT_ORACLE'] as const;
 const isCrossSiteRole = (role?: string | null) => (CROSS_SITE_ROLES as readonly string[]).includes(role as string);
@@ -87,8 +85,6 @@ const KANBAN_STATS: readonly { key: StatKey; label: string; icon: React.ElementT
 const KANBAN_SCOPES = ['all', 'assigned_to_me'] as const;
 export { EnhancedKanbanCard };
 
-/** Landing highlight duration after a card changes column (matches --dur-3 with headroom). */
-const LANDED_MS = 600;
 const COLLAPSED_COLUMN = '52px';
 const OPEN_COLUMN = 'minmax(250px, 1fr)';
 
@@ -429,11 +425,6 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const [statusFilter, setStatusFilter] = useState<string>('');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedSites, setSelectedSites] = useState<string[]>([]);
-    const [landedId, setLandedId] = useState<string | null>(null);
-    const [vendorTicket, setVendorTicket] = useState<Ticket | null>(null);
-    const [finalStepTicketId, setFinalStepTicketId] = useState<string | null>(null);
-    const landedTimer = useRef<number | undefined>(undefined);
-    useEffect(() => () => window.clearTimeout(landedTimer.current), []);
 
     // The parent page's ticket socket invalidates ['tickets']; poll only while it is down.
     const { isConnected } = useSocket();
@@ -464,50 +455,16 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
         },
     });
 
-    const statusTakeover = useStatusTakeover();
-    const updateStatusMutation = useMutation({
-        mutationFn: async ({ id, status, takeover }: { id: string; status: string; takeover?: TakeoverOptions }) => {
-            // skipToast: the takeover 409 opens a dialog instead; other errors are toasted in onError.
-            await api.patch(`/tickets/${id}/status`, { status, ...takeover }, { skipToast: true });
-        },
-        onMutate: async ({ id, status }) => {
-            await queryClient.cancelQueries({ queryKey: kanbanKey });
-            const previousTickets = queryClient.getQueryData<Ticket[]>(kanbanKey);
-            const previousSelected = selectedTicket;
-
-            queryClient.setQueryData<Ticket[]>(kanbanKey, (old) =>
-                old?.map(t => t.id === id ? { ...t, status: status as Ticket['status'] } : t) ?? []
-            );
-
-            if (selectedTicket?.id === id) {
-                setSelectedTicket(prev => prev ? { ...prev, status: status as Ticket['status'] } : null);
-            }
-
-            return { previousTickets, previousSelected };
-        },
-        onError: (err, variables, context) => {
-            queryClient.setQueryData(kanbanKey, context?.previousTickets);
-            if (context?.previousSelected && selectedTicket?.id === variables.id) {
-                setSelectedTicket(context.previousSelected);
-            }
-            if (handleFinalStepConflict(err, () => setFinalStepTicketId(variables.id))) return;
-            if (!isHandledByTakeoverDialog(err, variables.takeover)) toast.error(getApiErrorMessage(err, 'Gagal memperbarui status'));
-        },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ['tickets'] });
-            queryClient.invalidateQueries({ queryKey: ['tickets', 'kanban'] });
-            queryClient.invalidateQueries({ queryKey: ['tickets', 'oracle-k2'] });
-            queryClient.invalidateQueries({ queryKey: ['tickets', 'web-dev'] });
-            queryClient.invalidateQueries({ queryKey: ['tickets', 'mobile-dev'] });
-            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-        },
-        onSuccess: (_, { id }) => {
-            toast.success('Status tiket diperbarui');
-            setLandedId(id);
-            window.clearTimeout(landedTimer.current);
-            landedTimer.current = window.setTimeout(() => setLandedId(null), LANDED_MS);
-        },
-    });
+    const {
+        statusTakeover,
+        landedId,
+        vendorTicket,
+        setVendorTicket,
+        finalStepTicketId,
+        setFinalStepTicketId,
+        sendStatus,
+        changeStatus,
+    } = useKanbanStatusActions({ kanbanKey, tickets, selectedTicket, setSelectedTicket });
 
     const updatePriorityMutation = useMutation({
         mutationFn: async ({ id, priority }: { id: string; priority: string }) => {
@@ -641,32 +598,6 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
         if (destination.droppableId === source.droppableId && destination.index === source.index) return;
         if (NON_SELECTABLE_STATUSES.includes(destination.droppableId)) return;
         changeStatus(draggableId, destination.droppableId);
-    };
-
-    // A takeover confirmation opens before the optimistic move, so cancelling leaves the card in place.
-    const sendStatus = (ticket: Ticket, status: string, vendor?: Pick<TakeoverOptions, 'vendorVisitAt' | 'vendorNote'>) => {
-        statusTakeover
-            .request(ticket, status, (takeover) => updateStatusMutation.mutateAsync({ id: ticket.id, status, takeover: { ...takeover, ...vendor } }))
-            .catch((err) => {
-                if (!(err as { isAxiosError?: boolean })?.isAxiosError && err instanceof Error) {
-                    toast.error(err.message);
-                }
-            });
-    };
-    const changeStatus = (id: string, status: string) => {
-        const ticket = tickets.find(t => t.id === id) ?? (selectedTicket?.id === id ? selectedTicket : undefined);
-        if (!ticket) return;
-        if (status === 'RESOLVED' && isNonSlaTicket(ticket)) {
-            if (isFinalStepPhase(ticket.flowPhase)) {
-                setFinalStepTicketId(ticket.id);
-            } else {
-                toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));
-            }
-            return;
-        }
-        // Waiting Vendor asks why and when, like the Tabel view; nothing moves until it is confirmed.
-        if (status === 'WAITING_VENDOR') { setVendorTicket(ticket); return; }
-        sendStatus(ticket, status);
     };
 
     const handleQuickAssign = useCallback((ticketId: string) => {

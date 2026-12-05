@@ -17,6 +17,7 @@ import {
     hasOfferedSlots,
     headerResolveTooltip,
     isFinalStepPhase,
+    isRequestFlowResolveBlocked,
     requestNextStepMessage,
 } from '../components/request-flow/requestFinalStep';
 import { useRequestFlow } from '../components/request-flow/useRequestFlow';
@@ -454,6 +455,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     const isRequesterView = ticket.viewerAccess === 'requester';
     const canAct = !isClosed && !isRequesterView;
     const canExtendSla = canAct && !isRequestTicket && (isAdmin || Boolean(user?.role?.startsWith('AGENT')));
+    const shouldInterceptResolve = isRequestTicket && isRequestFlowResolveBlocked(requestFlow?.phase ?? ticket.flowPhase ?? null);
     const pinsWithAccess = pinsOf(ticket.messages).map((p) => ({
         ...p,
         canUnpin: Boolean(p.canUnpin || isAdmin || (user?.id && ticket.assignedTo?.id === user.id)),
@@ -577,7 +579,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                     onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
                                     onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
                                     onRescheduleVendorVisit={handleRescheduleVendorVisit}
-                                    onRequestResolve={isRequestTicket ? handleRequestResolve : undefined}
+                                    onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
                                     onPriorityChange={(v) => handleFieldChange('priority', v)}
                                     onCategoryChange={(v) => handleFieldChange('category', v)}
                                     onDeviceChange={(v) => handleFieldChange('device', v)}
@@ -607,7 +609,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                             onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
                             onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
                                     onRescheduleVendorVisit={handleRescheduleVendorVisit}
-                            onRequestResolve={isRequestTicket ? handleRequestResolve : undefined}
+                            onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
                             onPriorityChange={(v) => handleFieldChange('priority', v)}
                             onCategoryChange={(v) => handleFieldChange('category', v)}
                             onDeviceChange={(v) => handleFieldChange('device', v)}

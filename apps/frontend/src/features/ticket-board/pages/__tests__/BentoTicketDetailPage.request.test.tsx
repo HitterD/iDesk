@@ -312,4 +312,64 @@ describe('BentoTicketDetailPage request ticket', () => {
         await waitFor(() => expect(callOrder).toEqual(['patch', 'post']));
         expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED' }, expect.anything());
     });
+
+    it.each(['done', 'rejected'] as const)('request ticket in ended phase (%s): picking Resolved opens ResolveTicketModal and runs PATCH then reply', async (endedPhase) => {
+        const user = userEvent.setup();
+        const callOrder: string[] = [];
+        vi.mocked(api.patch).mockImplementation(async () => {
+            callOrder.push('patch');
+            return { data: {} };
+        });
+        vi.mocked(api.post).mockImplementation(async (url: string) => {
+            if (String(url).includes('/reply')) callOrder.push('post');
+            return { data: {} };
+        });
+        vi.mocked(api.get).mockImplementation((url: string) => {
+            if (url === `/tickets/${initialTicket.id}`) {
+                return Promise.resolve({ data: { ...REQUEST_TICKET, status: 'IN_PROGRESS', isNonSla: true, requestKind: 'HARDWARE', flowPhase: endedPhase } });
+            }
+            if (url === `/request-flow/${initialTicket.id}`) {
+                return Promise.resolve({ data: { ...FLOW, phase: endedPhase, phaseLabel: endedPhase === 'done' ? 'Selesai' : 'Ditolak' } });
+            }
+            if (url === '/ticket-attributes') return Promise.resolve({ data: { categories: [], priorities: [], devices: [], software: [] } });
+            if (url === '/sla-config') return Promise.resolve({ data: [] });
+            if (url.includes('/requester-device')) return Promise.resolve({ data: { requesterIp: null, requesterHostname: null, recentDevices: [] } });
+            return Promise.resolve({ data: [] });
+        });
+
+        renderDetailPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+        await user.click(await screen.findByRole('button', { name: 'Status: In Progress' }));
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+        await user.type(screen.getByPlaceholderText(/Jelaskan tindakan teknis/), 'Tutup tiket');
+        await user.click(screen.getByRole('button', { name: /^Selesaikan tiket$/ }));
+
+        await waitFor(() => expect(callOrder).toEqual(['patch', 'post']));
+        expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED' }, expect.anything());
+    });
+
+    it('request ticket in confirm phase: picking Resolved still shows waiting-confirmation toast without PATCH or reply', async () => {
+        const user = userEvent.setup();
+        vi.mocked(api.post).mockResolvedValue({ data: {} });
+        vi.mocked(api.patch).mockResolvedValue({ data: {} });
+        vi.mocked(api.get).mockImplementation((url: string) => {
+            if (url === `/tickets/${initialTicket.id}`) {
+                return Promise.resolve({ data: { ...REQUEST_TICKET, status: 'IN_PROGRESS', isNonSla: true, requestKind: 'HARDWARE', flowPhase: 'confirm' } });
+            }
+            if (url === `/request-flow/${initialTicket.id}`) {
+                return Promise.resolve({ data: { ...FLOW, phase: 'confirm', phaseLabel: 'Menunggu konfirmasi pemohon' } });
+            }
+            if (url === '/ticket-attributes') return Promise.resolve({ data: { categories: [], priorities: [], devices: [], software: [] } });
+            if (url === '/sla-config') return Promise.resolve({ data: [] });
+            if (url.includes('/requester-device')) return Promise.resolve({ data: { requesterIp: null, requesterHostname: null, recentDevices: [] } });
+            return Promise.resolve({ data: [] });
+        });
+
+        renderDetailPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+        await user.click(await screen.findByRole('button', { name: 'Status: In Progress' }));
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
+        expect(vi.mocked(api.patch)).not.toHaveBeenCalled();
+        expect(vi.mocked(api.post).mock.calls.filter(([u]) => String(u).includes('/reply'))).toHaveLength(0);
+    });
 });

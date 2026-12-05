@@ -154,4 +154,61 @@ describe('TicketListRow request tickets', () => {
         expect(await screen.findByRole('dialog', { name: 'Resolved · Tahap akhir' })).toBeInTheDocument();
         expect(onUpdateStatus).not.toHaveBeenCalled();
     });
+
+    it.each(['done', 'rejected'] as const)('request ticket in ended phase (%s): picking Resolved opens ResolveTicketModal and calls onUpdateStatus', async (endedPhase) => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
+        render(
+            <MemoryRouter>
+                <TicketListRow
+                    ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: endedPhase }}
+                    index={0}
+                    showSiteColumn={false}
+                    canEdit
+                    isSelected={false}
+                    agents={[]}
+                    onSelect={vi.fn()}
+                    onUpdatePriority={vi.fn()}
+                    onUpdateStatus={onUpdateStatus}
+                    onAssign={vi.fn()}
+                />
+            </MemoryRouter>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+        await user.type(screen.getByPlaceholderText(/Jelaskan tindakan teknis/), 'Selesai');
+        await user.click(screen.getByRole('button', { name: /^Selesaikan tiket$/ }));
+
+        expect(onUpdateStatus).toHaveBeenCalledWith('t-1', 'RESOLVED', 'Selesai', []);
+    });
+
+    it('request ticket in confirm phase: picking Resolved shows waiting-confirmation toast without calling onUpdateStatus', async () => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
+        render(
+            <MemoryRouter>
+                <TicketListRow
+                    ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'confirm' }}
+                    index={0}
+                    showSiteColumn={false}
+                    canEdit
+                    isSelected={false}
+                    agents={[]}
+                    onSelect={vi.fn()}
+                    onUpdatePriority={vi.fn()}
+                    onUpdateStatus={onUpdateStatus}
+                    onAssign={vi.fn()}
+                />
+            </MemoryRouter>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
+        expect(onUpdateStatus).not.toHaveBeenCalled();
+    });
 });
