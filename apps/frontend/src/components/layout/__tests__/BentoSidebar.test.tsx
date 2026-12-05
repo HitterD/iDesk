@@ -436,5 +436,18 @@ describe('BentoSidebar', () => {
             expect(screen.queryByText('Admin CSI ICT')).not.toBeInTheDocument();
             expect(screen.queryByText('Request Center')).not.toBeInTheDocument();
         });
+
+        it('auto-collapses to 80 px on ticket detail by default and saves the user toggle in localStorage', () => {
+            const { unmount } = renderSidebar('/tickets/t-123');
+            expect(screen.getByTitle(/Expand sidebar/i)).toBeInTheDocument();
+
+            fireEvent.click(screen.getByTitle(/Expand sidebar/i));
+            expect(screen.getByTitle(/Collapse sidebar/i)).toBeInTheDocument();
+            expect(localStorage.getItem('sidebar-is-collapsed-ticket-detail')).toBe('false');
+            unmount();
+
+            renderSidebar('/tickets/t-456');
+            expect(screen.getByTitle(/Collapse sidebar/i)).toBeInTheDocument();
+        });
     });
 });

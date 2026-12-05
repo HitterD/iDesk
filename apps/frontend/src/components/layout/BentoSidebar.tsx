@@ -89,29 +89,36 @@ export const BentoSidebar: React.FC<BentoSidebarProps> = ({ onNavigate }) => {
     const isTicketDetail = location.pathname.startsWith('/tickets/') && 
         !['/tickets/list', '/tickets/create', '/tickets/oracle-k2', '/tickets/web-developer', '/tickets/mobile-developer'].includes(location.pathname);
 
-    // Track user's global collapsed preference in localStorage
-    const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-        if (isTicketDetail) return true;
-        const saved = localStorage.getItem('sidebar-is-collapsed');
-        return saved ? JSON.parse(saved) : false;
-    });
-
-    // Auto-collapse when entering ticket detail, auto-restore when returning to other pages
-    useEffect(() => {
-        if (isTicketDetail) {
-            setIsCollapsed(true);
-        } else {
+    // Track user's collapsed preference separately for ticket detail (defaults to auto-collapsed 80 px).
+    const readSavedCollapse = (detail: boolean): boolean => {
+        try {
+            if (detail) {
+                const savedDetail = localStorage.getItem('sidebar-is-collapsed-ticket-detail');
+                return savedDetail !== null ? Boolean(JSON.parse(savedDetail)) : true;
+            }
             const saved = localStorage.getItem('sidebar-is-collapsed');
-            setIsCollapsed(saved ? JSON.parse(saved) : false);
+            return saved ? Boolean(JSON.parse(saved)) : false;
+        } catch {
+            return detail;
         }
+    };
+
+    const [isCollapsed, setIsCollapsed] = useState<boolean>(() => readSavedCollapse(isTicketDetail));
+
+    // Auto-collapse when entering ticket detail (respecting saved detail choice), restore on other pages
+    useEffect(() => {
+        setIsCollapsed(readSavedCollapse(isTicketDetail));
     }, [isTicketDetail]);
 
-    // Save collapse state to localStorage only when user explicitly toggles outside of ticket detail
+    // Save collapse state to localStorage for either ticket-detail or general pages
     const handleToggleCollapse = () => {
         setIsCollapsed(prev => {
             const next = !prev;
-            if (!isTicketDetail) {
-                localStorage.setItem('sidebar-is-collapsed', JSON.stringify(next));
+            try {
+                const key = isTicketDetail ? 'sidebar-is-collapsed-ticket-detail' : 'sidebar-is-collapsed';
+                localStorage.setItem(key, JSON.stringify(next));
+            } catch {
+                // Ignore storage quota / private-mode errors
             }
             return next;
         });
