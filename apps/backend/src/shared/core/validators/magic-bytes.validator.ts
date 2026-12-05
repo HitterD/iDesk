@@ -1,12 +1,26 @@
-import { FileValidator, Injectable } from '@nestjs/common';
+import { FileValidator, Injectable, Logger } from '@nestjs/common';
 import { closeSync, openSync, readSync } from 'fs';
 import { extname } from 'path';
+
+const validatorLogger = new Logger('ImageContentValidator');
 
 let sharp: any = null;
 try {
     sharp = require('sharp');
 } catch {
     sharp = null;
+}
+
+export class ImageProcessorUnavailableError extends Error {
+    constructor() {
+        super('Image metadata processor is unavailable');
+        this.name = 'ImageProcessorUnavailableError';
+    }
+}
+
+export interface ImageValidationOptions {
+    /** When true, missing `sharp` throws `ImageProcessorUnavailableError` instead of falling back to magic bytes. */
+    requireMetadataParser?: boolean;
 }
 
 const IMAGE_FORMATS: Record<string, readonly string[]> = {
@@ -121,11 +135,20 @@ export function validateFileMagicBytes(file: Express.Multer.File): boolean {
  * Validates an uploaded image using both magic bytes and `sharp` container metadata (format + positive dimensions).
  * Does not perform a full pixel decode of every scanline, so mid-stream scanline corruption is outside its scope.
  */
-export async function validateUploadedImageContent(file: Express.Multer.File): Promise<boolean> {
+export async function validateUploadedImageContent(
+    file: Express.Multer.File,
+    options?: ImageValidationOptions,
+): Promise<boolean> {
     if (!validateFileMagicBytes(file)) return false;
     const formats = IMAGE_FORMATS[extname(file.originalname || '').toLowerCase()];
     if (!formats) return false;
-    if (!sharp) return true;
+    if (typeof sharp !== 'function') {
+        if (options?.requireMetadataParser) {
+            validatorLogger.error('Mandatory image metadata verification failed closed: sharp is unavailable');
+            throw new ImageProcessorUnavailableError();
+        }
+        return true;
+    }
     const input = file.buffer ?? file.path;
     if (!input) return false;
     try {

@@ -1,11 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import type { Request } from 'express';
 import { promises as fs } from 'fs';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from '../../../shared/core/config/upload.config';
-import { validateUploadedImageContent } from '../../../shared/core/validators/magic-bytes.validator';
+import { ImageProcessorUnavailableError, validateUploadedImageContent } from '../../../shared/core/validators/magic-bytes.validator';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
@@ -51,6 +51,7 @@ const MESSAGES = {
     photoInvalidRef: 'Foto harus berasal dari unggahan gambar yang valid di /uploads',
     photoNotFound: 'Berkas foto serah terima tidak ditemukan atau melebihi batas ukuran',
     photoBadContent: 'Isi berkas foto serah terima bukan gambar yang valid',
+    photoValidatorUnavailable: 'Validasi foto serah terima tidak tersedia saat ini. Hubungi administrator.',
 } as const;
 
 export interface InstallDoneResult { status: string; assets: number }
@@ -58,6 +59,7 @@ export interface InstallDoneResult { status: string; assets: number }
 /** The technician's report of an installation on a request ticket: asset codes, signature and the hand-over to the requester. */
 @Injectable()
 export class RequestInstallFlowService {
+    private readonly logger = new Logger(RequestInstallFlowService.name);
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
@@ -235,9 +237,21 @@ export class RequestInstallFlowService {
             throw new BadRequestException(MESSAGES.photoNotFound);
         }
         const ext = extname(target).toLowerCase();
-        if (!IMAGE_EXTENSIONS.includes(ext) || !(await validateUploadedImageContent({ originalname: basename(target), path: target } as Express.Multer.File))) {
-            throw new BadRequestException(MESSAGES.photoBadContent);
+        if (!IMAGE_EXTENSIONS.includes(ext)) throw new BadRequestException(MESSAGES.photoBadContent);
+        let contentValid = false;
+        try {
+            contentValid = await validateUploadedImageContent(
+                { originalname: basename(target), path: target } as Express.Multer.File,
+                { requireMetadataParser: true },
+            );
+        } catch (err) {
+            if (err instanceof ImageProcessorUnavailableError) {
+                this.logger.error('Handover photo verification failed closed: image validator unavailable');
+                throw new ServiceUnavailableException(MESSAGES.photoValidatorUnavailable);
+            }
+            throw err;
         }
+        if (!contentValid) throw new BadRequestException(MESSAGES.photoBadContent);
         return photoUrl;
     }
 }

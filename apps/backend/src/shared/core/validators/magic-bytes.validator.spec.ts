@@ -80,4 +80,26 @@ describe('validateUploadedImageContent', () => {
         await expect(validateUploadedImageContent({ originalname: 'trunc.jpg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]) } as Express.Multer.File)).resolves.toBe(false);
         await expect(validateUploadedImageContent({ originalname: 'trunc.png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) } as Express.Multer.File)).resolves.toBe(false);
     });
+
+    it('fails closed cleanly with ImageProcessorUnavailableError when sharp is missing and requireMetadataParser is true, without changing default fallback', async () => {
+        const sharp = require('sharp');
+        const jpeg: Buffer = await sharp({ create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 0, b: 0 } } }).jpeg().toBuffer();
+
+        let isolatedResult!: { validateUploadedImageContent: any; ImageProcessorUnavailableError: any };
+        jest.isolateModules(() => {
+            jest.doMock('sharp', () => {
+                throw new Error('Cannot find module sharp (/internal/secret/path)');
+            });
+            isolatedResult = require('./magic-bytes.validator');
+        });
+        jest.dontMock('sharp');
+
+        await expect(
+            isolatedResult.validateUploadedImageContent({ originalname: 'ok.jpg', buffer: jpeg }),
+        ).resolves.toBe(true);
+
+        await expect(
+            isolatedResult.validateUploadedImageContent({ originalname: 'ok.jpg', buffer: jpeg }, { requireMetadataParser: true }),
+        ).rejects.toBeInstanceOf(isolatedResult.ImageProcessorUnavailableError);
+    });
 });

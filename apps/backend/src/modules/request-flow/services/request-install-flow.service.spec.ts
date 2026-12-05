@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, type ServiceUnavailableException } from '@nestjs/common';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -221,6 +221,57 @@ describe('RequestInstallFlowService.installDone', () => {
             .rejects.toBeInstanceOf(BadRequestException);
         await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/request-scans/secret.jpg' })))
             .rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('fails closed with ServiceUnavailableException and a safe log (no path leak) when sharp is unavailable for handover photo verification', async () => {
+        let IsolatedService!: typeof RequestInstallFlowService;
+        let IsolatedCommon!: typeof import('@nestjs/common');
+        jest.isolateModules(() => {
+            jest.doMock('sharp', () => {
+                throw new Error('Cannot find sharp binary at /app/node_modules/sharp');
+            });
+            IsolatedCommon = require('@nestjs/common');
+            ({ RequestInstallFlowService: IsolatedService } = require('./request-install-flow.service'));
+        });
+        jest.dontMock('sharp');
+        const logErr = jest.spyOn(IsolatedCommon.Logger.prototype, 'error').mockImplementation(() => undefined);
+
+        const ctx = context([unit('a')]);
+        const manager = { find: jest.fn(async () => []), save: jest.fn(), create: jest.fn(), count: jest.fn(async () => 1), update: jest.fn(), getRepository: jest.fn() };
+        const svc = new IsolatedService(
+            { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)) } as never,
+            { load: jest.fn(async () => ctx) } as never,
+            { createAssetsWith: jest.fn() } as never,
+            { completeWith: jest.fn() } as never,
+            { completeInstallationWith: jest.fn(), announceInstallCompleted: jest.fn(), confirmInstallationWith: jest.fn() } as never,
+            { bump: jest.fn() } as never,
+            { tell: jest.fn(), tellWithin: jest.fn() } as never,
+        );
+        const svcLogErr = jest.spyOn((svc as any).logger, 'error').mockImplementation(() => undefined);
+
+        let thrown: unknown;
+        try {
+            try {
+                await svc.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }]));
+            } catch (err) {
+                thrown = err;
+            }
+
+            expect(thrown).toBeInstanceOf(IsolatedCommon.ServiceUnavailableException);
+            const message = (thrown as ServiceUnavailableException).message;
+            expect(message).toContain('foto serah terima');
+            expect(message).not.toContain('sharp');
+            expect(message).not.toContain(uploadDir);
+            expect(svcLogErr).toHaveBeenCalledWith('Handover photo verification failed closed: image validator unavailable');
+            for (const call of [...svcLogErr.mock.calls, ...logErr.mock.calls]) {
+                expect(call.join(' ')).not.toContain(uploadDir);
+                expect(call.join(' ')).not.toContain('a.jpg');
+                expect(call.join(' ')).not.toContain('/app/node_modules');
+            }
+        } finally {
+            svcLogErr.mockRestore();
+            logErr.mockRestore();
+        }
     });
 
     it('lets any other ICT in the same site finish an installation and records their identity (#6)', async () => {
