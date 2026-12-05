@@ -2,12 +2,11 @@ import React from 'react';
 import { PDFPreviewModal, type usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { TicketForwardDialog, type ForwardTargetTeam } from '../TicketForwardDialog';
 import { KbSuggestionDialog } from '../KbSuggestionDialog';
-import { ReassignConfirmDialog } from '../ReassignConfirmDialog';
-import type { StatusTakeoverResult } from '../../hooks/useStatusTakeover';
+import { ReassignConfirmDialog, type ReassignConfirmDialogProps } from '../ReassignConfirmDialog';
 import { ImageLightbox } from './ImageLightbox';
-import { ExtendSlaModal } from './ExtendSlaModal';
+import { ExtendSlaModal, type ExtendSlaModalProps } from './ExtendSlaModal';
 import { SetTicketReminderModal } from './SetTicketReminderModal';
-import type { SlaAdjustmentReasonCategory, TicketDetail } from './types';
+import type { TicketDetail } from './types';
 
 interface TicketDetailDialogsProps {
     ticketId: string;
@@ -24,9 +23,9 @@ interface TicketDetailDialogsProps {
     canExtendSla: boolean;
     extendSlaOpen: boolean;
     onCloseExtendSla: () => void;
-    onExtendSla: (hours: number, category: SlaAdjustmentReasonCategory, reason: string) => Promise<void>;
+    onExtendSla: ExtendSlaModalProps['onConfirm'];
     isExtendingSla: boolean;
-    statusTakeoverDialogProps: StatusTakeoverResult['dialogProps'];
+    statusTakeoverDialogProps: ReassignConfirmDialogProps | null;
     suggestionsOpen: boolean;
     onCloseSuggestions: () => void;
 }
