@@ -1,12 +1,12 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 export const ASSET_CODE_MIN = 4;
 export const ASSET_CODE_MAX = 128;
 export const PHOTO_URL_MAX = 500;
-/** A photo is an https URL or a file kept under this server's uploads (no `..`, no protocol-relative paths). */
-export const PHOTO_URL = /^(https:\/\/[^\s]+|\/uploads\/(?!.*\.\.)[^\s]+)$/;
+/** Handover photo must point to an uploaded image under `/uploads/` (no traversal or external links). */
+export const PHOTO_URL = /^\/uploads\/(?!.*\.\.)[A-Za-z0-9/_-]+\.(?:jpe?g|png|gif|webp)$/i;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** The asset code (barcode / serial) of one installed unit. */
@@ -19,7 +19,7 @@ export class InstallAssetDto {
     code: string;
 }
 
-/** The technician's report: one asset code per unit, the technician's signature and, optionally, a photo of the result. */
+/** The technician's report: one asset code per unit, a handover photo and the technician's signature. */
 export class InstallDoneDto {
     /** Empty only for a redo where every unit already has its asset; the service refuses an empty list on a first report. */
     @IsArray() @ArrayMaxSize(HARDWARE_TICKET_LIMITS.itemsMax * HARDWARE_TICKET_LIMITS.quantityMax)
@@ -44,11 +44,14 @@ export class InstallDoneDto {
     @IsBoolean()
     saveForNext?: boolean;
 
-    /** Sent when an agent picked "Resolved": the requester's confirmation is skipped and the request finishes now. */
+    /** Sent when an agent picked "Resolved" on a normal install: requester confirmation is skipped. Ignored on direct handover. */
     @IsOptional()
     @IsBoolean()
     complete?: boolean;
 
-    @IsOptional() @IsString() @MaxLength(PHOTO_URL_MAX) @Matches(PHOTO_URL, { message: 'Foto harus berupa URL https atau berkas di /uploads' })
-    photoUrl?: string;
+    @IsNotEmpty({ message: 'Foto serah terima wajib diunggah' })
+    @IsString()
+    @MaxLength(PHOTO_URL_MAX)
+    @Matches(PHOTO_URL, { message: 'Foto harus berupa berkas gambar unggahan di /uploads (.jpg, .png, .webp, .gif)' })
+    photoUrl!: string;
 }

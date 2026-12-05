@@ -199,7 +199,11 @@ export class DevicesAccessService {
     /** Request tickets waiting for the viewer's signature, newest first. */
     async approvals(actor: FlowActor): Promise<ApprovalItem[]> {
         const rows: Array<FlowListRow & { ticketNumber: string; title: string; requesterName: string; managerSigned: boolean; gmSigned: boolean }> = await this.dataSource.query(`/* APPROVAL_ROWS */
-            SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
+            SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId",
+                (SELECT gu."id"::text FROM users gu
+                 WHERE gu."id"::text = COALESCE(f."gmId"::text, e."gmApproverId"::text, e."currentApproverId"::text)
+                   AND gu."isActive" = true
+                 LIMIT 1) AS "gmId",
                 COALESCE(h."status"::text, e."status"::text) AS "status", e."formType"::text AS "formType",
                 COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
                 COALESCE(ru."fullName", e."requesterName") AS "requesterName",
@@ -213,7 +217,8 @@ export class DevicesAccessService {
             LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"
             LEFT JOIN eform_requests e ON e."id" = f."eformRequestId"
             LEFT JOIN users ru ON ru."id"::text = h."requesterId"::text
-            WHERE (f."managerId" = $1 OR f."gmId" = $1)
+            WHERE EXISTS (SELECT 1 FROM users au WHERE au."id"::text = $1 AND au."isActive" = true)
+              AND (f."managerId"::text = $1 OR f."gmId"::text = $1 OR e."currentApproverId"::text = $1)
               AND COALESCE(h."status"::text, e."status"::text) NOT IN ('REJECTED', 'CANCELLED', 'COMPLETED', 'CLOSED', 'CONFIRMED')
             ORDER BY t."createdAt" DESC LIMIT 200`, [actor.userId]);
         return rows

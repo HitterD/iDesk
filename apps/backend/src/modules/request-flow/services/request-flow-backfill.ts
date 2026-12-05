@@ -60,7 +60,7 @@ export const BACKFILL_SQL = {
         COALESCE(r."formData"->>'alasan', r."networkPurpose") AS "reason", r."requiresGm", r."status"::text AS "status",
         r."sourceTicketId", r."createdAt", COALESCE(r."resolvedAt", r."updatedAt") AS "doneAt",
         (SELECT a."approverId"::text FROM "eform_approvals" a WHERE a."eformRequestId" = r."id" AND a."role" = 'MANAGER' ORDER BY a."sequence" ASC LIMIT 1) AS "managerId",
-        r."gmApproverId"::text AS "gmId",
+        (SELECT gu."id"::text FROM "users" gu WHERE gu."id"::text = r."gmApproverId"::text AND gu."isActive" = true LIMIT 1) AS "gmId",
         d."code" AS "deptCode", d."name" AS "deptName", u."siteId" AS "userSiteId", t."id" IS NOT NULL AS "sourceTicketExists"
         FROM "eform_requests" r${REQUESTER_JOINS}
         ORDER BY r."createdAt" ASC`,
@@ -145,8 +145,12 @@ function hardwarePlan(row: HardwareRow): Plan {
     };
 }
 
-function eformRoute(row: EformRow): ApprovalRoute {
-    if (row.requiresGm) return 'MANAGER_GM';
+const EFORM_TERMINAL = [EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.CANCELLED];
+
+function eformRoute(row: EformRow): ApprovalRoute | null {
+    // Active PENDING_GM with no GM on record cannot assign a GM step automatically: leave route unset so IT reviews & picks one.
+    if (row.status === EFormStatus.PENDING_GM && !row.gmId) return null;
+    if (row.requiresGm && (row.gmId || EFORM_TERMINAL.includes(row.status as EFormStatus))) return 'MANAGER_GM';
     // Filed straight to IT (no manager was ever asked): nobody has to approve.
     if (row.formType === EFormType.SYNOLOGY_NAS || !row.managerId) return 'NONE';
     return 'MANAGER';

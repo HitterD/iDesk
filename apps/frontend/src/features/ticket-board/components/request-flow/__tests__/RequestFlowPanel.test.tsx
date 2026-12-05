@@ -10,7 +10,13 @@ vi.mock('@/stores/useAuth', () => ({ useAuth: () => ({ user: { id: 'it-1', role:
 vi.mock('@/components/ui/SignaturePad', () => ({
     SignaturePad: ({ onSave }: { onSave: (dataUrl: string) => void }) => <button type="button" onClick={() => onSave('data:image/png;base64,AAAA')}>Simpan tanda tangan</button>,
 }));
-vi.mock('@/features/request-center/components/eform/ManagerSelector', () => ({ ManagerSelector: () => <div>pilih orang</div> }));
+vi.mock('@/features/request-center/components/eform/ManagerSelector', () => ({
+    ManagerSelector: ({ label, selectedId, onSelect }: { label?: string; selectedId?: string; onSelect?: (id: string) => void }) => (
+        <button type="button" onClick={() => onSelect?.(`${label ?? 'user'}-picked`)}>
+            {label ? `${label}: ${selectedId || 'belum dipilih'}` : 'pilih orang'}
+        </button>
+    ),
+}));
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig<typeof import('react-router-dom')>()), useNavigate: () => navigate }));
@@ -185,6 +191,41 @@ describe('RequestFlowPanel slots (mockup: next-step bar above the chat, cards in
         expect(await screen.findByRole('region', { name: 'Progres' })).toBeInTheDocument();
         expect(screen.getByRole('region', { name: 'Akses' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Tinjau sekarang' })).not.toBeInTheDocument();
+    });
+
+    it('resets ReviewDialog manager lock and stale selection when approvals are reset after editing details', async () => {
+        let current = view('review', 'ICT', {
+            route: 'MANAGER_GM',
+            managerId: 'm-dead',
+            gmId: null,
+            documentVersion: 2,
+            approvals: [{ role: 'MANAGER', label: 'Atasan', name: 'Pak Nonaktif', signed: true, signedAt: '2026-11-22T01:00:00.000Z' }],
+        });
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/request-flow/') ? current : [],
+        }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(<QueryClientProvider client={client}><RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" /></QueryClientProvider>);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Tinjau sekarang' }));
+        expect(screen.getByText(/Atasan sudah menandatangani dan tetap dipertahankan/i)).toBeInTheDocument();
+
+        const reviewDlg = screen.getByRole('dialog', { name: 'Tinjau permintaan' });
+        fireEvent.click(within(reviewDlg).getByRole('button', { name: 'Ubah isian permintaan' }));
+        const editor = await screen.findByRole('dialog', { name: 'Mode Ubah · 221126-QC-0035' });
+
+        // Simulate backend approval reset (document bumped, manager signature voided & cleared)
+        current = view('review', 'ICT', {
+            route: 'MANAGER_GM',
+            managerId: null,
+            gmId: null,
+            documentVersion: 3,
+            approvals: [{ role: 'MANAGER', label: 'Atasan', name: 'Pak Nonaktif', signed: false, signedAt: null }],
+        });
+        await client.invalidateQueries({ queryKey: ['request-flow', TID] });
+        fireEvent.click(within(editor).getByRole('button', { name: 'Batal' }));
+
+        expect(await screen.findByRole('button', { name: 'Atasan: belum dipilih' })).toBeInTheDocument();
     });
 });
 });

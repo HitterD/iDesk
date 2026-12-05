@@ -320,6 +320,14 @@ describe('backfillRequestFlows: requests that are mid-way when the migration run
         expect(flow).toEqual(expect.objectContaining({ route: 'MANAGER_GM', managerId: 'mgr-7', gmId: 'gm-3' }));
     });
 
+    it('PENDING_GM without a GM approver leaves route unset so IT assigns a GM; PENDING_MANAGER drops missing GM (#10)', async () => {
+        const pendingGmNoApprover = await flowOf('eform', eform({ status: EFormStatus.PENDING_GM, requiresGm: true, managerId: 'mgr-7', gmId: null }));
+        expect(pendingGmNoApprover).toEqual(expect.objectContaining({ route: null, gmId: null }));
+
+        const pendingMgrNoGm = await flowOf('eform', eform({ status: EFormStatus.PENDING_MANAGER, requiresGm: true, managerId: 'mgr-7', gmId: null }));
+        expect(pendingMgrNoGm).toEqual(expect.objectContaining({ route: 'MANAGER', gmId: null }));
+    });
+
     it('an e-form nobody had to approve (filed straight to IT) has no approval route', async () => {
         const flow = await flowOf('eform', eform({ status: EFormStatus.PENDING_ICT, managerId: null }));
         expect(flow.route).toBe('NONE');

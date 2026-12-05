@@ -190,4 +190,16 @@ describe('BentoTicketKanban request-flow & 409 handling', () => {
         expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
         expect(api.patch).not.toHaveBeenCalled();
     });
+
+    it('shows "Jadwal terlewat" on kanban card when installScheduleMissed is set (#7)', async () => {
+        mocks.tickets = [{
+            id: 't-missed', ticketNumber: 'HW-MISS', title: 'Printer Cabang', status: 'IN_PROGRESS', priority: 'MEDIUM',
+            requestKind: 'HARDWARE', flowPhase: 'install', flowPhaseLabel: 'Instalasi',
+            installScheduledAt: '2026-11-25T02:00:00Z', installScheduleMissed: true,
+            createdAt: '2026-10-20T01:00:00Z',
+        }];
+        renderKanban();
+
+        expect(await screen.findByText('Jadwal terlewat')).toBeInTheDocument();
+    });
 });

@@ -1,11 +1,12 @@
 import { canEditRequest } from './approvalLabels';
 import { useEffect, useRef, useState } from 'react';
-import { Ellipsis, Hourglass, User } from 'lucide-react';
+import { AlertTriangle, Ellipsis, Hourglass, User } from 'lucide-react';
 import type { RequestFlowView } from './flowTypes';
 import { useAuth } from '@/stores/useAuth';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
 import { stepIcon } from './stepIcons';
+import './request-flow-handover.css';
 
 interface NextStepBarProps {
     view: RequestFlowView;
@@ -56,6 +57,7 @@ export function NextStepBar({ view, onAct }: NextStepBarProps) {
                     {step.mine
                         ? <span className="req-turn req-turn--mine"><User aria-hidden="true" />Giliran Anda</span>
                         : <span className="req-turn"><Hourglass aria-hidden="true" />Bukan giliran Anda</span>}
+                    {step.missedSchedule && <span className="req-turn req-turn--warn"><AlertTriangle aria-hidden="true" />Jadwal terlewat</span>}
                     <span>{stageText}</span>
                 </span>
                 <b>{step.title}</b>

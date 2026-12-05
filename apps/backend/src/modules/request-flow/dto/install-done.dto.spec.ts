@@ -7,7 +7,12 @@ const ITEM = '0b6d3c4e-1111-4222-8333-444455556677';
 const SIGNATURE = 'data:image/png;base64,AAAA';
 
 const check = async (over: Record<string, unknown> = {}) => {
-    const dto = plainToInstance(InstallDoneDto, { assets: [{ itemId: ITEM, code: 'AST-0001' }], signatureData: SIGNATURE, ...over });
+    const dto = plainToInstance(InstallDoneDto, {
+        assets: [{ itemId: ITEM, code: 'AST-0001' }],
+        signatureData: SIGNATURE,
+        photoUrl: '/uploads/install/a.jpg',
+        ...over,
+    });
     return (await validate(dto, { whitelist: true, forbidNonWhitelisted: true })).length === 0;
 };
 const withCode = (code: string) => check({ assets: [{ itemId: ITEM, code }] });
@@ -39,14 +44,18 @@ describe('InstallDoneDto', () => {
         expect(await check({ signatureData: undefined })).toBe(false);
     });
 
-    it('photo is optional; when given it is an https URL or an internal /uploads path (max 500)', async () => {
-        expect(await check({ photoUrl: undefined })).toBe(true);
-        expect(await check({ photoUrl: 'https://idesk.example.com/uploads/a.jpg' })).toBe(true);
+    it('photo is required and must be an uploaded image under /uploads (max 500)', async () => {
+        expect(await check({ photoUrl: undefined })).toBe(false);
+        expect(await check({ photoUrl: '' })).toBe(false);
         expect(await check({ photoUrl: '/uploads/install/a.jpg' })).toBe(true);
+        expect(await check({ photoUrl: '/uploads/f47ac10b-58cc-4372-a567-0e02b2c3d479.png' })).toBe(true);
+        expect(await check({ photoUrl: '/uploads/handover.webp' })).toBe(true);
+        expect(await check({ photoUrl: 'https://idesk.example.com/uploads/a.jpg' })).toBe(false);
         expect(await check({ photoUrl: 'http://evil.example.com/a.jpg' })).toBe(false);
         expect(await check({ photoUrl: 'javascript:alert(1)' })).toBe(false);
         expect(await check({ photoUrl: '//evil.example.com/uploads/a.jpg' })).toBe(false);
-        expect(await check({ photoUrl: '/uploads/../etc/passwd' })).toBe(false);
-        expect(await check({ photoUrl: `/uploads/${'a'.repeat(500)}` })).toBe(false);
+        expect(await check({ photoUrl: '/uploads/../etc/passwd.jpg' })).toBe(false);
+        expect(await check({ photoUrl: '/uploads/not-image.pdf' })).toBe(false);
+        expect(await check({ photoUrl: `/uploads/${'a'.repeat(500)}.jpg` })).toBe(false);
     });
 });

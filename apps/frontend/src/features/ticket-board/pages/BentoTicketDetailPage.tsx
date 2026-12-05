@@ -9,8 +9,8 @@ import { TICKET_OFFLINE_POLL_MS, useTicketSocket } from '@/hooks/useTicketSocket
 import { useAuth } from '@/stores/useAuth';
 import { TicketDetail, Agent, SlaAdjustmentReasonCategory } from '../components/ticket-detail/types';
 import { isTerminalStatus } from '../components/ticket-detail/constants';
-import { ImageLightbox } from '../components/ticket-detail/ImageLightbox';
 import { TicketHeader } from '../components/ticket-detail/TicketHeader';
+import { TicketDetailDialogs } from '../components/ticket-detail/TicketDetailDialogs';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
 import {
     handleFinalStepConflict,
@@ -26,11 +26,8 @@ import { TicketChat, type TicketChatHandle } from '../components/ticket-detail/T
 import { usePinActions } from '../components/ticket-detail/usePinActions';
 import { TicketHistory } from '../components/ticket-detail/TicketHistory';
 import { TicketSidebar, type StatusChangeExtra } from '../components/ticket-detail/TicketSidebar';
-import { TicketForwardDialog, type ForwardTargetTeam } from '../components/TicketForwardDialog';
-import { ExtendSlaModal } from '../components/ticket-detail/ExtendSlaModal';
-import { SetTicketReminderModal } from '../components/ticket-detail/SetTicketReminderModal';
+import { type ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { TicketDetailSkeleton } from '../components/TicketDetailSkeleton';
-import { KbSuggestionDialog } from '../components/KbSuggestionDialog';
 import { useTicketShortcuts } from '@/hooks/useTicketShortcuts';
 import { AlertTriangle } from 'lucide-react';
 import { DetailTabs, countChatMessages, pinsOf, type DetailTab } from '../components/ticket-detail/DetailTabs';
@@ -42,10 +39,9 @@ import {
     reconcileOptimisticMessage,
     removeOptimisticMessage,
 } from '@/lib/ticketMessageCache';
-import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
+import { usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useMarkNotificationsRead';
 import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } from '../hooks/useStatusTakeover';
-import { ReassignConfirmDialog } from '../components/ReassignConfirmDialog';
 import { StatusChangeCancelledError } from '../components/ticket-detail/statusChangeCancelled';
 import type { CancelTicketPayload } from '../components/ticket-detail/CancelTicketDialog';
 
@@ -501,6 +497,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     paused: ['appr_mgr', 'appr_gm', 'procure', 'delivery'].includes(requestFlow.phase),
                     phaseSince: requestFlow.phaseSince,
                     installScheduledAt: requestFlow.installScheduledAt,
+                    installScheduleMissed: requestFlow.installScheduleMissed,
                 } : undefined}
                 onDownloadPdf={requestFlow ? () => void downloadRequestPdf(ticket.id, requestFlow.documentVersion) : undefined}
                 resolveOpen={resolveOpen}
@@ -621,86 +618,26 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 )}
           </div>
 
-            {/* Lightbox for Images */}
-            {lightboxImage && (
-                <ImageLightbox
-                    src={lightboxImage}
-                    onClose={() => setLightboxImage(null)}
-                />
-            )}
-
-            {/* PDF Preview Modal */}
-            <PDFPreviewModal
-                isOpen={pdfPreview.isOpen}
-                onClose={pdfPreview.closePreview}
-                pdfUrl={pdfPreview.previewConfig?.url || ''}
-                filename={pdfPreview.previewConfig?.filename || ''}
-                title={pdfPreview.previewConfig?.title || ''}
-            />
-
-            {/* Set Reminder Dialog */}
-            <SetTicketReminderModal
-                isOpen={reminderOpen}
-                onClose={() => setReminderOpen(false)}
-                ticketId={ticket.id}
-                ticketNumber={ticket.ticketNumber}
-                ticketTitle={ticket.title}
-                assignedAgent={ticket.assignedTo ? {
-                    id: ticket.assignedTo.id,
-                    fullName: ticket.assignedTo.fullName,
-                    email: ticket.assignedTo.email,
-                } : null}
-                onReminderCreated={() => {
-                    queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-                }}
-            />
-
-            {/* Forward Dialog */}
-            <TicketForwardDialog
-                isOpen={forwardOpen}
-                onClose={() => setForwardOpen(false)}
-                ticket={{
-                    id: ticket.id,
-                    ticketNumber: ticket.ticketNumber,
-                    title: ticket.title,
-                    handlingTeam: ticket.handlingTeam,
-                    siteId: ticket.siteId ?? ticket.site?.id ?? null,
-                    site: ticket.site ?? null,
-                }}
-                onConfirm={async (targetTeam, reason, targetSiteId) => {
-                    await handleForwardTicket(targetTeam, reason, targetSiteId);
-                    setForwardOpen(false);
-                }}
-            />
-
-            {/* Extend SLA Modal */}
-            {canExtendSla && (
-                <ExtendSlaModal
-                    isOpen={extendSlaOpen}
-                    onClose={() => setExtendSlaOpen(false)}
-                    ticket={{
-                        id: ticket.id,
-                        ticketNumber: ticket.ticketNumber,
-                        title: ticket.title,
-                        slaTarget: ticket.slaTarget,
-                        status: ticket.status,
-                        slaRemainingMinutes: ticket.slaRemainingMinutes,
-                        priority: ticket.priority,
-                    }}
-                    onConfirm={handleExtendSla}
-                    isLoading={extendSlaMutation.isPending}
-                />
-            )}
-
-            {/* PIC takeover confirmation when starting a ticket handled by another agent */}
-            {statusTakeover.dialogProps && <ReassignConfirmDialog {...statusTakeover.dialogProps} />}
-
-            {/* KB suggestion popup after visiting a fresh ticket */}
-            <KbSuggestionDialog
-                isOpen={suggestionsOpen}
-                onClose={() => setSuggestionsOpen(false)}
+            <TicketDetailDialogs
                 ticketId={id || ''}
-                basePath="/kb"
+                ticket={ticket}
+                lightboxImage={lightboxImage}
+                onCloseLightbox={() => setLightboxImage(null)}
+                pdfPreview={pdfPreview}
+                reminderOpen={reminderOpen}
+                onCloseReminder={() => setReminderOpen(false)}
+                onReminderCreated={() => queryClient.invalidateQueries({ queryKey: ['ticket', id] })}
+                forwardOpen={forwardOpen}
+                onCloseForward={() => setForwardOpen(false)}
+                onForward={handleForwardTicket}
+                canExtendSla={canExtendSla}
+                extendSlaOpen={extendSlaOpen}
+                onCloseExtendSla={() => setExtendSlaOpen(false)}
+                onExtendSla={handleExtendSla}
+                isExtendingSla={extendSlaMutation.isPending}
+                statusTakeoverDialogProps={statusTakeover.dialogProps}
+                suggestionsOpen={suggestionsOpen}
+                onCloseSuggestions={() => setSuggestionsOpen(false)}
             />
         </div>
     );

@@ -14,10 +14,13 @@ import { EFormFlowMembership } from '../ticket-link/eform-flow-membership.servic
 
 /** After the manager the request either waits for the GM (VPN by default, or as ICT set it) or goes to provisioning. */
 const awaitsGm = (request: EFormRequest): boolean => request.status === EFormStatus.PENDING_GM;
+const needsGmRecovery = (request: EFormRequest): boolean => request.status === EFormStatus.PENDING_REVIEW;
 /** A GM chosen in iDesk approves there; ICT only acts once that GM has approved. */
 const awaitsGmInApp = (request: EFormRequest): boolean => awaitsGm(request) && Boolean(request.gmApproverId);
 const managerApprovedTitle = (request: EFormRequest): string =>
-  awaitsGm(request) ? 'Tanda Tangan GM Diperlukan' : 'Provisioning Diperlukan';
+  needsGmRecovery(request)
+    ? 'GM Penyetuju Tidak Aktif'
+    : awaitsGm(request) ? 'Tanda Tangan GM Diperlukan' : 'Provisioning Diperlukan';
 
 @Injectable()
 export class EFormNotificationListener {
@@ -67,7 +70,9 @@ export class EFormNotificationListener {
     // The chosen GM is told by eform.gm-requested; ICT hears once the GM approves (eform.gm-approved).
     if (awaitsGmInApp(payload.request)) return;
     await this.notifyIct(payload.request, managerApprovedTitle(payload.request),
-      'disetujui atasan. ' + (awaitsGm(payload.request) ? 'Unduh PDF, mintakan tanda tangan GM, lalu unggah berkasnya.' : 'Siap diproses.'));
+      'disetujui atasan. ' + (needsGmRecovery(payload.request)
+        ? 'GM sebelumnya tidak aktif: pilih GM aktif, lewati GM, atau unggah PDF tanda tangan GM.'
+        : awaitsGm(payload.request) ? 'Unduh PDF, mintakan tanda tangan GM, lalu unggah berkasnya.' : 'Siap diproses.'));
   }
   @OnEvent('eform.gm-requested')
   async handleEFormGmRequested(payload: { request: EFormRequest; gmId: string }) {

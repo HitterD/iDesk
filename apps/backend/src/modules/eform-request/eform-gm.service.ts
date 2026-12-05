@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Repository } from 'typeorm';
@@ -6,6 +6,7 @@ import { EFormApproval, EFormRequest, EFormSignature, EFormStatus } from './enti
 import { ApproveManagerDto, SetGmStepDto } from './dto';
 import { EFormRequestService } from './eform-request.service';
 import { ICT_ROLES } from './eform-roles.constants';
+import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { UserRole } from '../users/enums/user-role.enum';
@@ -13,8 +14,8 @@ import { SiteActor, assertSiteAccess } from '../../shared/core/utils/site-scope.
 
 const GM_ROLE = 'GM';
 const GM_SEQUENCE = 3;
-/** Where ICT may still turn the GM step on or off: before the manager, while waiting on the GM, or before provisioning. */
-const GM_EDITABLE_STATES = [EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
+/** Where ICT may still configure or recover the GM step (PENDING_REVIEW is allowed only after manager approval). */
+const GM_EDITABLE_STATES = [EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
 
 /**
  * The GM step of an e-form. It is on by default for VPN and ICT may switch it for any request. A GM picked by the
@@ -29,6 +30,7 @@ export class EFormGmService {
     private readonly requests: EFormRequestService,
     private readonly auditService: AuditService,
     private readonly eventEmitter: EventEmitter2,
+    @Optional() private readonly flows?: EFormFlowMembership,
   ) {}
 
   /** The chosen GM approves (with a signature) or rejects in iDesk. */
@@ -37,6 +39,7 @@ export class EFormGmService {
     if (!request) throw new NotFoundException('Request not found');
     if (request.status !== EFormStatus.PENDING_GM) throw new BadRequestException('Invalid state');
     if (!request.gmApproverId || request.currentApproverId !== gmId) throw new ForbiddenException('Not your approval');
+    await this.requests.assertActiveUser(gmId, request.requesterId);
 
     const pending = { eformRequestId: requestId, approverId: gmId, role: GM_ROLE, action: 'PENDING' };
     if (dto.action === 'REJECT') {
@@ -73,9 +76,22 @@ export class EFormGmService {
     const request = await this.repo.findOne({ where: { id: requestId } });
     if (!request) throw new NotFoundException('Request not found');
     assertSiteAccess(actor, request.siteId);
+    if (await this.flows?.has(requestId)) throw new ConflictException('Pengajuan ini diproses lewat tiketnya.');
+    if (request.approvalMode === 'PAPER_UPLOAD') {
+      throw new BadRequestException('Pengajuan TTD kertas tidak menggunakan pengaturan GM di aplikasi');
+    }
     if (!GM_EDITABLE_STATES.includes(request.status)) throw new BadRequestException('Persetujuan GM tidak bisa diubah pada status ini');
+    if (request.status === EFormStatus.PENDING_REVIEW) {
+      const managerApproved = typeof this.approvals.exists === 'function'
+        ? await this.approvals.exists({ where: { eformRequestId: requestId, role: 'MANAGER', action: 'APPROVED' } })
+        : Boolean(await this.approvals.findOne({ where: { eformRequestId: requestId, role: 'MANAGER', action: 'APPROVED' } }));
+      if (!managerApproved) throw new BadRequestException('Atasan belum menyetujui pengajuan ini');
+    }
 
     const gmApproverId = dto.requiresGm ? dto.gmApproverId ?? null : null;
+    if (dto.requiresGm && !gmApproverId) {
+      throw new BadRequestException('GM penyetuju wajib dipilih dan aktif');
+    }
     if (gmApproverId) await this.requests.assertActiveUser(gmApproverId, request.requesterId);
     if (request.status === EFormStatus.PENDING_ICT && dto.requiresGm && request.gmApprovedAt) {
       throw new BadRequestException('GM sudah menyetujui pengajuan ini');

@@ -57,6 +57,7 @@ export interface RequestFlowView {
     phaseLabel: string;
     phaseSince?: string | null;
     installScheduledAt?: string | null;
+    installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
     approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
@@ -67,11 +68,13 @@ export interface RequestFlowView {
     documentVersion: number;
     revisions: FlowRevision[];
     viewerRoleInFlow: ViewerRoleInFlow;
+    canCancel?: boolean;
     hardware?: {
         /** The hardware request id: scheduling and install endpoints are keyed by it. */
         requestId: string;
         requestNumber: string; division: string; justification?: string; recipients: string[]; items: FlowItem[];
         schedule: FlowSchedule | null; assets: { code: string; itemId: string }[];
+        directHandover?: boolean;
     };
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;

@@ -1,14 +1,15 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Not, Repository } from 'typeorm';
 import { promises as fs } from 'fs';
 import { join, basename } from 'path';
 import { isUUID } from 'class-validator';
-import { EFormRequest, EFormStatus } from './entities';
+import { EFormApproval, EFormRequest, EFormStatus } from './entities';
 import { EFormRequestService } from './eform-request.service';
 import { ICT_ROLES } from './eform-roles.constants';
 import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN } from './eform-document-number';
+import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { UserRole } from '../users/enums/user-role.enum';
@@ -21,8 +22,8 @@ const GM_APPROVAL_PATH = join(process.cwd(), 'uploads', GM_APPROVAL_UPLOAD_DIR);
 /** Names multer gives stored files (uuid + .pdf); anything else is refused before touching the disk. */
 const STORED_NAME = /^[0-9a-f-]{36}\.pdf$/;
 const FILE_NAME_MAX = 200;
-/** A signed copy can be replaced while IT has not finished, e.g. after uploading the wrong scan. */
-const GM_UPLOAD_STATES = [EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
+/** A signed copy can be uploaded in PENDING_GM, replaced in PENDING_ICT, or used to recover PENDING_REVIEW (after manager approved). */
+const GM_UPLOAD_STATES = [EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT, EFormStatus.PENDING_REVIEW];
 /** A number belongs to a submitted form; an unsigned proposal or a withdrawn one has none to edit. */
 const UNNUMBERED_STATES = [EFormStatus.DRAFT, EFormStatus.CANCELLED];
 
@@ -39,6 +40,8 @@ export class EFormDocumentService {
     private readonly requests: EFormRequestService,
     private readonly auditService: AuditService,
     private readonly eventEmitter: EventEmitter2,
+    @Optional() @InjectRepository(EFormApproval) private readonly approvals?: Repository<EFormApproval>,
+    @Optional() private readonly flows?: EFormFlowMembership,
   ) {}
 
   async updateDocumentNumber(actor: SiteActor, id: string, userId: string, raw: string): Promise<EFormRequest> {
@@ -83,12 +86,23 @@ export class EFormDocumentService {
     try {
       if (!isUUID(id)) throw new BadRequestException('ID pengajuan tidak valid');
       if (!validateFileMagicBytes(file)) throw new BadRequestException('Berkas bukan PDF yang valid');
+      if (await this.flows?.has(id)) throw new ConflictException('Pengajuan ini diproses lewat tiketnya.');
       const isIct = ICT_ROLES.includes(actor.role as UserRole);
       const request = await this.loadForUpload(actor, id, userId, isIct);
+      if (request.approvalMode === 'PAPER_UPLOAD') {
+        throw new BadRequestException('Pengajuan ini memakai unggah form ber-TTD pada halaman tiket');
+      }
       if (!GM_UPLOAD_STATES.includes(request.status)) throw new BadRequestException('Pengajuan ini tidak sedang menunggu tanda tangan GM');
+      if (request.status === EFormStatus.PENDING_REVIEW) {
+        if (!this.approvals) throw new BadRequestException('Atasan belum menyetujui pengajuan ini');
+        const managerApproved = typeof this.approvals.exists === 'function'
+          ? await this.approvals.exists({ where: { eformRequestId: id, role: 'MANAGER', action: 'APPROVED' } })
+          : Boolean(await this.approvals.findOne({ where: { eformRequestId: id, role: 'MANAGER', action: 'APPROVED' } }));
+        if (!managerApproved) throw new BadRequestException('Atasan belum menyetujui pengajuan ini');
+      }
 
       const replaced = request.gmApprovalFile;
-      const first = request.status === EFormStatus.PENDING_GM;
+      const first = request.status === EFormStatus.PENDING_GM || request.status === EFormStatus.PENDING_REVIEW;
       request.gmApprovalFile = file.filename;
       request.gmApprovalFileName = basename(file.originalname || 'ttd-gm.pdf').slice(0, FILE_NAME_MAX);
       request.gmApprovalUploadedById = userId;

@@ -1,13 +1,13 @@
-import { IsBoolean, IsOptional, IsUUID, ValidateIf } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsUUID, ValidateIf } from 'class-validator';
 
-/** ICT decides whether the GM approves this request, and who. */
+/** ICT decides whether the GM approves this request digitally in iDesk, and who. */
 export class SetGmStepDto {
   @IsBoolean()
   requiresGm: boolean;
 
-  /** Null (or absent) leaves the GM open: ICT then uploads the paper-signed form instead. */
-  @ValidateIf((dto: SetGmStepDto) => dto.gmApproverId !== null && dto.gmApproverId !== undefined)
+  /** Required whenever digital GM approval is on; null/absent only when turning the GM step off. */
+  @ValidateIf((dto: SetGmStepDto) => dto.requiresGm === true || (dto.gmApproverId !== null && dto.gmApproverId !== undefined))
+  @IsNotEmpty({ message: 'GM penyetuju wajib dipilih dan aktif' })
   @IsUUID()
-  @IsOptional()
   gmApproverId?: string | null;
 }

@@ -79,6 +79,19 @@ describe('EFormNotificationListener', () => {
         }));
     });
 
+    it('handleEFormManagerApproved asks ICT to recover inactive GM instead of provisioning on PENDING_REVIEW', async () => {
+        await managerApproved('VPN', 'PENDING_REVIEW');
+
+        expect(notificationCenter.sendToRoleAtSite).toHaveBeenCalledWith(
+            UserRole.AGENT_OPERATIONAL_SUPPORT,
+            'site-1',
+            expect.objectContaining({ title: 'GM Penyetuju Tidak Aktif' }),
+        );
+        expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
+            subject: expect.stringContaining('[SPJ] GM Penyetuju Tidak Aktif'),
+        }));
+    });
+
     it('handleEFormManagerApproved leaves ICT alone while a GM chosen in iDesk decides', async () => {
         await listener.handleEFormManagerApproved({
             request: { id: 'ef-1', formType: 'VPN', status: 'PENDING_GM', gmApproverId: 'gm-1', requesterName: 'Budi', siteId: 'site-1' } as any,

@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
-import { EFormRequest } from '../../eform-request/entities/eform-request.entity';
+import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
+import { User } from '../../users/entities/user.entity';
 import { activeStep, approvalPhaseOf, type ApprovalStep, type FlowPhase } from '../domain/approval-phase';
 import { signedSlots, STEP_SIGNATURE_ACTION } from '../domain/hardware-signatures';
 import type { RequestKind } from '../domain/request-kind';
@@ -61,7 +62,7 @@ export class RequestFlowReader {
         const managerActivity = [...activities]
             .reverse()
             .find((a) => a.action === STEP_SIGNATURE_ACTION && a.metadata?.step === MANAGER_ROLE);
-        return this.build(flow, ticket, {
+        return this.build(manager, flow, ticket, {
             requesterId: hardware.requesterId,
             requesterName: hardware.requester?.fullName ?? '',
             number: hardware.requestNumber,
@@ -80,7 +81,7 @@ export class RequestFlowReader {
         const approvals = await manager.find(EFormApproval, { where: { eformRequestId: eform.id } });
         const signedBy = (role: string) => approvals.some((a) => a.role === role && a.action === APPROVED);
         const managerApproval = approvals.find((a) => a.role === MANAGER_ROLE && a.action === APPROVED);
-        return this.build(flow, ticket, {
+        return this.build(manager, flow, ticket, {
             requesterId: eform.requesterId,
             requesterName: eform.requesterName,
             number: eform.documentNumber ?? '',
@@ -92,14 +93,26 @@ export class RequestFlowReader {
         });
     }
 
-    private build(
-        flow: RequestFlow, ticket: Ticket,
+    private async build(
+        manager: EntityManager,
+        flow: RequestFlow,
+        ticket: Ticket,
         parts: Pick<FlowContext, 'requesterId' | 'requesterName' | 'number' | 'signed' | 'hardware' | 'eform' | 'managerApprovedAt' | 'gmApprovedAt'> & { status: string },
-    ): FlowContext {
+    ): Promise<FlowContext> {
         const { status, ...rest } = parts;
-        const phase = approvalPhaseOf(flow.kind, status, flow.route, flow.returnedReason);
-        const step = phase === 'approval' && flow.route ? activeStep(flow.route, rest.signed) : null;
-        const approverId = step === 'MANAGER' ? flow.managerId : step === 'GM' ? flow.gmId : null;
+        const rawGmId = flow.gmId ?? rest.eform?.gmApproverId ?? rest.eform?.currentApproverId ?? null;
+        const baseStep = flow.route ? activeStep(flow.route, rest.signed) : null;
+        const waitingOnGm = (flow.kind === 'EFORM' && status === EFormStatus.PENDING_GM)
+            || (flow.kind === 'HARDWARE' && baseStep === 'GM');
+        let gmApproverId = rawGmId;
+        if (waitingOnGm && rawGmId && typeof manager.findOne === 'function') {
+            const gmUser = await manager.findOne(User, { where: { id: rawGmId }, select: ['id', 'isActive'] });
+            if (!gmUser || gmUser.isActive === false) gmApproverId = null;
+        }
+        const rawPhase = approvalPhaseOf(flow.kind, status, flow.route, flow.returnedReason, Boolean(gmApproverId));
+        const phase = rawPhase === 'approval' && baseStep === 'GM' && !gmApproverId ? 'review' : rawPhase;
+        const step = phase === 'approval' ? baseStep : null;
+        const approverId = step === 'MANAGER' ? flow.managerId : step === 'GM' ? gmApproverId : null;
         return { flow, ticket, kind: flow.kind, ...rest, phase, step, approverId };
     }
 }

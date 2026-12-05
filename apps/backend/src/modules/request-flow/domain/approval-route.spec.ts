@@ -35,6 +35,12 @@ describe('approval route', () => {
 
     it('cannot remove GM approval after the GM signs', () => {
         expect(canChangeRoute('MANAGER_GM', 'MANAGER', { manager: false, gm: true })).toBe(false);
+        expect(canChangeRoute('MANAGER_GM', 'MANAGER', { manager: true, gm: true })).toBe(false);
+    });
+
+    it('can drop an unsigned GM step even after the manager signed', () => {
+        expect(canChangeRoute('MANAGER_GM', 'MANAGER', { manager: true, gm: false })).toBe(true);
+        expect(canChangeRoute('MANAGER_GM', 'NONE', { manager: true, gm: false })).toBe(false);
     });
 });
 

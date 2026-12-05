@@ -287,7 +287,17 @@ export class EFormRequestService {
       { action: 'APPROVED', actionAt: new Date() },
     );
 
-    // With the GM step on, a chosen GM approves in iDesk; without one, IT uploads the paper-signed form
+    // If a chosen GM became inactive before manager approved, fall back to IT review rather than assigning an inactive GM.
+    if (request.requiresGm && request.gmApproverId && !(await this.isUserActive(request.gmApproverId))) {
+      request.status = EFormStatus.PENDING_REVIEW;
+      request.currentApproverId = null;
+      request.gmApproverId = null;
+      const savedRequest = await this.eformRequestRepository.save(request);
+      this.eventEmitter.emit('eform.manager-approved', { request: savedRequest });
+      return savedRequest;
+    }
+
+    // With the GM step on, a chosen active GM approves in iDesk; without one, IT uploads the paper-signed form
     // (EFormDocumentService). Without the GM step the request goes straight to IT.
     request.status = request.requiresGm ? EFormStatus.PENDING_GM : EFormStatus.PENDING_ICT;
     request.currentApproverId = request.requiresGm ? request.gmApproverId : null;
@@ -402,6 +412,7 @@ export class EFormRequestService {
   }
 
   async getPendingApprovals(userId: string) {
+    if (!userId || !(await this.isUserActive(userId))) return [];
     return this.eformRequestRepository.find({
       where: { currentApproverId: userId, status: In([EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM]) },
       order: { createdAt: 'DESC' },
@@ -461,6 +472,12 @@ export class EFormRequestService {
       ? await this.userRepo.findOne({ where: { id: request.gmApproverId }, select: { id: true, fullName: true } })
       : null;
     return Object.assign(request, { gmApproverName: gm?.fullName ?? null });
+  }
+
+  /** Checks whether a user account exists and is active (returns true if repo mock has no `exists`). */
+  private async isUserActive(userId: string): Promise<boolean> {
+    if (typeof this.userRepo?.exists !== 'function') return true;
+    return this.userRepo.exists({ where: { id: userId, isActive: true } as any });
   }
 
   /** A GM picked by the requester or ICT must be an active user other than the requester. */

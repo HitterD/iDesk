@@ -11,6 +11,7 @@ export interface NextStep {
     icon: string;
     title: string;
     sub: string;
+    missedSchedule?: boolean;
     primary?: StepAction;
     second?: StepAction;
     /** The "Lainnya" menu: rare actions stay out of sight. */
@@ -37,12 +38,20 @@ export function nextStep(view: RequestFlowView, viewerId?: string): NextStep {
     return { ...base, more: [...base.more, { act: 'cancelReq', label: 'Batalkan permintaan', icon: 'xC', danger: true }] };
 }
 
-/** Mirrors the backend: the requester may withdraw while it is in review or waiting for a signature; IT any time before installing. */
-const REQUESTER_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm'];
-const IT_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'fulfill'];
+/** Fallback matrix when `view.canCancel` from the backend is omitted (tests): matches `cancel-policy.ts`. */
+const REQUESTER_HARDWARE_CANCEL_PHASES: readonly string[] = ['review'];
+const REQUESTER_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm'];
+const IT_HARDWARE_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install'];
+const IT_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'];
 function canCancel(view: RequestFlowView): boolean {
-    if (view.viewerRoleInFlow === 'REQUESTER') return REQUESTER_CANCEL_PHASES.includes(view.phase);
-    if (view.viewerRoleInFlow === 'ICT') return IT_CANCEL_PHASES.includes(view.phase);
+    if (typeof view.canCancel === 'boolean') return view.canCancel;
+    const isHardware = view.kind === 'HARDWARE';
+    if (view.viewerRoleInFlow === 'REQUESTER') {
+        return (isHardware ? REQUESTER_HARDWARE_CANCEL_PHASES : REQUESTER_EFORM_CANCEL_PHASES).includes(view.phase);
+    }
+    if (view.viewerRoleInFlow === 'ICT') {
+        return (isHardware ? IT_HARDWARE_CANCEL_PHASES : IT_EFORM_CANCEL_PHASES).includes(view.phase);
+    }
     return false;
 }
 
@@ -105,7 +114,14 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             primary: P('approve', 'Periksa & setujui', 'pen', 'green'),
         });
     }
-    return step({ tone: 'navy', icon: 'hourglass', title: `Sedang diproses: menunggu ${waitingFor(view)}`, sub: 'Tidak ada yang perlu Anda lakukan sekarang. Anda akan diberi notifikasi.' });
+    const missedSchedule = phase === 'install' && Boolean(view.installScheduleMissed) && view.hardware?.schedule?.status !== 'IN_PROGRESS';
+    return step({
+        tone: 'navy',
+        icon: 'hourglass',
+        title: missedSchedule ? 'Jadwal pemasangan terlewat' : `Sedang diproses: menunggu ${waitingFor(view)}`,
+        sub: missedSchedule ? 'Jadwal pemasangan sudah melewati waktu yang disepakati. Tim IT akan segera menindaklanjuti atau menjadwalkan ulang.' : 'Tidak ada yang perlu Anda lakukan sekarang. Anda akan diberi notifikasi.',
+        missedSchedule,
+    });
 }
 
 function canPickSlot(schedule: NonNullable<RequestFlowView['hardware']>['schedule'] | undefined): boolean {
@@ -162,7 +178,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             return step({ mine: true, icon: 'package', title: 'Catat pembelian barang', sub: 'Isi vendor & biaya. Barang tidak tersedia? Ganti dulu lewat "Ubah barang".', primary: P('procure', 'Catat pembelian', 'package'), second: P('editItems', 'Ubah barang', 'pen', '') });
         case 'delivery':
             return step({ mine: true, icon: 'truck', title: 'Barang sudah sampai di IT?', sub: 'Tekan setelah barang diterima gudang IT.', primary: P('arrived', 'Ya, barang sudah tiba', 'truck'), more: editMore });
-        case 'schedule':
+        case 'schedule': {
             if (slotsOffered && schedule) {
                 return step({
                     tone: 'navy', icon: 'cal', title: 'Menunggu pemohon memilih jadwal',
@@ -170,28 +186,47 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                     more: [{ act: 'pickSlot', label: 'Pilih atas nama pemohon', icon: 'cal' }, ...editMore],
                 });
             }
+            const stock = view.hardwareSource === 'IT_STOCK';
             return step({
                 mine: true, icon: 'cal',
-                title: view.rescheduleCount ? `Pemohon minta waktu lain (${view.rescheduleCount}/${RESCHEDULE_LIMIT})` : 'Usulkan jadwal pemasangan',
-                sub: view.rescheduleCount ? 'Kirim pilihan waktu yang baru.' : 'Pilih teknisi dan 1–3 pilihan waktu; pemohon tinggal memilih.',
-                primary: P('schedule', 'Usulkan jadwal', 'cal'), more: editMore,
+                title: view.rescheduleCount
+                    ? `Pemohon minta waktu lain (${view.rescheduleCount}/${RESCHEDULE_LIMIT})`
+                    : stock ? 'Usulkan jadwal, atau serahkan langsung' : 'Usulkan jadwal pemasangan',
+                sub: view.rescheduleCount
+                    ? 'Kirim pilihan waktu yang baru.'
+                    : stock
+                        ? 'Barang dari Stok IT. Barang yang tidak perlu dipasang bisa langsung diserahkan tanpa jadwal.'
+                        : 'Pilih teknisi dan 1–3 pilihan waktu; pemohon tinggal memilih.',
+                primary: P('schedule', 'Usulkan jadwal', 'cal'),
+                ...(stock ? { second: P('directHandover', 'Serahkan langsung', 'packageCheck', '') } : {}),
+                more: editMore,
             });
+        }
         case 'install': {
             const running = schedule?.status === 'IN_PROGRESS';
+            const missedSchedule = Boolean(!running && view.installScheduleMissed);
             const when = schedule && schedule.chosen !== null ? slotLabel.format(new Date(schedule.slots[schedule.chosen].start)) : '';
-            // The server lets only the assigned technician start; anyone else would get a 403, so no button.
+            // Only the assigned technician starts an installation, while any site ICT can finish it (#6).
             const otherTechnician = Boolean(!running && viewerId && schedule?.technicianId && schedule.technicianId !== viewerId);
             if (otherTechnician) {
                 return step({
-                    tone: 'navy', icon: 'wrench', title: `Pemasangan ${when}`,
-                    sub: `Teknisi ${schedule?.technicianName ?? 'IT'} yang memulai pemasangan ini.`,
+                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
+                    sub: missedSchedule
+                        ? `Jadwal sudah terlewat — dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'}; ICT site dapat menyelesaikan jika sudah terpasang.`
+                        : `Dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'} untuk memulai; ICT site dapat menyelesaikan jika sudah terpasang.`,
+                    missedSchedule,
+                    primary: P('installDone', 'Selesaikan pemasangan', 'barcode'),
                     more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
                 });
             }
             return running
                 ? step({ mine: true, icon: 'wrench', title: 'Pemasangan sedang berjalan', sub: 'Selesai? Catat barcode aset dan foto serah terima.', primary: P('installDone', 'Selesaikan pemasangan', 'barcode') })
                 : step({
-                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`, sub: `Teknisi ${schedule?.technicianName ?? 'IT'}. Tekan saat mulai bekerja di lokasi.`,
+                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
+                    sub: missedSchedule
+                        ? `Jadwal sudah terlewat (${schedule?.technicianName ?? 'IT'}). Segera mulai pemasangan atau ubah jadwal.`
+                        : `Teknisi ${schedule?.technicianName ?? 'IT'}. Tekan saat mulai bekerja di lokasi.`,
+                    missedSchedule,
                     primary: P('startInstall', 'Mulai pemasangan', 'wrench'), more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
                 });
         }

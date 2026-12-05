@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { EntityManager } from 'typeorm';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
@@ -14,6 +16,7 @@ import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSys
 import { activeStep, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
 import { labelsOfFlow } from '../domain/approver-labels';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
+import { RequestFlow } from '../entities/request-flow.entity';
 import { approveAgainWith, isReapproval } from './hardware-reapproval';
 import { RequestDocumentService } from './request-document.service';
 import type { FlowContext, SignedSteps } from './request-flow-reader';
@@ -47,6 +50,12 @@ export interface TellInput {
     reason?: string | null;
     signatureSource?: TicketSignatureSource;
     savedForNext?: boolean;
+    handoverDetails?: {
+        directHandover?: boolean;
+        photoUrl?: string;
+        recipientName?: string | null;
+        items?: { name: string; quantity: number; codes: string[] }[];
+    };
 }
 
 /**
@@ -59,18 +68,20 @@ export class RequestFlowStepper {
         private readonly hardware: HardwareRequestCommandService,
         private readonly documents: RequestDocumentService,
         private readonly linked: TicketLinkedRequestService,
+        @Optional() @InjectRepository(User) private readonly users?: Repository<User>,
     ) {}
 
     /**
      * Decides where the request waits after the route (or a signature) changed: for the next unsigned step of the
-     * route, or, when none is left, as approved. Returns the step it now waits on (null when approved).
+     * route, or, when none is left, as approved. Returns the active step waited on, or null when approved OR
+     * redirected back to IT review (`ctx.flow.returnedReason` is set in the latter case).
      */
     async advance(manager: EntityManager, ctx: FlowContext, signed: SignedSteps, actorId: string): Promise<ApprovalStep | null> {
         const route = ctx.flow.route!;
         const next = activeStep(route, signed);
-        if (next) await this.waitFor(manager, ctx, next);
-        else await this.approveAll(manager, ctx, actorId);
-        return next;
+        if (next) return (await this.waitFor(manager, ctx, next)) ? next : null;
+        await this.approveAll(manager, ctx, actorId);
+        return null;
     }
 
     /** Records the signature of the active step, adds its revision and advances. */
@@ -126,7 +137,15 @@ export class RequestFlowStepper {
             ...(input.reopenResolved ? { reopenResolved: true as const } : {}),
             text: input.text,
             event: ctx.hardware
-                ? { ...eventBase, hardwareRequest: { id: ctx.hardware.id, number: ctx.hardware.requestNumber, phase: input.phase as HardwareTicketPhase } }
+                ? {
+                    ...eventBase,
+                    hardwareRequest: {
+                        id: ctx.hardware.id,
+                        number: ctx.hardware.requestNumber,
+                        phase: input.phase as HardwareTicketPhase,
+                        ...(input.handoverDetails ?? {}),
+                    },
+                }
                 : { ...eventBase, eformRequest: { id: ctx.eform!.id, code: eformCode(ctx.eform!.id), formType: ctx.eform!.formType, phase: input.phase as EFormTicketPhase } },
         };
     }
@@ -159,21 +178,48 @@ export class RequestFlowStepper {
         if (step === 'GM') await manager.update(EFormRequest, { id: eformId }, { gmApprovedAt: new Date() });
     }
 
-    /** Hardware just stays UNDER_REVIEW; an e-form is handed to the step's approver with one pending approval row. */
-    private async waitFor(manager: EntityManager, ctx: FlowContext, step: ApprovalStep): Promise<void> {
-        if (!ctx.eform) return;
+    /** Hands the request to the active step's approver; returns false when redirected to review for missing/inactive approver. */
+    private async waitFor(manager: EntityManager, ctx: FlowContext, step: ApprovalStep): Promise<boolean> {
         const { flow } = ctx;
-        const approverId = step === 'MANAGER' ? flow.managerId! : flow.gmId!;
+        const approverId = step === 'MANAGER' ? flow.managerId : (flow.gmId ?? ctx.eform?.gmApproverId ?? null);
+        const approverRow = approverId && typeof manager.findOne === 'function'
+            ? await manager.findOne(User, { where: { id: approverId }, select: ['id', 'isActive'] })
+            : undefined;
+        const inactive = Boolean(approverId) && (approverRow ? approverRow.isActive === false : this.users != null);
+        if (!approverId || inactive) {
+            const reason = step === 'GM' ? 'Pilih GM penyetuju' : 'Pilih atasan penyetuju';
+            flow.returnedReason = reason;
+            if (step === 'GM') flow.gmId = null;
+            else flow.managerId = null;
+            await manager.update(RequestFlow, { id: flow.id }, {
+                returnedReason: reason,
+                ...(step === 'GM' ? { gmId: null } : { managerId: null }),
+            });
+            if (ctx.eform) {
+                ctx.eform.currentApproverId = null;
+                if (step === 'GM') ctx.eform.gmApproverId = null;
+                await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                    status: EFormStatus.PENDING_REVIEW,
+                    currentApproverId: null,
+                    ...(step === 'GM' ? { gmApproverId: null } : {}),
+                });
+                await manager.delete(EFormApproval, { eformRequestId: ctx.eform.id, action: PENDING });
+            }
+            return false;
+        }
+        if (!ctx.eform) return true;
+        const gmApproverId = flow.gmId ?? ctx.eform.gmApproverId ?? null;
         await manager.update(EFormRequest, { id: ctx.eform.id }, {
             status: EFORM_STATUS_OF_STEP[step],
             currentApproverId: approverId,
             requiresGm: flow.route === 'MANAGER_GM',
-            gmApproverId: flow.route === 'MANAGER_GM' ? flow.gmId : null,
+            gmApproverId: flow.route === 'MANAGER_GM' ? gmApproverId : null,
         });
         await manager.delete(EFormApproval, { eformRequestId: ctx.eform.id, action: PENDING });
         await manager.save(EFormApproval, manager.create(EFormApproval, {
             eformRequestId: ctx.eform.id, approverId, role: step, action: PENDING, sequence: STEP_SEQUENCE[step],
         }));
+        return true;
     }
 
     /** Nothing is left to sign: hardware is approved (and starts procurement or installation), e-form goes to IT. */
