@@ -2,6 +2,8 @@ import { NotificationCenterService } from './notification-center.service';
 import { UserRole } from '../users/enums/user-role.enum';
 import { ActionItemEntityType, ActionItemUrgency } from './dto/action-item.dto';
 
+const FIXED_NOW = new Date('2026-12-05T10:00:00.000Z');
+
 describe('NotificationCenterService Action Items', () => {
     let service: NotificationCenterService;
     const snoozeRepo = {
@@ -67,12 +69,12 @@ describe('NotificationCenterService Action Items', () => {
         entityManager.query.mockImplementation((sql: string) => {
             if (sql.includes('tickets') && sql.includes('slaTarget')) {
                 return Promise.resolve([
-                    { id: 't-1', ticketNumber: 'TK-001', title: 'Server Down', createdAt: new Date(), updatedAt: new Date() },
+                    { id: 't-1', ticketNumber: 'TK-001', title: 'Server Down', createdAt: FIXED_NOW, updatedAt: FIXED_NOW },
                 ]);
             }
             if (sql.includes('zoom_bookings')) {
                 return Promise.resolve([
-                    { id: 'z-1', title: 'Daily Standup', startTime: '09:00', endTime: '10:00', status: 'CONFIRMED', createdAt: new Date() },
+                    { id: 'z-1', title: 'Daily Standup', startTime: '09:00', endTime: '10:00', status: 'CONFIRMED', createdAt: FIXED_NOW },
                 ]);
             }
             return Promise.resolve([]);
@@ -99,12 +101,12 @@ describe('NotificationCenterService Action Items', () => {
         entityManager.query.mockImplementation((sql: string) => {
             if (sql.includes('tickets') && sql.includes("status = 'RESOLVED'")) {
                 return Promise.resolve([
-                    { id: 't-2', ticketNumber: 'TK-002', title: 'Printer Issue', updatedAt: new Date(), resolutionDeadlineAt: new Date('2026-09-30T03:00:00Z') },
+                    { id: 't-2', ticketNumber: 'TK-002', title: 'Printer Issue', updatedAt: FIXED_NOW, resolutionDeadlineAt: new Date('2026-09-30T03:00:00Z') },
                 ]);
             }
             if (sql.includes('hardware_requests') && sql.includes('AWAITING_USER_CONFIRMATION')) {
                 return Promise.resolve([
-                    { id: 'hw-1', requestNumber: 'HR-001', status: 'AWAITING_USER_CONFIRMATION', createdAt: new Date() },
+                    { id: 'hw-1', requestNumber: 'HR-001', status: 'AWAITING_USER_CONFIRMATION', createdAt: FIXED_NOW },
                 ]);
             }
             return Promise.resolve([]);
@@ -133,7 +135,7 @@ describe('NotificationCenterService Action Items', () => {
     it('getActionItems returns disputed tickets to the assigned agent', async () => {
         entityManager.query.mockImplementation((sql: string) => {
             if (sql.includes('"disputedAt" IS NOT NULL')) {
-                return Promise.resolve([{ id: 't-3', ticketNumber: 'TK-003', title: 'VPN', disputedAt: new Date() }]);
+                return Promise.resolve([{ id: 't-3', ticketNumber: 'TK-003', title: 'VPN', disputedAt: FIXED_NOW }]);
             }
             return Promise.resolve([]);
         });
@@ -159,20 +161,20 @@ describe('NotificationCenterService Action Items', () => {
                     {
                         ticketId: 'tkt-hw-1', kind: 'HARDWARE', route: 'MANAGER_GM', returnedReason: null,
                         managerId: 'approver-u', gmId: 'gm-2', id: 'hw-10', number: 'HR-2026-0010',
-                        formType: null, status: 'UNDER_REVIEW', requesterId: 'req-1', createdAt: new Date(),
+                        formType: null, status: 'UNDER_REVIEW', requesterId: 'req-1', createdAt: new Date('2026-12-05T10:02:00.000Z'),
                         managerSigned: false, gmSigned: false,
                     },
                     {
                         // GM turn only — manager already signed, so not approver-u's turn if approver-u is manager
                         ticketId: 'tkt-hw-2', kind: 'HARDWARE', route: 'MANAGER_GM', returnedReason: null,
                         managerId: 'approver-u', gmId: 'gm-2', id: 'hw-11', number: 'HR-2026-0011',
-                        formType: null, status: 'UNDER_REVIEW', requesterId: 'req-1', createdAt: new Date(),
+                        formType: null, status: 'UNDER_REVIEW', requesterId: 'req-1', createdAt: new Date('2026-12-05T10:01:00.000Z'),
                         managerSigned: true, gmSigned: false,
                     },
                     {
                         ticketId: 'tkt-ef-1', kind: 'EFORM', route: 'MANAGER', returnedReason: null,
                         managerId: 'approver-u', gmId: null, id: 'ef-10', number: 'F/ICT/04/0010',
-                        formType: 'VPN', status: 'PENDING_MANAGER', requesterId: 'req-1', createdAt: new Date(),
+                        formType: 'VPN', status: 'PENDING_MANAGER', requesterId: 'req-1', createdAt: new Date('2026-12-05T10:00:00.000Z'),
                         managerSigned: false, gmSigned: false,
                     },
                 ]);
@@ -197,12 +199,12 @@ describe('NotificationCenterService Action Items', () => {
         entityManager.query.mockImplementation((sql: string, params: any[]) => {
             if (sql.includes("ef.status IN ('PENDING_REVIEW', 'PENDING_ICT')")) {
                 return Promise.resolve([
-                    { id: 'ef-20', formType: 'VPN', status: 'PENDING_ICT', createdAt: new Date(), ticketId: 'tkt-ef-20' },
+                    { id: 'ef-20', formType: 'VPN', status: 'PENDING_ICT', createdAt: FIXED_NOW, ticketId: 'tkt-ef-20' },
                 ]);
             }
             if (sql.includes('hardware_requests') && sql.includes('AWAITING_USER_CONFIRMATION') && params[0] === 'req-1') {
                 return Promise.resolve([
-                    { id: 'hw-1', requestNumber: 'HR-001', status: 'AWAITING_USER_CONFIRMATION', createdAt: new Date(), ticketId: 'tkt-hw-1' },
+                    { id: 'hw-1', requestNumber: 'HR-001', status: 'AWAITING_USER_CONFIRMATION', createdAt: FIXED_NOW, ticketId: 'tkt-hw-1' },
                 ]);
             }
             return Promise.resolve([]);
