@@ -107,8 +107,12 @@ export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) =
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, hardwareBasePath, ticketMove }: HardwareRequestCardProps) {
     const known = PHASE[event.phase as Exclude<HardwareTicketPhase, 'PROPOSED'>];
-    const meta = known ?? FALLBACK_PHASE;
-    const text = phaseLineText(event.phase, known?.text, content);
+    const meta = event.phase === 'INSTALLED' && event.directHandover
+        ? { icon: PackageCheck, text: 'diserahkan langsung (jadwal dilewati), menunggu konfirmasi pemohon', tone: 'ok' as const }
+        : (known ?? FALLBACK_PHASE);
+    const text = event.phase === 'INSTALLED' && event.directHandover
+        ? meta.text
+        : phaseLineText(event.phase, known?.text, content);
     const Icon = meta.icon;
     return (
         <div className={cn('thw-line', `is-${meta.tone}`)}>

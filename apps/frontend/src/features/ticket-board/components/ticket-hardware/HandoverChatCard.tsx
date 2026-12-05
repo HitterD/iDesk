@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { TicketPill } from '@/components/ui/ticket-pill';
 import { SIGNATURE_SOURCE_LABEL, type TicketSignatureSource } from '../ticket-detail/ActivityEvent';
 import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread';
+import { getAttachmentUrl } from '../ticket-detail/utils';
 import type { HardwarePhaseEvent } from './HardwareRequestCard';
 import type { TicketHardwareRequest } from './hardwareFlow';
 
@@ -29,6 +30,7 @@ export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
     const items = event.items ?? [];
     const recipient = event.recipientName ?? '';
     const href = `${hardwareBasePath}/${event.id}`;
+    const photoSrc = event.photoUrl ? getAttachmentUrl(event.photoUrl) : '';
 
     return (
         <article className="thw-card" aria-label={`Serah terima ${event.number}`}>
@@ -68,9 +70,9 @@ export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
 
             <div className="ho-proof">
                 <figure>
-                    {event.photoUrl ? (
-                        <a href={event.photoUrl} target="_blank" rel="noopener noreferrer" className="ho-photo ho-photo--img">
-                            <img src={event.photoUrl} alt="Foto serah terima" />
+                    {photoSrc ? (
+                        <a href={photoSrc} target="_blank" rel="noopener noreferrer" className="ho-photo ho-photo--img">
+                            <img src={photoSrc} alt="Foto serah terima" />
                         </a>
                     ) : (
                         <div className="ho-photo"><ImageIcon aria-hidden="true" /><span>Foto serah terima</span></div>

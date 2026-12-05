@@ -164,8 +164,9 @@ describe('HardwareRequestCard', () => {
             signatureSource: 'saved',
         });
         expect(screen.getByText('Diserahkan langsung')).toBeInTheDocument();
+        expect(screen.getByText(/diserahkan langsung \(jadwal dilewati\)/)).toBeInTheDocument();
         expect(screen.getByText('AST-001')).toBeInTheDocument();
-        expect(screen.getByAltText('Foto serah terima')).toHaveAttribute('src', '/uploads/install/handover.jpg');
+        expect(screen.getByAltText('Foto serah terima')).toHaveAttribute('src', expect.stringMatching(/\/uploads\/install\/handover\.jpg$/));
         expect(screen.getByText(/Diterima Eklesia Vida/)).toBeInTheDocument();
     });
 });
