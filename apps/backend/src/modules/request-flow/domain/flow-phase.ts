@@ -77,7 +77,7 @@ function underReview(ctx: PhaseContext): FlowPhase {
     if (!ctx.route || ctx.returnedReason) return 'review';
     const step = activeStep(ctx.route, ctx.signed ?? { manager: false, gm: false });
     if (step === 'MANAGER') return 'appr_mgr';
-    return step === 'GM' ? 'appr_gm' : 'review';
+    return step === 'GM' && ctx.gmApproverId !== null ? 'appr_gm' : 'review';
 }
 
 const logger = new Logger('FlowPhase');

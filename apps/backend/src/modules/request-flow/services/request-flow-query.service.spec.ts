@@ -233,6 +233,16 @@ describe('RequestFlowQueryService.view', () => {
         const inactiveView = await setup(inactiveGm).service.view(viewer('it-1', UserRole.AGENT), TID);
         expect(inactiveView.phase).toBe('review');
         expect(inactiveView.gmId).toBeNull();
+
+        const hwInactiveGm = context('HARDWARE', {
+            hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.UNDER_REVIEW } as never,
+            signed: { manager: true, gm: false },
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-dead' });
+        const hwView = await setup(hwInactiveGm).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(hwView.phase).toBe('review');
+        expect(hwView.gmId).toBeNull();
+        expect(hwView.approvals).toEqual([expect.objectContaining({ role: 'MANAGER', signed: true })]);
     });
 
     it('marks installScheduleMissed when CONFIRMED schedule deadline is in the past and clears once IN_PROGRESS (#7)', async () => {

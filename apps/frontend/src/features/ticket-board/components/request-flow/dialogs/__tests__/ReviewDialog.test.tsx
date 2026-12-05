@@ -61,4 +61,36 @@ describe('ReviewDialog', () => {
         fireEvent.click(screen.getByRole('radio', { name: /Atasan \+ GM/ }));
         expect(screen.getByText(/GM:/)).toBeInTheDocument();
     });
+
+    it('locks signed manager during inactive GM recovery, disables removing approval, and preserves hardwareSource', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(
+            <ReviewDialog
+                open
+                onClose={vi.fn()}
+                isHardware
+                proposedManagerId="m-1"
+                initialRoute="MANAGER_GM"
+                initialHardwareSource="NON_BUDGET"
+                signedManager
+                onSubmit={onSubmit}
+            />,
+        );
+        expect(screen.getByRole('radio', { name: /Tanpa persetujuan/ })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /Atasan: m-1/ })).toBeNull();
+        expect(screen.getByText(/sudah menandatangani dan tetap dipertahankan/i)).toBeInTheDocument();
+        expect(screen.getByText(/mengimpor scan TTD kertas GM/i)).toBeInTheDocument();
+
+        const send = screen.getByRole('button', { name: 'Kirim ke penyetuju' });
+        expect(send).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /GM:/ }));
+        expect(send).toBeEnabled();
+        fireEvent.click(send);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            route: 'MANAGER_GM',
+            managerId: 'm-1',
+            gmId: 'GM-id',
+            hardwareSource: 'NON_BUDGET',
+        }));
+    });
 });

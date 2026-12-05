@@ -210,7 +210,13 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
 
             {(dialog === 'review' || dialog === 'reviewItems' || dialog === 'reviewDetails') && (
                 <ReviewDialog open={dialog === 'review'} onClose={close}
-                    onEditItems={canEditRequest(view) ? () => setDialog('reviewDetails') : undefined} labels={flowApprovalLabels(view)} isHardware={view.kind === 'HARDWARE'} proposedManagerId={view.managerId} requesterId={requesterId}
+                    onEditItems={canEditRequest(view) ? () => setDialog('reviewDetails') : undefined}
+                    labels={flowApprovalLabels(view)} isHardware={view.kind === 'HARDWARE'}
+                    proposedManagerId={view.managerId} initialRoute={view.route} initialGmId={view.gmId}
+                    initialHardwareSource={view.hardwareSource}
+                    signedManager={Boolean(view.approvals?.find((a) => a.role === 'MANAGER')?.signed)}
+                    signedGm={Boolean(view.approvals?.find((a) => a.role === 'GM')?.signed)}
+                    requesterId={requesterId}
                     onSubmit={(payload) => send(flowCalls.review(ticketId, payload))} />
             )}
             {dialog === 'approve' && (

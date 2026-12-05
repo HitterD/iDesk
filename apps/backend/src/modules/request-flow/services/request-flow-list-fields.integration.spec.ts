@@ -16,6 +16,7 @@ const T_INPROG = 'aaaa3333-3333-4333-8333-333333333333';
 const T_EF_NULL = 'bbbb1111-1111-4111-8111-111111111111';
 const T_EF_INACTIVE = 'bbbb2222-2222-4222-8222-222222222222';
 const T_EF_ACTIVE = 'bbbb3333-3333-4333-8333-333333333333';
+const T_HW_INACTIVE_GM = 'aaaa4444-4444-4444-8444-444444444444';
 
 /**
  * Runs list-loader and approvals SQL against real Postgres using TEMP tables in a rolled-back transaction.
@@ -63,6 +64,7 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
                 [T_EF_NULL, 'EF-NULL-1', 'VPN Null GM'],
                 [T_EF_INACTIVE, 'EF-DEAD-1', 'VPN Inactive GM'],
                 [T_EF_ACTIVE, 'EF-OK-1', 'VPN Active GM'],
+                [T_HW_INACTIVE_GM, 'HW-DEAD-GM', 'Laptop Inactive GM'],
             ];
             for (const [id, num, title] of ticketRows) {
                 await runner.query(`INSERT INTO tickets ("id", "ticketNumber", "title", "createdAt") VALUES ($1, $2, $3, $4)`, [id, num, title, past]);
@@ -71,9 +73,15 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             const hr1 = 'cccc1111-1111-4111-8111-111111111111';
             const hr2 = 'cccc2222-2222-4222-8222-222222222222';
             const hr3 = 'cccc3333-3333-4333-8333-333333333333';
+            const hr4 = 'cccc4444-4444-4444-8444-444444444444';
             for (const hrId of [hr1, hr2, hr3]) {
                 await runner.query(`INSERT INTO hardware_requests ("id", "status", "requesterId", "updatedAt") VALUES ($1, 'INSTALLATION', $2, $3)`, [hrId, U_REQ, now]);
             }
+            await runner.query(`INSERT INTO hardware_requests ("id", "status", "requesterId", "updatedAt") VALUES ($1, 'UNDER_REVIEW', $2, $3)`, [hr4, U_REQ, now]);
+            await runner.query(
+                `INSERT INTO hardware_request_activities ("id", "requestId", "action", "metadata", "createdAt") VALUES ('99991111-1111-4111-8111-111111111111', $1, 'UPDATED', '{"step":"MANAGER"}', $2)`,
+                [hr4, past],
+            );
             await runner.query(`INSERT INTO installation_schedules ("id", "requestId", "status", "scheduledStart", "scheduledEnd", "createdAt") VALUES
                 ('dddd1111-1111-4111-8111-111111111111', $1, 'CONFIRMED', $4, $4, $4),
                 ('dddd2222-2222-4222-8222-222222222222', $2, 'CONFIRMED', $5, $5, $4),
@@ -98,8 +106,9 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
                 ('ffff3333-3333-4333-8333-333333333333', $3, 'HARDWARE', 'NONE', $6, NULL, NULL, $10, $10),
                 ('ffff4444-4444-4444-8444-444444444444', $7, 'EFORM', 'MANAGER_GM', NULL, $11, NULL, $10, $10),
                 ('ffff5555-5555-4555-8555-555555555555', $8, 'EFORM', 'MANAGER_GM', NULL, $12, $14, $10, $10),
-                ('ffff6666-6666-4666-8666-666666666666', $9, 'EFORM', 'MANAGER_GM', NULL, $13, $15, $10, $10)`,
-                [T_MISSED, T_FUTURE, T_INPROG, hr1, hr2, hr3, T_EF_NULL, T_EF_INACTIVE, T_EF_ACTIVE, now, ef1, ef2, ef3, U_GM_INACTIVE, U_GM_ACTIVE]);
+                ('ffff6666-6666-4666-8666-666666666666', $9, 'EFORM', 'MANAGER_GM', NULL, $13, $15, $10, $10),
+                ('ffff7777-7777-4777-8777-777777777777', $16, 'HARDWARE', 'MANAGER_GM', $17, NULL, $14, $10, $10)`,
+                [T_MISSED, T_FUTURE, T_INPROG, hr1, hr2, hr3, T_EF_NULL, T_EF_INACTIVE, T_EF_ACTIVE, now, ef1, ef2, ef3, U_GM_INACTIVE, U_GM_ACTIVE, T_HW_INACTIVE_GM, hr4]);
 
             return await fn(runner);
         } finally {
@@ -112,7 +121,7 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
         await withSyntheticTables(async (runner) => {
             const fields = await loadFlowListFields(
                 runner.manager,
-                [{ id: T_MISSED }, { id: T_FUTURE }, { id: T_INPROG }, { id: T_EF_NULL }, { id: T_EF_INACTIVE }, { id: T_EF_ACTIVE }],
+                [{ id: T_MISSED }, { id: T_FUTURE }, { id: T_INPROG }, { id: T_EF_NULL }, { id: T_EF_INACTIVE }, { id: T_EF_ACTIVE }, { id: T_HW_INACTIVE_GM }],
                 { userId: U_ICT, role: UserRole.AGENT_OPERATIONAL_SUPPORT },
             );
 
@@ -122,6 +131,7 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             expect(fields.get(T_EF_NULL)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
             expect(fields.get(T_EF_INACTIVE)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
             expect(fields.get(T_EF_ACTIVE)).toMatchObject({ flowPhase: 'appr_gm', needsMyAction: false });
+            expect(fields.get(T_HW_INACTIVE_GM)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
         });
     });
 

@@ -131,6 +131,14 @@ export class RequestFlowReviewService {
                 returnedReason: null,
             });
             await manager.save(RequestFlow, ctx.flow);
+            if (ctx.eform) {
+                ctx.eform.requiresGm = dto.route === 'MANAGER_GM';
+                ctx.eform.gmApproverId = dto.route === 'MANAGER_GM' ? dto.gmId ?? null : null;
+                await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                    requiresGm: ctx.eform.requiresGm,
+                    gmApproverId: ctx.eform.gmApproverId,
+                });
+            }
             if (dto.message) await this.saveMessage(manager, ctx, actor.userId, dto.message);
 
             const source = ctx.flow.hardwareSource ? ` · ${SOURCE_LABEL[ctx.flow.hardwareSource]}` : '';
@@ -282,7 +290,10 @@ export class RequestFlowReviewService {
                     actorId: actor.userId, how: 'paper', scanPath: stored,
                 });
                 const signerName = signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step];
-                const publish = await this.tellSigned(manager, ctx, actor, result.next, `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`);
+                const signedMsg = ctx.flow.returnedReason
+                    ? `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName}) — dikembalikan ke IT (${ctx.flow.returnedReason})`
+                    : `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`;
+                const publish = await this.tellSigned(manager, ctx, actor, result.next, signedMsg);
                 return { ctx, signerName, ...result, publish };
             });
             await outcome.publish();
@@ -356,7 +367,8 @@ export class RequestFlowReviewService {
         const result = await this.stepper.sign(manager, ctx, {
             signer: { id: actor.userId, name: actor.fullName }, actorId: actor.userId, how: 'digital', signature: prepared.signatureData,
         });
-        const text = `${actor.fullName} menyetujui & menandatangani${dto.note ? `: ${dto.note}` : ''}`;
+        const baseText = `${actor.fullName} menyetujui & menandatangani${dto.note ? `: ${dto.note}` : ''}`;
+        const text = ctx.flow.returnedReason ? `${baseText} — dikembalikan ke IT (${ctx.flow.returnedReason})` : baseText;
         const publish = await this.tellSigned(manager, ctx, actor, result.next, text, {
             signatureSource: prepared.source,
             savedForNext: prepared.shouldSaveForNext,
@@ -485,11 +497,18 @@ export class RequestFlowReviewService {
         });
     }
 
-    /** After the commit: ask the next signer, or tell the requester it is approved. */
+    /** After the commit: ask the next signer, notify IT if redirected to review, or tell the requester it is approved. */
     private async notifyAfterSign(ctx: FlowContext, next: 'MANAGER' | 'GM' | null): Promise<void> {
         const nextApprover = next === 'GM' ? ctx.flow.gmId : next === 'MANAGER' ? ctx.flow.managerId : null;
-        if (next && nextApprover) await this.notifier.askApprover(ctx, next, nextApprover);
-        if (!next) await this.notifier.tellRequester(ctx, 'Permintaan disetujui', `Permintaan Anda (${ctx.ticket.ticketNumber}) sudah disetujui dan diproses IT.`);
+        if (next && nextApprover) {
+            await this.notifier.askApprover(ctx, next, nextApprover);
+            return;
+        }
+        if (ctx.flow.returnedReason) {
+            await this.notifyIct(ctx, ctx.flow.returnedReason);
+            return;
+        }
+        await this.notifier.tellRequester(ctx, 'Permintaan disetujui', `Permintaan Anda (${ctx.ticket.ticketNumber}) sudah disetujui dan diproses IT.`);
     }
 
     /** IT hears a request came back, reusing the "request needs attention" type of its kind. */

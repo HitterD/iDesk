@@ -16,8 +16,9 @@ export function canChangeRoute(
     to: ApprovalRoute,
     signed: { manager: boolean; gm: boolean },
 ): boolean {
-    // Setting the same route again (e.g. after a GM returned the request) changes nothing, so it is always allowed.
+    // Setting the same route again (e.g. after a GM returned or became inactive) keeps existing signatures.
     if (from === to) return true;
     if (!signed.manager && !signed.gm) return true;
-    return from === 'MANAGER' && to === 'MANAGER_GM';
+    if (from === 'MANAGER' && to === 'MANAGER_GM') return true;
+    return from === 'MANAGER_GM' && to === 'MANAGER' && !signed.gm;
 }

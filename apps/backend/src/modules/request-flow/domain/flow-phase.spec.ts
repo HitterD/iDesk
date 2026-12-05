@@ -26,12 +26,13 @@ describe('phaseOf', () => {
         expect(phaseOf('HARDWARE', RequestStatus.INSTALLATION, { hasOpenSchedule: true })).toBe('install');
     });
 
-    it('hardware UNDER_REVIEW splits by route and signatures', () => {
+    it('hardware UNDER_REVIEW splits by route, signatures, and missing GM approver', () => {
         const under = (ctx: object) => phaseOf('HARDWARE', RequestStatus.UNDER_REVIEW, { ...NO_SCHEDULE, ...ctx });
         expect(under({ route: null, signed: SIGNED_NONE })).toBe('review');
         expect(under({ route: 'MANAGER', signed: SIGNED_NONE, returnedReason: 'Ganti vendor' })).toBe('review');
         expect(under({ route: 'MANAGER', signed: SIGNED_NONE })).toBe('appr_mgr');
-        expect(under({ route: 'MANAGER_GM', signed: { manager: true, gm: false } })).toBe('appr_gm');
+        expect(under({ route: 'MANAGER_GM', signed: { manager: true, gm: false }, gmApproverId: 'gm-1' })).toBe('appr_gm');
+        expect(under({ route: 'MANAGER_GM', signed: { manager: true, gm: false }, gmApproverId: null })).toBe('review');
         expect(under({ route: 'MANAGER_GM', signed: SIGNED_NONE })).toBe('appr_mgr');
     });
 

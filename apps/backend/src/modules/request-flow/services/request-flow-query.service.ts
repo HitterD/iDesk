@@ -149,8 +149,9 @@ export class RequestFlowQueryService {
         const { names: people, inactive } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, rawGmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
-        const gmMissingOrInactive = ctx.kind === 'EFORM'
-            && status === EFormStatus.PENDING_GM
+        const waitingOnGm = (ctx.kind === 'EFORM' && status === EFormStatus.PENDING_GM)
+            || (ctx.kind === 'HARDWARE' && status === RequestStatus.UNDER_REVIEW && ctx.flow.route === 'MANAGER_GM' && ctx.signed.manager && !ctx.signed.gm);
+        const gmMissingOrInactive = waitingOnGm
             && (ctx.phase === 'review' || !rawGmApproverId || inactive.has(rawGmApproverId));
         const gmApproverId = gmMissingOrInactive ? null : rawGmApproverId;
         const role = this.roleOf(viewer, ctx, gmApproverId);
@@ -195,7 +196,7 @@ export class RequestFlowQueryService {
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
             managerId: flow.managerId,
-            approvals: this.approvals(ctx, people),
+            approvals: this.approvals(ctx, people, gmApproverId),
             gmId: gmApproverId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
@@ -234,11 +235,9 @@ export class RequestFlowQueryService {
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
     }
 
-    private approvals(ctx: FlowContext, people: Map<string, string>): RequestFlowView['approvals'] {
+    private approvals(ctx: FlowContext, people: Map<string, string>, activeGmId: string | null): RequestFlowView['approvals'] {
         const { route, managerId } = ctx.flow;
-        const gmId = ctx.kind === 'EFORM'
-            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
-            : ctx.flow.gmId;
+        const gmId = activeGmId ?? (ctx.signed.gm ? ctx.flow.gmId : null);
         const labels = labelsOfFlow(ctx).step;
         const rows = [];
         if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
