@@ -34,6 +34,7 @@ import { ClientTicketInspector } from '../components/ClientTicketInspector';
 import { DetailTabs, countChatMessages, pinsOf, type DetailTab } from '../../ticket-board/components/ticket-detail/DetailTabs';
 import { toUploadPercent, validateFiles } from '@/lib/file-validation';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useMarkNotificationsRead';
+import '../../ticket-board/components/ticket-detail/ticket-detail-compact.css';
 
 
 export const ClientTicketDetailPage: React.FC = () => {
@@ -290,6 +291,13 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                                 onTypingStop={sendTypingStop}
                                 showCannedResponses={false}
                                 topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                floatingSlot={statusBarInsideChat ? (
+                                    <RequestFlowPanel
+                                        slot="float"
+                                        {...requestPanelProps}
+                                        onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
+                                    />
+                                ) : undefined}
                                 onScrollCompactChange={setIsHeaderCompact}
                             />
                         ) : mainTab === 'document' && isRequestTicket ? (

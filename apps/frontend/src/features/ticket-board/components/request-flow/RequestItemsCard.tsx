@@ -20,7 +20,7 @@ function itemState(item: FlowItem): string | null {
 /** The items of a hardware request. Vendor and cost appear only when the API sent them (IT). */
 export function RequestItemsCard({ items, assets, onEdit }: RequestItemsCardProps) {
     return (
-        <section className="req-card" aria-label="Barang">
+        <section className="req-card" aria-label="Barang" data-inspector-section="data">
             <h3>
                 <Package aria-hidden="true" />Barang diminta
                 <span className="r">{onEdit

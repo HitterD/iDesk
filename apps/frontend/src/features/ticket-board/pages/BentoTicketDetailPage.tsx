@@ -30,6 +30,7 @@ import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../co
 import { BentoTicketDetailDialogs } from '../components/ticket-detail/BentoTicketDetailDialogs';
 import { type ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { TicketDetailSkeleton } from '../components/TicketDetailSkeleton';
+import '../components/ticket-detail/ticket-detail-compact.css';
 import { useTicketShortcuts } from '@/hooks/useTicketShortcuts';
 import { AlertTriangle } from 'lucide-react';
 import { DetailTabs, countChatMessages, pinsOf, type DetailTab } from '../components/ticket-detail/DetailTabs';
@@ -617,6 +618,13 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                 onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
                                 onTypingStop={sendTypingStop}
                                 topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                floatingSlot={statusBarInsideChat ? (
+                                    <RequestFlowPanel
+                                        slot="float"
+                                        {...requestPanelProps}
+                                        onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
+                                    />
+                                ) : undefined}
                                 onScrollCompactChange={setIsHeaderCompact}
                             />
                         ) : mainTab === 'document' && isRequestTicket ? (

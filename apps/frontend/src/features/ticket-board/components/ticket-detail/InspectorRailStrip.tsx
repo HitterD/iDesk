@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { FileText, Info, KeyRound, ListChecks, Package, User, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RequestKind } from '../request-flow/requestKind';
+import './ticket-detail-compact.css';
 
 export type InspectorSectionKey = 'prog' | 'data' | 'doc';
 
@@ -74,9 +75,9 @@ interface InspectorDrawerProps {
 }
 
 const SECTION_SELECTORS: Record<InspectorSectionKey, string> = {
-    prog: '[aria-label="Progres"], [aria-label="Properti"], .req-pcard',
-    data: '[aria-label="Akses"], [aria-label="Barang"], [aria-label="Pemohon"], [aria-label="Ditangani oleh"]',
-    doc: '[aria-label="Dokumen"]',
+    prog: '[data-inspector-section="prog"], [aria-label="Progres"], [aria-label="Properti"], .req-pcard',
+    data: '[data-inspector-section="data"], [aria-label="Akses"], [aria-label="Barang"], [aria-label="Pemohon"], [aria-label="Ditangani oleh"]',
+    doc: '[data-inspector-section="doc"], [aria-label="Dokumen ringkas"], [aria-label="Dokumen"]',
 };
 
 /** Overlay inspector drawer rendered inside `.ticket-detail-surface` when viewport < 1440 px. */
@@ -100,7 +101,7 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
     useEffect(() => {
         if (!isOpen || !activeSection || !bodyRef.current) return;
         const target = bodyRef.current.querySelector<HTMLElement>(SECTION_SELECTORS[activeSection]);
-        target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }, [isOpen, activeSection]);
 
     if (!isOpen) return null;

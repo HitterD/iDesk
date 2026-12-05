@@ -15,7 +15,7 @@ import { DocumentMini, DocumentPane } from './DocumentPane';
 import { printPreview, useDocumentPreview } from './useDocumentPreview';
 import type { RequestFlowView } from './flowTypes';
 import { canEditItems } from './nextStep';
-import { NextStepBar } from './NextStepBar';
+import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
 import { RequestItemsCard } from './RequestItemsCard';
 import { flowCalls, useRequestFlow, useRequestFlowAction, type FlowCall } from './useRequestFlow';
@@ -44,10 +44,12 @@ interface RequestFlowPanelProps {
     requesterName?: string;
     /**
      * Where this instance sits (mockup ticket-unify): `bar` = the next-step bar above the conversation (it also owns the
-     * dialogs), `rail` = the progress / items / document cards in the right inspector. Omitted = both, stacked.
+     * dialogs), `float` = zero-height floating CTA/status pill when `.sbar` scrolled out on short viewports,
+     * `rail` = the progress / items / document cards in the right inspector. Omitted = both, stacked.
      */
-    slot?: 'bar' | 'rail' | 'details' | 'document';
+    slot?: 'bar' | 'float' | 'rail' | 'details' | 'document';
     onOpenDocument?: () => void;
+    onJumpToBar?: () => void;
     externalAction?: { kind: 'edit' | 'resolve' } | null;
 }
 
@@ -75,7 +77,7 @@ const DIALOG_ACTS: Record<string, Dialog> = {
 };
 
 /** Hardware / E-Form ticket: the next-step bar, the progress, the items or access, the document, and every dialog behind a step. */
-export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", requesterId, requesterName = 'Pemohon', slot, onOpenDocument, externalAction }: RequestFlowPanelProps) {
+export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", requesterId, requesterName = 'Pemohon', slot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
@@ -104,9 +106,10 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
     });
 
     const showBar = !slot || slot === 'bar';
+    const showFloat = slot === 'float';
     const showCards = !slot || slot === 'rail' || slot === 'details';
-    if (isLoading) return slot === 'bar' ? null : <div className="req-card" aria-busy="true">Memuat…</div>;
-    if (isError || !view) return slot === 'rail' ? null : <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>;
+    if (isLoading) return slot === 'bar' || slot === 'float' ? null : <div className="req-card" aria-busy="true">Memuat…</div>;
+    if (isError || !view) return slot === 'rail' || slot === 'float' ? null : <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>;
 
     const send = (call: FlowCall) => action.mutateAsync(call);
     const close = () => { setDialog(null); setComplete(false); };
@@ -170,6 +173,9 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
 
     return (
         <div className={`req-panel${slot ? ` req-panel--${slot}` : ''}`}>
+            {showFloat && (
+                <NextStepFloatBar view={view} onAct={onAct} onJumpToBar={onJumpToBar} />
+            )}
             {showBar && (
                 <NextStepBar
                     view={view}

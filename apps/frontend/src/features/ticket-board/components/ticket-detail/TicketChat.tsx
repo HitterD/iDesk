@@ -58,6 +58,8 @@ interface TicketChatProps {
     showCannedResponses?: boolean;
     /** Optional status bar placed inside the scroll stream on short viewports (< 800 px). */
     topSlot?: React.ReactNode;
+    /** Zero-height floating status/action entry rendered when `topSlot` scrolls out of view. */
+    floatingSlot?: React.ReactNode;
     /** Fires when scroll crosses the compact-header threshold (scrollTop > 24). */
     onScrollCompactChange?: (compact: boolean) => void;
 }
@@ -115,6 +117,7 @@ const useNewMessageAnnouncement = (latest: ChatMessage | undefined, isOwn: (m: C
 export interface TicketChatHandle {
     jumpToMessage: (messageId: string) => void;
     jumpToRootIssue: () => void;
+    jumpToStatusBar: () => void;
     focusInput: () => void;
 }
 
@@ -128,14 +131,17 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     onTypingStop,
     showCannedResponses,
     topSlot,
+    floatingSlot,
     onScrollCompactChange,
 }, handleRef) {
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const streamRef = useRef<HTMLDivElement>(null);
+    const topSlotRef = useRef<HTMLDivElement>(null);
     const rootIssueRef = useRef<HTMLDivElement>(null);
     const messageInputRef = useRef<HTMLTextAreaElement>(null);
     const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isCompactRef = useRef(false);
+    const [isTopSlotOffscreen, setIsTopSlotOffscreen] = useState(false);
     const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
     const [editing, setEditing] = useState<{ id: string; body: string; maxLength: number } | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -229,6 +235,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     // Its own copy: initialMessageIds decides the entrance animation and must not grow.
     const seenMessageIdsRef = useRef(new Set(initialMessageIds));
     const scrollToBottom = useCallback(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), []);
+    const hasTopSlot = Boolean(topSlot);
     const handleStreamScroll = () => {
         const stream = streamRef.current;
         if (!stream) return;
@@ -236,6 +243,9 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         nearBottomRef.current = near;
         setIsAwayFromBottom(!near);
         if (near) setUnseenCount(0);
+        if (hasTopSlot) {
+            setIsTopSlotOffscreen(stream.scrollTop > 24);
+        }
         if (onScrollCompactChange) {
             const nextCompact = isCompactRef.current ? stream.scrollTop > 4 : stream.scrollTop > 24;
             if (nextCompact !== isCompactRef.current) {
@@ -251,6 +261,22 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
 
     // Opening the chat lands at the bottom at once; a smooth scroll here flashed the jump button.
     useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'auto' }); }, []);
+
+    // On short viewports, once the in-stream top status bar exists while the chat opens at bottom,
+    // surface the zero-height floating CTA/status entry so actions remain reachable without scrolling up.
+    useEffect(() => {
+        const stream = streamRef.current;
+        if (!hasTopSlot || !stream) {
+            setIsTopSlotOffscreen(false);
+            return;
+        }
+        const offscreen = stream.scrollTop > 24 || stream.scrollHeight > stream.clientHeight + 24;
+        setIsTopSlotOffscreen(offscreen);
+        if (offscreen && onScrollCompactChange && !isCompactRef.current) {
+            isCompactRef.current = true;
+            onScrollCompactChange(true);
+        }
+    }, [hasTopSlot, onScrollCompactChange]);
 
     useEffect(() => () => {
         if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
@@ -301,11 +327,22 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         rootIssueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
+    const scrollToStatusBar = () => {
+        const stream = streamRef.current;
+        if (stream) {
+            stream.scrollTo?.({ top: 0, behavior: 'smooth' });
+            stream.scrollTop = 0;
+        }
+        topSlotRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        setIsTopSlotOffscreen(false);
+    };
+
     React.useImperativeHandle(handleRef, () => ({
         jumpToMessage: (messageId: string) => {
             if (!jumpToMessage(messageId)) toast.info('Pesan belum dimuat, gulir ke atas untuk melihatnya');
         },
         jumpToRootIssue: scrollToRootIssue,
+        jumpToStatusBar: scrollToStatusBar,
         focusInput: () => {
             messageInputRef.current?.focus();
         },
@@ -347,6 +384,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
 
     return (
         <div className="relative flex h-full flex-col overflow-hidden">
+            {isTopSlotOffscreen && floatingSlot}
             {/* ── Main Messages Stream ── */}
             <div
                 ref={streamRef}
@@ -356,7 +394,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                     topSlot ? 'as-scroll p-0' : 'px-3 py-4 sm:px-5 sm:py-[18px]',
                 )}
             >
-                {topSlot}
+                {topSlot && <div ref={topSlotRef}>{topSlot}</div>}
                 <div className={topSlot ? 'as-msgs px-3 py-4 sm:px-5 sm:py-[18px]' : undefined}>
                 {/* Root issue (genesis report), drawn as the requester's first bubble */}
                 <div ref={rootIssueRef} data-root-issue className={cn('chat-msg', rootIsOutgoing && 'is-out')}>

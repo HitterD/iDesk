@@ -10,11 +10,13 @@ export const SidebarCard: React.FC<{
     icon?: React.ElementType;
     /** Shown at the right of the title, e.g. a count, badge or small action. */
     accessory?: React.ReactNode;
+    /** Stable drawer scroll target key (`prog` | `data` | `doc`). */
+    sectionId?: string;
     className?: string;
     bodyClassName?: string;
     children: React.ReactNode;
-}> = ({ title, accessory, className, bodyClassName, children }) => (
-    <section className={cn('ticket-panel', className)}>
+}> = ({ title, accessory, sectionId, className, bodyClassName, children }) => (
+    <section className={cn('ticket-panel', className)} data-inspector-section={sectionId}>
         {/* Mockup `.panel h3`: plain title, optional accessory at the right (`icon` is accepted but no longer drawn). */}
         <h3 className="td-panel-h">
             {title}

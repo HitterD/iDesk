@@ -17,7 +17,7 @@ interface AccessCardProps {
 /** The access that was asked for: kind, document number, validity. */
 export function AccessCard({ eform, onEditNumber }: AccessCardProps) {
     return (
-        <section className="req-card" aria-label="Akses">
+        <section className="req-card" aria-label="Akses" data-inspector-section="data">
             <h3><KeyRound aria-hidden="true" />Akses</h3>
             <dl className="req-kv">
                 <div><dt>Jenis</dt><dd>{KIND_LABEL[eform.formType] ?? eform.formType}</dd></div>

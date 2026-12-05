@@ -1,11 +1,12 @@
 import { canEditRequest } from './approvalLabels';
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
 import type { RequestFlowView } from './flowTypes';
 import { useAuth } from '@/stores/useAuth';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
 import { stepIcon } from './stepIcons';
+import '../ticket-detail/ticket-detail-compact.css';
 
 interface NextStepBarProps {
     view: RequestFlowView;
@@ -62,6 +63,7 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
     const stageShort = finished ? (view.phase === 'done' ? 'Selesai' : 'Ditolak') : `Tahap ${curIdx + 1}/${stages.length}`;
     const stageText = finished ? stageShort : `${stageShort} · ${stages[curIdx].name}`;
     const inlineAction = step.primary ?? step.second;
+    const parallelSecond = step.primary && original.second ? original.second : undefined;
     const summaryLine = conciseStatusTitle(view, step.title);
     const regionLabel = view.viewerRoleInFlow === 'REQUESTER' ? 'Status permintaan Anda' : 'Langkah berikutnya';
 
@@ -81,6 +83,9 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                 <span className="td-spacer" />
                 {inlineAction && (
                     <ActionButton action={inlineAction} primary={Boolean(step.primary)} small onAct={onAct} />
+                )}
+                {parallelSecond && (
+                    <ActionButton action={parallelSecond} small onAct={onAct} />
                 )}
                 <button
                     type="button"
@@ -116,9 +121,9 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                             ))}
                         </ul>
                     )}
-                    {(Boolean(step.primary && step.second) || Boolean(onOpenDocument) || step.more.length > 0) && (
+                    {(Boolean(step.primary && step.second && !parallelSecond) || Boolean(onOpenDocument) || step.more.length > 0) && (
                         <div className="sb-more">
-                            {step.primary && step.second && <ActionButton action={step.second} small onAct={onAct} />}
+                            {step.primary && step.second && !parallelSecond && <ActionButton action={step.second} small onAct={onAct} />}
                             {onOpenDocument && (
                                 <button type="button" className="req-btn req-btn--sm" onClick={onOpenDocument}>
                                     <FileText aria-hidden="true" />
@@ -132,6 +137,58 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                     )}
                 </div>
             )}
+        </div>
+    );
+}
+
+/** Floating zero-height status/action entry shown when `.sbar` inside `.chat-stream` scrolls out of view. */
+export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
+    view: RequestFlowView;
+    onAct: (act: string) => void;
+    onJumpToBar?: () => void;
+}) {
+    const { user } = useAuth();
+    const original = nextStep(view, user?.id);
+    const edit: StepAction = { act: 'editDetails', label: 'Ubah permintaan' };
+    const step = view.viewerRoleInFlow === 'REQUESTER' && canEditRequest(view)
+        ? { ...original, second: original.second ?? edit, more: original.second ? [...original.more, edit] : original.more }
+        : original;
+    const { stages, curIdx } = stageInfo(view);
+    const finished = view.phase === 'done' || view.phase === 'rejected';
+    const stageShort = finished ? (view.phase === 'done' ? 'Selesai' : 'Ditolak') : `Tahap ${curIdx + 1}/${stages.length}`;
+    const inlineAction = step.primary ?? step.second;
+    const parallelSecond = step.primary && original.second ? original.second : undefined;
+    const summaryLine = conciseStatusTitle(view, step.title);
+
+    return (
+        <div className="sbar-float-wrap">
+            <div
+                className={`sbar-float ${step.mine ? 'is-mine' : ''}`}
+                role="region"
+                aria-label="Ringkasan status permintaan mengambang"
+                data-testid="request-status-float"
+            >
+                <span className="sbar-turn">{step.mine ? 'Giliran Anda' : stageShort}</span>
+                <b className="sbar-t" title={summaryLine}>{summaryLine}</b>
+                {inlineAction && (
+                    <ActionButton action={inlineAction} primary={Boolean(step.primary)} small onAct={onAct} />
+                )}
+                {parallelSecond && (
+                    <ActionButton action={parallelSecond} small onAct={onAct} />
+                )}
+                {onJumpToBar && (
+                    <button
+                        type="button"
+                        className="req-btn req-btn--sm req-btn--ghost"
+                        onClick={onJumpToBar}
+                        title="Lihat status lengkap di atas"
+                        aria-label="Lihat status lengkap di atas"
+                    >
+                        <ArrowUp aria-hidden="true" />
+                        Detail
+                    </button>
+                )}
+            </div>
         </div>
     );
 }

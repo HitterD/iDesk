@@ -312,7 +312,7 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
         <div className={cn(sidebarPanelClass, "select-none")}>
 
             {/* Pemohon */}
-            <SidebarCard title="Pemohon">
+            <SidebarCard title="Pemohon" sectionId="data">
                 <div className="td-person">
                     <div className="relative shrink-0">
                         <UserAvatar user={ticket.user} size="sm" className="h-9 w-9 rounded-full" />
@@ -339,6 +339,7 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
             {/* Ticket properties */}
             <SidebarCard
                 title="Properti"
+                sectionId="prog"
                 accessory={isLocked ? (
                     <CardBadge tone="amber"><Lock className="w-3 h-3" />Terkunci</CardBadge>
                 ) : undefined}

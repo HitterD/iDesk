@@ -26,7 +26,7 @@ export function ProgressCard({ view }: { view: RequestFlowView }) {
     const { stages, curIdx } = stageInfo(view);
     const label = view.phase === 'done' ? 'Selesai' : view.phase === 'rejected' ? 'Ditolak' : `Tahap ${curIdx + 1} dari ${stages.length}`;
     return (
-        <section className={`req-card req-pcard req-pcard--${view.kind === 'HARDWARE' ? 'hw' : 'ef'}`} aria-label="Progres">
+        <section className={`req-card req-pcard req-pcard--${view.kind === 'HARDWARE' ? 'hw' : 'ef'}`} aria-label="Progres" data-inspector-section="prog">
             <h3><ListChecks aria-hidden="true" />Progres <span className="r">{label}</span></h3>
             <ol className="req-stages">
                 {stages.map((stage, index) => (

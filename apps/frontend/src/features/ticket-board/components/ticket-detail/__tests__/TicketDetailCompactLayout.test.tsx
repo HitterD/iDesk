@@ -173,4 +173,68 @@ describe('Ticket detail compact laptop behavior (ICT & Requester)', () => {
         expect(screen.getByTestId('inspector-drawer')).toBeInTheDocument();
         expect(localStorage.getItem('idesk:inspector-drawer:u-1')).toBe('open');
     });
+
+    it('keeps action CTA visible via floating status entry when a long chat opens scrolled to bottom on a short viewport (< 800 px)', async () => {
+        const longMessages = Array.from({ length: 24 }, (_, idx) => ({
+            id: `m-${idx + 1}`,
+            content: `Pesan percakapan ke-${idx + 1} untuk menguji scroll otomatis di chat panjang`,
+            createdAt: `2026-12-05T02:${String(idx).padStart(2, '0')}:00Z`,
+            isSystemMessage: false,
+            attachments: [],
+            sender: { id: idx % 2 === 0 ? 'u-2' : 'u-1', fullName: idx % 2 === 0 ? 'Ngo Sri Sundari' : 'Alfith Jian Farina', role: idx % 2 === 0 ? 'USER' : 'AGENT_OPERATIONAL_SUPPORT' },
+        }));
+        stubTicket({ ...requestTicket, messages: longMessages });
+
+        const origScrollIntoView = HTMLElement.prototype.scrollIntoView;
+        const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+        const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 1400 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 460 });
+        HTMLElement.prototype.scrollIntoView = function (arg) {
+            const stream = this.closest('.chat-stream') as HTMLElement | null;
+            if (stream && this !== stream) {
+                const block = typeof arg === 'object' && arg !== null ? arg.block : undefined;
+                stream.scrollTop = block === 'start' ? 0 : 940;
+            }
+        };
+
+        try {
+            const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            render(
+                <QueryClientProvider client={qc}>
+                    <MemoryRouter initialEntries={[`/client/tickets/${requestTicket.id}`]}>
+                        <Routes>
+                            <Route path="/client/tickets/:id" element={<ClientTicketDetailPage />} />
+                        </Routes>
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            );
+
+            // Wait for flow to load cleanly: `.sbar` is inside `.chat-stream` (at the top off-screen),
+            // AND the zero-height floating entry `request-status-float` exposes the CTA immediately without scrolling up.
+            const floatBar = await screen.findByTestId('request-status-float');
+            expect(floatBar).toBeInTheDocument();
+            const stream = document.querySelector('.chat-stream') as HTMLElement;
+            expect(stream.contains(floatBar)).toBe(false);
+            expect(floatBar.textContent).toContain('Upload form ber-TTD');
+
+            // Clicking the CTA directly inside `request-status-float` opens the action dialog immediately.
+            const floatCta = floatBar.querySelector('button[data-primary="true"]') as HTMLButtonElement;
+            expect(floatCta).toBeTruthy();
+            fireEvent.click(floatCta);
+            expect(screen.getByRole('dialog')).toBeInTheDocument();
+            fireEvent.keyDown(document, { key: 'Escape' });
+
+            // Clicking "Detail" in the floating pill scrolls `.chat-stream` back to the top bar and hides the float pill.
+            fireEvent.click(screen.getByRole('button', { name: 'Lihat status lengkap di atas' }));
+            expect(stream.scrollTop).toBe(0);
+            expect(screen.queryByTestId('request-status-float')).not.toBeInTheDocument();
+            expect(screen.getByTestId('request-status-bar')).toBeInTheDocument();
+        } finally {
+            HTMLElement.prototype.scrollIntoView = origScrollIntoView;
+            if (origScrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+            if (origClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+        }
+    });
 });

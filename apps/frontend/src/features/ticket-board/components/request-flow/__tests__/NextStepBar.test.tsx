@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowPhase, RequestFlowView, ViewerRoleInFlow } from '../flowTypes';
-import { NextStepBar } from '../NextStepBar';
+import { NextStepBar, NextStepFloatBar } from '../NextStepBar';
 import { ProgressCard } from '../ProgressCard';
 
 afterEach(cleanup);
@@ -73,6 +73,25 @@ describe('NextStepBar', () => {
         render(<NextStepBar view={view('procure', 'ICT')} onAct={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: 'Detail' }));
         expect(screen.getByText(/Tahap 3\/5 · Pengadaan barang/)).toBeInTheDocument();
+    });
+
+    it('keeps primary and parallel secondary CTA inline on the slim bar and inside NextStepFloatBar', () => {
+        const onAct = vi.fn();
+        const onJump = vi.fn();
+        const confirmView = view('confirm', 'REQUESTER');
+        const { unmount } = render(<NextStepBar view={confirmView} onAct={onAct} />);
+        expect(screen.getByRole('button', { name: 'Ya, sudah berfungsi' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ada kendala' })).toBeInTheDocument();
+        unmount();
+
+        render(<NextStepFloatBar view={confirmView} onAct={onAct} onJumpToBar={onJump} />);
+        expect(screen.getByTestId('request-status-float')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Ya, sudah berfungsi' }));
+        expect(onAct).toHaveBeenCalledWith('confirm');
+        fireEvent.click(screen.getByRole('button', { name: 'Ada kendala' }));
+        expect(onAct).toHaveBeenCalledWith('reportIssue');
+        fireEvent.click(screen.getByRole('button', { name: 'Lihat status lengkap di atas' }));
+        expect(onJump).toHaveBeenCalledTimes(1);
     });
 });
 
