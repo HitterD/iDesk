@@ -37,6 +37,7 @@ export interface TicketDetail {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    flowScheduleAwaitingUser?: boolean;
     handlingTeam?: 'OPS_SUPPORT' | 'ORACLE_DEV' | 'MOBILE_DEV' | 'WEB_DEV' | string;
     siteId?: string | null;
     site?: { id?: string; code: string; name: string } | null;

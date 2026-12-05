@@ -12,6 +12,14 @@ import { isTerminalStatus } from '../components/ticket-detail/constants';
 import { ImageLightbox } from '../components/ticket-detail/ImageLightbox';
 import { TicketHeader } from '../components/ticket-detail/TicketHeader';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
+import {
+    handleFinalStepConflict,
+    hasOfferedSlots,
+    headerResolveTooltip,
+    isFinalStepPhase,
+    isRequestFlowResolveBlocked,
+    requestNextStepMessage,
+} from '../components/request-flow/requestFinalStep';
 import { useRequestFlow } from '../components/request-flow/useRequestFlow';
 import { TicketNotesAction } from '../components/ticket-detail/notes/TicketNotesAction';
 import { TicketChat, type TicketChatHandle } from '../components/ticket-detail/TicketChat';
@@ -190,6 +198,8 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
 
         setIsResolving(true);
         try {
+            await api.patch(`/tickets/${id}/status`, { status: 'RESOLVED' }, { skipToast: true });
+
             const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';
             const statementContent = `✅ Tiket Dinyatakan Selesai (Resolved)\n\n📌 Tindakan & Solusi:\n${noteText}`;
 
@@ -203,23 +213,38 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 });
             }
 
-            await api.post(`/tickets/${id}/reply`, formData, {
-                headers: { 'Content-Type': 'multipart/form-data' },
-                skipToast: true,
-            });
-
-            await api.patch(`/tickets/${id}/status`, { status: 'RESOLVED' }, { skipToast: true });
-            toast.success('Tiket berhasil diselesaikan');
+            try {
+                await api.post(`/tickets/${id}/reply`, formData, {
+                    headers: { 'Content-Type': 'multipart/form-data' },
+                    skipToast: true,
+                });
+                toast.success('Tiket berhasil diselesaikan');
+            } catch (replyErr: unknown) {
+                toast.error(getApiErrorMessage(replyErr, 'Tiket berstatus Resolved, namun pesan penyelesaian gagal dikirim'));
+            }
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
         } catch (err: unknown) {
-            toast.error(getApiErrorMessage(err, 'Gagal menyelesaikan tiket'));
+            if (!handleFinalStepConflict(err, () => setRequestAction({ kind: 'resolve', ticketId: ticket.id }))) {
+                toast.error(getApiErrorMessage(err, 'Gagal menyelesaikan tiket'));
+            }
             throw err;
         } finally {
             setIsResolving(false);
         }
     }, [ticket, id, queryClient]);
+
+    const handleRequestResolve = useCallback(() => {
+        if (!ticket) return;
+        const phase = requestFlow?.phase ?? ticket.flowPhase ?? null;
+        const slotsOffered = hasOfferedSlots(requestFlow);
+        if (isFinalStepPhase(phase)) {
+            setRequestAction({ kind: 'resolve', ticketId: ticket.id });
+            return;
+        }
+        toast.info(requestNextStepMessage(phase, { slotsOffered }));
+    }, [ticket, requestFlow]);
 
     const statusTakeover = useStatusTakeover();
     const { request: requestStatusTakeover } = statusTakeover;
@@ -231,7 +256,12 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
             try {
                 await api.patch(`/tickets/${id}/status`, { status, ...takeover, ...extra }, { skipToast: true });
             } catch (err) {
-                if (!isHandledByTakeoverDialog(err, takeover)) toast.error(getApiErrorMessage(err, 'Failed to update status'));
+                if (
+                    !isHandledByTakeoverDialog(err, takeover) &&
+                    !handleFinalStepConflict(err, () => setRequestAction({ kind: 'resolve', ticketId: ticket.id }))
+                ) {
+                    toast.error(getApiErrorMessage(err, 'Failed to update status'));
+                }
                 throw err;
             }
         };
@@ -425,6 +455,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     const isRequesterView = ticket.viewerAccess === 'requester';
     const canAct = !isClosed && !isRequesterView;
     const canExtendSla = canAct && !isRequestTicket && (isAdmin || Boolean(user?.role?.startsWith('AGENT')));
+    const shouldInterceptResolve = isRequestTicket && isRequestFlowResolveBlocked(requestFlow?.phase ?? ticket.flowPhase ?? null);
     const pinsWithAccess = pinsOf(ticket.messages).map((p) => ({
         ...p,
         canUnpin: Boolean(p.canUnpin || isAdmin || (user?.id && ticket.assignedTo?.id === user.id)),
@@ -453,8 +484,8 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 onResolve={canAct && !isRequestTicket ? handleResolveTicket : undefined}
                 requestActions={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? <>
                     <button type="button" className="req-btn" onClick={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}>Ubah</button>
-                    <button type="button" className="req-btn req-btn--primary" disabled={!['install', 'fulfill'].includes(requestFlow.phase)}
-                        title="Resolved tersedia setelah permintaan masuk tahap akhir"
+                    <button type="button" className="req-btn req-btn--primary" disabled={!isFinalStepPhase(requestFlow.phase)}
+                        title={headerResolveTooltip(requestFlow.phase, { slotsOffered: hasOfferedSlots(requestFlow) })}
                         onClick={() => setRequestAction({ kind: 'resolve', ticketId: ticket.id })}>Resolved</button>
                 </> : undefined}
                 isResolving={isResolving}
@@ -548,6 +579,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                     onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
                                     onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
                                     onRescheduleVendorVisit={handleRescheduleVendorVisit}
+                                    onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
                                     onPriorityChange={(v) => handleFieldChange('priority', v)}
                                     onCategoryChange={(v) => handleFieldChange('category', v)}
                                     onDeviceChange={(v) => handleFieldChange('device', v)}
@@ -577,6 +609,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                             onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
                             onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
                                     onRescheduleVendorVisit={handleRescheduleVendorVisit}
+                            onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
                             onPriorityChange={(v) => handleFieldChange('priority', v)}
                             onCategoryChange={(v) => handleFieldChange('category', v)}
                             onDeviceChange={(v) => handleFieldChange('device', v)}

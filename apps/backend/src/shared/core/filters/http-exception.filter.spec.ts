@@ -35,6 +35,19 @@ describe('HttpExceptionFilter', () => {
     expect(json.mock.calls[0][0]).toEqual(expect.objectContaining({ code: 'SOME_CODE', tickets }));
   });
 
+  it('forwards request-flow phase and slotsOffered on 409 final-step conflicts', () => {
+    const { host, json } = buildHost();
+    new HttpExceptionFilter().catch(
+      new ConflictException({ code: 'REQUEST_FLOW_FINAL_STEP_REQUIRED', message: 'x', phase: 'schedule', slotsOffered: true }),
+      host,
+    );
+    expect(json.mock.calls[0][0]).toEqual(expect.objectContaining({
+      code: 'REQUEST_FLOW_FINAL_STEP_REQUIRED',
+      phase: 'schedule',
+      slotsOffered: true,
+    }));
+  });
+
   it('drops body keys that are not allow-listed (e.g. login errorCode, renewal existingId)', () => {
     const { host, json } = buildHost();
     new HttpExceptionFilter().catch(

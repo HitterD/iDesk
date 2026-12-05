@@ -95,4 +95,13 @@ describe('ticket dropdown contracts', () => {
         expect(screen.getByText('Closed').closest('span')).toHaveClass('ticket-pill');
         expect(document.querySelector('.lucide-chevron-down')).not.toBeInTheDocument();
     });
+
+    it('hides Waiting Vendor while keeping Resolved on request tickets', async () => {
+        const user = userEvent.setup();
+        const onChange = vi.fn();
+        render(<StatusDropdown value="IN_PROGRESS" onChange={onChange} isRequestTicket />);
+        await user.click(screen.getByRole('button', { name: 'Status: In Progress' }));
+        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
+        expect(screen.getByRole('option', { name: 'Resolved' })).toBeInTheDocument();
+    });
 });
