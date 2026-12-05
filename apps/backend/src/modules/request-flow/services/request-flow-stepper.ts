@@ -14,6 +14,7 @@ import { EFormTicketPhase, HardwareTicketPhase, TicketSignatureSource, TicketSys
 import { activeStep, type ApprovalStep, type SignatureHow } from '../domain/approval-phase';
 import { labelsOfFlow } from '../domain/approver-labels';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
+import { RequestFlow } from '../entities/request-flow.entity';
 import { approveAgainWith, isReapproval } from './hardware-reapproval';
 import { RequestDocumentService } from './request-document.service';
 import type { FlowContext, SignedSteps } from './request-flow-reader';
@@ -163,12 +164,22 @@ export class RequestFlowStepper {
     private async waitFor(manager: EntityManager, ctx: FlowContext, step: ApprovalStep): Promise<void> {
         if (!ctx.eform) return;
         const { flow } = ctx;
-        const approverId = step === 'MANAGER' ? flow.managerId! : flow.gmId!;
+        const approverId = step === 'MANAGER' ? flow.managerId : (flow.gmId ?? ctx.eform.gmApproverId);
+        if (!approverId) {
+            await manager.update(EFormRequest, { id: ctx.eform.id }, {
+                status: EFormStatus.PENDING_REVIEW,
+                currentApproverId: null,
+            });
+            await manager.update(RequestFlow, { id: flow.id }, { returnedReason: 'Pilih GM penyetuju' });
+            await manager.delete(EFormApproval, { eformRequestId: ctx.eform.id, action: PENDING });
+            return;
+        }
+        const gmApproverId = flow.gmId ?? ctx.eform.gmApproverId ?? null;
         await manager.update(EFormRequest, { id: ctx.eform.id }, {
             status: EFORM_STATUS_OF_STEP[step],
             currentApproverId: approverId,
             requiresGm: flow.route === 'MANAGER_GM',
-            gmApproverId: flow.route === 'MANAGER_GM' ? flow.gmId : null,
+            gmApproverId: flow.route === 'MANAGER_GM' ? gmApproverId : null,
         });
         await manager.delete(EFormApproval, { eformRequestId: ctx.eform.id, action: PENDING });
         await manager.save(EFormApproval, manager.create(EFormApproval, {

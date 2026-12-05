@@ -65,6 +65,7 @@ function toIsoOrNull(v: Date | string | null | undefined): string | null {
 export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFields {
     const flowPhase = phaseOf(row.kind, row.status, {
         hasOpenSchedule: row.hasOpenSchedule, route: row.route, signed: row.signed, returnedReason: row.returnedReason,
+        gmApproverId: row.gmId,
     });
     return {
         requestKind: row.kind,
@@ -80,7 +81,8 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFiel
 
 /** One query for the whole page, and none when the page has no request ticket. */
 const FLOW_LIST_SQL = `
-    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
+    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId",
+        COALESCE(f."gmId", e."gmApproverId"::text, e."currentApproverId"::text) AS "gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
         e."formType"::text AS "formType",

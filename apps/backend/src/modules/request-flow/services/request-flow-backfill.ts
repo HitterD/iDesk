@@ -145,8 +145,12 @@ function hardwarePlan(row: HardwareRow): Plan {
     };
 }
 
-function eformRoute(row: EformRow): ApprovalRoute {
-    if (row.requiresGm) return 'MANAGER_GM';
+const EFORM_TERMINAL = [EFormStatus.CONFIRMED, EFormStatus.REJECTED, EFormStatus.CANCELLED];
+
+function eformRoute(row: EformRow): ApprovalRoute | null {
+    // Active PENDING_GM with no GM on record cannot assign a GM step automatically: leave route unset so IT reviews & picks one.
+    if (row.status === EFormStatus.PENDING_GM && !row.gmId) return null;
+    if (row.requiresGm && (row.gmId || EFORM_TERMINAL.includes(row.status as EFormStatus))) return 'MANAGER_GM';
     // Filed straight to IT (no manager was ever asked): nobody has to approve.
     if (row.formType === EFormType.SYNOLOGY_NAS || !row.managerId) return 'NONE';
     return 'MANAGER';

@@ -139,13 +139,16 @@ export class RequestFlowQueryService {
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
-        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.gmId]);
+        const gmApproverId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
+        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, gmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const hasOpenSchedule = Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status));
         const phase = phaseOf(ctx.kind, status, {
             hasOpenSchedule: Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status)),
-            route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason,
+            route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason, gmApproverId,
         });
         const scheduleView = schedule ? this.scheduleView(schedule, people) : null;
         const { flow } = ctx;
@@ -176,7 +179,7 @@ export class RequestFlowQueryService {
             route: flow.route,
             managerId: flow.managerId,
             approvals: this.approvals(ctx, people),
-            gmId: flow.gmId,
+            gmId: gmApproverId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
             rescheduleCount: flow.rescheduleCount,
@@ -197,7 +200,10 @@ export class RequestFlowQueryService {
         if (isProcessor && this.canProcessSite(viewer, ctx.ticket.siteId)) {
             return 'ICT';
         }
-        if (userId === ctx.flow.managerId || userId === ctx.flow.gmId) {
+        const gmId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
+        if (userId === ctx.flow.managerId || userId === gmId) {
             return userId === ctx.approverId ? 'APPROVER_CURRENT' : 'APPROVER';
         }
         if (userId === ctx.requesterId) return 'REQUESTER';
@@ -215,7 +221,10 @@ export class RequestFlowQueryService {
     }
 
     private approvals(ctx: FlowContext, people: Map<string, string>): RequestFlowView['approvals'] {
-        const { route, managerId, gmId } = ctx.flow;
+        const { route, managerId } = ctx.flow;
+        const gmId = ctx.kind === 'EFORM'
+            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
+            : ctx.flow.gmId;
         const labels = labelsOfFlow(ctx).step;
         const rows = [];
         if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });

@@ -97,9 +97,10 @@ export class RequestFlowReader {
         parts: Pick<FlowContext, 'requesterId' | 'requesterName' | 'number' | 'signed' | 'hardware' | 'eform' | 'managerApprovedAt' | 'gmApprovedAt'> & { status: string },
     ): FlowContext {
         const { status, ...rest } = parts;
-        const phase = approvalPhaseOf(flow.kind, status, flow.route, flow.returnedReason);
+        const gmApproverId = flow.gmId ?? rest.eform?.gmApproverId ?? rest.eform?.currentApproverId ?? null;
+        const phase = approvalPhaseOf(flow.kind, status, flow.route, flow.returnedReason, Boolean(gmApproverId));
         const step = phase === 'approval' && flow.route ? activeStep(flow.route, rest.signed) : null;
-        const approverId = step === 'MANAGER' ? flow.managerId : step === 'GM' ? flow.gmId : null;
+        const approverId = step === 'MANAGER' ? flow.managerId : step === 'GM' ? gmApproverId : null;
         return { flow, ticket, kind: flow.kind, ...rest, phase, step, approverId };
     }
 }

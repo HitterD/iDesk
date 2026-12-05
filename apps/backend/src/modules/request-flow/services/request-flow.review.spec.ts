@@ -508,3 +508,22 @@ describe('RequestFlowReviewService.decide with saved signature and audit (Bug 4)
         }));
     });
 });
+
+describe('RequestFlowReviewService.decide missing GM guard (#10)', () => {
+    it('returns an e-form to PENDING_REVIEW instead of writing PENDING_GM with currentApproverId NULL when gmId is missing', async () => {
+        const ctx = context({
+            flow: { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: null },
+            eform: { id: 'ef-1', formType: EFormType.VPN, status: EFormStatus.PENDING_MANAGER, requiresGm: true, gmApproverId: null } as never,
+            phase: 'approval', step: 'MANAGER', approverId: 'mgr-1',
+        });
+        const { service, manager } = setup(ctx);
+
+        await service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
+
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
+            status: EFormStatus.PENDING_REVIEW,
+            currentApproverId: null,
+        }));
+        expect(manager.update).toHaveBeenCalledWith(RequestFlow, { id: 'flow-1' }, { returnedReason: 'Pilih GM penyetuju' });
+    });
+});

@@ -209,4 +209,21 @@ describe('RequestFlowQueryService.view', () => {
             expect(costs(await service.view(who, TID))).toMatchObject({ vendor: null, actualCost: null, invoiceNumber: null });
         }
     });
+
+    it('falls back PENDING_GM without any GM approver to review so IT can assign a GM (#10)', async () => {
+        const base = context('EFORM', {}, { route: 'MANAGER_GM', gmId: null });
+        const broken = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: null, currentApproverId: null } as never,
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', gmId: null });
+        expect((await setup(broken).service.view(viewer('it-1', UserRole.AGENT), TID)).phase).toBe('review');
+
+        const withLegacyGm = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: 'gm-legacy', currentApproverId: 'gm-legacy' } as never,
+            phase: 'approval', step: 'GM', approverId: 'gm-legacy',
+        }, { route: 'MANAGER_GM', gmId: null });
+        const gmView = await setup(withLegacyGm).service.view(viewer('gm-legacy', UserRole.MANAGER), TID);
+        expect(gmView.phase).toBe('appr_gm');
+        expect(gmView.viewerRoleInFlow).toBe('APPROVER_CURRENT');
+    });
 });
