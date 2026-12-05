@@ -22,6 +22,7 @@ const DEFAULT_WORK_SCHEDULE: BusinessSchedule = {
   holidays: DEFAULT_HOLIDAYS,
 };
 const UPLOAD_REMINDER_BUSINESS_DAYS = 2;
+const MS_PER_DAY = 86_400_000;
 
 @Injectable()
 export class EFormExpirationReminderCron {
@@ -53,24 +54,23 @@ export class EFormExpirationReminderCron {
     }
   }
 
-  /**
-   * Helper function to parse YYYY-MM-DD into start of day in local/UTC without timezone offset distortion
-   */
-  private parseLocalDate(dateStr: string): Date | null {
+  /** Parses YYYY-MM-DD to UTC midnight ms so calendar-day subtraction in DEFAULT_TIMEZONE never depends on host TZ. */
+  private parseCalendarDayUtc(dateStr: string): number | null {
     if (!dateStr || typeof dateStr !== 'string') return null;
-    const parts = dateStr.split('-');
-    if (parts.length !== 3) return null;
-    const year = parseInt(parts[0], 10);
-    const month = parseInt(parts[1], 10) - 1;
-    const day = parseInt(parts[2], 10);
-    if (isNaN(year) || isNaN(month) || isNaN(day)) return null;
-    const date = new Date();
-    date.setFullYear(year, month, day);
-    date.setHours(0, 0, 0, 0);
-    return date;
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateStr.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const utcMs = Date.UTC(year, month - 1, day);
+    const check = new Date(utcMs);
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+      return null;
+    }
+    return utcMs;
   }
 
-  async scanAndNotify(): Promise<number> {
+  async scanAndNotify(referenceNow = new Date()): Promise<number> {
     const confirmedRequests = await this.eformRepo.find({
       where: { status: EFormStatus.CONFIRMED },
     });
@@ -79,8 +79,8 @@ export class EFormExpirationReminderCron {
       return 0;
     }
 
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
+    const todayMs = this.parseCalendarDayUtc(localDateKey(referenceNow, DEFAULT_TIMEZONE));
+    if (todayMs === null) return 0;
 
     const credExpiresByReq = await this.loadCredentialExpiries(confirmedRequests.map((r) => r.id));
     let reminderCount = 0;
@@ -95,11 +95,10 @@ export class EFormExpirationReminderCron {
         continue;
       }
 
-      const endDate = this.parseLocalDate(sampaiTanggalStr);
-      if (!endDate) continue;
+      const endMs = this.parseCalendarDayUtc(sampaiTanggalStr);
+      if (endMs === null) continue;
 
-      const diffTime = endDate.getTime() - now.getTime();
-      const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+      const diffDays = Math.round((endMs - todayMs) / MS_PER_DAY);
 
       let reminderTitle = '';
       let reminderMessageForUser = '';
