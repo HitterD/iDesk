@@ -11,9 +11,13 @@ export function RequestTypeTag({ kind, size = 'sm' }: RequestTypeTagProps) {
     const meta = REQUEST_KIND_META[kind];
     const Icon = meta.icon;
     return (
-        <span data-request-kind={kind} className={`req-tag req-tag--${meta.tone} ${size === 'lg' ? 'req-tag--lg' : ''}`}>
+        <span
+            data-request-kind={kind}
+            className={`req-tag req-tag--${meta.tone} ${size === 'lg' ? 'req-tag--lg' : ''}`}
+            title={meta.longLabel}
+        >
             <Icon aria-hidden="true" />
-            {size === 'lg' ? meta.longLabel : meta.label}
+            <span className="req-tag__label">{size === 'lg' ? meta.longLabel : meta.label}</span>
         </span>
     );
 }

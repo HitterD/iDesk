@@ -1,5 +1,3 @@
-import { Upload } from 'lucide-react';
-import { RequestStatusCard } from './RequestStatusCard';
 import { canEditRequest, flowApprovalLabels } from './approvalLabels';
 import { RequestEditDialog } from './dialogs/RequestEditDialog';
 import { useEffect, useState } from 'react';
@@ -164,34 +162,22 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
         technicianId: '', proposedBy: '', confirmedBy: null, locationDetail: null, startedAt: null, completedAt: null,
     } as unknown as InstallationSchedule) : null;
 
+    const paperUploadWarning = paperUploadMode && view.viewerRoleInFlow === 'REQUESTER' && view.phase === 'upload'
+        ? (hasRevisionRequested
+            ? `IT meminta revisi${latestUpload?.revisionReason ? ` (${latestUpload.revisionReason})` : ''}: unggah form yang sudah diperbaiki.`
+            : 'Cetak form, mintakan tanda tangan atasan, lalu unggah di sini. Bisa kapan saja.')
+        : null;
+
     return (
         <div className={`req-panel${slot ? ` req-panel--${slot}` : ''}`}>
-            {showBar && <NextStepBar view={view} onAct={onAct} />}
-            {showBar && paperUploadMode && view.viewerRoleInFlow === 'REQUESTER' && view.phase === 'upload' && (
-                <div
-                    className="mx-3.5 sm:mx-6 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs text-amber-900 dark:text-amber-200 shadow-2xs"
-                    role="status"
-                >
-                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0 animate-pulse mt-1 sm:mt-0" aria-hidden="true" />
-                        <span className="text-[12.5px]">
-                            <strong>Form belum ditandatangani.</strong>{' '}
-                            {hasRevisionRequested
-                                ? `IT meminta revisi${latestUpload?.revisionReason ? ` (${latestUpload.revisionReason})` : ''}: unggah form yang sudah diperbaiki.`
-                                : 'Cetak form, mintakan tanda tangan atasan, lalu unggah di sini. Bisa kapan saja.'}
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shrink-0 cursor-pointer w-full sm:w-auto"
-                        onClick={() => setDialog('uploadSigned')}
-                    >
-                        <Upload size={14} aria-hidden="true" />
-                        <span>{hasRevisionRequested ? 'Upload ulang' : 'Upload form ber-TTD'}</span>
-                    </button>
-                </div>
+            {showBar && (
+                <NextStepBar
+                    view={view}
+                    onAct={onAct}
+                    onOpenDocument={onOpenDocument ?? (() => void openPdf(view.documentVersion))}
+                    paperUploadWarning={paperUploadWarning}
+                />
             )}
-            {showBar && !paperUploadMode && view.viewerRoleInFlow === 'REQUESTER' && <RequestStatusCard view={view} onDocument={onOpenDocument ?? (() => void openPdf(view.documentVersion))} />}
             {(dialog === 'editDetails' || dialog === 'reviewDetails') && canEditRequest(view) && <RequestEditDialog view={view} ticketId={ticketId} ticketNumber={ticketNumber} ticketTitle={ticketTitle} catalog={catalog.data ?? []} onClose={dialog === 'reviewDetails' ? () => setDialog('review') : close}
                 onSave={(kind, payload) => api.put(`/request-flow/${ticketId}/details/${kind}`, payload).then(() => refresh())} />}
             {showCards && (

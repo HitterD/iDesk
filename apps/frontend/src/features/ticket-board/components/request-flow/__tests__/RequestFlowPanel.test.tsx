@@ -41,6 +41,8 @@ describe('RequestFlowPanel', () => {
     it('shows the next-step bar and the progress of the request', async () => {
         renderPanel(view('review', 'ICT'));
         expect(await screen.findByRole('button', { name: 'Tinjau sekarang' })).toBeInTheDocument();
+        expect(screen.getByText('Tahap 2 dari 4')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Detail' }));
         expect(screen.getByText(/Tahap 2\/4/)).toBeInTheDocument();
     });
 
@@ -67,6 +69,7 @@ describe('RequestFlowPanel', () => {
 
     it('"Ada kendala" asks what is wrong first', async () => {
         renderPanel(view('confirm', 'REQUESTER'));
+        fireEvent.click(await screen.findByRole('button', { name: 'Detail' }));
         fireEvent.click(await screen.findByRole('button', { name: 'Ada kendala' }));
         fireEvent.change(await screen.findByLabelText('Apa kendalanya?'), { target: { value: 'Tidak bisa login' } });
         fireEvent.click(screen.getByRole('button', { name: 'Kirim ke IT' }));

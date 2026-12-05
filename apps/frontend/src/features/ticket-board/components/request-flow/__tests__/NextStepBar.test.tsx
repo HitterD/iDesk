@@ -6,11 +6,12 @@ import { ProgressCard } from '../ProgressCard';
 
 afterEach(cleanup);
 
-function view(phase: FlowPhase, role: ViewerRoleInFlow): RequestFlowView {
+function view(phase: FlowPhase, role: ViewerRoleInFlow, over: Partial<RequestFlowView> = {}): RequestFlowView {
     return {
         kind: 'HARDWARE', phase, phaseLabel: '', route: 'MANAGER', managerId: 'm', gmId: null, hardwareSource: 'NON_BUDGET', returnedReason: null,
         rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: role,
         hardware: { requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [], schedule: null, assets: [] },
+        ...over,
     };
 }
 
@@ -25,23 +26,52 @@ describe('NextStepBar', () => {
         expect(document.querySelectorAll('[data-primary="true"]')).toHaveLength(1);
     });
 
-    it('the menu holds the rare actions and runs them', () => {
+    it('collapses detail by default and expands/collapses secondary actions, approvers, and warnings', () => {
         const onAct = vi.fn();
-        render(<NextStepBar view={view('review', 'ICT')} onAct={onAct} />);
-        expect(screen.queryByRole('menuitem', { name: /Tolak permintaan/ })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: /Lainnya/ }));
-        fireEvent.click(screen.getByRole('menuitem', { name: /Tolak permintaan/ }));
-        expect(onAct).toHaveBeenCalledWith('rejectIT');
+        const onDoc = vi.fn();
+        render(
+            <NextStepBar
+                view={view('appr_mgr', 'REQUESTER', {
+                    approvals: [
+                        { role: 'MANAGER', label: 'Atasan langsung', name: 'OEI YOLANDA KOMALASARI', signed: false, signedAt: null },
+                    ],
+                })}
+                onAct={onAct}
+                onOpenDocument={onDoc}
+                paperUploadWarning="Cetak form lalu unggah di sini."
+            />,
+        );
+        expect(screen.getByText('Menunggu tanda tangan OEI YOLANDA KOMALASARI (Atasan langsung)')).toBeInTheDocument();
+        expect(screen.queryByTestId('request-status-detail')).not.toBeInTheDocument();
+
+        const toggle = screen.getByRole('button', { name: 'Detail' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(toggle);
+
+        expect(screen.getByRole('button', { name: 'Tutup' })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByTestId('request-status-detail')).toBeInTheDocument();
+        expect(screen.getByText(/Form belum ditandatangani\./)).toBeInTheDocument();
+        expect(screen.getByRole('list', { name: 'Status persetujuan' })).toHaveTextContent('OEI YOLANDA KOMALASARI');
+
+        fireEvent.click(screen.getByRole('button', { name: /Lihat dokumen v1/ }));
+        expect(onDoc).toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Batalkan permintaan' }));
+        expect(onAct).toHaveBeenCalledWith('cancelReq');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+        expect(screen.queryByTestId('request-status-detail')).not.toBeInTheDocument();
     });
 
-    it('someone whose turn it is not sees "Bukan giliran Anda" and no primary button', () => {
+    it('someone whose turn it is not sees the stage chip and no primary button', () => {
         render(<NextStepBar view={view('procure', 'REQUESTER')} onAct={vi.fn()} />);
-        expect(screen.getByText('Bukan giliran Anda')).toBeInTheDocument();
+        expect(screen.getByText('Tahap 3/5')).toBeInTheDocument();
         expect(document.querySelectorAll('[data-primary="true"]')).toHaveLength(0);
     });
 
-    it('shows which stage of the request this is', () => {
+    it('shows which stage of the request this is when expanded', () => {
         render(<NextStepBar view={view('procure', 'ICT')} onAct={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Detail' }));
         expect(screen.getByText(/Tahap 3\/5 · Pengadaan barang/)).toBeInTheDocument();
     });
 });
