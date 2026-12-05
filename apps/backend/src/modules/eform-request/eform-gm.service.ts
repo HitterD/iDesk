@@ -37,6 +37,7 @@ export class EFormGmService {
     if (!request) throw new NotFoundException('Request not found');
     if (request.status !== EFormStatus.PENDING_GM) throw new BadRequestException('Invalid state');
     if (!request.gmApproverId || request.currentApproverId !== gmId) throw new ForbiddenException('Not your approval');
+    await this.requests.assertActiveUser(gmId, request.requesterId);
 
     const pending = { eformRequestId: requestId, approverId: gmId, role: GM_ROLE, action: 'PENDING' };
     if (dto.action === 'REJECT') {
@@ -73,9 +74,15 @@ export class EFormGmService {
     const request = await this.repo.findOne({ where: { id: requestId } });
     if (!request) throw new NotFoundException('Request not found');
     assertSiteAccess(actor, request.siteId);
+    if (request.approvalMode === 'PAPER_UPLOAD') {
+      throw new BadRequestException('Pengajuan TTD kertas tidak menggunakan pengaturan GM di aplikasi');
+    }
     if (!GM_EDITABLE_STATES.includes(request.status)) throw new BadRequestException('Persetujuan GM tidak bisa diubah pada status ini');
 
     const gmApproverId = dto.requiresGm ? dto.gmApproverId ?? null : null;
+    if (dto.requiresGm && !gmApproverId) {
+      throw new BadRequestException('GM penyetuju wajib dipilih dan aktif');
+    }
     if (gmApproverId) await this.requests.assertActiveUser(gmApproverId, request.requesterId);
     if (request.status === EFormStatus.PENDING_ICT && dto.requiresGm && request.gmApprovedAt) {
       throw new BadRequestException('GM sudah menyetujui pengajuan ini');

@@ -35,14 +35,14 @@ describe('e-form document numbers', () => {
 });
 
 describe('EFormRequestService.approveByManager', () => {
-    const approve = async (overrides: Record<string, unknown>) => {
+    const approve = async (overrides: Record<string, unknown>, userRepo: Record<string, unknown> = { exists: jest.fn(async () => true) }) => {
         const request = { id: ID, formType: EFormType.VPN, status: EFormStatus.PENDING_MANAGER, currentApproverId: 'mgr-1', requiresGm: false, gmApproverId: null, ...overrides };
         const repo = { findOne: jest.fn().mockResolvedValue(request), save: jest.fn(async (v: any) => v) };
         const approvals = { update: jest.fn(), save: jest.fn() };
         const emit = jest.fn();
         const service = new EFormRequestService(
             {} as any, repo as any, approvals as any, { save: jest.fn() } as any, {} as any,
-            {} as any, {} as any, {} as any, { emit } as any, {} as any,
+            {} as any, {} as any, {} as any, { emit } as any, userRepo as any,
             { handlingSiteId: jest.fn(async (siteId: string) => siteId) } as any,
         );
         const saved = await service.approveByManager(ID, 'mgr-1', 'Manajer', { action: 'APPROVE', signatureData: 'data:image/png;base64,AA' });
@@ -54,6 +54,16 @@ describe('EFormRequestService.approveByManager', () => {
         expect(saved).toMatchObject({ status: EFormStatus.PENDING_GM, currentApproverId: null });
         expect(approvals.save).not.toHaveBeenCalled();
         expect(emit).toHaveBeenCalledWith('eform.manager-approved', { request: saved });
+    });
+
+    it('returns to PENDING_REVIEW instead of PENDING_GM when the chosen GM became inactive (#10)', async () => {
+        const { saved, emit, approvals } = await approve(
+            { requiresGm: true, gmApproverId: 'gm-inactive' },
+            { exists: jest.fn(async () => false) },
+        );
+        expect(saved).toMatchObject({ status: EFormStatus.PENDING_REVIEW, currentApproverId: null, gmApproverId: null });
+        expect(approvals.save).not.toHaveBeenCalled();
+        expect(emit).not.toHaveBeenCalledWith('eform.gm-requested', expect.anything());
     });
 
     it('hands the request to the picked GM to approve in iDesk', async () => {

@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { EntityManager } from 'typeorm';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
@@ -66,6 +68,7 @@ export class RequestFlowStepper {
         private readonly hardware: HardwareRequestCommandService,
         private readonly documents: RequestDocumentService,
         private readonly linked: TicketLinkedRequestService,
+        @Optional() @InjectRepository(User) private readonly users?: Repository<User>,
     ) {}
 
     /**
@@ -174,17 +177,22 @@ export class RequestFlowStepper {
         if (step === 'GM') await manager.update(EFormRequest, { id: eformId }, { gmApprovedAt: new Date() });
     }
 
-    /** Hardware just stays UNDER_REVIEW; an e-form is handed to the step's approver with one pending approval row. */
+    /** Hardware just stays UNDER_REVIEW; an e-form is handed to the active step's approver with one pending approval row. */
     private async waitFor(manager: EntityManager, ctx: FlowContext, step: ApprovalStep): Promise<void> {
         if (!ctx.eform) return;
         const { flow } = ctx;
         const approverId = step === 'MANAGER' ? flow.managerId : (flow.gmId ?? ctx.eform.gmApproverId);
-        if (!approverId) {
+        const approverRow = approverId && typeof manager.findOne === 'function'
+            ? await manager.findOne(User, { where: { id: approverId }, select: ['id', 'isActive'] })
+            : undefined;
+        const inactive = Boolean(approverId) && (approverRow ? approverRow.isActive === false : this.users != null);
+        if (!approverId || inactive) {
             await manager.update(EFormRequest, { id: ctx.eform.id }, {
                 status: EFormStatus.PENDING_REVIEW,
                 currentApproverId: null,
+                ...(step === 'GM' ? { gmApproverId: null } : {}),
             });
-            await manager.update(RequestFlow, { id: flow.id }, { returnedReason: 'Pilih GM penyetuju' });
+            await manager.update(RequestFlow, { id: flow.id }, { returnedReason: step === 'GM' ? 'Pilih GM penyetuju' : 'Pilih atasan penyetuju' });
             await manager.delete(EFormApproval, { eformRequestId: ctx.eform.id, action: PENDING });
             return;
         }

@@ -225,6 +225,14 @@ describe('RequestFlowQueryService.view', () => {
         const gmView = await setup(withLegacyGm).service.view(viewer('gm-legacy', UserRole.MANAGER), TID);
         expect(gmView.phase).toBe('appr_gm');
         expect(gmView.viewerRoleInFlow).toBe('APPROVER_CURRENT');
+
+        const inactiveGm = context('EFORM', {
+            eform: { ...base.eform!, status: EFormStatus.PENDING_GM, requiresGm: true, gmApproverId: 'gm-dead', currentApproverId: 'gm-dead' } as never,
+            phase: 'review', step: null, approverId: null,
+        }, { route: 'MANAGER_GM', gmId: 'gm-dead' });
+        const inactiveView = await setup(inactiveGm).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(inactiveView.phase).toBe('review');
+        expect(inactiveView.gmId).toBeNull();
     });
 
     it('marks installScheduleMissed when CONFIRMED schedule deadline is in the past and clears once IN_PROGRESS (#7)', async () => {

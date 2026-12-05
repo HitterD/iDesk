@@ -526,4 +526,23 @@ describe('RequestFlowReviewService.decide missing GM guard (#10)', () => {
         }));
         expect(manager.update).toHaveBeenCalledWith(RequestFlow, { id: 'flow-1' }, { returnedReason: 'Pilih GM penyetuju' });
     });
+
+    it('returns an e-form to PENDING_REVIEW when gmId became inactive before manager signed (#10)', async () => {
+        const ctx = context({
+            flow: { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-dead' },
+            eform: { id: 'ef-1', formType: EFormType.VPN, status: EFormStatus.PENDING_MANAGER, requiresGm: true, gmApproverId: 'gm-dead' } as never,
+            phase: 'approval', step: 'MANAGER', approverId: 'mgr-1',
+        });
+        const { service, manager } = setup(ctx);
+        manager.findOne.mockResolvedValue({ id: 'gm-dead', isActive: false });
+
+        await service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
+
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
+            status: EFormStatus.PENDING_REVIEW,
+            currentApproverId: null,
+            gmApproverId: null,
+        }));
+        expect(manager.update).toHaveBeenCalledWith(RequestFlow, { id: 'flow-1' }, { returnedReason: 'Pilih GM penyetuju' });
+    });
 });

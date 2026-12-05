@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
+import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload, type SignedUploadStatus } from '../../eform-request/entities/eform-signed-upload.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
@@ -139,19 +140,23 @@ export class RequestFlowQueryService {
 
     async view(viewer: FlowViewer, ticketId: string): Promise<RequestFlowView> {
         const ctx = await this.reader.load(ticketId);
-        const role = this.roleOf(viewer, ctx);
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
-        const gmApproverId = ctx.kind === 'EFORM'
+        const rawGmApproverId = ctx.kind === 'EFORM'
             ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
             : ctx.flow.gmId;
-        const people = await this.names([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, gmApproverId]);
+        const { names: people, inactive } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, rawGmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
+        const gmMissingOrInactive = ctx.kind === 'EFORM'
+            && status === EFormStatus.PENDING_GM
+            && (ctx.phase === 'review' || !rawGmApproverId || inactive.has(rawGmApproverId));
+        const gmApproverId = gmMissingOrInactive ? null : rawGmApproverId;
+        const role = this.roleOf(viewer, ctx, gmApproverId);
         const hasOpenSchedule = Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status));
         const phase = phaseOf(ctx.kind, status, {
-            hasOpenSchedule: Boolean(schedule && AGREED_SCHEDULE.includes(schedule.status)),
+            hasOpenSchedule,
             route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason, gmApproverId,
         });
         const scheduleView = schedule ? this.scheduleView(schedule, people) : null;
@@ -206,16 +211,13 @@ export class RequestFlowQueryService {
     }
 
     /** Priority when several apply: ICT (with site access) > current approver > approver > requester > observer. Refuses everyone else. */
-    private roleOf(viewer: FlowViewer, ctx: FlowContext): ViewerRoleInFlow {
+    private roleOf(viewer: FlowViewer, ctx: FlowContext, activeGmId: string | null): ViewerRoleInFlow {
         const { userId } = viewer;
         const isProcessor = REQUEST_PROCESSOR_ROLES.includes(viewer.role);
         if (isProcessor && this.canProcessSite(viewer, ctx.ticket.siteId)) {
             return 'ICT';
         }
-        const gmId = ctx.kind === 'EFORM'
-            ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
-            : ctx.flow.gmId;
-        if (userId === ctx.flow.managerId || userId === gmId) {
+        if (userId === ctx.flow.managerId || (activeGmId !== null && userId === activeGmId)) {
             return userId === ctx.approverId ? 'APPROVER_CURRENT' : 'APPROVER';
         }
         if (userId === ctx.requesterId) return 'REQUESTER';
@@ -276,11 +278,21 @@ export class RequestFlowQueryService {
         };
     }
 
-    private async names(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+    private async loadPeople(ids: (string | null | undefined)[]): Promise<{ names: Map<string, string>; inactive: Set<string> }> {
         const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-        if (wanted.length === 0) return new Map();
-        const users = await this.dataSource.manager.find(User, { where: { id: In(wanted) }, select: ['id', 'fullName'] });
-        return new Map(users.map((u) => [u.id, u.fullName]));
+        if (wanted.length === 0) return { names: new Map(), inactive: new Set() };
+        const users = await this.dataSource.manager.find(User, { where: { id: In(wanted) }, select: ['id', 'fullName', 'isActive'] });
+        const names = new Map<string, string>();
+        const inactive = new Set<string>();
+        for (const u of users) {
+            names.set(u.id, u.fullName);
+            if (u.isActive === false) inactive.add(u.id);
+        }
+        return { names, inactive };
+    }
+
+    private async names(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+        return (await this.loadPeople(ids)).names;
     }
 
     private async hardwareView(ctx: FlowContext, schedule: ScheduleView | null, showCosts: boolean): Promise<NonNullable<RequestFlowView['hardware']>> {

@@ -60,7 +60,7 @@ export const BACKFILL_SQL = {
         COALESCE(r."formData"->>'alasan', r."networkPurpose") AS "reason", r."requiresGm", r."status"::text AS "status",
         r."sourceTicketId", r."createdAt", COALESCE(r."resolvedAt", r."updatedAt") AS "doneAt",
         (SELECT a."approverId"::text FROM "eform_approvals" a WHERE a."eformRequestId" = r."id" AND a."role" = 'MANAGER' ORDER BY a."sequence" ASC LIMIT 1) AS "managerId",
-        r."gmApproverId"::text AS "gmId",
+        (SELECT gu."id"::text FROM "users" gu WHERE gu."id"::text = r."gmApproverId"::text AND gu."isActive" = true LIMIT 1) AS "gmId",
         d."code" AS "deptCode", d."name" AS "deptName", u."siteId" AS "userSiteId", t."id" IS NOT NULL AS "sourceTicketExists"
         FROM "eform_requests" r${REQUESTER_JOINS}
         ORDER BY r."createdAt" ASC`,
