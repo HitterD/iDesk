@@ -14,6 +14,7 @@ export interface FlowListFields {
     installScheduledAt: string | null;
     flowPaused: boolean;
     needsMyAction: boolean;
+    flowScheduleAwaitingUser?: boolean;
     eformApprovalMode?: string | null;
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
@@ -33,6 +34,7 @@ export interface FlowListRow {
     requesterId: string;
     signed: { manager: boolean; gm: boolean };
     hasOpenSchedule: boolean;
+    hasProposedSchedule?: boolean;
     installScheduledAt?: Date | string | null;
     phaseTimestamps?: PhaseTimestamps;
 }
@@ -72,6 +74,7 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer): FlowListFiel
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
         flowPaused: isSlaPausedPhase(flowPhase),
         needsMyAction: needsAction(row, flowPhase, viewer),
+        ...(flowPhase === 'schedule' && row.hasProposedSchedule ? { flowScheduleAwaitingUser: true } : {}),
     };
 }
 
@@ -98,7 +101,8 @@ const FLOW_LIST_SQL = `
         CASE WHEN f."kind" = 'HARDWARE'
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'GM')
             ELSE (e."gmApprovedAt" IS NOT NULL OR EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'GM' AND p."action" = 'APPROVED')) END AS "gmSigned",
-        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE')) AS "hasOpenSchedule"
+        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE')) AS "hasOpenSchedule",
+        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text NOT IN ('RESCHEDULED', 'CANCELLED', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) = 'PROPOSED_AWAITING_USER' AS "hasProposedSchedule"
     FROM request_flows f
     LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"
     LEFT JOIN eform_requests e ON e."id" = f."eformRequestId"
@@ -157,6 +161,7 @@ export async function loadFlowListFields(
             managerId: r.managerId, gmId: r.gmId, requesterId: r.requesterId,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
             hasOpenSchedule: r.hasOpenSchedule,
+            hasProposedSchedule: Boolean(r.hasProposedSchedule),
             installScheduledAt: r.installScheduledAt ?? null,
             phaseTimestamps,
         }, viewer);

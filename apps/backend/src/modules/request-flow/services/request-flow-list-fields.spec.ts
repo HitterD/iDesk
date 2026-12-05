@@ -13,6 +13,9 @@ describe('listFieldsOf', () => {
             requestKind: 'HARDWARE', flowPhase: 'delivery', flowPhaseLabel: 'Menunggu barang tiba', flowPaused: true,
         });
         expect(listFieldsOf(row({ status: 'INSTALLATION' }), IT)).toMatchObject({ flowPhase: 'schedule', flowPaused: false });
+        expect(listFieldsOf(row({ status: 'INSTALLATION', hasProposedSchedule: true }), IT)).toMatchObject({
+            flowPhase: 'schedule', flowScheduleAwaitingUser: true,
+        });
         expect(listFieldsOf(row({ status: 'INSTALLATION', hasOpenSchedule: true }), IT)).toMatchObject({ flowPhase: 'install' });
     });
 

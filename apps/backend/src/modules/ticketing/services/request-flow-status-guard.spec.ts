@@ -10,7 +10,27 @@ describe('request-flow status guard (B2/B3)', () => {
     it('refuses an agent RESOLVED on a running request ticket with the final-step code', async () => {
         const error = await assertNoManualFlowFinish(flowWith('UNDER_REVIEW'), 't', TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED).catch((e) => e);
         expect(error).toBeInstanceOf(ConflictException);
-        expect(error.getResponse()).toMatchObject({ code: REQUEST_FLOW_FINAL_STEP_CODE });
+        expect(error.getResponse()).toMatchObject({ code: REQUEST_FLOW_FINAL_STEP_CODE, phase: 'review' });
+        expect(String((error.getResponse() as { message: string }).message)).not.toContain('tombol Resolved');
+    });
+
+    it.each([
+        [{ hw: 'SUBMITTED', ef: null }, 'review', /tinjau permintaan/i],
+        [{ hw: null, ef: 'AWAITING_SIGNED_UPLOAD' }, 'upload', /form ber-TTD/i],
+        [{ hw: null, ef: 'PENDING_MANAGER' }, 'appr_mgr', /persetujuan atasan/i],
+        [{ hw: null, ef: 'PENDING_GM' }, 'appr_gm', /persetujuan GM/i],
+        [{ hw: 'APPROVED', ef: null }, 'procure', /pembelian barang/i],
+        [{ hw: 'AWAITING_DELIVERY', ef: null }, 'delivery', /barang tiba/i],
+        [{ hw: 'INSTALLATION', ef: null, scheduleStatus: null }, 'schedule', /usulkan jadwal/i],
+        [{ hw: 'INSTALLATION', ef: null, scheduleStatus: 'PROPOSED_AWAITING_USER' }, 'schedule', /memohon memilih jadwal|pemohon memilih jadwal/i],
+        [{ hw: 'INSTALLATION', ef: null, scheduleStatus: 'CONFIRMED' }, 'install', /tahap akhir pemasangan/i],
+        [{ hw: null, ef: 'PENDING_ICT' }, 'fulfill', /tahap akhir pemberian akses/i],
+    ])('409 message names the next step for %o -> %s', async (row, phase, pattern) => {
+        const mgr = { query: jest.fn(async () => [row]) } as never;
+        const error = await assertNoManualFlowFinish(mgr, 't', TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED).catch((e) => e);
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error.getResponse()).toMatchObject({ code: REQUEST_FLOW_FINAL_STEP_CODE, phase });
+        expect((error.getResponse() as { message: string }).message).toMatch(pattern);
     });
 
     it('lets other statuses, non-flow tickets and finished requests through', async () => {
