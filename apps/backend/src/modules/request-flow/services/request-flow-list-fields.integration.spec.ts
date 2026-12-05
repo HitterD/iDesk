@@ -127,7 +127,12 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
 
     it('excludes inactive GM approvals from DevicesAccessService.approvals while returning active GM items', async () => {
         await withSyntheticTables(async (runner) => {
-            const access = new DevicesAccessService({ query: (sql: string, params?: unknown[]) => runner.query(sql, params) } as never);
+            const access = new DevicesAccessService(
+                { query: (sql: string, params?: unknown[]) => runner.query(sql, params) } as never,
+                null as never,
+                null as never,
+                null as never,
+            );
 
             const inactiveApprovals = await access.approvals({ userId: U_GM_INACTIVE, role: UserRole.MANAGER, siteId: null, fullName: 'GM Nonaktif' });
             expect(inactiveApprovals).toEqual([]);

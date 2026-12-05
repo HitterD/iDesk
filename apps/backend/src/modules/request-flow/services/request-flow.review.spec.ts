@@ -534,7 +534,7 @@ describe('RequestFlowReviewService.decide missing GM guard (#10)', () => {
             phase: 'approval', step: 'MANAGER', approverId: 'mgr-1',
         });
         const { service, manager } = setup(ctx);
-        manager.findOne.mockResolvedValue({ id: 'gm-dead', isActive: false });
+        manager.findOne.mockResolvedValue({ id: 'gm-dead', isActive: false } as never);
 
         await service.decide(MGR, TID, { decision: 'APPROVE', signatureData: SIGNATURE });
 
