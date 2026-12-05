@@ -70,6 +70,7 @@ import { Ticket } from '../types/ticket.types';
 import { useTicketListMutations } from '../hooks/useTicketListMutations';
 import { useQueueStats } from '../hooks/useQueueStats';
 import { REQUEST_KIND_META, type RequestKindFilter } from '../components/request-flow/requestKind';
+import { RequestFinalStepModal } from '../components/request-flow/RequestFinalStepModal';
 import { isHandledByTakeoverDialog, type TakeoverOptions } from '../hooks/useStatusTakeover';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { BentoTicketKanban } from '../components/BentoTicketKanban';
@@ -261,7 +262,10 @@ export const BentoTicketListPage: React.FC = () => {
         staleTime: 60_000,
     });
 
-    const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents);
+    const [finalStepTicketId, setFinalStepTicketId] = useState<string | null>(null);
+    const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents, {
+        onFinalStepRequired: setFinalStepTicketId,
+    });
 
     const handleUpdatePriority = useCallback(
         (ticketId: string, priority: string) => updatePriorityMutation.mutate({ ticketId, priority }),
@@ -732,6 +736,10 @@ export const BentoTicketListPage: React.FC = () => {
                 agents={agents}
                 onAssign={handleBulkAssignSubmit}
             />
+
+            {finalStepTicketId && (
+                <RequestFinalStepModal ticketId={finalStepTicketId} onClose={() => setFinalStepTicketId(null)} />
+            )}
         </div >
     );
 };

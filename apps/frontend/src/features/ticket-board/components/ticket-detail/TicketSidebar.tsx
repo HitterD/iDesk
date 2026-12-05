@@ -64,6 +64,8 @@ interface TicketSidebarProps {
     onSetReminder?: () => void;
     /** Moves the vendor appointment of a WAITING_VENDOR ticket. */
     onRescheduleVendorVisit?: (vendorVisitAt: string, vendorNote: string) => Promise<void>;
+    /** Request tickets route Resolved through the request-flow final step instead of the generic modal. */
+    onRequestResolve?: () => void;
 }
 
 /** Extra PATCH /status fields some transitions need (WAITING_VENDOR: the agreed visit time and why). */
@@ -88,6 +90,7 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
     onExtendSla,
     onSetReminder,
     onRescheduleVendorVisit,
+    onRequestResolve,
 }) => {
     const { user } = useAuth();
     const isAdmin = user?.role === 'ADMIN';
@@ -204,6 +207,10 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
 
     const handleStatusSelectChange = async (value: string) => {
         if (value === 'RESOLVED') {
+            if (onRequestResolve) {
+                onRequestResolve();
+                return;
+            }
             setResolveModalOpen(true);
             return;
         }
@@ -244,6 +251,8 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
         try {
             await onStatusChange('RESOLVED', note, files);
             showSaved('status');
+        } catch {
+            setLocalStatus(ticket.status);
         } finally {
             setSaving(prev => ({ ...prev, status: false }));
             setResolveModalOpen(false);
@@ -339,7 +348,7 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
                         disabled={saving.assignee} onSelect={handleAgentSelect} />
                 </PropertyRow>
                 <PropertyRow icon={Activity} label="Status" saving={saving.status} saved={saved.status}>
-                    <StatusDropdown value={localStatus} onChange={handleStatusSelectChange} disabled={isLocked || saving.status} />
+                    <StatusDropdown value={localStatus} onChange={handleStatusSelectChange} disabled={isLocked || saving.status} isRequestTicket={nonSla} />
                 </PropertyRow>
                 <PropertyRow icon={AlertCircle} label="Prioritas" saving={saving.priority} saved={saved.priority}>
                     <span title={!nonSla && currentSlaHours ? `${currentSlaHours}h SLA` : undefined}>

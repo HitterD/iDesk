@@ -5,8 +5,13 @@ import { Ticket } from '../types/ticket.types';
 import { queryKeys } from '@/lib/queryKeys';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { isHandledByTakeoverDialog, type TakeoverOptions } from './useStatusTakeover';
+import { handleFinalStepConflict } from '../components/request-flow/requestFinalStep';
 
-export const useTicketListMutations = (agents: any[]) => {
+export interface UseTicketListMutationsOptions {
+    onFinalStepRequired?: (ticketId: string) => void;
+}
+
+export const useTicketListMutations = (agents: any[], options?: UseTicketListMutationsOptions) => {
     const queryClient = useQueryClient();
 
     // Helper to update a ticket inside an arbitrary cache structure (array or paginated response)
@@ -112,31 +117,32 @@ export const useTicketListMutations = (agents: any[]) => {
             files?: File[];
             takeover?: TakeoverOptions;
         }) => {
+            // skipToast: the takeover 409 and final-step 409 are handled in onError; PATCH runs before reply.
+            await api.patch(`/tickets/${ticketId}/status`, { status, ...takeover }, { skipToast: true });
+
             if (status === 'RESOLVED') {
+                const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';
+                const statementContent = `✅ Tiket Dinyatakan Selesai (Resolved)\n\n📌 Tindakan & Solusi:\n${noteText}`;
+
+                const formData = new FormData();
+                formData.append('content', statementContent);
+                formData.append('mentionedUserIds', JSON.stringify([]));
+                formData.append('isInternal', 'false');
+                if (files && files.length > 0) {
+                    Array.from(files).forEach((file) => {
+                        formData.append('files', file);
+                    });
+                }
+
                 try {
-                    const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';
-                    const statementContent = `✅ Tiket Dinyatakan Selesai (Resolved)\n\n📌 Tindakan & Solusi:\n${noteText}`;
-
-                    const formData = new FormData();
-                    formData.append('content', statementContent);
-                    formData.append('mentionedUserIds', JSON.stringify([]));
-                    formData.append('isInternal', 'false');
-                    if (files && files.length > 0) {
-                        Array.from(files).forEach((file) => {
-                            formData.append('files', file);
-                        });
-                    }
-
                     await api.post(`/tickets/${ticketId}/reply`, formData, {
                         headers: { 'Content-Type': 'multipart/form-data' },
+                        skipToast: true,
                     });
-                } catch (e) {
-                    // Continue with status update even if reply fails
+                } catch (replyErr) {
+                    toast.error(getApiErrorMessage(replyErr, 'Status diperbarui ke Resolved, namun pesan penyelesaian gagal dikirim'));
                 }
             }
-
-            // skipToast: the takeover 409 opens a dialog instead; other errors are toasted in onError.
-            await api.patch(`/tickets/${ticketId}/status`, { status, ...takeover }, { skipToast: true });
         },
         onMutate: async ({ ticketId, status }) => {
             await queryClient.cancelQueries({ queryKey: queryKeys.tickets.all });
@@ -189,6 +195,9 @@ export const useTicketListMutations = (agents: any[]) => {
             }
             if (context?.previousDetail !== undefined && context?.ticketId) {
                 queryClient.setQueryData(queryKeys.tickets.detail(context.ticketId), context.previousDetail);
+            }
+            if (handleFinalStepConflict(err, options?.onFinalStepRequired ? () => options.onFinalStepRequired!(variables.ticketId) : undefined)) {
+                return;
             }
             if (!isHandledByTakeoverDialog(err, variables.takeover)) {
                 toast.error(getApiErrorMessage(err, 'Failed to update status'));

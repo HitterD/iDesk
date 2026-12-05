@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 import { TicketPill } from '@/components/ui/ticket-pill';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AgentSelectList } from './AgentSelectList';
@@ -35,6 +36,8 @@ import { TicketRowActions } from './TicketRowActions';
 import { isNonSlaTicket } from '../utils/nonSlaTicket';
 import { nextActionLabel } from './request-flow/nextActionLabel';
 import { RequestTypeTag } from './request-flow/RequestTypeTag';
+import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
+import { isFinalStepPhase, parseFinalStepConflict, requestNextStepMessage } from './request-flow/requestFinalStep';
 
 /** Created date in WIB like the rest of the app (SLA, timestamps), not the viewer's device zone. */
 const CREATED_SHORT = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' });
@@ -70,6 +73,7 @@ export interface TicketRowData {
     flowPhaseLabel?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
+    flowScheduleAwaitingUser?: boolean;
     flowPaused?: boolean;
     needsMyAction?: boolean;
     device?: string;
@@ -162,12 +166,14 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
     const [mobileAssignOpen, setMobileAssignOpen] = useState(false);
     const [reassignModalOpen, setReassignModalOpen] = useState(false);
     const [resolveModalOpen, setResolveModalOpen] = useState(false);
+    const [finalStepOpen, setFinalStepOpen] = useState(false);
     const [vendorDialogOpen, setVendorDialogOpen] = useState(false);
     const [targetAgentToAssign, setTargetAgentToAssign] = useState<TargetAgentInfo | null>(null);
+    const isRequestTicket = isNonSlaTicket(ticket);
     const isCritical = ticket.priority === 'CRITICAL';
     const showCriticalIndicator = isCritical && !isTerminalStatus(ticket.status);
     // WAITING_VENDOR pauses the SLA clock: show the paused pill, never overdue.
-    const showOverdue = !isNonSlaTicket(ticket) && ticket.isOverdue && ticket.status !== 'WAITING_VENDOR' && !isTerminalStatus(ticket.status);
+    const showOverdue = !isRequestTicket && ticket.isOverdue && ticket.status !== 'WAITING_VENDOR' && !isTerminalStatus(ticket.status);
 
     const statusTakeover = useStatusTakeover();
     const displayNumber = ticket.ticketNumber || ticket.id.slice(0, 8);
@@ -180,18 +186,36 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
     const hardwarePath = ticket.isHardwareInstallation && ticket.ictBudgetRequestId
         ? `/hardware-requests/${ticket.ictBudgetRequestId}?highlight=installation` : null;
 
-    const handleStatusChange = (newStatus: string) => {
+    const handleResolveAction = () => {
+        if (isRequestTicket) {
+            if (isFinalStepPhase(ticket.flowPhase)) {
+                setFinalStepOpen(true);
+            } else {
+                toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));
+            }
+            return;
+        }
+        setResolveModalOpen(true);
+    };
+
+    const handleStatusChange = async (newStatus: string) => {
         if (newStatus === 'RESOLVED') {
-            setResolveModalOpen(true);
+            handleResolveAction();
             return;
         }
         if (newStatus === 'WAITING_VENDOR') {
             setVendorDialogOpen(true);
             return;
         }
-        statusTakeover
-            .request(ticket, newStatus, (takeover) => onUpdateStatus(ticket.id, newStatus, undefined, undefined, takeover))
-            .catch(() => undefined); // already reported by the status mutation's onError
+        try {
+            await statusTakeover.request(ticket, newStatus, (takeover) =>
+                onUpdateStatus(ticket.id, newStatus, undefined, undefined, takeover),
+            );
+        } catch (err) {
+            if (!(err as { isAxiosError?: boolean })?.isAxiosError && err instanceof Error) {
+                toast.error(err.message);
+            }
+        }
     };
 
     const handleAgentSelect = (agentId: string) => {
@@ -239,7 +263,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
     const rowActions = {
         number: displayNumber,
         onOpen: handleRowClick,
-        onResolve: canQuickResolve ? () => setResolveModalOpen(true) : undefined,
+        onResolve: canQuickResolve ? handleResolveAction : undefined,
         onOpenHardware: hardwarePath ? () => navigate(hardwarePath) : undefined,
     };
     const unreadLabel = ticket.unreadMessageCount ? `${ticket.unreadMessageCount} pesan baru` : 'Pesan baru';
@@ -331,7 +355,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                 <div className="queue-mcard-mid">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         <StopPropagationWrapper>
-                            <StatusDropdown value={ticket.status} onChange={handleStatusChange} disabled={!canEditStatus} />
+                            <StatusDropdown value={ticket.status} onChange={handleStatusChange} disabled={!canEditStatus} isRequestTicket={isRequestTicket} />
                         </StopPropagationWrapper>
                         {isNonSlaTicket(ticket) && <span className="queue-nosla">Tanpa SLA</span>}
                         {/* Mockup cards hide priority below 860px; kept on wider cards (tablet). */}
@@ -459,6 +483,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                             value={ticket.status}
                             onChange={handleStatusChange}
                             disabled={!canEditStatus}
+                            isRequestTicket={isRequestTicket}
                         />
                     </StopPropagationWrapper>
                     {isNonSlaTicket(ticket) && <span className="queue-nosla">Tanpa SLA</span>}
@@ -568,10 +593,15 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                 ticket={{ id: ticket.id, ticketNumber: ticket.ticketNumber, title: ticket.title }}
                 onConfirm={async (vendorVisitAt, vendorNote) => {
                     setVendorDialogOpen(false);
-                    await statusTakeover
-                        .request(ticket, 'WAITING_VENDOR', (takeover) =>
-                            onUpdateStatus(ticket.id, 'WAITING_VENDOR', undefined, undefined, { ...takeover, vendorVisitAt, vendorNote }))
-                        .catch(() => undefined); // already reported by the status mutation's onError
+                    try {
+                        await statusTakeover.request(ticket, 'WAITING_VENDOR', (takeover) =>
+                            onUpdateStatus(ticket.id, 'WAITING_VENDOR', undefined, undefined, { ...takeover, vendorVisitAt, vendorNote }),
+                        );
+                    } catch (err) {
+                        if (!(err as { isAxiosError?: boolean })?.isAxiosError && err instanceof Error) {
+                            toast.error(err.message);
+                        }
+                    }
                 }}
             />
 
@@ -585,11 +615,24 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                     title: ticket.title,
                 }}
                 onConfirm={async (note, files) => {
-                    // Failures are toasted by the status mutation; close like before.
-                    await onUpdateStatus(ticket.id, 'RESOLVED', note, files).catch(() => undefined);
-                    setResolveModalOpen(false);
+                    try {
+                        await onUpdateStatus(ticket.id, 'RESOLVED', note, files);
+                        setResolveModalOpen(false);
+                    } catch (err) {
+                        if (parseFinalStepConflict(err)) {
+                            setResolveModalOpen(false);
+                            return;
+                        }
+                        if (!(err as { isAxiosError?: boolean })?.isAxiosError && err instanceof Error) {
+                            toast.error(err.message);
+                        }
+                    }
                 }}
             />
+
+            {finalStepOpen && (
+                <RequestFinalStepModal ticketId={ticket.id} onClose={() => setFinalStepOpen(false)} />
+            )}
         </div>
     );
 });

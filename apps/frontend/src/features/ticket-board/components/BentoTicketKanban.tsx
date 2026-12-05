@@ -51,6 +51,8 @@ import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } fr
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 
 import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
+import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
+import { handleFinalStepConflict, isFinalStepPhase, requestNextStepMessage } from './request-flow/requestFinalStep';
 
 const CROSS_SITE_ROLES = ['ADMIN','MANAGER','AGENT_ORACLE'] as const;
 const isCrossSiteRole = (role?: string | null) => (CROSS_SITE_ROLES as readonly string[]).includes(role as string);
@@ -186,7 +188,9 @@ const TicketPreviewPanel: React.FC<{
                             </SelectValue>
                         </SelectTrigger>
                         <SelectContent className="rounded-xl border-border bg-popover shadow-xl z-50">
-                            {Object.entries(STATUS_CONFIG).filter(([k]) => !NON_SELECTABLE_STATUSES.includes(k)).map(([key, cfg]) => {
+                            {Object.entries(STATUS_CONFIG)
+                                .filter(([k]) => !NON_SELECTABLE_STATUSES.includes(k) && !(isNonSlaTicket(ticket) && k === 'WAITING_VENDOR'))
+                                .map(([key, cfg]) => {
                                 const SIcon = cfg.icon;
                                 return (
                                     <SelectItem key={key} value={key} className="text-xs py-2 rounded-lg cursor-pointer">
@@ -427,6 +431,7 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const [selectedSites, setSelectedSites] = useState<string[]>([]);
     const [landedId, setLandedId] = useState<string | null>(null);
     const [vendorTicket, setVendorTicket] = useState<Ticket | null>(null);
+    const [finalStepTicketId, setFinalStepTicketId] = useState<string | null>(null);
     const landedTimer = useRef<number | undefined>(undefined);
     useEffect(() => () => window.clearTimeout(landedTimer.current), []);
 
@@ -468,6 +473,7 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
         onMutate: async ({ id, status }) => {
             await queryClient.cancelQueries({ queryKey: kanbanKey });
             const previousTickets = queryClient.getQueryData<Ticket[]>(kanbanKey);
+            const previousSelected = selectedTicket;
 
             queryClient.setQueryData<Ticket[]>(kanbanKey, (old) =>
                 old?.map(t => t.id === id ? { ...t, status: status as Ticket['status'] } : t) ?? []
@@ -477,10 +483,14 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
                 setSelectedTicket(prev => prev ? { ...prev, status: status as Ticket['status'] } : null);
             }
 
-            return { previousTickets };
+            return { previousTickets, previousSelected };
         },
         onError: (err, variables, context) => {
             queryClient.setQueryData(kanbanKey, context?.previousTickets);
+            if (context?.previousSelected && selectedTicket?.id === variables.id) {
+                setSelectedTicket(context.previousSelected);
+            }
+            if (handleFinalStepConflict(err, () => setFinalStepTicketId(variables.id))) return;
             if (!isHandledByTakeoverDialog(err, variables.takeover)) toast.error(getApiErrorMessage(err, 'Gagal memperbarui status'));
         },
         onSettled: () => {
@@ -637,11 +647,23 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const sendStatus = (ticket: Ticket, status: string, vendor?: Pick<TakeoverOptions, 'vendorVisitAt' | 'vendorNote'>) => {
         statusTakeover
             .request(ticket, status, (takeover) => updateStatusMutation.mutateAsync({ id: ticket.id, status, takeover: { ...takeover, ...vendor } }))
-            .catch(() => undefined); // already reported by the mutation's onError
+            .catch((err) => {
+                if (!(err as { isAxiosError?: boolean })?.isAxiosError && err instanceof Error) {
+                    toast.error(err.message);
+                }
+            });
     };
     const changeStatus = (id: string, status: string) => {
         const ticket = tickets.find(t => t.id === id) ?? (selectedTicket?.id === id ? selectedTicket : undefined);
         if (!ticket) return;
+        if (status === 'RESOLVED' && isNonSlaTicket(ticket)) {
+            if (isFinalStepPhase(ticket.flowPhase)) {
+                setFinalStepTicketId(ticket.id);
+            } else {
+                toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));
+            }
+            return;
+        }
         // Waiting Vendor asks why and when, like the Tabel view; nothing moves until it is confirmed.
         if (status === 'WAITING_VENDOR') { setVendorTicket(ticket); return; }
         sendStatus(ticket, status);
@@ -757,6 +779,10 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
                         setVendorTicket(null);
                         sendStatus(vendorTicket, 'WAITING_VENDOR', { vendorVisitAt, vendorNote });
                     }} />
+            )}
+
+            {finalStepTicketId && (
+                <RequestFinalStepModal ticketId={finalStepTicketId} onClose={() => setFinalStepTicketId(null)} />
             )}
         </div>
     );

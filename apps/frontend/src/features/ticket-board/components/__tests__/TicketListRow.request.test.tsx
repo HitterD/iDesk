@@ -1,3 +1,5 @@
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 vi.mock('@/lib/slaCountdown', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/lib/slaCountdown')>(),
     useSlaClock: () => null,
@@ -8,8 +10,12 @@ vi.mock('@/components/ui/TicketQuickPreview', () => ({
 
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
+import api from '@/lib/api';
 import { TicketListRow, type TicketRowData } from '../TicketListRow';
 
 afterEach(cleanup);
@@ -81,5 +87,71 @@ describe('TicketListRow request tickets', () => {
         expect(screen.queryByText('E-Form')).toBeNull();
         expect(screen.queryByText('Dijeda')).toBeNull();
         expect(screen.queryByText('Tanpa SLA')).toBeNull();
+    });
+
+    it('request ticket in schedule phase: picking Resolved shows next-step toast, hides Waiting Vendor, and skips onUpdateStatus', async () => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
+        render(
+            <MemoryRouter>
+                <TicketListRow
+                    ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'schedule', flowPhaseLabel: 'Penjadwalan instalasi' }}
+                    index={0}
+                    showSiteColumn={false}
+                    canEdit
+                    isSelected={false}
+                    agents={[]}
+                    onSelect={vi.fn()}
+                    onUpdatePriority={vi.fn()}
+                    onUpdateStatus={onUpdateStatus}
+                    onAssign={vi.fn()}
+                />
+            </MemoryRouter>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(toast.info).toHaveBeenCalledWith('Usulkan jadwal pemasangan dulu');
+        expect(onUpdateStatus).not.toHaveBeenCalled();
+    });
+
+    it('request ticket in install phase: picking Resolved opens RequestFinalStepModal (InstallDoneDialog)', async () => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
+        vi.mocked(api.get).mockResolvedValue({
+            data: {
+                kind: 'HARDWARE', phase: 'install', phaseLabel: 'Instalasi', route: 'NONE', managerId: null, gmId: null,
+                hardwareSource: 'IT_STOCK', returnedReason: null, rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: 'ICT',
+                hardware: { requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [], schedule: null, assets: [] },
+            },
+        });
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <MemoryRouter>
+                    <TicketListRow
+                        ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'install', flowPhaseLabel: 'Instalasi' }}
+                        index={0}
+                        showSiteColumn={false}
+                        canEdit
+                        isSelected={false}
+                        agents={[]}
+                        onSelect={vi.fn()}
+                        onUpdatePriority={vi.fn()}
+                        onUpdateStatus={onUpdateStatus}
+                        onAssign={vi.fn()}
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(await screen.findByRole('dialog', { name: 'Resolved · Tahap akhir' })).toBeInTheDocument();
+        expect(onUpdateStatus).not.toHaveBeenCalled();
     });
 });
