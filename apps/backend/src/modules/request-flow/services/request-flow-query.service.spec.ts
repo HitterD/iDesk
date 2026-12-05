@@ -243,4 +243,13 @@ describe('RequestFlowQueryService.view', () => {
         confirmed.service.now = () => new Date('2026-11-25T02:30:00.000Z');
         expect((await confirmed.service.view(viewer('it-1', UserRole.AGENT), TID)).installScheduleMissed).toBeUndefined();
     });
+
+    it('marks hardware.directHandover for IT_STOCK finished without a schedule (#5)', async () => {
+        const ctx = context('HARDWARE', {
+            hardware: { ...context('HARDWARE').hardware!, status: RequestStatus.AWAITING_USER_CONFIRMATION } as never,
+        }, { hardwareSource: 'IT_STOCK' });
+        const view = await setup(ctx, { schedules: [] }).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(view.phase).toBe('confirm');
+        expect(view.hardware?.directHandover).toBe(true);
+    });
 });

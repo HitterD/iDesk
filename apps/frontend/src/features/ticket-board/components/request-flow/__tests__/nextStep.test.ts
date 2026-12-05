@@ -45,10 +45,18 @@ describe('nextStep: IT', () => {
     });
 
     it('schedule: propose slots; wait for the requester once slots exist and none is chosen', () => {
-        expect(as(view({ phase: 'schedule' }), 'ICT')).toMatchObject({ mine: true, primary: { act: 'schedule' } });
-        const waiting = as(view({ phase: 'schedule', hardware: hw(schedule()) }), 'ICT');
+        const nonStock = as(view({ phase: 'schedule' }), 'ICT');
+        expect(nonStock).toMatchObject({ mine: true, primary: { act: 'schedule' } });
+        expect(nonStock.second).toBeUndefined();
+        const stockReady = as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK' }), 'ICT');
+        expect(stockReady.primary).toMatchObject({ act: 'schedule', label: 'Usulkan jadwal' });
+        expect(stockReady.second).toMatchObject({ act: 'directHandover', label: 'Serahkan langsung' });
+        expect(as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK' }), 'REQUESTER').second).toBeUndefined();
+
+        const waiting = as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK', hardware: hw(schedule()) }), 'ICT');
         expect(waiting.mine).toBe(false);
         expect(waiting.primary).toBeUndefined();
+        expect(waiting.second).toBeUndefined();
         expect(waiting.more.map((m) => m.act)).toContain('pickSlot');
     });
 

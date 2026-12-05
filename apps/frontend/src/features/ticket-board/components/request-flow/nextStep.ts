@@ -178,7 +178,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             return step({ mine: true, icon: 'package', title: 'Catat pembelian barang', sub: 'Isi vendor & biaya. Barang tidak tersedia? Ganti dulu lewat "Ubah barang".', primary: P('procure', 'Catat pembelian', 'package'), second: P('editItems', 'Ubah barang', 'pen', '') });
         case 'delivery':
             return step({ mine: true, icon: 'truck', title: 'Barang sudah sampai di IT?', sub: 'Tekan setelah barang diterima gudang IT.', primary: P('arrived', 'Ya, barang sudah tiba', 'truck'), more: editMore });
-        case 'schedule':
+        case 'schedule': {
             if (slotsOffered && schedule) {
                 return step({
                     tone: 'navy', icon: 'cal', title: 'Menunggu pemohon memilih jadwal',
@@ -186,12 +186,22 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                     more: [{ act: 'pickSlot', label: 'Pilih atas nama pemohon', icon: 'cal' }, ...editMore],
                 });
             }
+            const stock = view.hardwareSource === 'IT_STOCK';
             return step({
                 mine: true, icon: 'cal',
-                title: view.rescheduleCount ? `Pemohon minta waktu lain (${view.rescheduleCount}/${RESCHEDULE_LIMIT})` : 'Usulkan jadwal pemasangan',
-                sub: view.rescheduleCount ? 'Kirim pilihan waktu yang baru.' : 'Pilih teknisi dan 1–3 pilihan waktu; pemohon tinggal memilih.',
-                primary: P('schedule', 'Usulkan jadwal', 'cal'), more: editMore,
+                title: view.rescheduleCount
+                    ? `Pemohon minta waktu lain (${view.rescheduleCount}/${RESCHEDULE_LIMIT})`
+                    : stock ? 'Usulkan jadwal, atau serahkan langsung' : 'Usulkan jadwal pemasangan',
+                sub: view.rescheduleCount
+                    ? 'Kirim pilihan waktu yang baru.'
+                    : stock
+                        ? 'Barang dari Stok IT. Barang yang tidak perlu dipasang bisa langsung diserahkan tanpa jadwal.'
+                        : 'Pilih teknisi dan 1–3 pilihan waktu; pemohon tinggal memilih.',
+                primary: P('schedule', 'Usulkan jadwal', 'cal'),
+                ...(stock ? { second: P('directHandover', 'Serahkan langsung', 'packageCheck', '') } : {}),
+                more: editMore,
             });
+        }
         case 'install': {
             const running = schedule?.status === 'IN_PROGRESS';
             const missedSchedule = Boolean(!running && view.installScheduleMissed);

@@ -12,6 +12,7 @@ import { InstallStatus } from '../../hardware-request/domain/enums/install-statu
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { HardwareAssetService } from '../../hardware-request/services/hardware-asset.service';
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
+import { completeDirectHandoverWith } from '../../hardware-request/services/hardware-direct-handover.helper';
 import { InstallationScheduleService } from '../../hardware-request/services/installation-schedule.service';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
@@ -79,14 +80,19 @@ export class RequestInstallFlowService {
             const phase = phaseOf('HARDWARE', request.status, {
                 hasOpenSchedule: agreed > 0, route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason,
             });
-            if (phase !== 'install') throw new ConflictException(MESSAGES.notInstalling);
+            const directHandover = phase === 'schedule' && ctx.flow.hardwareSource === 'IT_STOCK';
+            if (phase !== 'install' && !directHandover) throw new ConflictException(MESSAGES.notInstalling);
 
             // After an issue the technician comes back: units that already have an asset keep it, only the others need a code.
             const installed = await this.installedUnits(manager, request.items ?? []);
             const assets = this.checkCodes(request.items ?? [], dto, installed);
             if (assets.length > 0) await this.assets.createAssetsWith(manager, request.id, assets, actor.userId);
-            await this.schedules.completeWith(manager, request.id, actor.userId);
-            const saved = await this.hardware.completeInstallationWith(manager, request.id, actor.userId);
+            if (!directHandover) {
+                await this.schedules.completeWith(manager, request.id, actor.userId);
+            }
+            const saved = directHandover
+                ? await completeDirectHandoverWith(manager, request.id, actor.userId)
+                : await this.hardware.completeInstallationWith(manager, request.id, actor.userId);
 
             const status = RequestStatus.AWAITING_USER_CONFIRMATION;
             // No code or signature in the trail of the count; the signature slot is read back for the document only.
@@ -96,19 +102,47 @@ export class RequestInstallFlowService {
             }));
             await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                 requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
-                metadata: { change: 'ASSETS_REGISTERED', count: assets.length, photoUrl },
+                metadata: {
+                    change: 'ASSETS_REGISTERED',
+                    count: assets.length,
+                    photoUrl,
+                    ...(directHandover ? { directHandover: true, skippedSchedule: true } : {}),
+                },
             }));
-            await this.documents.bump(ctx.flow.id, 'DIG', `TTD teknisi — ${assets.length} aset tercatat`, actor.userId, manager);
+            await this.documents.bump(
+                ctx.flow.id,
+                'DIG',
+                directHandover
+                    ? `Serah terima langsung (jadwal dilewati) — ${assets.length} aset tercatat`
+                    : `TTD teknisi — ${assets.length} aset tercatat`,
+                actor.userId,
+                manager,
+            );
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor) : null;
+            const handoverItems = (request.items ?? []).map((item) => ({
+                name: item.categorySnapshot.name,
+                quantity: item.quantity,
+                codes: dto.assets.filter((a) => a.itemId === item.id).map((a) => a.code),
+            }));
             // The ticket goes to RESOLVED in the same commit: a ticket that changed meanwhile rolls the report back instead of
             // leaving an installed request whose ticket keeps running the SLA and never opens the survey.
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
                 phase: 'INSTALLED',
                 target: TicketStatus.RESOLVED,
-                text: finished ? completedStepText('Pemasangan selesai') : `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
+                text: finished
+                    ? completedStepText(directHandover ? 'Diserahkan langsung (jadwal dilewati)' : 'Pemasangan selesai')
+                    : directHandover
+                        ? `Diserahkan langsung (jadwal dilewati) — menunggu ${ctx.requesterName} mengonfirmasi`
+                        : `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
                 signatureSource: sig.source,
                 savedForNext: sig.shouldSaveForNext,
+                handoverDetails: {
+                    ...(directHandover ? { directHandover: true } : {}),
+                    photoUrl,
+                    recipientName: request.recipientName ?? ctx.requesterName,
+                    items: handoverItems,
+                },
             });
             return { ctx, saved, publish, finished };
         });

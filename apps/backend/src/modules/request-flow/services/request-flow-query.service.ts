@@ -81,6 +81,7 @@ export interface RequestFlowView {
         items: ItemView[];
         schedule: ScheduleView | null;
         assets: { code: string; itemId: string }[];
+        directHandover?: boolean;
     };
     eform?: {
         formType: string;
@@ -288,6 +289,11 @@ export class RequestFlowQueryService {
         const assets = items.length
             ? await this.dataSource.manager.find(HardwareAsset, { where: { itemId: In(items.map((i) => i.id)) }, select: ['id', 'barcode', 'itemId'] })
             : [];
+        const directHandover = Boolean(
+            ctx.flow.hardwareSource === 'IT_STOCK'
+            && schedule === null
+            && [RequestStatus.AWAITING_USER_CONFIRMATION, RequestStatus.COMPLETED, RequestStatus.CLOSED].includes(hardware.status),
+        );
         return {
             requestId: hardware.id,
             requestNumber: hardware.requestNumber,
@@ -312,6 +318,7 @@ export class RequestFlowQueryService {
             })),
             schedule,
             assets: assets.map((a) => ({ code: a.barcode, itemId: a.itemId })),
+            ...(directHandover ? { directHandover: true } : {}),
         };
     }
 

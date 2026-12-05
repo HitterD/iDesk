@@ -83,4 +83,24 @@ describe('InstallDoneDialog', () => {
         fireEvent.click(screen.getByText('Hasil scan'));
         expect(screen.getByLabelText('Kode aset Monitor')).toHaveValue('SCAN-001');
     });
+
+    it('directHandover mode shows skipped-schedule notice and submits via "Serahkan & selesaikan" (#5)', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(<InstallDoneDialog open directHandover onClose={vi.fn()} signerName="Yudi" items={[items[1]]} onSubmit={onSubmit} />);
+        expect(screen.getByRole('dialog', { name: 'Serahkan langsung & selesai' })).toBeInTheDocument();
+        expect(screen.getByText('Langkah jadwal dilewati')).toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Kode aset Monitor'), { target: { value: 'AST-009' } });
+        fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
+        await screen.findByText(/Foto terlampir/);
+        fireEvent.click(screen.getByText('Simpan tanda tangan'));
+        fireEvent.click(screen.getByRole('button', { name: 'Serahkan & selesaikan' }));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            assets: [{ itemId: 'i-2', code: 'AST-009' }],
+            signatureData: 'data:image/png;base64,AAAA',
+            signatureSource: 'draw',
+            saveForNext: true,
+            photoUrl: '/uploads/foto.png',
+        }));
+    });
 });

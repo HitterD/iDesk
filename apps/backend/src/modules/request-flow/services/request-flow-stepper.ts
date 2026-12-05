@@ -48,6 +48,12 @@ export interface TellInput {
     reason?: string | null;
     signatureSource?: TicketSignatureSource;
     savedForNext?: boolean;
+    handoverDetails?: {
+        directHandover?: boolean;
+        photoUrl?: string;
+        recipientName?: string | null;
+        items?: { name: string; quantity: number; codes: string[] }[];
+    };
 }
 
 /**
@@ -127,7 +133,15 @@ export class RequestFlowStepper {
             ...(input.reopenResolved ? { reopenResolved: true as const } : {}),
             text: input.text,
             event: ctx.hardware
-                ? { ...eventBase, hardwareRequest: { id: ctx.hardware.id, number: ctx.hardware.requestNumber, phase: input.phase as HardwareTicketPhase } }
+                ? {
+                    ...eventBase,
+                    hardwareRequest: {
+                        id: ctx.hardware.id,
+                        number: ctx.hardware.requestNumber,
+                        phase: input.phase as HardwareTicketPhase,
+                        ...(input.handoverDetails ?? {}),
+                    },
+                }
                 : { ...eventBase, eformRequest: { id: ctx.eform!.id, code: eformCode(ctx.eform!.id), formType: ctx.eform!.formType, phase: input.phase as EFormTicketPhase } },
         };
     }

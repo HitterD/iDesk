@@ -74,6 +74,7 @@ export interface RequestFlowView {
         requestId: string;
         requestNumber: string; division: string; justification?: string; recipients: string[]; items: FlowItem[];
         schedule: FlowSchedule | null; assets: { code: string; itemId: string }[];
+        directHandover?: boolean;
     };
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;

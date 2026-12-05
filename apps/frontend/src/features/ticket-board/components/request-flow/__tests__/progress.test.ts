@@ -59,4 +59,15 @@ describe('stageInfo', () => {
         const donePhase = stageInfo(v({ kind: 'EFORM', phase: 'done', hardware: undefined, eform: baseEform }));
         expect(donePhase.stages.every((s) => s.state === 'done')).toBe(true);
     });
+
+    it('direct handover marks Pemasangan done with "Diserahkan langsung (tanpa jadwal)" (#5)', () => {
+        const { stages } = stageInfo(v({
+            phase: 'confirm',
+            hardwareSource: 'IT_STOCK',
+            hardware: { requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [], schedule: null, assets: [], directHandover: true },
+        }));
+        const installStage = stages.find((s) => s.name === 'Pemasangan')!;
+        expect(installStage.state).toBe('done');
+        expect(installStage.subs[0].who).toBe('Diserahkan langsung (tanpa jadwal)');
+    });
 });
