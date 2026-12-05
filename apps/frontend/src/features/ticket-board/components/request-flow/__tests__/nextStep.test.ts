@@ -192,11 +192,12 @@ describe('nextStep: only the assigned technician starts the installation', () =>
         expect(nextStep(confirmed('tech-1'), 'tech-1').primary?.act).toBe('startInstall');
     });
 
-    it('another IT person is told who installs and gets no start button (the server would refuse with 403)', () => {
+    it('another IT person at the same site can still finish the install, without a start button (#6)', () => {
         const n = nextStep(confirmed('tech-1'), 'it-2');
-        expect(n.primary).toBeUndefined();
-        expect(n.mine).toBe(false);
+        expect(n.primary?.act).toBe('installDone');
+        expect(n.mine).toBe(true);
         expect(n.sub).toContain('Yudi');
+        expect(n.more.map((m) => m.act)).not.toContain('startInstall');
     });
 
     it('without a viewer id, or a technician on record, the start button stays', () => {

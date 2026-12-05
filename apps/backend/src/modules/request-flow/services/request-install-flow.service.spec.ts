@@ -163,6 +163,21 @@ describe('RequestInstallFlowService.installDone', () => {
         await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, dto([{ itemId: 'a', code: 'AST-0001' }]))).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('lets any other ICT in the same site finish an installation and records their identity (#6)', async () => {
+        const otherIct: FlowActor = { userId: 'it-2', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Siti ICT' };
+        const { service, manager, assets, schedules, hardware, documents, stepper } = setup(context([unit('a')]));
+
+        await service.installDone(otherIct, TID, dto([{ itemId: 'a', code: 'AST-0001' }]));
+
+        expect(assets.createAssetsWith).toHaveBeenCalledWith(manager, 'hr-1', [{ itemId: 'a', barcode: 'AST-0001' }], 'it-2');
+        expect(schedules.completeWith).toHaveBeenCalledWith(manager, 'hr-1', 'it-2');
+        expect(hardware.completeInstallationWith).toHaveBeenCalledWith(manager, 'hr-1', 'it-2');
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'DIG', expect.any(String), 'it-2', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            actorId: 'it-2',
+        }));
+    });
+
     it('uses saved signature snapshot, saves on request, emits history source and audits install-done with IP', async () => {
         const ctx = context([unit('a')]);
         const { manager, assets, schedules, hardware, documents, stepper } = setup(ctx);

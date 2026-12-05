@@ -187,12 +187,13 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
         case 'install': {
             const running = schedule?.status === 'IN_PROGRESS';
             const when = schedule && schedule.chosen !== null ? slotLabel.format(new Date(schedule.slots[schedule.chosen].start)) : '';
-            // The server lets only the assigned technician start; anyone else would get a 403, so no button.
+            // Only the assigned technician starts an installation, while any site ICT can finish it (#6).
             const otherTechnician = Boolean(!running && viewerId && schedule?.technicianId && schedule.technicianId !== viewerId);
             if (otherTechnician) {
                 return step({
-                    tone: 'navy', icon: 'wrench', title: `Pemasangan ${when}`,
-                    sub: `Teknisi ${schedule?.technicianName ?? 'IT'} yang memulai pemasangan ini.`,
+                    mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
+                    sub: `Dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'} untuk memulai; ICT site dapat menyelesaikan jika sudah terpasang.`,
+                    primary: P('installDone', 'Selesaikan pemasangan', 'barcode'),
                     more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
                 });
             }
