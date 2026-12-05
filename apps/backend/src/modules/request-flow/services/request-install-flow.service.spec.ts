@@ -16,21 +16,27 @@ import { RequestInstallFlowService } from './request-install-flow.service';
 const IT: FlowActor = { userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'RM Bagastyo' };
 const TID = '0b6d3c4e-1111-4222-8333-444455556677';
 const SIGNATURE = 'data:image/png;base64,AAAA';
-const VALID_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const TRUNCATED_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
 let uploadDir: string;
 let prevUploadDir: string | undefined;
 
-beforeAll(() => {
+beforeAll(async () => {
+    const sharp = require('sharp');
+    const validJpeg: Buffer = await sharp({
+        create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 0, b: 0 } },
+    }).jpeg().toBuffer();
+
     prevUploadDir = process.env.UPLOAD_DIR;
     uploadDir = mkdtempSync(join(tmpdir(), 'idesk-install-photo-'));
     mkdirSync(join(uploadDir, 'install'), { recursive: true });
     mkdirSync(join(uploadDir, 'request-scans'), { recursive: true });
-    writeFileSync(join(uploadDir, 'install', 'a.jpg'), VALID_JPEG);
-    writeFileSync(join(uploadDir, 'x.jpg'), VALID_JPEG);
+    writeFileSync(join(uploadDir, 'install', 'a.jpg'), validJpeg);
+    writeFileSync(join(uploadDir, 'x.jpg'), validJpeg);
+    writeFileSync(join(uploadDir, 'truncated.jpg'), TRUNCATED_JPEG);
     writeFileSync(join(uploadDir, 'fake.png'), Buffer.from('%PDF-1.4 fake image'));
     writeFileSync(join(uploadDir, 'doc.pdf'), Buffer.from('%PDF-1.4 document'));
-    writeFileSync(join(uploadDir, 'request-scans', 'secret.jpg'), VALID_JPEG);
+    writeFileSync(join(uploadDir, 'request-scans', 'secret.jpg'), validJpeg);
     process.env.UPLOAD_DIR = uploadDir;
 });
 
@@ -208,6 +214,8 @@ describe('RequestInstallFlowService.installDone', () => {
         await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/missing.jpg' })))
             .rejects.toBeInstanceOf(BadRequestException);
         await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/fake.png' })))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/truncated.jpg' })))
             .rejects.toBeInstanceOf(BadRequestException);
         await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/doc.pdf' })))
             .rejects.toBeInstanceOf(BadRequestException);

@@ -11,7 +11,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiConsumes, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
 import { MULTER_OPTIONS, FILE_SIZE_LIMITS } from '../../shared/core/config/upload.config';
-import { validateFileMagicBytes } from '../../shared/core/validators/magic-bytes.validator';
+import { validateUploadedImageContent } from '../../shared/core/validators/magic-bytes.validator';
 
 @ApiTags('Uploads')
 @ApiBearerAuth()
@@ -34,8 +34,8 @@ export class UploadsController {
         if (!files || files.length === 0) {
             throw new BadRequestException('No files uploaded');
         }
-        const invalid = files.some((file) => !validateFileMagicBytes(file));
-        if (invalid) {
+        const results = await Promise.all(files.map((file) => validateUploadedImageContent(file)));
+        if (results.some((ok) => !ok)) {
             await Promise.all(files.map((file) => (file.path ? fs.unlink(file.path).catch(() => undefined) : Promise.resolve())));
             throw new BadRequestException('Uploaded file is not a valid image');
         }

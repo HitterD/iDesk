@@ -2,6 +2,21 @@ import { FileValidator, Injectable } from '@nestjs/common';
 import { closeSync, openSync, readSync } from 'fs';
 import { extname } from 'path';
 
+let sharp: any = null;
+try {
+    sharp = require('sharp');
+} catch {
+    sharp = null;
+}
+
+const IMAGE_FORMATS: Record<string, readonly string[]> = {
+    '.jpg': ['jpeg'],
+    '.jpeg': ['jpeg'],
+    '.png': ['png'],
+    '.gif': ['gif'],
+    '.webp': ['webp'],
+};
+
 /** Bytes read from the start of a file: enough for every signature and the text check. */
 const HEADER_BYTES = 8192;
 
@@ -100,4 +115,28 @@ export class MagicBytesValidator extends FileValidator {
 export function validateFileMagicBytes(file: Express.Multer.File): boolean {
     const validator = new MagicBytesValidator();
     return validator.isValid(file);
+}
+
+/**
+ * Validates an uploaded image using both magic bytes and `sharp` container metadata (format + positive dimensions).
+ * Does not perform a full pixel decode of every scanline, so mid-stream scanline corruption is outside its scope.
+ */
+export async function validateUploadedImageContent(file: Express.Multer.File): Promise<boolean> {
+    if (!validateFileMagicBytes(file)) return false;
+    const formats = IMAGE_FORMATS[extname(file.originalname || '').toLowerCase()];
+    if (!formats) return false;
+    if (!sharp) return true;
+    const input = file.buffer ?? file.path;
+    if (!input) return false;
+    try {
+        const meta = await sharp(input).metadata();
+        return Boolean(
+            meta?.format
+            && formats.includes(meta.format)
+            && Number.isFinite(meta.width) && meta.width > 0
+            && Number.isFinite(meta.height) && meta.height > 0,
+        );
+    } catch {
+        return false;
+    }
 }

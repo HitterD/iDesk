@@ -5,7 +5,7 @@ import { promises as fs } from 'fs';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from '../../../shared/core/config/upload.config';
-import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
+import { validateUploadedImageContent } from '../../../shared/core/validators/magic-bytes.validator';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
@@ -235,7 +235,7 @@ export class RequestInstallFlowService {
             throw new BadRequestException(MESSAGES.photoNotFound);
         }
         const ext = extname(target).toLowerCase();
-        if (!IMAGE_EXTENSIONS.includes(ext) || !validateFileMagicBytes({ originalname: basename(target), path: target } as Express.Multer.File)) {
+        if (!IMAGE_EXTENSIONS.includes(ext) || !(await validateUploadedImageContent({ originalname: basename(target), path: target } as Express.Multer.File))) {
             throw new BadRequestException(MESSAGES.photoBadContent);
         }
         return photoUrl;

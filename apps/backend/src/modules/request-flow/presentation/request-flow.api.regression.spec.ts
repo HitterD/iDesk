@@ -62,10 +62,16 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
     let docsSvc: { bump: jest.Mock };
 
     beforeAll(async () => {
+        const sharp = require('sharp');
+        const validJpeg: Buffer = await sharp({
+            create: { width: 1, height: 1, channels: 3, background: { r: 0, g: 255, b: 0 } },
+        }).jpeg().toBuffer();
+
         prevUploadDir = process.env.UPLOAD_DIR;
         uploadDir = mkdtempSync(join(tmpdir(), 'idesk-api-reg-'));
         mkdirSync(join(uploadDir, 'install'), { recursive: true });
-        writeFileSync(join(uploadDir, 'install', 'proof.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+        writeFileSync(join(uploadDir, 'install', 'proof.jpg'), validJpeg);
+        writeFileSync(join(uploadDir, 'trunc.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
         writeFileSync(join(uploadDir, 'spoof.png'), Buffer.from('%PDF-1.4 fake'));
         process.env.UPLOAD_DIR = uploadDir;
 
@@ -199,6 +205,11 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
             .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/spoof.png' })
+            .expect(400);
+
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/trunc.jpg' })
             .expect(400);
 
         await request(app.getHttpServer())
