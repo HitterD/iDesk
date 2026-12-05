@@ -52,21 +52,42 @@ describe('loadFlowListFields', () => {
     });
 
     it('reads every request of the page in one batch and maps phaseSince + installScheduledAt', async () => {
+        const past = new Date(Date.now() - 3 * 86_400_000).toISOString();
         const manager = {
             query: jest.fn(async (sql: string) => {
-                if (sql.includes('request_flows')) return [{
-                    ticketId: 't-1', kind: 'HARDWARE', status: 'APPROVED', route: 'MANAGER', returnedReason: null,
-                    managerId: 'm', gmId: null, requesterId: 'r', managerSigned: true, gmSigned: false, hasOpenSchedule: false,
-                    hwApprovedAt: '2026-11-20T08:00:00.000Z', installScheduledAt: '2026-12-03T02:00:00.000Z',
-                }];
+                if (sql.includes('request_flows')) return [
+                    {
+                        ticketId: 't-1', kind: 'HARDWARE', status: 'APPROVED', route: 'MANAGER', returnedReason: null,
+                        managerId: 'm', gmId: null, requesterId: 'r', managerSigned: true, gmSigned: false, hasOpenSchedule: false,
+                        hwApprovedAt: '2026-11-20T08:00:00.000Z', installScheduledAt: '2026-12-03T02:00:00.000Z',
+                    },
+                    {
+                        ticketId: 't-2', kind: 'HARDWARE', status: 'INSTALLATION', route: 'NONE', returnedReason: null,
+                        managerId: null, gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: true,
+                        installScheduledAt: past, installScheduleStatus: 'CONFIRMED', installScheduleDeadline: past,
+                    },
+                    {
+                        ticketId: 't-3', kind: 'HARDWARE', status: 'INSTALLATION', route: 'NONE', returnedReason: null,
+                        managerId: null, gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: true,
+                        installScheduledAt: past, installScheduleStatus: 'IN_PROGRESS', installScheduleDeadline: past,
+                    },
+                ];
                 return [];
             }),
         };
-        const map = await loadFlowListFields(manager as never, [{ id: 't-1', ticketType: 'SERVICE' }], IT);
+        const map = await loadFlowListFields(
+            manager as never,
+            [{ id: 't-1', ticketType: 'SERVICE' }, { id: 't-2', ticketType: 'SERVICE' }, { id: 't-3', ticketType: 'SERVICE' }],
+            IT,
+        );
         expect(manager.query).toHaveBeenCalledTimes(1);
         expect(map.get('t-1')).toMatchObject({
             requestKind: 'HARDWARE', flowPhase: 'procure', needsMyAction: true,
             flowPhaseSince: '2026-11-20T08:00:00.000Z', installScheduledAt: '2026-12-03T02:00:00.000Z',
         });
+        expect(map.get('t-2')).toMatchObject({
+            flowPhase: 'install', installScheduleMissed: true, needsMyAction: true,
+        });
+        expect(map.get('t-3')?.installScheduleMissed).toBeUndefined();
     });
 });

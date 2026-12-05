@@ -177,4 +177,32 @@ describe('TargetDateCell', () => {
         expect(container.querySelector('.sla-cell.is-late')).toBeNull();
         expect(screen.queryByTitle(/SLA Target:/)).toBeNull();
     });
+
+    it('renders "Jadwal terlewat" from either ticket object or top-level prop', () => {
+        const { rerender } = render(
+            <TargetDateCell
+                ticket={{
+                    status: 'IN_PROGRESS',
+                    requestKind: 'HARDWARE',
+                    flowPhase: 'install',
+                    flowPhaseLabel: 'Instalasi',
+                    installScheduledAt: '2026-11-25T02:00:00Z',
+                    installScheduleMissed: true,
+                }}
+            />,
+        );
+        expect(screen.getByText('Jadwal terlewat')).toBeInTheDocument();
+
+        rerender(
+            <TargetDateCell
+                status="IN_PROGRESS"
+                requestKind="HARDWARE"
+                flowPhase="install"
+                flowPhaseLabel="Instalasi"
+                installScheduledAt="2026-11-25T02:00:00Z"
+                installScheduleMissed={true}
+            />,
+        );
+        expect(screen.getByText('Jadwal terlewat')).toBeInTheDocument();
+    });
 });

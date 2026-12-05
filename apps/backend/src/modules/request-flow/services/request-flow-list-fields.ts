@@ -178,6 +178,8 @@ export async function loadFlowListFields(
             hasOpenSchedule: r.hasOpenSchedule,
             hasProposedSchedule: Boolean(r.hasProposedSchedule),
             installScheduledAt: r.installScheduledAt ?? null,
+            installScheduleStatus: r.installScheduleStatus ?? null,
+            installScheduleDeadline: r.installScheduleDeadline ?? null,
             phaseTimestamps,
         }, viewer);
         result.set(r.ticketId, r.kind === 'EFORM' ? {

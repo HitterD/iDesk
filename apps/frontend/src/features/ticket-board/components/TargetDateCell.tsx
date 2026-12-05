@@ -93,6 +93,7 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
     flowPhaseLabel,
     flowPhaseSince,
     installScheduledAt,
+    installScheduleMissed,
 }) => {
     const [now, setNow] = useState(() => new Date());
     const slaClock = useSlaClock();
@@ -144,7 +145,7 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
             flowPhaseLabel: ticket?.flowPhaseLabel ?? flowPhaseLabel,
             flowPhaseSince: ticket?.flowPhaseSince ?? flowPhaseSince,
             installScheduledAt: ticket?.installScheduledAt ?? installScheduledAt,
-            installScheduleMissed: ticket?.installScheduleMissed,
+            installScheduleMissed: ticket?.installScheduleMissed ?? installScheduleMissed,
             scheduledDate: effectiveScheduledDate,
             createdAt: effectiveCreatedAt,
         }, now);
