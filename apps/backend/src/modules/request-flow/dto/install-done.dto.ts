@@ -5,8 +5,8 @@ import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.d
 export const ASSET_CODE_MIN = 4;
 export const ASSET_CODE_MAX = 128;
 export const PHOTO_URL_MAX = 500;
-/** A photo is an https URL or a file kept under this server's uploads (no `..`, no protocol-relative paths). */
-export const PHOTO_URL = /^(https:\/\/[^\s]+|\/uploads\/(?!.*\.\.)[^\s]+)$/;
+/** Handover photo must point to an uploaded image under `/uploads/` (no traversal or external links). */
+export const PHOTO_URL = /^\/uploads\/(?!.*\.\.)[A-Za-z0-9/_-]+\.(?:jpe?g|png|gif|webp)$/i;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** The asset code (barcode / serial) of one installed unit. */
@@ -52,6 +52,6 @@ export class InstallDoneDto {
     @IsNotEmpty({ message: 'Foto serah terima wajib diunggah' })
     @IsString()
     @MaxLength(PHOTO_URL_MAX)
-    @Matches(PHOTO_URL, { message: 'Foto harus berupa URL https atau berkas di /uploads' })
+    @Matches(PHOTO_URL, { message: 'Foto harus berupa berkas gambar unggahan di /uploads (.jpg, .png, .webp, .gif)' })
     photoUrl!: string;
 }

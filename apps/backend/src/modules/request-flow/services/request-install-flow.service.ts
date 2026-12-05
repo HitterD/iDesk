@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import type { Request } from 'express';
+import { promises as fs } from 'fs';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { DataSource, EntityManager, In } from 'typeorm';
+import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from '../../../shared/core/config/upload.config';
+import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
@@ -20,7 +24,7 @@ import { UserSignatureService } from '../../users/user-signature.service';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import type { InstallDoneDto } from '../dto/install-done.dto';
+import { PHOTO_URL, PHOTO_URL_MAX, type InstallDoneDto } from '../dto/install-done.dto';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
@@ -31,6 +35,10 @@ import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './sign
 /** A schedule IT and the requester agreed on: the installation can be reported. */
 const AGREED_SCHEDULE: readonly InstallStatus[] = [InstallStatus.CONFIRMED, InstallStatus.IN_PROGRESS];
 
+/** Private upload directories whose files must never be referenced as public handover photos. */
+const PRIVATE_PHOTO_DIRS = new Set(['eform-approvals', 'ticket-notes', 'request-scans', 'user-signatures', 'request-final-pdfs']);
+const IMAGE_EXTENSIONS: readonly string[] = ALLOWED_EXTENSIONS.IMAGE;
+
 const MESSAGES = {
     notIct: 'Hanya tim IT yang dapat melakukan ini',
     badTicketId: 'ID tiket tidak valid',
@@ -39,6 +47,10 @@ const MESSAGES = {
     codePerUnit: 'Setiap barang yang sudah tiba harus punya satu kode aset',
     notArrived: 'Barang belum tiba atau bukan bagian permintaan ini',
     alreadyInstalled: 'Barang ini sudah punya aset terpasang',
+    photoRequired: 'Foto serah terima wajib diunggah',
+    photoInvalidRef: 'Foto harus berasal dari unggahan gambar yang valid di /uploads',
+    photoNotFound: 'Berkas foto serah terima tidak ditemukan atau melebihi batas ukuran',
+    photoBadContent: 'Isi berkas foto serah terima bukan gambar yang valid',
 } as const;
 
 export interface InstallDoneResult { status: string; assets: number }
@@ -61,8 +73,7 @@ export class RequestInstallFlowService {
     async installDone(actor: FlowActor, ticketId: string, dto: InstallDoneDto, request?: Request): Promise<InstallDoneResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
-        const photoUrl = dto.photoUrl?.trim();
-        if (!photoUrl) throw new BadRequestException('Foto serah terima wajib diunggah');
+        const photoUrl = await this.assertValidUploadedPhoto(dto.photoUrl);
         const sig = await prepareSigningSnapshot(this.userSignatures, {
             userId: actor.userId,
             signatureData: dto.signatureData,
@@ -203,5 +214,30 @@ export class RequestInstallFlowService {
         }
         if (seenUnits.size !== known.size) throw new BadRequestException(MESSAGES.codePerUnit);
         return dto.assets.map((a) => ({ itemId: a.itemId, barcode: a.code }));
+    }
+
+    /** Ensures `photoUrl` points to a real, non-private, size-bounded uploaded image file with valid magic bytes. */
+    private async assertValidUploadedPhoto(raw: string | undefined): Promise<string> {
+        const photoUrl = raw?.trim();
+        if (!photoUrl) throw new BadRequestException(MESSAGES.photoRequired);
+        if (photoUrl.length > PHOTO_URL_MAX || !PHOTO_URL.test(photoUrl)) {
+            throw new BadRequestException(MESSAGES.photoInvalidRef);
+        }
+        const uploadRoot = resolve(process.env.UPLOAD_DIR || join(process.cwd(), 'uploads'));
+        const target = resolve(uploadRoot, photoUrl.slice('/uploads/'.length));
+        const rel = relative(uploadRoot, target);
+        const topDir = rel.split(sep)[0]?.toLowerCase() ?? '';
+        if (!rel || rel.startsWith('..') || isAbsolute(rel) || PRIVATE_PHOTO_DIRS.has(topDir)) {
+            throw new BadRequestException(MESSAGES.photoInvalidRef);
+        }
+        const stat = await fs.stat(target).catch(() => null);
+        if (!stat?.isFile() || stat.size === 0 || stat.size > FILE_SIZE_LIMITS.IMAGE) {
+            throw new BadRequestException(MESSAGES.photoNotFound);
+        }
+        const ext = extname(target).toLowerCase();
+        if (!IMAGE_EXTENSIONS.includes(ext) || !validateFileMagicBytes({ originalname: basename(target), path: target } as Express.Multer.File)) {
+            throw new BadRequestException(MESSAGES.photoBadContent);
+        }
+        return photoUrl;
     }
 }

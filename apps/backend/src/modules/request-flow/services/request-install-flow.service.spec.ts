@@ -1,4 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
@@ -13,6 +16,29 @@ import { RequestInstallFlowService } from './request-install-flow.service';
 const IT: FlowActor = { userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'RM Bagastyo' };
 const TID = '0b6d3c4e-1111-4222-8333-444455556677';
 const SIGNATURE = 'data:image/png;base64,AAAA';
+const VALID_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+let uploadDir: string;
+let prevUploadDir: string | undefined;
+
+beforeAll(() => {
+    prevUploadDir = process.env.UPLOAD_DIR;
+    uploadDir = mkdtempSync(join(tmpdir(), 'idesk-install-photo-'));
+    mkdirSync(join(uploadDir, 'install'), { recursive: true });
+    mkdirSync(join(uploadDir, 'request-scans'), { recursive: true });
+    writeFileSync(join(uploadDir, 'install', 'a.jpg'), VALID_JPEG);
+    writeFileSync(join(uploadDir, 'x.jpg'), VALID_JPEG);
+    writeFileSync(join(uploadDir, 'fake.png'), Buffer.from('%PDF-1.4 fake image'));
+    writeFileSync(join(uploadDir, 'doc.pdf'), Buffer.from('%PDF-1.4 document'));
+    writeFileSync(join(uploadDir, 'request-scans', 'secret.jpg'), VALID_JPEG);
+    process.env.UPLOAD_DIR = uploadDir;
+});
+
+afterAll(() => {
+    if (prevUploadDir === undefined) delete process.env.UPLOAD_DIR;
+    else process.env.UPLOAD_DIR = prevUploadDir;
+    rmSync(uploadDir, { recursive: true, force: true });
+});
 
 const unit = (id: string, over: Partial<HardwareRequestItem> = {}): HardwareRequestItem => ({
     id, requestId: 'hr-1', quantity: 1, deliveryStatus: 'ARRIVED', procurementDecision: 'APPROVED', categorySnapshot: { name: 'Laptop A' }, ...over,
@@ -173,10 +199,20 @@ describe('RequestInstallFlowService.installDone', () => {
         await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, dto([{ itemId: 'a', code: 'AST-0001' }]))).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('requires handover photoUrl on install-done', async () => {
+    it('requires valid uploaded handover image photoUrl (rejects empty, external links, missing files, spoofed bytes, and private folders)', async () => {
         const { service } = setup(context([unit('a')]));
         await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '' })))
             .rejects.toThrow(new BadRequestException('Foto serah terima wajib diunggah'));
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: 'https://evil.example.com/a.jpg' })))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/missing.jpg' })))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/fake.png' })))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/doc.pdf' })))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, dto([{ itemId: 'a', code: 'AST-0001' }], { photoUrl: '/uploads/request-scans/secret.jpg' })))
+            .rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('lets any other ICT in the same site finish an installation and records their identity (#6)', async () => {
