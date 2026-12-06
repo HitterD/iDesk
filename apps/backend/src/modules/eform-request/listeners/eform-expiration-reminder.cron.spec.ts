@@ -1,6 +1,7 @@
 import { EFormExpirationReminderCron } from './eform-expiration-reminder.cron';
 import { EFormRequest, EFormStatus, EFormType } from '../entities';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 
 describe('EFormExpirationReminderCron', () => {
   let cron: EFormExpirationReminderCron;
@@ -27,12 +28,7 @@ describe('EFormExpirationReminderCron', () => {
     );
   });
 
-  const formatDate = (date: Date): string => {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  };
+  const formatDate = (date: Date): string => localDateKey(date, DEFAULT_TIMEZONE);
 
   it('returns 0 when no confirmed requests are found', async () => {
     mockEformRepo.find.mockResolvedValue([]);
@@ -233,5 +229,74 @@ describe('EFormExpirationReminderCron', () => {
       title: expect.stringContaining('Upload Form ber-TTD'),
     }));
     expect(mockEformRepo.update).toHaveBeenCalledWith({ id: 'req-stale' }, { signedUploadReminderSentAt: expect.any(Date) });
+  });
+
+  describe('WIB (Asia/Jakarta) calendar-day comparison across 17:00 UTC boundary', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('matches H-7 for accessExpiresAt at 17:30Z (00:30 WIB next day) regardless of host TZ', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-05T17:30:00Z')); // 2026-12-06 00:30 WIB
+      const endH7 = new Date('2026-12-12T17:30:00Z'); // 2026-12-13 00:30 WIB
+      mockEformRepo.find.mockResolvedValue([
+        {
+          id: 'req-utc-wib-h7',
+          formType: EFormType.VPN,
+          status: EFormStatus.CONFIRMED,
+          requesterId: 'user-wib',
+          requesterName: 'Tari',
+          sourceTicketId: 'tkt-wib',
+          formData: { dariTanggal: '2026-12-01', sampaiTanggal: '' },
+        },
+      ]);
+      mockDataSource.query.mockResolvedValueOnce([{ eformRequestId: 'req-utc-wib-h7', accessExpiresAt: endH7 }]);
+
+      const count = await cron.scanAndNotify();
+
+      expect(count).toBe(1);
+      expect(mockNotificationCenter.send).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-wib',
+        title: expect.stringContaining('7 Hari'),
+      }));
+    });
+
+    it('treats 16:59:59Z as Dec 5 WIB and 17:00:00Z as Dec 6 WIB for H-0 and H-7 calendar dates', async () => {
+      mockEformRepo.find.mockResolvedValue([
+        {
+          id: 'req-boundary-h0',
+          formType: EFormType.NETWORK,
+          status: EFormStatus.CONFIRMED,
+          requesterId: 'user-b0',
+          requesterName: 'Budi',
+          siteId: 'site-1',
+          formData: { dariTanggal: '2026-12-01', sampaiTanggal: '2026-12-06' },
+        },
+        {
+          id: 'req-boundary-h7',
+          formType: EFormType.VPN,
+          status: EFormStatus.CONFIRMED,
+          requesterId: 'user-b7',
+          requesterName: 'Sari',
+          formData: { dariTanggal: '2026-12-01', sampaiTanggal: '2026-12-13' },
+        },
+      ]);
+
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-05T16:59:59Z')); // 2026-12-05 23:59:59 WIB
+      expect(await cron.scanAndNotify()).toBe(0);
+      expect(mockNotificationCenter.send).not.toHaveBeenCalled();
+
+      jest.setSystemTime(new Date('2026-12-05T17:00:00Z')); // 2026-12-06 00:00:00 WIB
+      const rolledCount = await cron.scanAndNotify();
+      expect(rolledCount).toBe(2);
+      expect(mockNotificationCenter.send).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-b0',
+        title: expect.stringContaining('Hari Ini'),
+      }));
+      expect(mockNotificationCenter.send).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-b7',
+        title: expect.stringContaining('7 Hari'),
+      }));
+    });
   });
 });
