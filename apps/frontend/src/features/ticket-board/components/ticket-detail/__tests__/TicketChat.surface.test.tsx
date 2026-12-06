@@ -319,17 +319,10 @@ describe('TicketChat surface', () => {
         expect(screen.getByRole('button', { name: 'Lampiran & sticker' })).toBeInTheDocument();
     });
 
-    it('keeps the pinned bar, jump action, connection state and details drawer on every width', () => {
+    it('omits the full-width pinned bar from the chat stream (folded into the header pin icon)', () => {
         renderChat();
-        const bar = document.querySelector('[data-pinned-bar]') as HTMLElement;
-        // No sm-only hiding: the bar is a flex row at every breakpoint.
-        expect(bar.className).not.toMatch(/(^|\s)hidden(\s|$)/);
-        expect(within(bar).getByTitle('Lompat ke laporan awal')).toBeInTheDocument();
-        expect(within(bar).getByTitle('Terhubung real-time')).toHaveTextContent('Live');
-        fireEvent.click(within(bar).getByRole('button', { name: 'Tampilkan detail' }));
-        const drawer = document.querySelector('[data-pinned-drawer]') as HTMLElement;
-        expect(drawer.className).not.toMatch(/(^|\s)hidden(\s|$)/);
-        expect(within(drawer).getByText(/Dilaporkan oleh/)).toBeInTheDocument();
+        expect(document.querySelector('[data-pinned-bar]')).toBeNull();
+        expect(document.querySelector('[data-root-issue]')).toBeInTheDocument();
     });
 
     it('shows the keyboard shortcut hint and the character counter in the composer helper row', () => {

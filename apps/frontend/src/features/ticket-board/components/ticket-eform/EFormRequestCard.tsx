@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    ArrowUpRight, Bell, Check, CheckCircle2, CircleSlash, FileSignature, KeyRound, MessageSquareWarning, PenLine, RotateCcw,
+    ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleSlash, FileSignature, KeyRound, MessageSquareWarning, PenLine, RotateCcw,
     ShieldCheck, ThumbsUp, Undo2, Upload, UserCheck, XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import {
 import { currentStep, flowSteps, isStopped, staffTodo, statusSentence, type EFormStatus, type EFormTicketPhase, type TicketEFormRequest } from './eformFlow';
 import { SimpleEFormCard } from './SimpleEFormCard';
 import { useCancelEFormProposal } from './useTicketEForm';
+import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import '../ticket-hardware/ticket-hardware.css';
 import './ticket-eform.css';
 
@@ -128,6 +129,8 @@ export const EFormProgress: React.FC<{ request: Pick<TicketEFormRequest, 'formTy
 function ProposalCard({ event, actorName, createdAt, request, ticketId, isRequester, eformBasePath }: EFormRequestCardProps) {
     const cancel = useCancelEFormProposal(ticketId, isRequester);
     const [confirmCancel, setConfirmCancel] = useState(false);
+    const isNarrow = useIsNarrowInspector();
+    const [cardExpanded, setCardExpanded] = useState(false);
     const type = getTypeConfig(request?.formType ?? event.formType);
     const TypeIcon = type.icon;
     const pending = request?.status === 'DRAFT';
@@ -136,6 +139,24 @@ function ProposalCard({ event, actorName, createdAt, request, ticketId, isReques
     const signHref = `${eformBasePath}/new?proposal=${event.id}&ticket=${ticketId}`;
     // The detail page offers ICT the right action per access type (credentials, or fulfil for existing accounts).
     const detailHref = `${eformBasePath}/${event.id}`;
+    const statusText = request ? statusSentence(request) : 'Memuat detail…';
+
+    if (isNarrow && !cardExpanded) {
+        return (
+            <article className="thw-card cc-mini" aria-label={`Usulan ${type.label} ${event.code}`}>
+                <span className="thw-card-ico is-eform"><TypeIcon aria-hidden="true" /></span>
+                <div className="cc-mini__t">
+                    <b>{pending ? `Usulan ${type.label}` : `E-Form ${type.label}`} · {request?.documentNumber ?? event.code}</b>
+                    <small>{statusText}</small>
+                </div>
+                {request && <TicketPill tone={STATUS_TONE[request.status] ?? 'navy'}>{statusText}</TicketPill>}
+                <button type="button" className="req-btn req-btn--sm" onClick={() => setCardExpanded(true)}>
+                    Lihat detail
+                    <ChevronDown aria-hidden="true" />
+                </button>
+            </article>
+        );
+    }
 
     return (
         <article className="thw-card" aria-label={`Usulan ${type.label} ${event.code}`}>
@@ -145,6 +166,12 @@ function ProposalCard({ event, actorName, createdAt, request, ticketId, isReques
                     <b>Usulan {type.label}</b>
                     <small>E-Form {event.code}{request?.documentNumber ? ` · No. ${request.documentNumber}` : ''}</small>
                 </span>
+                {isNarrow && (
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
+                        Tutup
+                        <ChevronUp aria-hidden="true" />
+                    </button>
+                )}
             </header>
             {request && <TicketPill tone={STATUS_TONE[request.status] ?? 'navy'} className="thw-card-state">{statusSentence(request)}</TicketPill>}
 

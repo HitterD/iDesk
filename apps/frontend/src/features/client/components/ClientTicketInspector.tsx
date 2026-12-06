@@ -35,7 +35,7 @@ const AssignedAgentCard: React.FC<{ agent: TicketDetail['assignedTo'] }> = ({ ag
     };
 
     return (
-        <SidebarCard title="Ditangani oleh">
+        <SidebarCard title="Ditangani oleh" sectionId="data">
             {agent ? (
                 <div className="td-person">
                     <div className="relative shrink-0">
@@ -95,7 +95,7 @@ export const ClientTicketInspector: React.FC<{ ticket: TicketDetail }> = ({ tick
         <div className={sidebarPanelClass}>
             <AssignedAgentCard agent={ticket.assignedTo} />
 
-            <SidebarCard title="Detail tiket" bodyClassName="space-y-2">
+            <SidebarCard title="Detail tiket" sectionId="prog" bodyClassName="space-y-2">
                 <div>
                     <PropertyRow label="Status"><StatusPill status={ticket.status} hold={hold} /></PropertyRow>
                     <PropertyRow label="Prioritas"><PriorityPill priority={ticket.priority} short /></PropertyRow>

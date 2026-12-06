@@ -72,7 +72,7 @@ export function DocumentMini({ revisions, onOpen }: DocumentMiniProps) {
     const latest = latestOf(revisions);
     if (!latest) return null;
     return (
-        <section className="req-card" aria-label="Dokumen ringkas">
+        <section className="req-card" aria-label="Dokumen ringkas" data-inspector-section="doc">
             <h3><FileCheck aria-hidden="true" />Dokumen</h3>
             <button type="button" className="req-docmini" onClick={onOpen} aria-label={`Dokumen v${latest.version}: ${latest.label}`}>
                 <span className="req-docmini__fi"><FileText aria-hidden="true" /><em>v{latest.version}</em></span>

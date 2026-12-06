@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    ArrowUpRight, Bell, CalendarCheck, CalendarClock, CheckCircle2, CircleSlash, Cpu, MessageSquareWarning, PackageCheck,
+    ArrowUpRight, Bell, CalendarCheck, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, CircleSlash, Cpu, MessageSquareWarning, PackageCheck,
     PenLine, RotateCcw, ShieldCheck, ThumbsUp, Wrench, XCircle,
 } from 'lucide-react';
 import {
@@ -23,6 +23,7 @@ import { HandoverChatCard } from './HandoverChatCard';
 import { HardwareRequesterActions } from './HardwareRequesterActions';
 import { HardwareProgress } from './HardwareProgress';
 import { useAnswerProposal } from './useTicketHardware';
+import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import './ticket-hardware.css';
 
 export interface HardwarePhaseEvent {
@@ -133,12 +134,35 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
 function ProposalCard({ event, actorName, createdAt, request, ticketId, isRequester, hardwareBasePath }: HardwareRequestCardProps) {
     const { accept, decline, withdraw } = useAnswerProposal(ticketId);
     const [confirmDecline, setConfirmDecline] = useState(false);
+    const isNarrow = useIsNarrowInspector();
+    const [cardExpanded, setCardExpanded] = useState(false);
     const pending = request?.status === 'DRAFT';
     const busy = accept.isPending || decline.isPending || withdraw.isPending;
     const todo = isRequester && request ? requesterTodo(request) : null;
     // Staff see where ICT stands next; the work itself happens on the Hardware Request page.
     const nextForIct = !isRequester && request ? staffTodo(request) : null;
     const href = `${hardwareBasePath}/${event.id}`;
+    const statusText = request ? statusSentence(request) : 'Memuat detail…';
+    const itemSummary = request?.items?.length
+        ? `${request.items[0].name}${request.items.length > 1 ? ` +${request.items.length - 1}` : ''} · ${event.number}`
+        : event.number;
+
+    if (isNarrow && !cardExpanded) {
+        return (
+            <article className="thw-card cc-mini" aria-label={`Usulan hardware ${event.number}`}>
+                <span className="thw-card-ico"><Cpu aria-hidden="true" /></span>
+                <div className="cc-mini__t">
+                    <b>Hardware · {itemSummary}</b>
+                    <small>{statusText}</small>
+                </div>
+                {request && <TicketPill tone={STATUS_TONE[request.status] ?? 'navy'}>{statusText}</TicketPill>}
+                <button type="button" className="req-btn req-btn--sm" onClick={() => setCardExpanded(true)}>
+                    Lihat detail
+                    <ChevronDown aria-hidden="true" />
+                </button>
+            </article>
+        );
+    }
 
     return (
         <article className="thw-card" aria-label={`Usulan hardware ${event.number}`}>
@@ -148,6 +172,12 @@ function ProposalCard({ event, actorName, createdAt, request, ticketId, isReques
                     <b>Usulan hardware</b>
                     <small>{event.number}{request ? ` · ${FLOW_LABEL[request.requestType]}` : ''}</small>
                 </span>
+                {isNarrow && (
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
+                        Tutup
+                        <ChevronUp aria-hidden="true" />
+                    </button>
+                )}
             </header>
             {request && <TicketPill tone={STATUS_TONE[request.status] ?? 'navy'} className="thw-card-state">{statusSentence(request)}</TicketPill>}
 

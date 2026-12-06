@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { Wifi, Lock, FileText, Pin, ChevronDown, ChevronsDown, Paperclip } from 'lucide-react';
+import { Lock, FileText, ChevronsDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { TicketDetail } from './types';
 import { CLOSED_TICKET_NOTICE } from './constants';
@@ -31,7 +31,7 @@ import {
 import { useAuth } from '@/stores/useAuth';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
-import { formatDateTimeID, formatRelativeTime } from '@/lib/utils/dateFormat';
+import { formatDateTimeID } from '@/lib/utils/dateFormat';
 import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { isToastHandledByApi } from '@/features/client/components/resolution/resolutionApi';
 import { TicketHardwareMessage } from '../ticket-hardware';
@@ -56,6 +56,12 @@ interface TicketChatProps {
     onTypingStart?: () => void;
     onTypingStop?: () => void;
     showCannedResponses?: boolean;
+    /** Optional status bar placed inside the scroll stream on short viewports (< 800 px). */
+    topSlot?: React.ReactNode;
+    /** Zero-height floating status/action entry rendered when `topSlot` scrolls out of view. */
+    floatingSlot?: React.ReactNode;
+    /** Fires when scroll crosses the compact-header threshold (scrollTop > 24). */
+    onScrollCompactChange?: (compact: boolean) => void;
 }
 
 type ChatMessage = NonNullable<TicketDetail['messages']>[number];
@@ -110,25 +116,32 @@ const useNewMessageAnnouncement = (latest: ChatMessage | undefined, isOwn: (m: C
 /** What the page can ask of the chat: the pin bar lives in the page header, the messages here. */
 export interface TicketChatHandle {
     jumpToMessage: (messageId: string) => void;
+    jumpToRootIssue: () => void;
+    jumpToStatusBar: () => void;
     focusInput: () => void;
 }
 
 export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(function TicketChat({
     ticket,
-    isConnected,
+    isConnected: _isConnected,
     onSendMessage,
     onImageClick,
     typingUsers = {},
     onTypingStart,
     onTypingStop,
-    showCannedResponses
+    showCannedResponses,
+    topSlot,
+    floatingSlot,
+    onScrollCompactChange,
 }, handleRef) {
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const streamRef = useRef<HTMLDivElement>(null);
+    const topSlotRef = useRef<HTMLDivElement>(null);
     const rootIssueRef = useRef<HTMLDivElement>(null);
     const messageInputRef = useRef<HTMLTextAreaElement>(null);
     const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [isPinnedExpanded, setIsPinnedExpanded] = useState(false);
+    const isCompactRef = useRef(false);
+    const [isTopSlotOffscreen, setIsTopSlotOffscreen] = useState(false);
     const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
     const [editing, setEditing] = useState<{ id: string; body: string; maxLength: number } | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -222,6 +235,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     // Its own copy: initialMessageIds decides the entrance animation and must not grow.
     const seenMessageIdsRef = useRef(new Set(initialMessageIds));
     const scrollToBottom = useCallback(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), []);
+    const hasTopSlot = Boolean(topSlot);
     const handleStreamScroll = () => {
         const stream = streamRef.current;
         if (!stream) return;
@@ -229,6 +243,16 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         nearBottomRef.current = near;
         setIsAwayFromBottom(!near);
         if (near) setUnseenCount(0);
+        if (hasTopSlot) {
+            setIsTopSlotOffscreen(stream.scrollTop > 24);
+        }
+        if (onScrollCompactChange) {
+            const nextCompact = isCompactRef.current ? stream.scrollTop > 4 : stream.scrollTop > 24;
+            if (nextCompact !== isCompactRef.current) {
+                isCompactRef.current = nextCompact;
+                onScrollCompactChange(nextCompact);
+            }
+        }
     };
     const jumpToLatest = () => {
         scrollToBottom();
@@ -237,6 +261,22 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
 
     // Opening the chat lands at the bottom at once; a smooth scroll here flashed the jump button.
     useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'auto' }); }, []);
+
+    // On short viewports, once the in-stream top status bar exists while the chat opens at bottom,
+    // surface the zero-height floating CTA/status entry so actions remain reachable without scrolling up.
+    useEffect(() => {
+        const stream = streamRef.current;
+        if (!hasTopSlot || !stream) {
+            setIsTopSlotOffscreen(false);
+            return;
+        }
+        const offscreen = stream.scrollTop > 24 || stream.scrollHeight > stream.clientHeight + 24;
+        setIsTopSlotOffscreen(offscreen);
+        if (offscreen && onScrollCompactChange && !isCompactRef.current) {
+            isCompactRef.current = true;
+            onScrollCompactChange(true);
+        }
+    }, [hasTopSlot, onScrollCompactChange]);
 
     useEffect(() => () => {
         if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
@@ -283,10 +323,26 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         if (!jumpToMessage(targetId)) toast.info('Pesan asli tidak tersedia');
     };
 
+    const scrollToRootIssue = () => {
+        rootIssueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    const scrollToStatusBar = () => {
+        const stream = streamRef.current;
+        if (stream) {
+            stream.scrollTo?.({ top: 0, behavior: 'smooth' });
+            stream.scrollTop = 0;
+        }
+        topSlotRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        setIsTopSlotOffscreen(false);
+    };
+
     React.useImperativeHandle(handleRef, () => ({
         jumpToMessage: (messageId: string) => {
             if (!jumpToMessage(messageId)) toast.info('Pesan belum dimuat, gulir ke atas untuk melihatnya');
         },
+        jumpToRootIssue: scrollToRootIssue,
+        jumpToStatusBar: scrollToStatusBar,
         focusInput: () => {
             messageInputRef.current?.focus();
         },
@@ -304,10 +360,6 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
             : typingUserNames.length === 2
                 ? `${typingUserNames[0]} dan ${typingUserNames[1]} sedang mengetik…`
                 : `${typingUserNames[0]} dan ${typingUserNames.length - 1} lainnya sedang mengetik…`;
-
-    const scrollToRootIssue = () => {
-        rootIssueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
 
     const isBubble = isChatBubble;
     /** Messages in display order; system cards stay in place, internal notes only for staff. */
@@ -332,95 +384,18 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
 
     return (
         <div className="relative flex h-full flex-col overflow-hidden">
-
-            {/* ── Pinned issue bar: one compact row on mobile (title + jump + status dot + details toggle) ── */}
-            <div data-pinned-bar className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[hsl(var(--idesk-border)/0.7)] px-3 py-1.5 sm:gap-3 sm:px-5 sm:py-2">
-                <button
-                    type="button"
-                    onClick={scrollToRootIssue}
-                    className="group flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
-                    title="Lompat ke laporan awal"
-                >
-                    <Pin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                            <span className="truncate text-[13px] font-semibold text-slate-900 transition-colors group-hover:text-primary dark:text-white">
-                                {ticket.title}
-                            </span>
-                            {initialAttachments.length > 0 && (
-                                <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-400">
-                                    <Paperclip className="h-3 w-3" />
-                                    {initialAttachments.length}
-                                </span>
-                            )}
-                        </div>
-                        <p className="hidden truncate text-xs text-slate-500 dark:text-slate-400 sm:block">
-                            {ticket.description || 'Tidak ada deskripsi'}
-                        </p>
-                    </div>
-                </button>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                    <span
-                        className={cn(
-                            'flex items-center gap-1.5 text-[11px] font-medium',
-                            isConnected ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
-                        )}
-                        title={isConnected ? 'Terhubung real-time' : 'Offline'}
-                    >
-                        {/* Mobile: a small status dot; sm+: icon + label. */}
-                        <span className={cn('h-2 w-2 rounded-full sm:hidden', isConnected ? 'bg-emerald-500' : 'bg-slate-400')} aria-hidden="true" />
-                        <Wifi className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
-                        <span className="sr-only sm:not-sr-only">{isConnected ? 'Live' : 'Offline'}</span>
-                    </span>
-
-                    <button
-                        type="button"
-                        onClick={() => setIsPinnedExpanded(prev => !prev)}
-                        className="rounded-full p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
-                        aria-label={isPinnedExpanded ? 'Ciutkan detail' : 'Tampilkan detail'}
-                        aria-expanded={isPinnedExpanded}
-                    >
-                        <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', isPinnedExpanded && 'rotate-180')} />
-                    </button>
-                </div>
-            </div>
-
-            {/* Expanded Pinned Drawer */}
-            {isPinnedExpanded && (
-                <div data-pinned-drawer className="custom-scrollbar z-10 max-h-[40vh] shrink-0 space-y-3 overflow-y-auto border-b border-slate-200/70 bg-white p-3 shadow-sm animate-in slide-in-from-top-2 duration-200 dark:border-slate-800 dark:bg-slate-900 sm:max-h-60 sm:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                        <span>
-                            Dilaporkan oleh <strong className="font-semibold text-slate-900 dark:text-white">{toDisplayName(ticket.user.fullName)}</strong>
-                            {' · '}{formatDateTimeID(ticket.createdAt)} ({formatRelativeTime(ticket.createdAt)})
-                        </span>
-                        {ticket.device && (
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                {ticket.device}
-                            </span>
-                        )}
-                    </div>
-                    <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-800 dark:bg-slate-800/50 dark:text-slate-200">
-                        {ticket.description || <span className="italic text-slate-400">Tidak ada deskripsi</span>}
-                    </p>
-                    {initialAttachments.length > 0 && (
-                        <div>
-                            <p className="mb-2 text-xs font-medium text-slate-500">Lampiran awal ({initialAttachments.length})</p>
-                            <MessageAttachments
-                                attachments={initialAttachments}
-                                attachmentInfo={initialMessage?.attachmentInfo}
-                                onImageClick={onImageClick}
-                                onPdfClick={(url, filename) => pdfPreview.openPreview(url, filename, 'PDF Attachment')}
-                                isRequester
-                            />
-                        </div>
-                    )}
-                </div>
-            )}
-
+            {isTopSlotOffscreen && floatingSlot}
             {/* ── Main Messages Stream ── */}
-            <div ref={streamRef} onScroll={handleStreamScroll} className="chat-stream custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5 sm:py-[18px]">
-
+            <div
+                ref={streamRef}
+                onScroll={handleStreamScroll}
+                className={cn(
+                    'chat-stream custom-scrollbar min-h-0 flex-1 overflow-y-auto',
+                    topSlot ? 'as-scroll p-0' : 'px-3 py-4 sm:px-5 sm:py-[18px]',
+                )}
+            >
+                {topSlot && <div ref={topSlotRef}>{topSlot}</div>}
+                <div className={topSlot ? 'as-msgs px-3 py-4 sm:px-5 sm:py-[18px]' : undefined}>
                 {/* Root issue (genesis report), drawn as the requester's first bubble */}
                 <div ref={rootIssueRef} data-root-issue className={cn('chat-msg', rootIsOutgoing && 'is-out')}>
                     <div className="chat-msg-av">
@@ -576,6 +551,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                     })}
                 </div>
                 <div ref={messagesEndRef} />
+                </div>
             </div>
 
             {isAwayFromBottom && (
@@ -587,16 +563,14 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                 </div>
             )}
 
-            {/* Fixed-height status strip outside `.chat-stream` so typing never shifts or scrolls messages. */}
+            {/* Zero-height floating typing indicator outside `.chat-stream` so typing never shifts or steals stream height. */}
             {!isTicketClosed && (
-                <div
-                    data-testid="chat-typing-bar"
-                    className="flex h-6 shrink-0 items-center bg-[hsl(var(--idesk-surface-raised))] px-3 sm:px-5"
-                >
+                <div className="relative h-0 shrink-0">
                     <div
+                        data-testid="chat-typing-bar"
                         className={cn(
-                            'flex min-w-0 items-center gap-2 text-xs text-[hsl(var(--idesk-text-secondary))] transition-opacity duration-150',
-                            typingText ? 'opacity-100' : 'pointer-events-none opacity-0',
+                            'pointer-events-none absolute bottom-1.5 left-3 sm:left-5 z-10 flex max-w-[calc(100%-24px)] items-center gap-2 rounded-full bg-[hsl(var(--idesk-surface)/0.92)] px-2.5 py-0.5 text-xs text-[hsl(var(--idesk-text-secondary))] shadow-xs backdrop-blur-xs transition-opacity duration-150',
+                            typingText ? 'opacity-100' : 'opacity-0',
                         )}
                     >
                         {typingText && (

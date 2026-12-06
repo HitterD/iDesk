@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { buildReplyForm } from '@/lib/ticketReplyForm';
 import { TICKET_OFFLINE_POLL_MS, useTicketSocket } from '@/hooks/useTicketSocket';
 import { useAuth } from '@/stores/useAuth';
@@ -26,8 +27,10 @@ import { TicketChat, type TicketChatHandle } from '../components/ticket-detail/T
 import { usePinActions } from '../components/ticket-detail/usePinActions';
 import { TicketHistory } from '../components/ticket-detail/TicketHistory';
 import { TicketSidebar, type StatusChangeExtra } from '../components/ticket-detail/TicketSidebar';
+import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../components/ticket-detail/InspectorRailStrip';
 import { type ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { TicketDetailSkeleton } from '../components/TicketDetailSkeleton';
+import '../components/ticket-detail/ticket-detail-compact.css';
 import { useTicketShortcuts } from '@/hooks/useTicketShortcuts';
 import { AlertTriangle } from 'lucide-react';
 import { DetailTabs, countChatMessages, pinsOf, type DetailTab } from '../components/ticket-detail/DetailTabs';
@@ -42,6 +45,7 @@ import {
 import { usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useMarkNotificationsRead';
 import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } from '../hooks/useStatusTakeover';
+import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } from '../hooks/useTicketViewport';
 import { StatusChangeCancelledError } from '../components/ticket-detail/statusChangeCancelled';
 import type { CancelTicketPayload } from '../components/ticket-detail/CancelTicketDialog';
 
@@ -74,6 +78,11 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     const chatRef = useRef<TicketChatHandle>(null);
     const pinActions = usePinActions(id ?? '');
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+    const isNarrow = useIsNarrowInspector();
+    const isShortViewport = useIsShortViewport();
+    const { isDrawerOpen, setDrawerOpen, toggleDrawer } = useInspectorDrawerState(user?.id);
+    const [activeSection, setActiveSection] = useState<InspectorSectionKey | null>(null);
+    const [isHeaderCompact, setIsHeaderCompact] = useState(false);
     const [suggestionsOpen, setSuggestionsOpen] = useState(() =>
         Boolean(id && !sessionStorage.getItem(`idesk_kb_suggested_${id}`)),
     );
@@ -460,27 +469,76 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     const handleToggleSidebar = () => {
         if (typeof window !== 'undefined' && window.innerWidth < 1024) {
             setMainTab(prev => (prev === 'details' ? 'chat' : 'details'));
+        } else if (isNarrow) {
+            toggleDrawer();
         } else {
             setIsSidebarOpen(prev => !prev);
         }
     };
 
-    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => setMainTab('document') };
+    const handleSelectInspectorSection = (key: InspectorSectionKey) => {
+        if (isDrawerOpen && (activeSection === key || (!activeSection && key === 'prog'))) {
+            setDrawerOpen(false);
+        } else {
+            setActiveSection(key);
+            setDrawerOpen(true);
+        }
+    };
+
+    const handleTabChange = (tab: DetailTab) => {
+        setMainTab(tab);
+        if (tab !== 'chat') setIsHeaderCompact(false);
+    };
+
+    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => handleTabChange('document') };
+    const requestKind = requestFlow?.kind ?? ticket.requestKind ?? (ticket.ticketType === 'HARDWARE_REQUEST' ? 'HARDWARE' : 'EFORM');
+
+    const sidebarEl = (
+        <TicketSidebar
+            ticket={ticket}
+            agents={agents}
+            slaConfigs={slaConfigs}
+            attributes={attributes}
+            onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
+            onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
+            onRescheduleVendorVisit={handleRescheduleVendorVisit}
+            onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
+            onPriorityChange={(v) => handleFieldChange('priority', v)}
+            onCategoryChange={(v) => handleFieldChange('category', v)}
+            onDeviceChange={(v) => handleFieldChange('device', v)}
+            onForward={canAct ? handleForwardTicket : undefined}
+            onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
+            onSetReminder={canAct ? () => setReminderOpen(true) : undefined}
+        />
+    );
+
+    const statusBarEl = isRequestTicket ? (
+        <RequestFlowPanel
+            slot="bar"
+            {...requestPanelProps}
+            externalAction={requestAction?.ticketId === ticket.id ? requestAction : null}
+        />
+    ) : null;
+    const statusBarInsideChat = Boolean(statusBarEl && isShortViewport && mainTab === 'chat');
 
     return (
         <div className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">
-          <div className="ticket-detail">
-            <section className="ticket-detail-surface flex-1" aria-label="Percakapan">
-            {/* ── Compact header: number, readonly bubbles, title, actions ── */}
+          <div className={cn('ticket-detail', isNarrow && 'is-narrow')}>
+            <section className="ticket-detail-surface relative flex-1" aria-label="Percakapan">
+            {/* ── Compact single-row header ── */}
             <TicketHeader
                 ticket={ticket}
+                isCompact={isHeaderCompact}
+                isConnected={isConnected}
+                onJumpToRoot={() => chatRef.current?.jumpToRootIssue()}
                 notesAction={ticket.viewerAccess === 'handler' && user?.id ? <TicketNotesAction ticketId={ticket.id} userId={user.id} /> : undefined}
                 onCancel={canAct && !isRequestTicket ? handleCancelTicket : undefined}
                 isCancelling={cancelMutation.isPending}
                 onResolve={canAct && !isRequestTicket ? handleResolveTicket : undefined}
+                onEditRequest={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? () => setRequestAction({ kind: 'edit', ticketId: ticket.id }) : undefined}
                 requestActions={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? <>
-                    <button type="button" className="req-btn" onClick={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}>Ubah</button>
-                    <button type="button" className="req-btn req-btn--primary" disabled={!isFinalStepPhase(requestFlow.phase)}
+                    <button type="button" className="req-btn req-btn--sm td-act-wide" onClick={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}>Ubah</button>
+                    <button type="button" className="req-btn req-btn--sm req-btn--primary" disabled={!isFinalStepPhase(requestFlow.phase)}
                         title={headerResolveTooltip(requestFlow.phase, { slotsOffered: hasOfferedSlots(requestFlow) })}
                         onClick={() => setRequestAction({ kind: 'resolve', ticketId: ticket.id })}>Resolved</button>
                 </> : undefined}
@@ -488,7 +546,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 onForward={canAct ? () => setForwardOpen(true) : undefined}
                 onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
                 onSetReminder={canAct ? () => setReminderOpen(true) : undefined}
-                isSidebarOpen={isSidebarOpen || mainTab === 'details'}
+                isSidebarOpen={isNarrow ? isDrawerOpen : (isSidebarOpen || mainTab === 'details')}
                 onToggleSidebar={handleToggleSidebar}
                 flow={requestFlow ? {
                     kind: requestFlow.kind,
@@ -506,7 +564,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     <DetailTabs
                         requestDocumentVersion={isRequestTicket ? requestFlow?.documentVersion ?? null : undefined}
                         value={mainTab}
-                        onChange={setMainTab}
+                        onChange={handleTabChange}
                         messageCount={countChatMessages(ticket.messages)}
                         pins={pinsWithAccess}
                         onJumpToPin={(pinId) => chatRef.current?.jumpToMessage(pinId)}
@@ -517,15 +575,15 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 )}
             />
 
-            {/* Mockup ticket-unify: only the next-step bar sits above the conversation; the cards live in the inspector. */}
-            {isRequestTicket && <RequestFlowPanel slot="bar" {...requestPanelProps} externalAction={requestAction?.ticketId === ticket.id ? requestAction : null} />}
+            {/* Status bar stays above chat on tall screens (>= 800 px) or non-chat tabs; moves inside `.chat-stream` on short screens. */}
+            {!statusBarInsideChat && statusBarEl}
 
             {/* Critical Priority Banner Alert for Agents */}
             {ticket.priority === 'CRITICAL' && (
-                <div className="shrink-0 bg-red-500/10 dark:bg-red-950/40 border-b border-red-500/30 px-5 py-3 flex items-center justify-between gap-4">
+                <div className="shrink-0 bg-red-500/10 dark:bg-red-950/40 border-b border-red-500/30 px-5 py-2 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="p-2 rounded-xl bg-red-500/20 text-red-600 dark:text-red-400 shrink-0 ring-1 ring-red-500/30 animate-pulse">
-                            <AlertTriangle className="w-5 h-5" />
+                        <div className="p-1.5 rounded-xl bg-red-500/20 text-red-600 dark:text-red-400 shrink-0 ring-1 ring-red-500/30 animate-pulse">
+                            <AlertTriangle className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -536,7 +594,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                     Penanganan Darurat Diperlukan
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-800 dark:text-slate-200 mt-1 font-medium leading-relaxed truncate md:whitespace-normal">
+                            <p className="text-xs text-slate-800 dark:text-slate-200 mt-0.5 font-medium leading-relaxed truncate">
                                 <span className="font-bold text-red-700 dark:text-red-400 mr-1.5">Alasan/Justifikasi Requester:</span>
                                 {ticket.criticalReason || 'Tidak ada catatan justifikasi tambahan yang disertakan.'}
                             </p>
@@ -560,6 +618,15 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                 typingUsers={typingUsers}
                                 onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
                                 onTypingStop={sendTypingStop}
+                                topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                floatingSlot={statusBarInsideChat ? (
+                                    <RequestFlowPanel
+                                        slot="float"
+                                        {...requestPanelProps}
+                                        onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
+                                    />
+                                ) : undefined}
+                                onScrollCompactChange={setIsHeaderCompact}
                             />
                         ) : mainTab === 'document' && isRequestTicket ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4">
@@ -568,22 +635,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                         ) : mainTab === 'details' ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4">
                                 {isRequestTicket && <RequestFlowPanel slot="details" {...requestPanelProps} />}
-                                <TicketSidebar
-                                    ticket={ticket}
-                                    agents={agents}
-                                    slaConfigs={slaConfigs}
-                                    attributes={attributes}
-                                    onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
-                                    onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
-                                    onRescheduleVendorVisit={handleRescheduleVendorVisit}
-                                    onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
-                                    onPriorityChange={(v) => handleFieldChange('priority', v)}
-                                    onCategoryChange={(v) => handleFieldChange('category', v)}
-                                    onDeviceChange={(v) => handleFieldChange('device', v)}
-                                    onForward={canAct ? handleForwardTicket : undefined}
-                                    onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
-                                    onSetReminder={canAct ? () => setReminderOpen(true) : undefined}
-                                />
+                                {sidebarEl}
                             </div>
                         ) : (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
@@ -592,28 +644,33 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                         )}
                     </div>
                 </div>
+
+                {/* Overlay inspector drawer when viewport < 1440 px */}
+                {isNarrow && (
+                    <InspectorDrawer
+                        isOpen={isDrawerOpen}
+                        activeSection={activeSection}
+                        onClose={() => setDrawerOpen(false)}
+                    >
+                        {isRequestTicket && <RequestFlowPanel slot="rail" {...requestPanelProps} />}
+                        {sidebarEl}
+                    </InspectorDrawer>
+                )}
             </section>
 
-                {/* Desktop inspector panels (>= lg only) */}
-                {isSidebarOpen && (
+                {/* Narrow desktop (< 1440 px): 56 px icon strip; Wide desktop (>= 1440 px): full inspector column */}
+                {isNarrow ? (
+                    <InspectorStrip
+                        isRequestTicket={isRequestTicket}
+                        requestKind={requestKind}
+                        isOpen={isDrawerOpen}
+                        activeSection={activeSection}
+                        onSelectSection={handleSelectInspectorSection}
+                    />
+                ) : isSidebarOpen && (
                     <aside className="ticket-detail-inspector hidden lg:flex custom-scrollbar" aria-label="Info tiket">
                         {isRequestTicket && <RequestFlowPanel slot="rail" {...requestPanelProps} />}
-                        <TicketSidebar
-                            ticket={ticket}
-                            agents={agents}
-                            slaConfigs={slaConfigs}
-                            attributes={attributes}
-                            onAssigneeChange={(v, reason) => handleFieldChange('assignee', v, reason)}
-                            onStatusChange={(v, note, files, extra) => handleFieldChange('status', v, note, files, extra)}
-                                    onRescheduleVendorVisit={handleRescheduleVendorVisit}
-                            onRequestResolve={shouldInterceptResolve ? handleRequestResolve : undefined}
-                            onPriorityChange={(v) => handleFieldChange('priority', v)}
-                            onCategoryChange={(v) => handleFieldChange('category', v)}
-                            onDeviceChange={(v) => handleFieldChange('device', v)}
-                            onForward={canAct ? handleForwardTicket : undefined}
-                            onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
-                            onSetReminder={canAct ? () => setReminderOpen(true) : undefined}
-                        />
+                        {sidebarEl}
                     </aside>
                 )}
           </div>
