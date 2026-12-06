@@ -1,7 +1,7 @@
 /**
- * Port the backend listens on when `VITE_API_URL` says nothing useful — same value
- * `lib/api.ts` and `lib/socket.ts` fall back to. Behind a reverse proxy that serves
- * the API on the web origin, set VITE_API_URL and this is never used.
+ * Default backend port used when an explicit HTTP `VITE_API_URL` omits a port.
+ * When `VITE_API_URL` is empty, nginx (prod) and Vite (dev) proxy `/uploads`
+ * same-origin on the web origin.
  */
 const DEFAULT_API_PORT = '5050';
 
@@ -52,14 +52,10 @@ export const getAttachmentUrl = (url: string | null | undefined): string => {
         }
     }
 
+    // Without an explicit API URL the frontend server (nginx in prod, Vite in dev) proxies /uploads,
+    // so same-origin works on any host, including LAN IPs and non-default HTTP ports where 5050 is not exposed.
     if (!hostBase && typeof window !== 'undefined') {
-        const protocol = window.location.protocol;
-        const hostname = window.location.hostname;
-        // Over https the app is behind a reverse proxy that also fronts /uploads;
-        // pinning the raw backend port there would point at a non-TLS listener.
-        hostBase = protocol === 'https:'
-            ? window.location.origin
-            : `${protocol}//${hostname}:${DEFAULT_API_PORT}`;
+        hostBase = window.location.origin;
     }
 
     const path = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
