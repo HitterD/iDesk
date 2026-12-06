@@ -150,23 +150,28 @@ describe('HardwareRequestCard', () => {
     });
 
     it('renders HandoverChatCard for INSTALLED directHandover events (#5)', () => {
-        renderCard({
-            event: {
-                id: 'req-1',
-                number: 'HR-2026-0012',
-                phase: 'INSTALLED',
-                directHandover: true,
-                photoUrl: '/uploads/install/handover.jpg',
-                recipientName: 'Eklesia Vida',
-                items: [{ name: 'Mouse Standard', quantity: 2, codes: ['AST-001', 'AST-002'] }],
-            },
-            actorName: 'RM Bagastyo',
-            signatureSource: 'saved',
-        });
-        expect(screen.getByText('Diserahkan langsung')).toBeInTheDocument();
-        expect(screen.getByText(/diserahkan langsung \(jadwal dilewati\)/)).toBeInTheDocument();
-        expect(screen.getByText('AST-001')).toBeInTheDocument();
-        expect(screen.getByAltText('Foto serah terima')).toHaveAttribute('src', expect.stringMatching(/\/uploads\/install\/handover\.jpg$/));
-        expect(screen.getByText(/Diterima Eklesia Vida/)).toBeInTheDocument();
+        vi.stubEnv('VITE_API_URL', '');
+        try {
+            renderCard({
+                event: {
+                    id: 'req-1',
+                    number: 'HR-2026-0012',
+                    phase: 'INSTALLED',
+                    directHandover: true,
+                    photoUrl: '/uploads/install/handover.jpg',
+                    recipientName: 'Eklesia Vida',
+                    items: [{ name: 'Mouse Standard', quantity: 2, codes: ['AST-001', 'AST-002'] }],
+                },
+                actorName: 'RM Bagastyo',
+                signatureSource: 'saved',
+            });
+            expect(screen.getByText('Diserahkan langsung')).toBeInTheDocument();
+            expect(screen.getByText(/diserahkan langsung \(jadwal dilewati\)/)).toBeInTheDocument();
+            expect(screen.getByText('AST-001')).toBeInTheDocument();
+            expect(screen.getByAltText('Foto serah terima')).toHaveAttribute('src', `${window.location.origin}/uploads/install/handover.jpg`);
+            expect(screen.getByText(/Diterima Eklesia Vida/)).toBeInTheDocument();
+        } finally {
+            vi.unstubAllEnvs();
+        }
     });
 });
