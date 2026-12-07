@@ -5,10 +5,20 @@ import { Button } from '@/components/ui/button';
 import { useTicketNotes } from './useTicketNotes';
 import { NotesDrawer } from './NotesDrawer';
 
-export function TicketNotesAction({ ticketId, userId }: { ticketId: string; userId: string }) {
+interface TicketNotesActionProps {
+    ticketId: string;
+    userId: string;
+    /** Optional controlled state so the header "..." menu can open the drawer too. */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+}
+
+export function TicketNotesAction({ ticketId, userId, open: controlledOpen, onOpenChange }: TicketNotesActionProps) {
     const [params, setParams] = useSearchParams();
     const initialNoteId = params.get('noteId') ?? undefined;
-    const [manualOpen, setOpen] = useState(false);
+    const [innerOpen, setInnerOpen] = useState(false);
+    const manualOpen = controlledOpen ?? innerOpen;
+    const setOpen = (value: boolean) => { setInnerOpen(value); onOpenChange?.(value); };
     const open = manualOpen || Boolean(initialNoteId);
     const { notes } = useTicketNotes(ticketId, userId);
     const unread = notes.some(note => note.hasUnread);
@@ -17,7 +27,7 @@ export function TicketNotesAction({ ticketId, userId }: { ticketId: string; user
             variant="outline"
             size="sm"
             onClick={() => setOpen(true)}
-            className="td-notes-btn gap-2"
+            className="td-notes-btn td-act-wide gap-2"
             title={`Catatan Internal (${notes.length})`}
             aria-label={`Catatan Internal (${notes.length})`}
         >

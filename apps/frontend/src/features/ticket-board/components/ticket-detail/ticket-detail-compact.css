@@ -22,37 +22,33 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ticket-detail.is-narrow .ah .req-tag svg { width: 14px; height: 14px; }
 .ticket-detail.is-narrow .ah .td-act-panel:not(.ah-pin) { display: none; }
 
-@container tdhead (max-width: 1280px) {
-  .ah-row { gap: 6px; }
-  .ah-tabs .portal-seg-btn svg,
-  .ah .td-secondary-pill,
-  .ah .req-tag__label,
-  .td-acts .td-notes-label { display: none; }
-  .ah .td-acts .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
-  .ah-tabs .portal-seg-btn { padding: 0 7px; font-size: 12px; }
-  .ah .req-tag.req-tag--lg { gap: 0; padding: 0 7px; height: 26px; }
-  .ah .req-tag svg { width: 14px; height: 14px; }
-}
-@container tdhead (max-width: 1240px) {
-  .ah .td-acts .req-btn.td-act-wide,
-  .ah .td-acts .td-act-wide { display: none; }
-  .ah .td-acts .td-act-more { display: inline-flex; }
-}
-@container tdhead (max-width: 1150px) {
-  .ticket-detail-surface .ticket-detail-head.ah { padding-left: 10px; padding-right: 10px; }
-  .ah-row, .td-acts { gap: 4px; }
-  .ah-row > .ah-title { min-width: 90px; font-size: 15px; }
-  .ah .ticket-id-pill { font-size: 11px; padding: 2px 5px; }
-  .ah .req-phase-chip { padding: 0 7px; font-size: 11.5px; height: 24px; max-width: 162px; overflow: hidden; text-overflow: ellipsis; }
-  .ah-tabs .portal-seg-btn { padding: 0 6px; font-size: 12px; }
-  .ah .td-tab-count { margin-left: 4px; }
-  .ah .td-acts .idesk-btn, .ah .td-acts .req-btn { height: 28px; padding: 0 8px; font-size: 12px; }
-  .ah .td-acts .idesk-btn.is-icon { width: 28px; padding: 0; }
-}
-@container tdhead (max-width: 780px) {
-  .ah-row { flex-wrap: wrap; row-gap: 6px; }
-  .ah-row > .ah-title { flex: 1 1 180px; }
-}
+/* Penyempitan header diukur nyata oleh useHeaderOverflow (data-ovf 0-6), bukan breakpoint tetap. */
+.ah[data-ovf="1"] .td-secondary-pill, .ah[data-ovf="2"] .td-secondary-pill, .ah[data-ovf="3"] .td-secondary-pill,
+.ah[data-ovf="4"] .td-secondary-pill, .ah[data-ovf="5"] .td-secondary-pill, .ah[data-ovf="6"] .td-secondary-pill { display: none; }
+.ah[data-ovf="2"], .ah[data-ovf="3"], .ah[data-ovf="4"], .ah[data-ovf="5"], .ah[data-ovf="6"] { --ah-tight: 1; }
+.ah[data-ovf="2"] .ah-row, .ah[data-ovf="3"] .ah-row, .ah[data-ovf="4"] .ah-row, .ah[data-ovf="5"] .ah-row, .ah[data-ovf="6"] .ah-row { gap: 4px; }
+.ah[data-ovf="2"] .td-acts, .ah[data-ovf="3"] .td-acts, .ah[data-ovf="4"] .td-acts, .ah[data-ovf="5"] .td-acts, .ah[data-ovf="6"] .td-acts { gap: 4px; }
+.ah[data-ovf="2"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="3"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="4"] .ah-tabs .portal-seg-btn svg,
+.ah[data-ovf="5"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="6"] .ah-tabs .portal-seg-btn svg,
+.ah[data-ovf="2"] .req-tag__label, .ah[data-ovf="3"] .req-tag__label, .ah[data-ovf="4"] .req-tag__label, .ah[data-ovf="5"] .req-tag__label, .ah[data-ovf="6"] .req-tag__label,
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .td-notes-label { display: none; }
+.ah[data-ovf="2"] .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
+.ah[data-ovf="2"] .req-tag.req-tag--lg, .ah[data-ovf="3"] .req-tag.req-tag--lg { gap: 0; padding: 0 7px; height: 26px; }
+.ah[data-ovf="2"] .ticket-id-pill, .ah[data-ovf="3"] .ticket-id-pill { font-size: 11px; padding: 2px 5px; }
+.ah[data-ovf="2"] .ah-tabs .portal-seg-btn, .ah[data-ovf="3"] .ah-tabs .portal-seg-btn { padding: 0 7px; font-size: 12px; }
+/* Level 3+: aksi sekunder pindah ke menu "..." (Batalkan, Teruskan, Ubah, Catatan Internal). */
+.ah[data-ovf="3"] .td-acts .td-act-wide, .ah[data-ovf="4"] .td-acts .td-act-wide, .ah[data-ovf="5"] .td-acts .td-act-wide, .ah[data-ovf="6"] .td-acts .td-act-wide,
+.ah[data-ovf="3"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="4"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="5"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="6"] .td-acts .req-btn.td-act-wide { display: none; }
+.ah[data-ovf="3"] .td-acts .td-act-more, .ah[data-ovf="4"] .td-acts .td-act-more, .ah[data-ovf="5"] .td-acts .td-act-more, .ah[data-ovf="6"] .td-acts .td-act-more { display: inline-flex; }
+/* Level 4+: chip status/fase & penanda tipe hilang (info ada di panel kanan & bar status). */
+.ah[data-ovf="4"] .td-status-chip, .ah[data-ovf="5"] .td-status-chip, .ah[data-ovf="6"] .td-status-chip,
+.ah[data-ovf="4"] .req-tag, .ah[data-ovf="5"] .req-tag, .ah[data-ovf="6"] .req-tag { display: none; }
+.ah[data-ovf="5"] .td-act-panel:not(.ah-pin), .ah[data-ovf="6"] .td-act-panel:not(.ah-pin) { display: none; }
+/* Level 6: jaring pengaman, baris membungkus agar Selesaikan tetap terlihat. */
+.ah[data-ovf="6"] .ah-row { flex-wrap: wrap; row-gap: 6px; }
+.ah[data-ovf="6"] .ah-row > .ah-title { flex: 1 1 140px; }
+.ah .req-phase-chip { max-width: 162px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-detail-surface .ticket-detail-head.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) { padding-left: 10px; padding-right: 10px; }
 
 .ah-pin.is-on { background: hsl(var(--idesk-sapphire) / .12); color: hsl(var(--idesk-sapphire)); }
 .ah-pinpop { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: hsl(var(--muted)); font-size: 13px; display: grid; gap: 6px; }
@@ -61,7 +57,9 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah-pinpop-head svg { width: 14px; height: 14px; color: hsl(var(--idesk-sapphire)); }
 .ah-pinpop-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; }
 .ah-pinpop-live { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.ah-pinpop p { margin: 0; color: hsl(var(--idesk-text)); line-height: 1.45; }
+.ah-pinpop { max-height: min(40vh, 320px); overflow: auto; min-width: 0; }
+.ah-pinpop p { margin: 0; color: hsl(var(--idesk-text)); line-height: 1.45; overflow-wrap: anywhere; }
+.ah-pinpop-head b { min-width: 0; overflow-wrap: anywhere; }
 .ah-pinpop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .ah-pinpop-foot small { color: hsl(var(--muted-foreground)); font-size: 11.5px; }
 .ah-pinpop-jump { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 650; color: hsl(var(--idesk-sapphire)); cursor: pointer; }
@@ -132,3 +130,7 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .cc-mini__t small { display: block; font-size: 12px; color: hsl(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-mini .ticket-pill { display: none; }
 .cc-mini .req-btn { flex: none; }
+
+/* Pesan tersemat: judul/cuplikan wrap maksimal 2 baris (tooltip memuat teks penuh), bukan terpotong satu baris. */
+.chat-pins .chat-pins-text span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.chat-pins .chat-pins-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
