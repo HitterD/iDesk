@@ -1,10 +1,11 @@
 /* Panel "Alur & ketentuan" di halaman buat E-Form / Hardware. */
 .gd { margin-top: 12px; border-radius: 16px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); padding: 12px 14px; display: grid; gap: 12px; }
-.ct-page > .gd { margin: 10px auto 14px; max-width: var(--req-form-w, 792px); }
+.ct-page > .gd { margin: 10px auto 14px; max-width: 52rem; }
 .gd--ef { background: linear-gradient(180deg, hsl(var(--req-ef-bg) / .55), hsl(var(--card)) 70%); }
 .gd--hw { background: linear-gradient(180deg, hsl(var(--req-hw-bg) / .7), hsl(var(--card)) 70%); }
 .gd.is-closed { padding: 8px 12px; }
 .gd-body { display: grid; gap: 12px; }
+.gd-body[hidden] { display: none; }
 .gd-head { display: flex; align-items: center; gap: 10px; }
 .gd-ht { flex: 1; min-width: 0; }
 .gd-ht b { display: block; font-size: 14px; }
@@ -41,6 +42,7 @@
   .gd-steps li { grid-template-columns: 38px 1fr; justify-items: start; text-align: left; column-gap: 10px; }
   .gd-steps li .gd-dot { grid-row: 1 / 3; }
   .gd-steps li:not(:last-child)::after { top: 40px; left: 18px; right: auto; bottom: -8px; border-top: 0; border-left: 2px dashed hsl(var(--border)); }
+  .gd-dot em { text-align: center; }
   .gd-terms ul { grid-template-columns: 1fr; }
   .gd-ht small { white-space: normal; }
 }

@@ -32,6 +32,17 @@ describe('RequestGuidePanel', () => {
         expect(screen.getByText('Review ICT')).toBeTruthy();
     });
 
+    it('aria-controls always points at a mounted node, also when collapsed', () => {
+        localStorage.setItem('req-guide-open:u-1', 'false');
+        render(<RequestGuidePanel kind="VPN" userId="u-1" />);
+        const toggle = screen.getByRole('button', { name: /Tampilkan/ });
+        const target = document.getElementById(toggle.getAttribute('aria-controls')!);
+        expect(target).not.toBeNull();
+        expect(target!.hidden).toBe(true);
+        fireEvent.click(toggle);
+        expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.hidden).toBe(false);
+    });
+
     it('collapses to a summary and remembers it per user', () => {
         const first = render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));

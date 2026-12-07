@@ -71,6 +71,13 @@ describe('EformRequestForm', () => {
         expect(screen.getByText('Alur & ketentuan · Website')).toBeInTheDocument();
     });
 
+    it('a restored VPN draft shows the guide without clicking VPN again', () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('VPN', '2026-11-23'), dept: 'QC' }));
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByText('Alur & ketentuan · VPN')).toBeInTheDocument();
+        expect(screen.queryByText('Pilih jenis akses untuk melihat alur dan ketentuannya.')).toBeNull();
+    });
+
     it('a restored draft of another kind shows its guide right away', () => {
         localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('WEBSITE', '2026-11-23'), dept: 'QC' }));
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);

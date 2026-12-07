@@ -12,7 +12,7 @@ import { EformIdentityFields } from './EformIdentityFields';
 import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
-import { draftKey, useRequestDraft } from './useRequestDraft';
+import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
 import { efMissing, emptyEform, isLegacyEform, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
@@ -45,10 +45,12 @@ interface EformRequestFormProps {
 /** The E-Form request form: simple wet-signature flow by default (except Synology NAS), with optional legacy app-approval toggle. */
 export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
-    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), edit?.initial ?? initial);
+    const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
+    // Read before useRequestDraft's first render: a restored draft means a kind was already picked, whichever kind it is.
+    const [restored] = useState(() => hasRequestDraft(formDraftKey));
+    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(formDraftKey, edit?.initial ?? initial);
     // A new request starts with no kind picked (VPN is only the data default), so the guide waits for the first click.
-    // A restored draft of another kind means one was already picked.
-    const [kindChosen, setKindChosen] = useState(Boolean(edit || renew) || form.kind !== 'VPN');
+    const [kindChosen, setKindChosen] = useState(Boolean(edit || renew) || restored);
     const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);

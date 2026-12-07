@@ -19,7 +19,7 @@ interface RequestGuidePanelProps { kind: GuideKind; userId: string }
 export function RequestGuidePanel({ kind, userId }: RequestGuidePanelProps) {
     const guide = REQUEST_GUIDES[kind];
     const [open, setOpen] = useState(() => readOpen(userId));
-    const toggle = () => { writeOpen(userId, !open); setOpen(!open); };
+    const toggle = () => setOpen((current) => { writeOpen(userId, !current); return !current; });
     const tone = kind === 'HARDWARE' ? 'hw' : 'ef';
     const bodyId = `req-guide-body-${kind}`;
 
@@ -36,8 +36,8 @@ export function RequestGuidePanel({ kind, userId }: RequestGuidePanelProps) {
                     {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
                 </button>
             </div>
-            {open && (
-                <div id={bodyId} className="gd-body">
+            <div id={bodyId} className="gd-body" hidden={!open}>
+                {open && (<>
                     <ol className="gd-steps">
                         {guide.steps.map(({ icon: Icon, label, who }, index) => (
                             <li key={label}>
@@ -51,8 +51,8 @@ export function RequestGuidePanel({ kind, userId }: RequestGuidePanelProps) {
                         <b>Ketentuan</b>
                         <ul>{guide.terms.map((term) => <li key={term}><Check aria-hidden="true" /><span>{term}</span></li>)}</ul>
                     </div>
-                </div>
-            )}
+                </>)}
+            </div>
         </section>
     );
 }
