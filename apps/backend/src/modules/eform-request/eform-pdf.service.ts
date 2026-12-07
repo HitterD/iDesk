@@ -38,8 +38,6 @@ const FOOTER_Y = 770;
 const BODY_LIMIT_WITH_FOOTER = FOOTER_Y - 6;
 const BODY_LIMIT_NO_FOOTER = 820;
 const PAGE_WIDTH = 595;
-/** Never shrink below this: smaller text is unreadable, and the per-cell height caps keep every form above it. */
-const MIN_SCALE = 0.6;
 /** Folders listed on the form; the rest are summarised in one line (the ticket has the full list). */
 const NAS_MAX_ROWS = 20;
 
@@ -59,8 +57,8 @@ export class EFormPdfService {
     const first = await this.render(eformRequest, credential, footer, qrPng, 1);
     const limit = footer ? BODY_LIMIT_WITH_FOOTER : BODY_LIMIT_NO_FOOTER;
     if (first.bottom <= limit) return first.buffer;
-    // Long answers: draw the same form smaller so the signatures, the ICT block and the QR all stay on the page.
-    return (await this.render(eformRequest, credential, footer, qrPng, Math.max(MIN_SCALE, limit / first.bottom))).buffer;
+    // Long answers: draw the same form scaled to fit so the signatures, the ICT block and the QR never overlap or clip.
+    return (await this.render(eformRequest, credential, footer, qrPng, limit / first.bottom)).buffer;
   }
 
   /** Draws the form once; `bottom` is where the body ended (unscaled), so the caller can decide whether it fits. */

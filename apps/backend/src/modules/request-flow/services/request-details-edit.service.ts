@@ -81,7 +81,7 @@ export class RequestDetailsEditService {
             const invalid = periodError(eform.formType, dto.startDate, dto.endDate);
             if (invalid) throw new BadRequestException(invalid);
             const { reason: _reason, startDate, endDate, formData, ...rest } = dto;
-            const division = rest.requesterDivision !== undefined ? rest.requesterDivision.trim() : String(eform.formData?.divisi ?? '');
+            const division = rest.requesterDivision !== undefined ? String(rest.requesterDivision ?? '').trim() : String(eform.formData?.divisi ?? '');
             const nextData = {
                 ...editableAnswers(formData),
                 ...(rest.synologyAccountStatus ? { synologyAccountStatus: rest.synologyAccountStatus } : {}),

@@ -8,7 +8,7 @@ const PAD_Y = 3;
 /** One cell never grows past this; a longer answer ends in an ellipsis. Keeps the form on one page. */
 const CELL_MAX_H = 36;
 const BOX_MAX_H = 120;
-const ROW_MAX_H = 30;
+const ROW_MAX_H = 24;
 const MIN_ROW_H = 14;
 const LABEL_W = 59;
 const CELL_PAD_X = 6;
