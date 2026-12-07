@@ -230,7 +230,7 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
 
     it('fills department and job title from the profile, and keeps what the requester typed, plus Divisi', async () => {
       userRepo.findOne.mockResolvedValue({ id: 'u-requester', siteId: SITE_SPJ, jobTitle: 'Staff IT', department: { name: 'Information Technology' } });
-      const fromProfile = await service.createForTicket(manager() as any, 'u-requester', 'Requester', { ...baseDto, formType: EFormType.VPN } as any, 'ticket-1');
+      const fromProfile = await service.createForTicket(manager() as any, 'u-requester', 'Requester', { ...baseDto, requesterDepartment: '', formType: EFormType.VPN } as any, 'ticket-1');
       expect(fromProfile).toMatchObject({ requesterDepartment: 'Information Technology', requesterJobTitle: 'Staff IT' });
       expect(fromProfile.formData.divisi).toBeUndefined();
 
