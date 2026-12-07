@@ -227,14 +227,57 @@ describe('BentoTicketDetailPage request ticket', () => {
         expect(screen.getByRole('button', { name: /Atur pengingat/i })).toBeInTheDocument();
     });
 
-    it('request ticket in schedule phase: picking Resolved shows next-step message, never posts reply or PATCH, hides Waiting Vendor, and disables header Resolved with phase tooltip', async () => {
+    it('request ticket in schedule phase: enables header Resolved and picking Resolved opens without-requester InstallDoneDialog without PATCH or reply', async () => {
         const user = userEvent.setup();
         vi.mocked(api.post).mockResolvedValue({ data: {} });
         vi.mocked(api.patch).mockResolvedValue({ data: {} });
         vi.mocked(api.get).mockImplementation((url: string) => {
             if (url === `/tickets/${initialTicket.id}`) return Promise.resolve({ data: { ...REQUEST_TICKET, status: 'IN_PROGRESS', isNonSla: true, requestKind: 'HARDWARE', flowPhase: 'schedule' } });
             if (url === `/request-flow/${initialTicket.id}`) {
-                return Promise.resolve({ data: { ...FLOW, phase: 'schedule', phaseLabel: 'Penjadwalan instalasi', route: 'NONE', hardwareSource: 'IT_STOCK' } });
+                return Promise.resolve({
+                    data: {
+                        ...FLOW,
+                        phase: 'schedule',
+                        phaseLabel: 'Penjadwalan instalasi',
+                        route: 'NONE',
+                        hardwareSource: 'IT_STOCK',
+                        hardware: {
+                            ...FLOW.hardware,
+                            items: [{ id: 'it-1', name: 'Laptop', quantity: 1, note: null, recipient: 'Amalia', catalogId: null, fields: {}, deliveryStatus: 'ARRIVED', procurementDecision: null, vendor: null, actualCost: null, invoiceNumber: null, invoiceDate: null }],
+                            schedule: { id: 's-1', slots: [{ start: '2026-11-24T02:00:00Z', end: '2026-11-24T04:00:00Z' }], chosen: null, technicianName: 'Bagastyo', status: 'PROPOSED_AWAITING_USER', resched: 0, note: null },
+                        },
+                    },
+                });
+            }
+            if (url === '/ticket-attributes') return Promise.resolve({ data: { categories: [], priorities: [], devices: [], software: [] } });
+            if (url === '/sla-config') return Promise.resolve({ data: [] });
+            if (url.includes('/requester-device')) return Promise.resolve({ data: { requesterIp: null, requesterHostname: null, recentDevices: [] } });
+            return Promise.resolve({ data: [] });
+        });
+        renderDetailPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+        const resolvedButtons = await screen.findAllByRole('button', { name: 'Resolved' });
+        const headerResolved = resolvedButtons.find((btn) => btn.hasAttribute('title'));
+        expect(headerResolved).toBeDefined();
+        expect(headerResolved).toBeEnabled();
+        expect(headerResolved).toHaveAttribute('title', expect.stringMatching(/Selesaikan tanpa respons pemohon/i));
+
+        await user.click(screen.getByRole('button', { name: 'Status: In Progress' }));
+        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(await screen.findByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
+        expect(vi.mocked(api.post).mock.calls.filter(([u]) => String(u).includes('/reply'))).toHaveLength(0);
+        expect(vi.mocked(api.patch)).not.toHaveBeenCalled();
+    });
+
+    it('request ticket in appr_mgr phase: disables header Resolved with approval tooltip and blocks Status Resolved with toast', async () => {
+        const user = userEvent.setup();
+        vi.mocked(api.post).mockResolvedValue({ data: {} });
+        vi.mocked(api.patch).mockResolvedValue({ data: {} });
+        vi.mocked(api.get).mockImplementation((url: string) => {
+            if (url === `/tickets/${initialTicket.id}`) return Promise.resolve({ data: { ...REQUEST_TICKET, status: 'IN_PROGRESS', isNonSla: true, requestKind: 'HARDWARE', flowPhase: 'appr_mgr' } });
+            if (url === `/request-flow/${initialTicket.id}`) {
+                return Promise.resolve({ data: { ...FLOW, phase: 'appr_mgr', phaseLabel: 'Persetujuan atasan', route: 'MANAGER' } });
             }
             if (url === '/ticket-attributes') return Promise.resolve({ data: { categories: [], priorities: [], devices: [], software: [] } });
             if (url === '/sla-config') return Promise.resolve({ data: [] });
@@ -244,14 +287,12 @@ describe('BentoTicketDetailPage request ticket', () => {
         renderDetailPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
         const headerResolved = await screen.findByRole('button', { name: 'Resolved' });
         expect(headerResolved).toBeDisabled();
-        expect(headerResolved).toHaveAttribute('title', expect.stringMatching(/Usulkan jadwal pemasangan dulu/i));
+        expect(headerResolved).toHaveAttribute('title', expect.stringMatching(/Menunggu persetujuan atasan/i));
 
         await user.click(screen.getByRole('button', { name: 'Status: In Progress' }));
-        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
         await user.click(screen.getByRole('option', { name: 'Resolved' }));
 
-        expect(toast.info).toHaveBeenCalledWith('Usulkan jadwal pemasangan dulu');
-        expect(vi.mocked(api.post).mock.calls.filter(([u]) => String(u).includes('/reply'))).toHaveLength(0);
+        expect(toast.info).toHaveBeenCalledWith('Menunggu persetujuan atasan');
         expect(vi.mocked(api.patch)).not.toHaveBeenCalled();
     });
 

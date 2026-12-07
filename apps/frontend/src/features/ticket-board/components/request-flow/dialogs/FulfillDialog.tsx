@@ -10,13 +10,17 @@ const NOTE_MIN = 3;
 /** Access IT activates in place, with no username and password to hand over. */
 const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 
-export function fulfillReady(form: FulfillForm): boolean {
-    return form.mode === 'CREDENTIALS' ? form.username.trim() !== '' && form.password !== '' : form.note.trim().length >= NOTE_MIN;
+export function fulfillReady(form: FulfillForm, withoutRequester = false): boolean {
+    const noteOk = form.note.trim().length >= NOTE_MIN;
+    return form.mode === 'CREDENTIALS'
+        ? form.username.trim() !== '' && form.password !== '' && (!withoutRequester || noteOk)
+        : noteOk;
 }
 
 interface FulfillDialogProps {
     open: boolean;
     complete?: boolean;
+    withoutRequester?: boolean;
     onClose: () => void;
     signerName: string;
     formType: string;
@@ -32,6 +36,7 @@ export function FulfillDialog({
     signerName,
     formType,
     complete,
+    withoutRequester,
     endDate,
     approvalMode,
     onSubmit,
@@ -43,14 +48,15 @@ export function FulfillDialog({
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const withCredentials = form.mode === 'CREDENTIALS';
     const set = (change: Partial<FulfillForm>) => setForm((current) => ({ ...current, ...change }));
-    const signatureReady = paperMode || Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const signatureReady = paperMode || Boolean(withoutRequester) || Boolean(signature && (signature.useSavedSignature || signature.signatureData));
     const approverLabel = formType === 'VPN' ? 'atasan dan GM' : 'atasan langsung dan atasan tidak langsung';
 
     const send = () => {
         const payload: Record<string, unknown> = {
             mode: form.mode,
-            ...(paperMode ? {} : toSignaturePayload(signature)),
+            ...(!paperMode || withoutRequester ? toSignaturePayload(signature) : {}),
             ...(accessExpiresAt ? { accessExpiresAt } : {}),
+            ...(withoutRequester ? { withoutRequester: true } : {}),
         };
         if (withCredentials) {
             payload.username = form.username.trim();
@@ -61,17 +67,38 @@ export function FulfillDialog({
         return onSubmit(payload);
     };
 
+    const title = withoutRequester
+        ? 'Selesaikan tanpa respons pemohon'
+        : paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses';
+    const intro = withoutRequester
+        ? 'Pemohon belum mengunggah form ber-TTD. Isi akses dan keterangan penyelesaian. Tanda tangan bersifat opsional.'
+        : paperMode
+            ? 'Isi data akses. Permintaan selesai setelah disimpan.'
+            : 'Aktifkan akses di sistem terlebih dahulu, lalu catat di sini.';
+    const submitLabel = withoutRequester
+        ? 'Selesaikan tanpa respons'
+        : paperMode ? 'Form valid & berikan akses' : 'Berikan akses';
+
     return (
         <FlowDialog
             open={open}
             onClose={onClose}
-            title={paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses'}
-            intro={paperMode ? 'Isi data akses. Permintaan selesai setelah disimpan.' : 'Aktifkan akses di sistem terlebih dahulu, lalu catat di sini.'}
-            submitLabel={paperMode ? 'Form valid & berikan akses' : 'Berikan akses'}
-            canSubmit={fulfillReady(form) && signatureReady}
+            title={title}
+            intro={intro}
+            submitLabel={submitLabel}
+            canSubmit={fulfillReady(form, Boolean(withoutRequester)) && signatureReady}
             onSubmit={send}
         >
-            {paperMode && (
+            {withoutRequester && (
+                <div className="req-warn req-warn--info">
+                    <span className="req-warn__ic"><ShieldCheck size={16} aria-hidden="true" /></span>
+                    <div>
+                        <b>Menunggu konfirmasi pemohon</b>
+                        <p>Pengingat upload form ber-TTD dihentikan. Setelah disimpan, permintaan masuk ke tahap konfirmasi pemohon (tertutup otomatis 1 hari kerja).</p>
+                    </div>
+                </div>
+            )}
+            {paperMode && !withoutRequester && (
                 <div className="req-warn req-warn--info">
                     <span className="req-warn__ic"><ShieldCheck size={16} aria-hidden="true" /></span>
                     <div>
@@ -80,7 +107,7 @@ export function FulfillDialog({
                     </div>
                 </div>
             )}
-            {!paperMode && complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {!paperMode && !withoutRequester && complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
                 {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([mode, text]) => (
                     <button key={mode} type="button" role="radio" aria-checked={form.mode === mode} className={form.mode === mode ? 'is-on' : ''} onClick={() => set({ mode })}>{text}</button>
@@ -96,7 +123,11 @@ export function FulfillDialog({
                 </>
             )}
             <label className="req-dialog__field">
-                <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
+                <span>
+                    {withoutRequester
+                        ? `Keterangan penyelesaian * (minimal ${NOTE_MIN} karakter)`
+                        : withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}
+                </span>
                 <textarea aria-label="Catatan" value={form.note} onChange={(e) => set({ note: e.target.value })} />
             </label>
             <label className="req-dialog__field">
@@ -106,7 +137,12 @@ export function FulfillDialog({
                     {endDate ? `Terisi dari periode pengajuan (${endDate.slice(0, 10)}). ` : ''}Bisa diubah. Dipakai untuk pengingat kedaluwarsa.
                 </small>
             </label>
-            {!paperMode && <SignaturePicker signerName={signerName} submitActionLabel="Berikan akses" onChange={setSignature} />}
+            {(!paperMode || withoutRequester) && (
+                <>
+                    {withoutRequester && <p className="req-dialog__hint">Tanda tangan ICT (opsional)</p>}
+                    <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />
+                </>
+            )}
         </FlowDialog>
     );
 }

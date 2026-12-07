@@ -69,19 +69,57 @@ function renderKanban() {
     );
 }
 
+const defaultGet = async (url: string) => {
+    if (url === '/tickets') return { data: mocks.tickets };
+    if (url.startsWith('/request-flow/')) {
+        return {
+            data: {
+                kind: 'HARDWARE',
+                phase: 'install',
+                phaseLabel: 'Instalasi',
+                route: 'NONE',
+                managerId: null,
+                gmId: null,
+                hardwareSource: 'IT_STOCK',
+                returnedReason: null,
+                rescheduleCount: 0,
+                documentVersion: 1,
+                revisions: [],
+                viewerRoleInFlow: 'ICT',
+                hardware: { requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [], schedule: null, assets: [] },
+            },
+        };
+    }
+    return { data: [] };
+};
+
 describe('BentoTicketKanban request-flow & 409 handling', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(api.get).mockImplementation(defaultGet);
         window.HTMLElement.prototype.scrollIntoView = vi.fn();
     });
 
-    it('request ticket in schedule phase: preview status hides Waiting Vendor and selecting Resolved shows next-step toast', async () => {
+    it('request ticket in schedule phase: preview status hides Waiting Vendor and selecting Resolved opens without-requester dialog', async () => {
         const user = userEvent.setup();
         mocks.tickets = [{
             id: 't-sched', ticketNumber: 'HW-1', title: 'Laptop Baru', status: 'IN_PROGRESS', priority: 'MEDIUM',
             requestKind: 'HARDWARE', flowPhase: 'schedule', flowScheduleAwaitingUser: true,
             assignedTo: { id: 'me', fullName: 'Agent Me' }, createdAt: '2026-10-20T01:00:00Z',
         }];
+        vi.mocked(api.get).mockImplementation(async (url: string) => {
+            if (url === '/request-flow/t-sched') {
+                return {
+                    data: {
+                        kind: 'HARDWARE', phase: 'schedule', phaseLabel: 'Penjadwalan instalasi', route: 'NONE',
+                        managerId: null, gmId: null, hardwareSource: 'NON_BUDGET', returnedReason: null,
+                        rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: 'ICT',
+                        hardware: { requestId: 'hr-1', requestNumber: 'HW-1', division: 'QC', recipients: [], items: [{ id: 'it-1', name: 'Laptop', quantity: 1, deliveryStatus: 'ARRIVED' }], schedule: null, assets: [] },
+                    },
+                };
+            }
+            return defaultGet(url);
+        });
         renderKanban();
 
         await user.click(await screen.findByRole('button', { name: 'Aksi lainnya #HW-1' }));
@@ -92,7 +130,27 @@ describe('BentoTicketKanban request-flow & 409 handling', () => {
         expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
         await user.click(await screen.findByRole('option', { name: 'Resolved' }));
 
-        expect(toast.info).toHaveBeenCalledWith('Menunggu pemohon memilih jadwal');
+        expect(await screen.findByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
+        expect(api.patch).not.toHaveBeenCalled();
+    });
+
+    it('request ticket in appr_mgr phase: preview selecting Resolved shows next-step toast without PATCH', async () => {
+        const user = userEvent.setup();
+        mocks.tickets = [{
+            id: 't-mgr', ticketNumber: 'HW-MGR', title: 'Laptop Atasan', status: 'IN_PROGRESS', priority: 'MEDIUM',
+            requestKind: 'HARDWARE', flowPhase: 'appr_mgr',
+            assignedTo: { id: 'me', fullName: 'Agent Me' }, createdAt: '2026-10-20T01:00:00Z',
+        }];
+        renderKanban();
+
+        await user.click(await screen.findByRole('button', { name: 'Aksi lainnya #HW-MGR' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau cepat' }));
+
+        const [statusTrigger] = await screen.findAllByRole('combobox');
+        await user.click(statusTrigger);
+        await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+
+        expect(toast.info).toHaveBeenCalledWith('Menunggu persetujuan atasan');
         expect(api.patch).not.toHaveBeenCalled();
     });
 

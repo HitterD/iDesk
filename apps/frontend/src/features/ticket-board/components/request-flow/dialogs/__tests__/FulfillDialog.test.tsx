@@ -75,4 +75,44 @@ describe('FulfillDialog', () => {
       }),
     );
   });
+
+  it('withoutRequester mode requires note even for CREDENTIALS and allows submitting without signature', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <FulfillDialog
+        open
+        withoutRequester
+        onClose={vi.fn()}
+        signerName="Bagastyo"
+        formType="VPN"
+        endDate="2027-02-28"
+        approvalMode="PAPER_UPLOAD"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: 'Selesaikan tanpa respons' });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
+    expect(btn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'ab' } });
+    expect(btn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Pemohon tidak mengunggah form, akses diaktifkan sementara.' } });
+    expect(btn).toBeEnabled();
+    fireEvent.click(btn);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        mode: 'CREDENTIALS',
+        username: 'leony.r',
+        password: 'Pass123!',
+        accessExpiresAt: '2027-02-28',
+        withoutRequester: true,
+        note: 'Pemohon tidak mengunggah form, akses diaktifkan sementara.',
+      }),
+    );
+  });
 });

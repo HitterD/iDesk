@@ -29,6 +29,8 @@ export interface EFormPhaseEvent {
     code: string;
     formType: string;
     phase: EFormTicketPhase;
+    withoutRequester?: boolean;
+    notes?: string;
 }
 
 interface EFormRequestCardProps {
@@ -88,8 +90,10 @@ export const EFormRequestCard: React.FC<EFormRequestCardProps> = (props) => {
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, eformBasePath, ticketMove }: EFormRequestCardProps) {
     const known = PHASE[event.phase as Exclude<EFormTicketPhase, 'PROPOSED'>];
-    const meta = known ?? FALLBACK_PHASE;
-    const text = phaseLineText(event.phase, known?.text, content);
+    const isWithoutRequester = event.phase === 'FULFILLED' && Boolean(event.withoutRequester);
+    const notes = event.notes ?? reason ?? '';
+    const meta = isWithoutRequester ? { icon: CheckCircle2, text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`, tone: 'ok' as const } : (known ?? FALLBACK_PHASE);
+    const text = isWithoutRequester ? meta.text : phaseLineText(event.phase, known?.text, content);
     const Icon = meta.icon;
     return (
         <div className={cn('thw-line', `is-${meta.tone}`)}>
@@ -98,7 +102,7 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
                 <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{ticketMove && `. ${TICKET_MOVE_TEXT[ticketMove]}`}
                 {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
                 {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
-                {reason && <span className="thw-line-reason">“{reason}”</span>}
+                {reason && !isWithoutRequester && <span className="thw-line-reason">“{reason}”</span>}
                 {savedForNext && <span className="block text-[11.5px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
             </span>
             <time dateTime={createdAt}>{formatMessageTime(createdAt)}</time>

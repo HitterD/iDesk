@@ -5,8 +5,8 @@ import api from '@/lib/api';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import type { KanbanTicket } from '../components/KanbanBoardParts';
 import {
+    canResolveFromFlow,
     handleFinalStepConflict,
-    isFinalStepPhase,
     isRequestFlowResolveBlocked,
     requestNextStepMessage,
 } from '../components/request-flow/requestFinalStep';
@@ -99,7 +99,7 @@ export function useKanbanStatusActions({
         const ticket = tickets.find((t) => t.id === id) ?? (selectedTicket?.id === id ? selectedTicket : undefined);
         if (!ticket) return;
         if (status === 'RESOLVED' && isNonSlaTicket(ticket) && isRequestFlowResolveBlocked(ticket.flowPhase)) {
-            if (isFinalStepPhase(ticket.flowPhase)) {
+            if (canResolveFromFlow(ticket.flowPhase)) {
                 setFinalStepTicketId(ticket.id);
             } else {
                 toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));

@@ -147,4 +147,51 @@ describe('Compact chat cards below 1440 px', () => {
         expect(screen.getByText('PC lama sering mati sendiri')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Setujui & ajukan' })).toBeInTheDocument();
     });
+
+    it('renders Hardware HandoverChatCard in withoutRequester mode with notes and without empty photo/signature boxes', () => {
+        wrap(
+            <HardwareRequestCard
+                event={{
+                    id: 'hr-1',
+                    number: 'HR-2026-0027',
+                    phase: 'INSTALLED',
+                    withoutRequester: true,
+                    notes: 'Pemohon cuti panjang, perangkat dipasang di meja kerja.',
+                    items: [{ name: 'Laptop', quantity: 1, codes: ['AST-0027'] }],
+                }}
+                actorName="Bagastyo"
+                createdAt="2026-12-05T02:00:00Z"
+                ticketId="t-1"
+                isRequester={false}
+                hardwareBasePath="/hardware-requests"
+            />,
+        );
+
+        expect(screen.getAllByText(/Diselesaikan ICT tanpa respons pemohon: Pemohon cuti panjang, perangkat dipasang di meja kerja\./).length).toBeGreaterThan(0);
+        expect(screen.queryByText('Foto serah terima')).not.toBeInTheDocument();
+        expect(screen.queryByText('Ditandatangani digital')).not.toBeInTheDocument();
+        expect(screen.getByText('AST-0027')).toBeInTheDocument();
+    });
+
+    it('renders EForm FULFILLED phase line in withoutRequester mode with ICT completion notes', () => {
+        wrap(
+            <EFormRequestCard
+                event={{
+                    id: 'ef-1',
+                    code: '#3F2A9C1B',
+                    formType: 'VPN',
+                    phase: 'FULFILLED',
+                    withoutRequester: true,
+                    notes: 'Akses diaktifkan sesuai persetujuan lisan manajer.',
+                }}
+                actorName="Bagastyo"
+                createdAt="2026-12-05T02:00:00Z"
+                ticketId="t-1"
+                isRequester={false}
+                eformBasePath="/eform-access"
+            />,
+        );
+
+        expect(screen.getByText(/Diselesaikan ICT tanpa respons pemohon: Akses diaktifkan sesuai persetujuan lisan manajer\./)).toBeInTheDocument();
+    });
 });

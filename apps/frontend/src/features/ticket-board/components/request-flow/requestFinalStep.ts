@@ -25,6 +25,18 @@ export function isFinalStepPhase(phase?: string | null): boolean {
     return phase === 'install' || phase === 'fulfill';
 }
 
+/** Phases where ICT can resolve via the final-step dialog (including requester-waiting stages without requester response). */
+export function canResolveFromFlow(phase?: string | null): boolean {
+    return phase === 'upload' || phase === 'schedule' || phase === 'install' || phase === 'fulfill';
+}
+
+/** Whether resolving at the current stage runs in "tanpa respons pemohon" mode (notes required, confirmation stays active). */
+export function isWithoutRequesterFlow(view?: Pick<RequestFlowView, 'phase' | 'hardware'> | null): boolean {
+    if (!view) return false;
+    if (view.phase === 'upload' || view.phase === 'schedule') return true;
+    return view.phase === 'install' && view.hardware?.schedule?.status === 'CONFIRMED';
+}
+
 /**
  * Phases where manual RESOLVED is blocked by the request flow (`running` or awaiting requester confirmation).
  * Ended phases (`done`, `rejected`) or missing phase allow the ordinary resolve path (`PATCH` then reply).
@@ -45,7 +57,13 @@ export function requestNextStepMessage(phase?: string | null, opts?: { slotsOffe
     return (phase && PHASE_NEXT_STEP_MESSAGES[phase as FlowPhase]) || FALLBACK_MESSAGE;
 }
 
-export function headerResolveTooltip(phase: FlowPhase, opts?: { slotsOffered?: boolean }): string {
+export function headerResolveTooltip(
+    phase: FlowPhase,
+    opts?: { slotsOffered?: boolean; scheduleStatus?: string | null },
+): string {
+    if (phase === 'upload' || phase === 'schedule' || (phase === 'install' && opts?.scheduleStatus === 'CONFIRMED')) {
+        return 'Selesaikan tanpa respons pemohon';
+    }
     if (isFinalStepPhase(phase)) return 'Selesaikan permintaan lewat tahap akhir';
     return `Belum bisa diselesaikan: ${requestNextStepMessage(phase, opts)}`;
 }
@@ -75,7 +93,7 @@ export function parseFinalStepConflict(err: unknown): FinalStepConflict | null {
 export function handleFinalStepConflict(err: unknown, openFinalStep?: () => void): boolean {
     const conflict = parseFinalStepConflict(err);
     if (!conflict) return false;
-    if (isFinalStepPhase(conflict.phase) && openFinalStep) {
+    if (canResolveFromFlow(conflict.phase) && openFinalStep) {
         openFinalStep();
         return true;
     }
