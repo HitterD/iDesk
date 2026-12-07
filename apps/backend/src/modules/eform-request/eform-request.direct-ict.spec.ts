@@ -228,6 +228,19 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
       save: jest.fn(async (_e: unknown, v: any) => ({ id: 'eform-9', ...v })),
     });
 
+    it('fills department and job title from the profile, and keeps what the requester typed, plus Divisi', async () => {
+      userRepo.findOne.mockResolvedValue({ id: 'u-requester', siteId: SITE_SPJ, jobTitle: 'Staff IT', department: { name: 'Information Technology' } });
+      const fromProfile = await service.createForTicket(manager() as any, 'u-requester', 'Requester', { ...baseDto, formType: EFormType.VPN } as any, 'ticket-1');
+      expect(fromProfile).toMatchObject({ requesterDepartment: 'Information Technology', requesterJobTitle: 'Staff IT' });
+      expect(fromProfile.formData.divisi).toBeUndefined();
+
+      const typed = await service.createForTicket(manager() as any, 'u-requester', 'Requester', {
+        ...baseDto, formType: EFormType.VPN, requesterDepartment: 'Security & Network', requesterDivision: 'Divisi ICT', requesterJobTitle: 'Engineer',
+      } as any, 'ticket-1');
+      expect(typed).toMatchObject({ requesterDepartment: 'Security & Network', requesterJobTitle: 'Engineer' });
+      expect(typed.formData.divisi).toBe('Divisi ICT');
+    });
+
     it('creates an eform ticket in PENDING_REVIEW with synology account name kept in formData', async () => {
       const mgr = manager();
       const saved = await service.createForTicket(mgr as any, 'u-requester', 'Requester', {

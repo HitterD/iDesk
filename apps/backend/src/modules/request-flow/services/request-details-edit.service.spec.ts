@@ -42,6 +42,21 @@ describe('Edit E-Form setelah diajukan', () => {
         expect(notifier.tellUser).toHaveBeenCalledWith(ctx, 'gm', expect.any(String), expect.any(String));
     });
 
+    it('mengubah departemen, divisi dan jabatan: tersimpan dan tercatat dengan label masing-masing', async () => {
+        const { service, manager, stepper } = setup(false, EFormStatus.PENDING_REVIEW);
+        await service.editEform(actor, ID, { ...dto, requesterDepartment: 'Security & Network Infrastructure', requesterDivision: 'Divisi ICT', requesterJobTitle: 'Engineer' } as never);
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'request' }, expect.objectContaining({
+            formData: expect.objectContaining({ divisi: 'Divisi ICT' }),
+            requesterDepartment: 'Security & Network Infrastructure',
+            requesterJobTitle: 'Engineer',
+        }));
+        const text = (stepper.tellWithin as jest.Mock).mock.calls[0][2].text as string;
+        expect(text).toContain('Departemen: ');
+        expect(text).toContain('Divisi: ');
+        expect(text).toContain('Jabatan: ');
+        expect(text).toContain('→ Divisi ICT');
+    });
+
     it('tanpa tanda tangan hanya membuat revisi', async () => {
         const { service, stepper } = setup(false, EFormStatus.PENDING_REVIEW);
         await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: false });
