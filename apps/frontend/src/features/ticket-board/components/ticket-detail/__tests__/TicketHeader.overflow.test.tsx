@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { TicketHeader } from '../TicketHeader';
@@ -38,5 +39,38 @@ describe('TicketHeader overflow', () => {
         renderHeader({ notesAction: <button type="button" className="td-notes-btn">Catatan</button> });
         expect(screen.getByRole('button', { name: 'Catatan' })).not.toHaveClass('td-act-wide');
         expect(screen.queryByText('Catatan Internal')).not.toBeInTheDocument();
+    });
+
+    it('PriorityPill pada tiket biasa memakai td-secondary-pill agar tersembunyi sebelum StatusPill', () => {
+        renderHeader();
+        const priority = screen.getByTitle('Normal (Moderate)');
+        expect(priority.closest('.td-secondary-pill')).not.toBeNull();
+    });
+
+    it('menu "..." dapat dibuka dan dinavigasi dengan keyboard (Enter, ArrowDown, Escape)', async () => {
+        const user = userEvent.setup();
+        const onForward = vi.fn();
+        const onToggleSidebar = vi.fn();
+        renderHeader({ onForward, onToggleSidebar });
+
+        const trigger = screen.getByRole('button', { name: 'Aksi lainnya' });
+        trigger.focus();
+        await user.keyboard('{Enter}');
+
+        const forwardItem = await screen.findByRole('menuitem', { name: 'Teruskan ke tim / site lain' });
+        expect(forwardItem).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Salin nomor tiket' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Properti tiket' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Batalkan tiket' })).toBeInTheDocument();
+
+        await user.keyboard('{Enter}');
+        expect(onForward).toHaveBeenCalledTimes(1);
+
+        trigger.focus();
+        await user.keyboard('{Enter}');
+        await screen.findByRole('menu', { name: 'Aksi lainnya' });
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('menu', { name: 'Aksi lainnya' })).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
     });
 });

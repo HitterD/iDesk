@@ -166,7 +166,7 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                     <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
-                        ? <span className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`} title={flow.phaseLabel}><span className="dot" aria-hidden="true" />{flow.phaseLabel}</span>
+                        ? <span className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`} title={flow.phaseLabel}><span className="dot shrink-0" aria-hidden="true" /><span className="truncate">{flow.phaseLabel}</span></span>
                         : <span className="td-status-chip"><StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} /></span>}
                     {nonSlaStage ? (
                         <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">
@@ -181,7 +181,7 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                             <span className="tabular-nums">{sla.label}</span>
                         </TicketPill>
                     )}
-                    <span className={flow ? 'td-secondary-pill' : undefined}>
+                    <span className="td-secondary-pill">
                         <PriorityPill priority={ticket.priority} short />
                     </span>
                     <span className="td-spacer" />

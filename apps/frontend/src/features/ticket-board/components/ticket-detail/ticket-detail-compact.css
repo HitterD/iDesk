@@ -33,10 +33,10 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .req-tag__label,
 .ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .td-notes-label { display: none; }
 .ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .ah-tabs .portal-seg-btn { padding: 0 8px; }
-.ah[data-ovf="2"] .td-notes-btn, .ah[data-ovf="3"] .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
 .ah[data-ovf="2"] .req-tag.req-tag--lg, .ah[data-ovf="3"] .req-tag.req-tag--lg { gap: 0; padding: 0 7px; height: 26px; }
-.ah[data-ovf="2"] .ticket-id-pill, .ah[data-ovf="3"] .ticket-id-pill { font-size: 11px; padding: 2px 5px; }
-/* Level 3+: aksi sekunder pindah ke menu "..." (Batalkan, Teruskan, Ubah, Catatan Internal). */
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .ticket-id-pill { font-size: 11px; padding: 2px 5px; }
+/* Level 3+: aksi sekunder pindah ke menu "..." (Batalkan, Teruskan, Ubah). */
 .ah[data-ovf="3"] .td-acts .td-act-wide, .ah[data-ovf="4"] .td-acts .td-act-wide, .ah[data-ovf="5"] .td-acts .td-act-wide, .ah[data-ovf="6"] .td-acts .td-act-wide,
 .ah[data-ovf="3"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="4"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="5"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="6"] .td-acts .req-btn.td-act-wide { display: none; }
 .ah[data-ovf="3"] .td-acts .td-act-more, .ah[data-ovf="4"] .td-acts .td-act-more, .ah[data-ovf="5"] .td-acts .td-act-more, .ah[data-ovf="6"] .td-acts .td-act-more { display: inline-flex; }
@@ -44,7 +44,7 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah[data-ovf="4"] .td-status-chip, .ah[data-ovf="5"] .td-status-chip, .ah[data-ovf="6"] .td-status-chip,
 .ah[data-ovf="4"] .req-tag, .ah[data-ovf="5"] .req-tag, .ah[data-ovf="6"] .req-tag { display: none; }
 .ah[data-ovf="5"] .td-act-panel:not(.ah-pin), .ah[data-ovf="6"] .td-act-panel:not(.ah-pin) { display: none; }
-/* Level 6: jaring pengaman, baris membungkus agar Selesaikan tetap terlihat. */
+/* Level 6: jaring pengaman, baris membungkus agar Selesaikan & Catatan Internal tetap terlihat. */
 .ah[data-ovf="6"] .ah-row { flex-wrap: wrap; row-gap: 6px; }
 .ah[data-ovf="6"] .ah-row > .ah-title { flex: 1 1 140px; }
 .ah[data-ovf="6"] .ah-tabs { flex: 1 1 100%; order: 5; }
