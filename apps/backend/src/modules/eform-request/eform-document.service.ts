@@ -8,7 +8,7 @@ import { isUUID } from 'class-validator';
 import { EFormApproval, EFormRequest, EFormStatus } from './entities';
 import { EFormRequestService } from './eform-request.service';
 import { ICT_ROLES } from './eform-roles.constants';
-import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN } from './eform-document-number';
+import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN, documentNumberError, highestSequence } from './eform-document-number';
 import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
@@ -52,6 +52,8 @@ export class EFormDocumentService {
       throw new BadRequestException(`Nomor dokumen hanya boleh huruf, angka, dan / . _ - (maks. ${DOCUMENT_NUMBER_MAX} karakter)`);
     }
     if (documentNumber === request.documentNumber) return request;
+    const refused = documentNumberError(request.formType, documentNumber, await highestSequence(this.repo.manager, request.formType));
+    if (refused) throw new BadRequestException(refused);
     const taken = await this.repo.exists({ where: { documentNumber, id: Not(id) } });
     if (taken) throw new ConflictException(`Nomor ${documentNumber} sudah dipakai dokumen lain`);
 

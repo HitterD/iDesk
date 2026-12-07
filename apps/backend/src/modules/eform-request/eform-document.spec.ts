@@ -87,7 +87,7 @@ describe('EFormDocumentService', () => {
     let unlink: jest.SpyInstance;
 
     const load = (overrides: Record<string, unknown> = {}) => {
-        const request = { id: ID, siteId: 'site-1', status: EFormStatus.PENDING_GM, documentNumber: 'F/ICT/04/0003', gmApprovalFile: null, ...overrides };
+        const request = { id: ID, siteId: 'site-1', formType: 'VPN', status: EFormStatus.PENDING_GM, documentNumber: 'F/ICT/04/0003', gmApprovalFile: null, ...overrides };
         repo.findOne.mockResolvedValue(request);
         return request;
     };
@@ -98,6 +98,7 @@ describe('EFormDocumentService', () => {
             exists: jest.fn().mockResolvedValue(false),
             save: jest.fn(async (v: any) => ({ ...v })),
             metadata: { columns: [{ propertyName: 'id' }, { propertyName: 'gmApprovalFile' }] },
+            manager: { query: jest.fn().mockResolvedValue([{ maxSeq: '3' }]) },
         };
         audit = { logAsync: jest.fn() };
         emit = jest.fn();
@@ -110,13 +111,20 @@ describe('EFormDocumentService', () => {
     describe('updateDocumentNumber', () => {
         it('lets IT correct the number and records who did', async () => {
             load({ status: EFormStatus.PENDING_ICT });
-            const saved = await service.updateDocumentNumber(ICT, ID, 'agent-1', '  F/ICT/04/0050 ');
-            expect(saved.documentNumber).toBe('F/ICT/04/0050');
+            const saved = await service.updateDocumentNumber(ICT, ID, 'agent-1', '  F/ICT/04/0010 ');
+            expect(saved.documentNumber).toBe('F/ICT/04/0010');
             expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
                 action: AuditAction.EFORM_DOCUMENT_NUMBER_UPDATE,
                 oldValue: { documentNumber: 'F/ICT/04/0003' },
-                newValue: { documentNumber: 'F/ICT/04/0050' },
+                newValue: { documentNumber: 'F/ICT/04/0010' },
             }));
+        });
+
+        it('refuses a number that jumps too far ahead or belongs to another form type', async () => {
+            load();
+            await expect(service.updateDocumentNumber(ICT, ID, 'agent-1', 'F/ICT/04/0500')).rejects.toThrow('terlalu jauh');
+            await expect(service.updateDocumentNumber(ICT, ID, 'agent-1', 'F/ICT/04-W/0004')).rejects.toBeInstanceOf(BadRequestException);
+            expect(repo.save).not.toHaveBeenCalled();
         });
 
         it('refuses a number another form already uses', async () => {

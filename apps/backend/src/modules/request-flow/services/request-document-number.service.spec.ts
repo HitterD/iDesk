@@ -6,6 +6,7 @@ import { RequestStatus } from '../../hardware-request/domain/enums/request-statu
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import type { FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestDocumentNumberService } from './request-document-number.service';
@@ -25,9 +26,10 @@ function context(kind: 'EFORM' | 'HARDWARE', status?: string): FlowContext {
     };
 }
 
-function setup(ctx: FlowContext, taken = false) {
+function setup(ctx: FlowContext, taken = false, signedUploaded = false, highest = 120) {
     const manager = {
-        exists: jest.fn(async () => taken),
+        exists: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? signedUploaded : taken)),
+        query: jest.fn(async () => [{ maxSeq: String(highest) }]),
         update: jest.fn(async () => undefined),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
@@ -43,8 +45,8 @@ function setup(ctx: FlowContext, taken = false) {
 describe('RequestDocumentNumberService.update', () => {
     it('a new number advances the document version, in the same transaction; the same number does not', async () => {
         const { service, manager, documents } = setup(context('EFORM'));
-        await service.update(IT, TID, 'F/ICT/04/0999');
-        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'DIG', 'Nomor dokumen diubah — F/ICT/04/0999', 'it-1', manager);
+        await service.update(IT, TID, 'F/ICT/04/0125');
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'DIG', 'Nomor dokumen diubah — F/ICT/04/0125', 'it-1', manager);
 
         documents.bump.mockClear();
         await service.update(IT, TID, 'F/ICT/04/0120');
@@ -53,17 +55,17 @@ describe('RequestDocumentNumberService.update', () => {
 
     it('changes an e-form number and audits it', async () => {
         const { service, manager, audit } = setup(context('EFORM'));
-        await expect(service.update(IT, TID, 'F/ICT/04/0999')).resolves.toEqual({ documentNumber: 'F/ICT/04/0999' });
-        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, { documentNumber: 'F/ICT/04/0999' });
+        await expect(service.update(IT, TID, 'F/ICT/04/0125')).resolves.toEqual({ documentNumber: 'F/ICT/04/0125', signedFormStale: false });
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, { documentNumber: 'F/ICT/04/0125' });
         expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'it-1', action: AuditAction.EFORM_DOCUMENT_NUMBER_UPDATE, entityId: 'ef-1',
-            oldValue: { documentNumber: 'F/ICT/04/0120' }, newValue: { documentNumber: 'F/ICT/04/0999' },
+            oldValue: { documentNumber: 'F/ICT/04/0120' }, newValue: { documentNumber: 'F/ICT/04/0125' },
         }));
     });
 
     it('changes a hardware number (requestNumber) and records an activity row', async () => {
         const { service, manager } = setup(context('HARDWARE'));
-        await expect(service.update(IT, TID, ' HR/2026/0042-A ')).resolves.toEqual({ documentNumber: 'HR/2026/0042-A' });
+        await expect(service.update(IT, TID, ' HR/2026/0042-A ')).resolves.toEqual({ documentNumber: 'HR/2026/0042-A', signedFormStale: false });
         expect(manager.update).toHaveBeenCalledWith(HardwareRequest, { id: 'hr-1' }, { requestNumber: 'HR/2026/0042-A' });
         expect(manager.save).toHaveBeenCalledWith(HardwareRequestActivity, expect.objectContaining({
             requestId: 'hr-1', actorId: 'it-1', metadata: { change: 'DOCUMENT_NUMBER', from: 'HR-2026-0042', to: 'HR/2026/0042-A' },
@@ -94,8 +96,8 @@ describe('RequestDocumentNumberService.update', () => {
     });
 
     it('is refused for a finished, rejected or cancelled request', async () => {
-        await expect(setup(context('EFORM', EFormStatus.CONFIRMED)).service.update(IT, TID, 'F/ICT/04/0999')).rejects.toBeInstanceOf(ConflictException);
-        await expect(setup(context('EFORM', EFormStatus.REJECTED)).service.update(IT, TID, 'F/ICT/04/0999')).rejects.toBeInstanceOf(ConflictException);
+        await expect(setup(context('EFORM', EFormStatus.CONFIRMED)).service.update(IT, TID, 'F/ICT/04/0125')).rejects.toBeInstanceOf(ConflictException);
+        await expect(setup(context('EFORM', EFormStatus.REJECTED)).service.update(IT, TID, 'F/ICT/04/0125')).rejects.toBeInstanceOf(ConflictException);
         await expect(setup(context('HARDWARE', RequestStatus.COMPLETED)).service.update(IT, TID, 'HR-9')).rejects.toBeInstanceOf(ConflictException);
         await expect(setup(context('HARDWARE', RequestStatus.CANCELLED)).service.update(IT, TID, 'HR-9')).rejects.toBeInstanceOf(ConflictException);
     });
@@ -105,9 +107,25 @@ describe('RequestDocumentNumberService.update', () => {
         await expect(setup(context('EFORM')).service.update({ ...IT, siteId: 'site-2' }, TID, 'F/1')).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('menolak nomor yang bukan format jenis form ini, atau melompat jauh dari urutan terakhir', async () => {
+        const { service, manager } = setup(context('EFORM'));
+        await expect(service.update(IT, TID, 'F/ICT/04-W/0121')).rejects.toThrow('F/ICT/04/NNNN');
+        await expect(service.update(IT, TID, 'ABC-1')).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.update(IT, TID, 'F/ICT/04/0141')).rejects.toThrow('terlalu jauh');
+        await expect(service.update(IT, TID, 'F/ICT/04/0140')).resolves.toMatchObject({ documentNumber: 'F/ICT/04/0140' });
+        expect(manager.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('memberi tahu bila form ber-TTD sudah diunggah, karena kertas lama memakai nomor lama', async () => {
+        const stale = setup(context('EFORM'), false, true);
+        await expect(stale.service.update(IT, TID, 'F/ICT/04/0125')).resolves.toMatchObject({ signedFormStale: true });
+        const fresh = setup(context('EFORM'));
+        await expect(fresh.service.update(IT, TID, 'F/ICT/04/0125')).resolves.toMatchObject({ signedFormStale: false });
+    });
+
     it('an unchanged number is accepted without a write', async () => {
         const { service, manager } = setup(context('EFORM'));
-        await expect(service.update(IT, TID, 'F/ICT/04/0120')).resolves.toEqual({ documentNumber: 'F/ICT/04/0120' });
+        await expect(service.update(IT, TID, 'F/ICT/04/0120')).resolves.toEqual({ documentNumber: 'F/ICT/04/0120', signedFormStale: false });
         expect(manager.update).not.toHaveBeenCalled();
     });
 });
