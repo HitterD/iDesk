@@ -7,6 +7,7 @@ import { useSavedSignature } from '@/features/settings/hooks/useSavedSignature';
 import { PeriodPicker } from './PeriodPicker';
 import { TermsGate } from './TermsGate';
 import { EformTypeFields } from './EformTypeFields';
+import { EformIdentityFields } from './EformIdentityFields';
 import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { draftKey, useRequestDraft } from './useRequestDraft';
@@ -29,6 +30,7 @@ interface EformRequestFormProps {
     userId: string;
     userName: string;
     userDepartment: string;
+    userJobTitle?: string;
     /** Today as YYYY-MM-DD (WIB): the default start. */
     today: string;
     /** Set when renewing an access: the form starts from the old one, the new period starts where the old one ends. */
@@ -39,24 +41,25 @@ interface EformRequestFormProps {
 }
 
 /** The E-Form request form: simple wet-signature flow by default (except Synology NAS), with optional legacy app-approval toggle. */
-export function EformRequestForm({ userId, userName, userDepartment, today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
-    const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment };
+export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
+    const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
     const [form, setForm, clearDraft] = useRequestDraft<EformForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), edit?.initial ?? initial);
     const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const savedSig = useSavedSignature();
     useEffect(() => {
-        if (!edit && userDepartment && !form.dept) {
-            setForm({ ...form, dept: userDepartment });
+        // The profile loads after the form opens: fill what is still empty, never what the user typed.
+        if (!edit && ((userDepartment && !form.dept) || (userJobTitle && !form.jobTitle))) {
+            setForm({ ...form, dept: form.dept || userDepartment, jobTitle: form.jobTitle || userJobTitle });
         }
-    }, [edit, userDepartment]);
+    }, [edit, userDepartment, userJobTitle]);
     const patch = (change: Partial<EformForm>) => { setError(''); setForm({ ...form, ...change }); };
     const isLegacyFlow = edit ? false : isLegacyEform(form);
 
     const chooseKind = (kind: EformKind) => {
         setSignedFiles([]);
-        patch({ ...emptyEform(kind, form.from), dept: form.dept, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId });
+        patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId });
     };
     const submit = async () => {
         const missing = efMissing(form, Boolean(edit));
@@ -108,15 +111,8 @@ export function EformRequestForm({ userId, userName, userDepartment, today, rene
                 </div>
                 <textarea aria-label="Keperluan" placeholder="Jelaskan singkat" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
                 <div className="req-period__dates">
-                    <label className="req-dialog__field">
-                        <span>Departemen *</span>
-                        <input aria-label="Departemen" value={form.dept} onChange={(event) => patch({ dept: event.target.value })} />
-                        {!edit && !isLegacyFlow && (
-                            <small className="sp-hint">
-                                Terisi otomatis dari profil Anda. Bisa diganti. <b>Pilihan atasan dihapus</b>: atasan menandatangani di form kertas.
-                            </small>
-                        )}
-                    </label>
+                    <EformIdentityFields dept={form.dept} division={form.division} jobTitle={form.jobTitle} onChange={patch} hint={!edit} />
+                    {!edit && !isLegacyFlow && <small className="sp-hint"><b>Pilihan atasan dihapus</b>: atasan menandatangani di form kertas.</small>}
                     {!edit && isLegacyFlow && (
                         <div>
                             <ManagerSelector idPrefix="eform-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />

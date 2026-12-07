@@ -34,12 +34,13 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     const newEform = type === 'eform' && !renewFrom;
 
     // The profile carries the department name (the auth store only has its id).
-    const profile = useQuery<{ department?: { name?: string } } | null>({
+    const profile = useQuery<{ department?: { name?: string }; jobTitle?: string } | null>({
         queryKey: ['request-form', 'profile'],
         queryFn: async () => { try { return (await api.get('/users/me')).data; } catch { return null; } },
         staleTime: 60_000,
     });
     const department = profile.data?.department?.name ?? '';
+    const jobTitle = profile.data?.jobTitle ?? '';
 
     const catalog = useQuery<CatalogEntry[]>({
         queryKey: ['request-form', 'catalog'],
@@ -95,7 +96,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
             {waiting ? <p aria-busy="true">Memuat…</p> : type === 'hardware' ? (
                 <HardwareRequestForm userId={user.id} userName={user.fullName} userDepartment={department} catalog={catalog.data ?? []} onSubmit={create} onCancel={onBack} />
             ) : (
-                <EformRequestForm userId={user.id} userName={user.fullName} userDepartment={department} today={wibToday()} renew={renew.data ?? undefined} onSubmit={create} onCancel={onBack} />
+                <EformRequestForm userId={user.id} userName={user.fullName} userDepartment={department} userJobTitle={jobTitle} today={wibToday()} renew={renew.data ?? undefined} onSubmit={create} onCancel={onBack} />
             )}
         </div>
     );

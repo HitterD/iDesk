@@ -5,7 +5,7 @@ export interface EformPrefillSource {
     startDate: string;
     endDate: string | null;
     fields?: Record<string, string>;
-    answers?: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
+    answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
 }
 
 export interface RenewSource { ticketId: string; eform: EformPrefillSource; managerId?: string | null }
@@ -25,7 +25,7 @@ export function eformPrefill(eform: EformPrefillSource, department: string, mana
     const a = eform.answers;
     return {
         ...emptyEform(eform.formType, eform.startDate), to: eform.endDate ?? '',
-        dept: a?.department || department, managerId: managerId ?? '', reason: f.alasan ?? '',
+        dept: a?.department || department, division: a?.division ?? '', jobTitle: a?.jobTitle ?? '', managerId: managerId ?? '', reason: f.alasan ?? '',
         need: f.kebutuhanAkses === 'Remote PC Kantor' ? 'REMOTE' : f.kebutuhanAkses === 'Akses Jaringan Kantor' ? 'NETWORK' : f.kebutuhanAkses ?? '',
         websites: f.requestedWebsites ?? '', net: f.networkPurpose ?? '', host: f.hostname ?? '',
         usb: f.accessLevel === 'READ_WRITE' ? 'RW' : 'RO', fdInfo: f.flashdiskInfo ?? '',

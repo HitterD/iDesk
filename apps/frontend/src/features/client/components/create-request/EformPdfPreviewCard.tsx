@@ -104,7 +104,7 @@ export function EformPdfPreviewCard({ kind, payload }: EformPdfPreviewCardProps)
             <div className="pv-head">
                 <div>
                     <b>Form ini terisi otomatis dari isian Anda</b>
-                    <small>Cetak, mintakan tanda tangan {approverHint}, lalu unggah di langkah berikutnya.</small>
+                    <small>Pratinjau belum bernomor. Setelah dikirim, cetak PDF bernomor dari tiket, mintakan tanda tangan {approverHint}, lalu unggah.</small>
                 </div>
                 <div className="pv-btns">
                     <button type="button" className="req-btn" disabled={!blobUrl} onClick={printPdf}>

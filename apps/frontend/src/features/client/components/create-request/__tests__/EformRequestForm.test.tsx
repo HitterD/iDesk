@@ -56,6 +56,13 @@ describe('EformRequestForm', () => {
         })));
     });
 
+    it('Departemen, Divisi, dan Jabatan punya placeholder yang berbeda', () => {
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        const hints = ['Departemen', 'Divisi', 'Jabatan'].map((name) => screen.getByLabelText(name).getAttribute('placeholder'));
+        expect(hints.every(Boolean)).toBe(true);
+        expect(new Set(hints).size).toBe(3);
+    });
+
     it('VPN longer than 12 months is refused with "Maksimal 12 bulan"', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));

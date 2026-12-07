@@ -34,6 +34,12 @@ export class PreviewEformPdfDto {
     @IsOptional() @IsString() @MaxLength(120)
     requesterDepartment?: string;
 
+    @IsOptional() @IsString() @MaxLength(120)
+    requesterDivision?: string;
+
+    @IsOptional() @IsString() @MaxLength(120)
+    requesterJobTitle?: string;
+
     @IsOptional() @IsString() @MaxLength(32)
     @Matches(ISO_DAY, { message: 'Tanggal mulai harus YYYY-MM-DD' })
     @IsISO8601({ strict: true })

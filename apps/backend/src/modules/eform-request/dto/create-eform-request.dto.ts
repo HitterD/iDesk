@@ -6,6 +6,7 @@ import { SynologyAccountStatus } from '../eform-roles.constants';
 export const NAS_SERVER_IDS = ['JKT', 'KRW', 'SMG', 'SPJ'] as const;
 export type NasServerId = (typeof NAS_SERVER_IDS)[number];
 const SYNOLOGY_ACCOUNT_NAME_MAX = 120;
+export const PROFILE_FIELD_MAX = 120;
 
 export class CreateEFormRequestDto {
   @IsEnum(EFormType)
@@ -17,8 +18,21 @@ export class CreateEFormRequestDto {
   requesterName?: string;
 
   @IsString()
+  @MaxLength(PROFILE_FIELD_MAX)
   @IsOptional()
   requesterDepartment?: string;
+
+  /** Kept in `formData.divisi`; the requester or IT may change it. */
+  @IsString()
+  @MaxLength(PROFILE_FIELD_MAX)
+  @IsOptional()
+  requesterDivision?: string;
+
+  /** Filled from the profile when empty; editable like the department. */
+  @IsString()
+  @MaxLength(PROFILE_FIELD_MAX)
+  @IsOptional()
+  requesterJobTitle?: string;
 
   @IsObject()
   @IsNotEmpty()

@@ -8,7 +8,7 @@ import { isUUID } from 'class-validator';
 import { EFormApproval, EFormRequest, EFormStatus } from './entities';
 import { EFormRequestService } from './eform-request.service';
 import { ICT_ROLES } from './eform-roles.constants';
-import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN } from './eform-document-number';
+import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN, documentNumberError, highestSequence, lockDocumentNumbering } from './eform-document-number';
 import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
@@ -52,14 +52,19 @@ export class EFormDocumentService {
       throw new BadRequestException(`Nomor dokumen hanya boleh huruf, angka, dan / . _ - (maks. ${DOCUMENT_NUMBER_MAX} karakter)`);
     }
     if (documentNumber === request.documentNumber) return request;
-    const taken = await this.repo.exists({ where: { documentNumber, id: Not(id) } });
-    if (taken) throw new ConflictException(`Nomor ${documentNumber} sudah dipakai dokumen lain`);
-
     const previous = request.documentNumber;
-    request.documentNumber = documentNumber;
     let saved: EFormRequest;
     try {
-      saved = await this.repo.save(request);
+      // Checked and written under the numbering lock, so two edits cannot both pass the jump limit on a stale maximum.
+      saved = await this.repo.manager.transaction(async (manager) => {
+        await lockDocumentNumbering(manager, request.formType);
+        const refused = documentNumberError(request.formType, documentNumber, await highestSequence(manager, request.formType));
+        if (refused) throw new BadRequestException(refused);
+        const taken = await manager.exists(EFormRequest, { where: { documentNumber, id: Not(id) } });
+        if (taken) throw new ConflictException(`Nomor ${documentNumber} sudah dipakai dokumen lain`);
+        request.documentNumber = documentNumber;
+        return manager.save(EFormRequest, request);
+      });
     } catch (err: any) {
       // Two edits racing to the same number: the unique index decides, the loser gets the same answer as above.
       if (err?.code === '23505') throw new ConflictException(`Nomor ${documentNumber} sudah dipakai dokumen lain`);

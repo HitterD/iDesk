@@ -80,7 +80,7 @@ export interface RequestFlowView {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;
         approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
         signedUploads?: SignedUploadVersion[];
-        fields: Record<string, string>; answers?: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
+        fields: Record<string, string>; answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };
 }
 

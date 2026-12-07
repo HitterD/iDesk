@@ -279,17 +279,6 @@ export const useSetGmStep = () => {
   });
 };
 
-export const useUpdateDocumentNumber = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, documentNumber }: { id: string; documentNumber: string }) => {
-      const { data } = await api.patch(`${API_BASE}/${id}/document-number`, { documentNumber }, { skipToast: true });
-      return data as EFormRequest;
-    },
-    onSuccess: (_, { id }) => invalidateRequest(queryClient, id),
-  });
-};
-
 export const useGetEformPdf = (id: string) => {
   return async () => {
     await downloadEformPdf(id);
