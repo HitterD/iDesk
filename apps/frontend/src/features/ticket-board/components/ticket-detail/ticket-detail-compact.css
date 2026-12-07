@@ -7,7 +7,9 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah-row > * { flex: none; }
 .ah-row > .ah-title { flex: 0 1 auto; min-width: 110px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
 .ah-row > .td-spacer { flex: 1 1 0; min-width: 4px; }
-.ah-tabs { flex: none; display: flex; align-items: center; }
+.ah-tabs { flex: 0 1 auto; display: flex; align-items: center; }
+.ah-tabs .td-tabs-row { flex: 1 1 auto; }
+.ah-tabs .chat-pins.is-inline { flex: 1 1 0; min-width: 150px; max-width: 420px; }
 .ah-tabs .portal-seg-btn { padding: 0 9px; font-size: 12.5px; }
 .ah .req-tag--lg { height: 28px; font-size: 12px; padding: 0 9px 0 7px; }
 .ah .td-acts .idesk-btn, .ah .td-acts .req-btn, .ah .td-acts .td-notes-btn { height: 30px; font-size: 12.5px; }
@@ -47,6 +49,8 @@ div.ticket-detail.is-narrow { gap: 8px; }
 /* Level 6: jaring pengaman, baris membungkus agar Selesaikan tetap terlihat. */
 .ah[data-ovf="6"] .ah-row { flex-wrap: wrap; row-gap: 6px; }
 .ah[data-ovf="6"] .ah-row > .ah-title { flex: 1 1 140px; }
+.ah[data-ovf="6"] .ah-tabs { flex: 1 1 100%; order: 5; }
+.ah[data-ovf="6"] .ah-tabs .chat-pins.is-inline { max-width: none; }
 .ah .req-phase-chip { max-width: 162px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticket-detail-surface .ticket-detail-head.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) { padding-left: 10px; padding-right: 10px; }
 
