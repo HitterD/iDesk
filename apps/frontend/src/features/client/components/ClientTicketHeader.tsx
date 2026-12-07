@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useHeaderOverflow } from '../../ticket-board/components/ticket-detail/useHeaderOverflow';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronLeft, CircleDashed, Clock, Copy, Ellipsis, Hourglass, PanelRightClose, PanelRightOpen, Pause, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -107,6 +108,9 @@ const MergedNotice: React.FC<{ parentNumber: string }> = ({ parentNumber }) => {
 export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, onCancel, isSidebarOpen, onToggleSidebar, canSelfResolve = false, canCancel = false, tabs, flow, isCompact = false, isConnected, onJumpToRoot }) => {
     const navigate = useNavigate();
     const location = useLocation();
+    const headerRef = useRef<HTMLElement>(null);
+    const rowRef = useRef<HTMLDivElement>(null);
+    useHeaderOverflow(headerRef, rowRef);
     const [copied, setCopied] = useState(false);
     const [pinOpen, setPinOpen] = useState(false);
     const hold = useTicketHold(ticket);
@@ -149,8 +153,8 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
     return (
         <>
             {mergedParent && <MergedNotice parentNumber={mergedParent} />}
-            <header className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
-                <div className="ah-row">
+            <header ref={headerRef} data-ovf="0" className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
+                <div ref={rowRef} className="ah-row">
                     <button type="button" onClick={handleBack} className="ticket-detail-back" title="Kembali ke daftar" aria-label="Kembali ke daftar">
                         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -162,8 +166,8 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                     <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
-                        ? <span className={`req-phase-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`}><span className="dot" aria-hidden="true" />{flow.phaseLabel}</span>
-                        : <StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} />}
+                        ? <span className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`} title={flow.phaseLabel}><span className="dot shrink-0" aria-hidden="true" /><span className="truncate">{flow.phaseLabel}</span></span>
+                        : <span className="td-status-chip"><StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} /></span>}
                     {nonSlaStage ? (
                         <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">
                             {nonSlaStage.isLong
@@ -177,34 +181,30 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                             <span className="tabular-nums">{sla.label}</span>
                         </TicketPill>
                     )}
-                    <span className={flow ? 'td-secondary-pill' : undefined}>
+                    <span className="td-secondary-pill">
                         <PriorityPill priority={ticket.priority} short />
                     </span>
                     <span className="td-spacer" />
                     {tabs && <div className="ah-tabs">{tabs}</div>}
                     {!nonSla && <HeaderPinButton open={pinOpen} onToggle={() => setPinOpen(o => !o)} />}
                     <div className="td-acts">
-                        {!isTerminal && (
-                            <>
-                                {showCancel && (
-                                    <Button variant="danger" className="td-act-wide" onClick={onCancel} title="Batalkan tiket ini">
-                                        <XCircle aria-hidden="true" /><span>Batalkan</span>
-                                    </Button>
-                                )}
-                                <DropdownMenu modal={false}>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="subtle" size="icon" className="td-act-more" aria-label="Aksi lainnya" title="Aksi lainnya">
-                                            <Ellipsis aria-hidden="true" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" variant="compact" className="ticket-action-menu" aria-label="Aksi lainnya">
-                                        <DropdownMenuItem onSelect={handleCopyNumber}><Copy />Salin nomor tiket</DropdownMenuItem>
-                                        <DropdownMenuItem onSelect={onToggleSidebar}><PanelRightOpen />Properti tiket</DropdownMenuItem>
-                                        {showCancel && <DropdownMenuItem variant="destructive" onSelect={onCancel}><XCircle />Batalkan tiket</DropdownMenuItem>}
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            </>
+                        {!isTerminal && showCancel && (
+                            <Button variant="danger" className="td-act-wide" onClick={onCancel} title="Batalkan tiket ini">
+                                <XCircle aria-hidden="true" /><span>Batalkan</span>
+                            </Button>
                         )}
+                        <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="subtle" size="icon" className="td-act-more" aria-label="Aksi lainnya" title="Aksi lainnya">
+                                    <Ellipsis aria-hidden="true" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" variant="compact" className="ticket-action-menu" aria-label="Aksi lainnya">
+                                <DropdownMenuItem onSelect={handleCopyNumber}><Copy />Salin nomor tiket</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={onToggleSidebar}><PanelRightOpen />Properti tiket</DropdownMenuItem>
+                                {!isTerminal && showCancel && <DropdownMenuItem variant="destructive" onSelect={onCancel}><XCircle />Batalkan tiket</DropdownMenuItem>}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                         {!isTerminal && showSelfResolve && <span className="td-act-sep" aria-hidden="true" />}
                         {showSelfResolve && <SelfResolveButton ticketId={ticket.id} ticketNumber={ticketNumber} />}
                         <Button

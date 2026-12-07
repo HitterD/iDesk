@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useHeaderOverflow } from './useHeaderOverflow';
 import { ExternalSourceBadge } from '@/components/ui/ExternalSourceBadge';
 import { cn } from '@/lib/utils';
 import {
@@ -106,6 +107,9 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
 }) => {
     const navigate = useNavigate();
     const location = useLocation();
+    const headerRef = useRef<HTMLElement>(null);
+    const rowRef = useRef<HTMLDivElement>(null);
+    useHeaderOverflow(headerRef, rowRef);
     const [copied, setCopied] = useState(false);
     const [pinOpen, setPinOpen] = useState(false);
     const hold = useTicketHold(ticket);
@@ -385,8 +389,8 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                 </div>
             )}
 
-            <header className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
-                <div className="ah-row">
+            <header ref={headerRef} data-ovf="0" className={cn('ticket-detail-head ah', isCompact && 'is-compact')}>
+                <div ref={rowRef} className="ah-row">
                     <button
                         type="button"
                         onClick={handleBack}
@@ -409,8 +413,8 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                     <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
-                        ? <span className={`req-phase-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`}><span className="dot" aria-hidden="true" />{flow.phaseLabel}</span>
-                        : <StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} />}
+                        ? <span className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`} title={flow.phaseLabel}><span className="dot shrink-0" aria-hidden="true" /><span className="truncate">{flow.phaseLabel}</span></span>
+                        : <span className="td-status-chip"><StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} /></span>}
                     {nonSlaStage ? (
                         <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">
                             {nonSlaStage.isLong
@@ -430,7 +434,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                             <span className="tabular-nums">{firstResponse.text}</span>
                         </TicketPill>
                     )}
-                    <span className={flow ? 'td-secondary-pill' : undefined}>
+                    <span className="td-secondary-pill">
                         <PriorityPill priority={ticket.priority} short />
                     </span>
                     <span className="td-secondary-pill">
@@ -451,7 +455,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                 <Forward aria-hidden="true" /><span>Teruskan</span>
                             </Button>
                         )}
-                        {(canCancel || canForward || onEditRequest || (flow && onDownloadPdf)) && (
+                        {(canCancel || canForward || onEditRequest || onToggleSidebar || (flow && onDownloadPdf)) && (
                             <DropdownMenu modal={false}>
                                 <DropdownMenuTrigger asChild>
                                     <Button variant="subtle" size="icon" className="td-act-more" aria-label="Aksi lainnya" title="Aksi lainnya">

@@ -83,7 +83,7 @@ export function SegmentedControl<V extends string>({
                 const content = (
                     <>
                         {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
-                        {option.label}
+                        <span className="portal-seg-label">{option.label}</span>
                     </>
                 );
                 const shared = {

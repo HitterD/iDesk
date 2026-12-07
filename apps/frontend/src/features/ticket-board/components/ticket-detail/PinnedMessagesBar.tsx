@@ -55,6 +55,7 @@ export const PinnedMessagesBar: React.FC<PinnedMessagesBarProps> = ({ pins, onJu
                 className="chat-pins-main"
                 onClick={handleClick}
                 aria-label={`Pesan disematkan ${position} dari ${pins.length}`}
+                title={preview(current.snippet)}
             >
                 {pins.length > 1 && (
                     <span className="chat-pins-rail" aria-hidden="true">
