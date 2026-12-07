@@ -58,6 +58,11 @@ describe('stageInfo', () => {
 
         const donePhase = stageInfo(v({ kind: 'EFORM', phase: 'done', hardware: undefined, eform: baseEform }));
         expect(donePhase.stages.every((s) => s.state === 'done')).toBe(true);
+
+        const closedPhase = stageInfo(v({
+            kind: 'EFORM', phase: 'rejected', hardware: undefined, administrativeClosureReason: 'Form belum diunggah', eform: baseEform,
+        }));
+        expect(closedPhase.stages.flatMap((s) => s.subs).map((s) => s.label)).not.toContain('Akses aktif');
     });
 
     it('direct handover marks Pemasangan done with "Diserahkan langsung (tanpa jadwal)" (#5)', () => {

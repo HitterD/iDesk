@@ -75,4 +75,38 @@ describe('FulfillDialog', () => {
       }),
     );
   });
+
+  it('administrative closure requires a reason and never submits access data', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <FulfillDialog
+        open
+        withoutRequester
+        onClose={vi.fn()}
+        signerName="Bagastyo"
+        formType="VPN"
+        endDate="2027-02-28"
+        approvalMode="PAPER_UPLOAD"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Ditutup tanpa pemberian akses' })).toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: 'Tutup tanpa pemberian akses' });
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Akses berakhir pada')).not.toBeInTheDocument();
+    expect(btn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'ab' } });
+    expect(btn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'Bukti tanda tangan belum diterima.' } });
+    expect(btn).toBeEnabled();
+    fireEvent.click(btn);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+      mode: 'NO_CREDENTIALS', withoutRequester: true, note: 'Bukti tanda tangan belum diterima.',
+    }));
+  });
 });

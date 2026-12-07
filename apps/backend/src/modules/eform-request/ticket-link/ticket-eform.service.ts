@@ -34,6 +34,7 @@ export interface TicketEFormSummary {
     /** Whether the GM approves after the manager (VPN by default; ICT may switch it). */
     requiresGm: boolean;
     rejectionReason: string | null;
+    administrativeClosureReason?: string;
     createdAt: Date;
     submittedAt: Date | null;
     resolvedAt: Date | null;
@@ -121,6 +122,7 @@ export class TicketEFormService {
         return requests.map((request) => {
             const proposer = proposers.find((u) => u.id === request.proposedById);
             const reqUploads = uploadsByReq.get(request.id) ?? [];
+            const closureReason = request.formData?.administrativeClosureReason;
             return {
                 id: request.id,
                 code: eformCode(request.id),
@@ -134,6 +136,7 @@ export class TicketEFormService {
                 approverName: request.currentApprover?.fullName ?? null,
                 requiresGm: Boolean(request.requiresGm),
                 rejectionReason: request.rejectionReason || null,
+                ...(request.status === EFormStatus.CANCELLED && typeof closureReason === 'string' ? { administrativeClosureReason: closureReason } : {}),
                 createdAt: request.createdAt,
                 submittedAt: request.submittedAt ?? null,
                 resolvedAt: request.resolvedAt ?? null,

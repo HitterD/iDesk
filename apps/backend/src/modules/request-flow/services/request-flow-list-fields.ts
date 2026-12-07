@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { ApprovalRoute } from '../domain/approval-route';
@@ -20,6 +21,7 @@ export interface FlowListFields {
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean;
+    administrativeClosureReason?: string | null;
 }
 
 export interface FlowListRow {
@@ -28,6 +30,7 @@ export interface FlowListRow {
     /** E-form type, for the approver labels; null for hardware. */
     formType?: string | null;
     status: string;
+    administrativeClosureReason?: string | null;
     route: ApprovalRoute | null;
     returnedReason: string | null;
     managerId: string | null;
@@ -77,10 +80,17 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = n
         && (row.installScheduleMissed
             || (row.installScheduleStatus === 'CONFIRMED' && Number.isFinite(deadlineMs) && deadlineMs < now.getTime())),
     );
+    const rawClosureReason = row.kind === 'EFORM' && row.status === EFormStatus.CANCELLED
+        ? row.administrativeClosureReason
+        : null;
+    const administrativeClosureReason = typeof rawClosureReason === 'string' && rawClosureReason.trim()
+        ? rawClosureReason.trim()
+        : undefined;
     return {
         requestKind: row.kind,
         flowPhase,
-        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }),
+        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }, Boolean(administrativeClosureReason)),
+        ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
         flowPhaseSince: row.phaseTimestamps ? phaseSinceOf(flowPhase, row.phaseTimestamps) : null,
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
         ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
@@ -99,6 +109,9 @@ const FLOW_LIST_SQL = `
          LIMIT 1) AS "gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
+        CASE WHEN f."kind" = 'EFORM' AND e."status"::text = 'CANCELLED'
+            THEN NULLIF(BTRIM(e."formData"->>'administrativeClosureReason'), '')
+        END AS "administrativeClosureReason",
         e."formType"::text AS "formType",
         e."approvalMode"::text AS "eformApprovalMode",
         e."documentNumber"::text AS "eformDocumentNumber",
@@ -109,17 +122,17 @@ const FLOW_LIST_SQL = `
         e."submittedAt" AS "efSubmittedAt", e."gmApprovedAt" AS "efGmApprovedAt", e."resolvedAt" AS "efResolvedAt", e."updatedAt" AS "efUpdatedAt",
         (SELECT MAX(a."createdAt") FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'MANAGER') AS "hwMgrApprovedAt",
         (SELECT MAX(p."actionAt") FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'MANAGER' AND p."action" = 'APPROVED') AS "efMgrApprovedAt",
-        (SELECT s."scheduledStart" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduledAt",
-        (SELECT s."startedAt" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installStartedAt",
+        (SELECT s."scheduledStart" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduledAt",
+        (SELECT s."startedAt" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installStartedAt",
         CASE WHEN f."kind" = 'HARDWARE'
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'MANAGER')
             ELSE EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'MANAGER' AND p."action" = 'APPROVED') END AS "managerSigned",
         CASE WHEN f."kind" = 'HARDWARE'
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'GM')
             ELSE (e."gmApprovedAt" IS NOT NULL OR EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'GM' AND p."action" = 'APPROVED')) END AS "gmSigned",
-        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE')) AS "hasOpenSchedule",
-        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleStatus",
-        (SELECT COALESCE(s."scheduledEnd", s."scheduledStart") FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleDeadline",
+        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION')) AS "hasOpenSchedule",
+        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleStatus",
+        (SELECT COALESCE(s."scheduledEnd", s."scheduledStart") FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleDeadline",
         (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text NOT IN ('RESCHEDULED', 'CANCELLED', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) = 'PROPOSED_AWAITING_USER' AS "hasProposedSchedule"
     FROM request_flows f
     LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"
@@ -175,7 +188,9 @@ export async function loadFlowListFields(
             updatedAt: r.hwUpdatedAt ?? r.efUpdatedAt ?? r.flowUpdatedAt ?? null,
         };
         const base = listFieldsOf({
-            ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status, route: r.route, returnedReason: r.returnedReason,
+            ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status,
+            administrativeClosureReason: r.administrativeClosureReason ?? null,
+            route: r.route, returnedReason: r.returnedReason,
             managerId: r.managerId, gmId: r.gmId, requesterId: r.requesterId,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
             hasOpenSchedule: r.hasOpenSchedule,

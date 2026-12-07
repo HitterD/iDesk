@@ -77,7 +77,7 @@ interface ClientTicketHeaderProps {
     /** Percakapan / Aktivitas switch rendered as the header's last row. */
     tabs?: React.ReactNode;
     /** Set on a Hardware / E-Form ticket: the type tag and one phase chip replace the status pill. */
-    flow?: { kind: RequestKind; phase?: string; phaseLabel: string; phaseSince?: string | null; installScheduledAt?: string | null; installScheduleMissed?: boolean };
+    flow?: { kind: RequestKind; phase?: string; phaseLabel: string; administrativeClosureReason?: string; phaseSince?: string | null; installScheduledAt?: string | null; installScheduleMissed?: boolean };
     /** Compact header mode when the chat stream is scrolled down. */
     isCompact?: boolean;
     /** Live socket connection state shown inside the ordinary-ticket pin popover. */
@@ -123,6 +123,7 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
             requestKind: flow?.kind ?? ticket.requestKind,
             flowPhase: flow?.phase ?? ticket.flowPhase,
             flowPhaseLabel: flow?.phaseLabel ?? ticket.flowPhaseLabel,
+            administrativeClosureReason: flow?.administrativeClosureReason ?? ticket.administrativeClosureReason,
             flowPhaseSince: flow?.phaseSince ?? ticket.flowPhaseSince,
             installScheduledAt: flow?.installScheduledAt ?? ticket.installScheduledAt,
             installScheduleMissed: flow?.installScheduleMissed ?? ticket.installScheduleMissed,
@@ -166,7 +167,14 @@ export const ClientTicketHeader: React.FC<ClientTicketHeaderProps> = ({ ticket, 
                     <h1 className="ticket-detail-title ah-title" title={ticket.title}>{ticket.title}</h1>
                     {flow && <RequestTypeTag kind={flow.kind} size="lg" />}
                     {flow
-                        ? <span className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`} title={flow.phaseLabel}><span className="dot shrink-0" aria-hidden="true" /><span className="truncate">{flow.phaseLabel}</span></span>
+                        ? (
+                            <span
+                                className={`req-phase-chip td-status-chip req-phase-chip--${flow.kind === 'HARDWARE' ? 'hw' : 'ef'}`}
+                                title={flow.administrativeClosureReason ? `${flow.phaseLabel}: ${flow.administrativeClosureReason}` : flow.phaseLabel}
+                            >
+                                <span className="dot shrink-0" aria-hidden="true" /><span className="truncate">{flow.phaseLabel}</span>
+                            </span>
+                        )
                         : <span className="td-status-chip"><StatusPill status={ticket.status} hold={hold} cancelReason={formatCancelReason(ticket)} /></span>}
                     {nonSlaStage ? (
                         <TicketPill tone="neutral" title={nonSlaStage.tooltip} className="td-secondary-pill">

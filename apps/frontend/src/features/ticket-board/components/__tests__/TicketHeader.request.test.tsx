@@ -66,4 +66,34 @@ describe('TicketHeader for a request ticket', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Aksi lainnya' }));
         expect(screen.getByText('Unduh dokumen PDF')).toBeInTheDocument();
     });
+
+    it('distinguishes E-Form administrative closure from Selesai and Ditolak in the header', () => {
+        const { unmount } = renderHeader(
+            {
+                kind: 'EFORM',
+                phase: 'rejected',
+                phaseLabel: 'Ditutup tanpa pemberian akses',
+                administrativeClosureReason: 'Pemohon belum unggah bukti',
+                paused: false,
+            } as never,
+            { status: 'CLOSED' },
+        );
+        expect(screen.getAllByText('Ditutup tanpa pemberian akses').length).toBeGreaterThan(0);
+        expect(screen.queryByText('Selesai')).toBeNull();
+        expect(screen.queryByText('Ditolak')).toBeNull();
+        expect(screen.getAllByTitle(/Pemohon belum unggah bukti/).length).toBeGreaterThan(0);
+        unmount();
+
+        renderHeader(
+            {
+                kind: 'EFORM',
+                phase: 'rejected',
+                phaseLabel: 'Ditolak',
+                paused: false,
+            } as never,
+            { status: 'CANCELLED' },
+        );
+        expect(screen.getByText('Ditolak')).toBeInTheDocument();
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+    });
 });

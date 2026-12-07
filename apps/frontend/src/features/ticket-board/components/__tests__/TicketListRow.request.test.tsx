@@ -89,14 +89,52 @@ describe('TicketListRow request tickets', () => {
         expect(screen.queryByText('Tanpa SLA')).toBeNull();
     });
 
-    it('request ticket in schedule phase: picking Resolved shows next-step toast, hides Waiting Vendor, and skips onUpdateStatus', async () => {
+    it('request ticket in schedule phase: picking Resolved opens RequestFinalStepModal in withoutRequester mode and skips onUpdateStatus', async () => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
+        vi.mocked(api.get).mockResolvedValue({
+            data: {
+                kind: 'HARDWARE', phase: 'schedule', phaseLabel: 'Penjadwalan instalasi', route: 'NONE', managerId: null, gmId: null,
+                hardwareSource: 'NON_BUDGET', returnedReason: null, rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: 'ICT',
+                hardware: { requestId: 'hr-1', requestNumber: 'HR-1', division: 'QC', recipients: [], items: [{ id: 'it-1', name: 'Laptop', quantity: 1, deliveryStatus: 'ARRIVED' }], schedule: null, assets: [] },
+            },
+        });
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <MemoryRouter>
+                    <TicketListRow
+                        ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'schedule', flowPhaseLabel: 'Penjadwalan instalasi' }}
+                        index={0}
+                        showSiteColumn={false}
+                        canEdit
+                        isSelected={false}
+                        agents={[]}
+                        onSelect={vi.fn()}
+                        onUpdatePriority={vi.fn()}
+                        onUpdateStatus={onUpdateStatus}
+                        onAssign={vi.fn()}
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(await screen.findByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
+        expect(onUpdateStatus).not.toHaveBeenCalled();
+    });
+
+    it('request ticket in appr_mgr phase: picking Resolved shows next-step toast and skips onUpdateStatus', async () => {
         vi.clearAllMocks();
         const user = userEvent.setup();
         const onUpdateStatus = vi.fn().mockResolvedValue(undefined);
         render(
             <MemoryRouter>
                 <TicketListRow
-                    ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'schedule', flowPhaseLabel: 'Penjadwalan instalasi' }}
+                    ticket={{ ...base, requestKind: 'HARDWARE', flowPhase: 'appr_mgr', flowPhaseLabel: 'Persetujuan atasan' }}
                     index={0}
                     showSiteColumn={false}
                     canEdit
@@ -111,10 +149,9 @@ describe('TicketListRow request tickets', () => {
         );
         const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
         await user.click(statusTriggers[statusTriggers.length - 1]);
-        expect(screen.queryByRole('option', { name: 'Waiting Vendor' })).not.toBeInTheDocument();
         await user.click(screen.getByRole('option', { name: 'Resolved' }));
 
-        expect(toast.info).toHaveBeenCalledWith('Usulkan jadwal pemasangan dulu');
+        expect(toast.info).toHaveBeenCalledWith('Menunggu persetujuan atasan');
         expect(onUpdateStatus).not.toHaveBeenCalled();
     });
 
@@ -210,5 +247,31 @@ describe('TicketListRow request tickets', () => {
 
         expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
         expect(onUpdateStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows "Ditutup tanpa pemberian akses" and ICT reason tooltip for administratively closed E-Form rows instead of "Selesai"', () => {
+        renderRow({
+            ...base,
+            status: 'CLOSED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti TTD tidak diterima',
+        });
+        expect(screen.getAllByText('Ditutup tanpa pemberian akses').length).toBeGreaterThan(0);
+        expect(screen.queryByText('Selesai')).toBeNull();
+        expect(screen.getAllByTitle(/Bukti TTD tidak diterima/).length).toBeGreaterThan(0);
+    });
+
+    it('keeps ordinary rejected E-Form rows distinct from administrative closure', () => {
+        renderRow({
+            ...base,
+            status: 'CANCELLED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditolak',
+        });
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+        expect(screen.getAllByText('Dibatalkan').length).toBeGreaterThan(0);
     });
 });

@@ -205,4 +205,48 @@ describe('TargetDateCell', () => {
         );
         expect(screen.getByText('Jadwal terlewat')).toBeInTheDocument();
     });
+
+    it('renders neutral "Ditutup tanpa pemberian akses" instead of green "Selesai" when E-Form is closed administratively', () => {
+        render(
+            <TargetDateCell
+                ticket={{
+                    status: 'CLOSED',
+                    requestKind: 'EFORM',
+                    flowPhase: 'rejected',
+                    flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+                    administrativeClosureReason: 'Form ber-TTD belum dikirim',
+                }}
+            />,
+        );
+        expect(screen.getByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.queryByText('Selesai')).toBeNull();
+        expect(screen.getByTitle(/Form ber-TTD belum dikirim/)).toBeInTheDocument();
+    });
+
+    it('does not show "Ditutup tanpa pemberian akses" for ordinary rejected E-Form or Hardware tickets', () => {
+        const { unmount } = render(
+            <TargetDateCell
+                ticket={{
+                    status: 'CANCELLED',
+                    requestKind: 'EFORM',
+                    flowPhase: 'rejected',
+                    flowPhaseLabel: 'Ditolak',
+                }}
+            />,
+        );
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+        expect(screen.getByText('Dibatalkan')).toBeInTheDocument();
+        unmount();
+
+        render(
+            <TargetDateCell
+                ticket={{
+                    status: 'CLOSED',
+                    requestKind: 'HARDWARE',
+                    flowPhase: 'rejected',
+                }}
+            />,
+        );
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+    });
 });

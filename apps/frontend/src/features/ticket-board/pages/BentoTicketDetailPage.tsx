@@ -13,11 +13,10 @@ import { isTerminalStatus } from '../components/ticket-detail/constants';
 import { TicketHeader } from '../components/ticket-detail/TicketHeader';
 import { TicketDetailDialogs } from '../components/ticket-detail/TicketDetailDialogs';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
+import { RequestHeaderActions } from '../components/request-flow/RequestHeaderActions';
 import {
-    handleFinalStepConflict,
+    canResolveFromFlow,
     hasOfferedSlots,
-    headerResolveTooltip,
-    isFinalStepPhase,
     isRequestFlowResolveBlocked,
     requestNextStepMessage,
 } from '../components/request-flow/requestFinalStep';
@@ -26,9 +25,8 @@ import { TicketNotesAction } from '../components/ticket-detail/notes/TicketNotes
 import { TicketChat, type TicketChatHandle } from '../components/ticket-detail/TicketChat';
 import { usePinActions } from '../components/ticket-detail/usePinActions';
 import { TicketHistory } from '../components/ticket-detail/TicketHistory';
-import { TicketSidebar, type StatusChangeExtra } from '../components/ticket-detail/TicketSidebar';
+import { TicketSidebar } from '../components/ticket-detail/TicketSidebar';
 import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../components/ticket-detail/InspectorRailStrip';
-import { type ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { TicketDetailSkeleton } from '../components/TicketDetailSkeleton';
 import '../components/ticket-detail/ticket-detail-compact.css';
 import { useTicketShortcuts } from '@/hooks/useTicketShortcuts';
@@ -44,22 +42,9 @@ import {
 } from '@/lib/ticketMessageCache';
 import { usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useMarkNotificationsRead';
-import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } from '../hooks/useStatusTakeover';
 import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } from '../hooks/useTicketViewport';
-import { StatusChangeCancelledError } from '../components/ticket-detail/statusChangeCancelled';
 import type { CancelTicketPayload } from '../components/ticket-detail/CancelTicketDialog';
-
-/** Opens the latest document PDF of a request ticket in a new tab. */
-async function downloadRequestPdf(ticketId: string, version: number): Promise<void> {
-    try {
-        const response = await api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: version }, responseType: 'blob' });
-        const url = URL.createObjectURL(response.data as Blob);
-        window.open(url, '_blank', 'noopener');
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-        toast.error('Gagal mengunduh dokumen');
-    }
-}
+import { downloadRequestPdf, useTicketDetailActions } from './useTicketDetailActions';
 
 export const BentoTicketDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -196,153 +181,29 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         onCopyTicketNumber: () => toast.success('Ticket number copied!'),
     }, { enabled: !!ticket, ticketNumber: ticket?.ticketNumber });
 
-    const [isResolving, setIsResolving] = useState(false);
+    const openRequestResolve = useCallback((ticketId: string) => {
+        setRequestAction({ kind: 'resolve', ticketId });
+    }, []);
 
-    const handleResolveTicket = useCallback(async (resolutionNote?: string, files?: File[]) => {
-        if (!ticket || isTerminalStatus(ticket.status)) return;
-
-        setIsResolving(true);
-        try {
-            await api.patch(`/tickets/${id}/status`, { status: 'RESOLVED' }, { skipToast: true });
-
-            const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';
-            const statementContent = `✅ Tiket Dinyatakan Selesai (Resolved)\n\n📌 Tindakan & Solusi:\n${noteText}`;
-
-            const formData = new FormData();
-            formData.append('content', statementContent);
-            formData.append('mentionedUserIds', JSON.stringify([]));
-            formData.append('isInternal', 'false');
-            if (files && files.length > 0) {
-                Array.from(files).forEach((file) => {
-                    formData.append('files', file);
-                });
-            }
-
-            try {
-                await api.post(`/tickets/${id}/reply`, formData, {
-                    headers: { 'Content-Type': 'multipart/form-data' },
-                    skipToast: true,
-                });
-                toast.success('Tiket berhasil diselesaikan');
-            } catch (replyErr: unknown) {
-                toast.error(getApiErrorMessage(replyErr, 'Tiket berstatus Resolved, namun pesan penyelesaian gagal dikirim'));
-            }
-            queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            queryClient.invalidateQueries({ queryKey: ['tickets'] });
-            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-        } catch (err: unknown) {
-            if (!handleFinalStepConflict(err, () => setRequestAction({ kind: 'resolve', ticketId: ticket.id }))) {
-                toast.error(getApiErrorMessage(err, 'Gagal menyelesaikan tiket'));
-            }
-            throw err;
-        } finally {
-            setIsResolving(false);
-        }
-    }, [ticket, id, queryClient]);
+    const {
+        isResolving,
+        statusTakeover,
+        handleResolveTicket,
+        handleFieldChange,
+        handleRescheduleVendorVisit,
+        handleForwardTicket,
+    } = useTicketDetailActions(id, ticket, openRequestResolve);
 
     const handleRequestResolve = useCallback(() => {
         if (!ticket) return;
         const phase = requestFlow?.phase ?? ticket.flowPhase ?? null;
         const slotsOffered = hasOfferedSlots(requestFlow);
-        if (isFinalStepPhase(phase)) {
+        if (canResolveFromFlow(phase)) {
             setRequestAction({ kind: 'resolve', ticketId: ticket.id });
             return;
         }
         toast.info(requestNextStepMessage(phase, { slotsOffered }));
     }, [ticket, requestFlow]);
-
-    const statusTakeover = useStatusTakeover();
-    const { request: requestStatusTakeover } = statusTakeover;
-
-    // Status changes go through the PIC takeover confirmation (skipToast: its 409 opens a dialog).
-    const handleStatusChange = useCallback(async (status: string, extra?: StatusChangeExtra) => {
-        if (!ticket) return;
-        const send = async (takeover: TakeoverOptions) => {
-            try {
-                await api.patch(`/tickets/${id}/status`, { status, ...takeover, ...extra }, { skipToast: true });
-            } catch (err) {
-                if (
-                    !isHandledByTakeoverDialog(err, takeover) &&
-                    !handleFinalStepConflict(err, () => setRequestAction({ kind: 'resolve', ticketId: ticket.id }))
-                ) {
-                    toast.error(getApiErrorMessage(err, 'Failed to update status'));
-                }
-                throw err;
-            }
-        };
-        const applied = await requestStatusTakeover(ticket, status, send);
-        if (!applied) throw new StatusChangeCancelledError();
-        queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-        queryClient.invalidateQueries({ queryKey: ['tickets'] });
-        queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-    }, [ticket, id, queryClient, requestStatusTakeover]);
-
-    // Auto-save per-field handler
-    const handleFieldChange = useCallback(async (
-        field: 'assignee' | 'status' | 'priority' | 'category' | 'device',
-        value: string,
-        reasonOrNote?: string,
-        files?: File[],
-        extra?: StatusChangeExtra,
-    ) => {
-        if (field === 'status' && value === 'RESOLVED') {
-            await handleResolveTicket(reasonOrNote, files);
-            return;
-        }
-        if (field === 'status') {
-            await handleStatusChange(value, extra);
-            return;
-        }
-
-        const endpointMap = {
-            assignee: `/tickets/${id}/assign`,
-            priority: `/tickets/${id}/priority`,
-            category: `/tickets/${id}/category`,
-            device: `/tickets/${id}/device`,
-        };
-        const bodyMap = {
-            assignee: { assigneeId: value || undefined, reason: reasonOrNote },
-            priority: { priority: value },
-            category: { category: value },
-            device: { device: value },
-        };
-        try {
-            await api.patch(endpointMap[field], bodyMap[field]);
-            queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            queryClient.invalidateQueries({ queryKey: ['tickets'] });
-            if (field === 'assignee') {
-                queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-            }
-        } catch {
-            toast.error(`Failed to update ${field}`);
-            throw new Error(`Failed to update ${field}`);
-        }
-    }, [id, queryClient, handleResolveTicket, handleStatusChange]);
-
-    const handleRescheduleVendorVisit = useCallback(async (vendorVisitAt: string, vendorNote: string) => {
-        try {
-            await api.patch(`/tickets/${id}/vendor-visit`, { vendorVisitAt, vendorNote }, { skipToast: true });
-            toast.success('Jadwal vendor diperbarui');
-            queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            queryClient.invalidateQueries({ queryKey: ['tickets'] });
-        } catch (err) {
-            toast.error(getApiErrorMessage(err, 'Gagal mengubah jadwal vendor'));
-            throw err;
-        }
-    }, [id, queryClient]);
-
-    const handleForwardTicket = useCallback(async (targetTeam: ForwardTargetTeam, reason: string, targetSiteId?: string) => {
-        try {
-            await api.post(`/tickets/${id}/forward`, targetSiteId ? { targetTeam, reason, targetSiteId } : { targetTeam, reason });
-            toast.success(targetSiteId ? 'Tiket berhasil diteruskan ke site tujuan' : 'Ticket berhasil diteruskan ke tim lain');
-            queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            queryClient.invalidateQueries({ queryKey: ['tickets'] });
-            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-        } catch (err: unknown) {
-            toast.error(getApiErrorMessage(err, 'Gagal meneruskan tiket'));
-            throw err;
-        }
-    }, [id, queryClient]);
 
     const cancelMutation = useMutation({
         mutationFn: async (payload: CancelTicketPayload) => {
@@ -536,12 +397,13 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 isCancelling={cancelMutation.isPending}
                 onResolve={canAct && !isRequestTicket ? handleResolveTicket : undefined}
                 onEditRequest={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? () => setRequestAction({ kind: 'edit', ticketId: ticket.id }) : undefined}
-                requestActions={requestFlow?.viewerRoleInFlow === 'ICT' && canEditRequest(requestFlow) ? <>
-                    <button type="button" className="req-btn req-btn--sm td-act-wide" onClick={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}>Ubah</button>
-                    <button type="button" className="req-btn req-btn--sm req-btn--primary" disabled={!isFinalStepPhase(requestFlow.phase)}
-                        title={headerResolveTooltip(requestFlow.phase, { slotsOffered: hasOfferedSlots(requestFlow) })}
-                        onClick={() => setRequestAction({ kind: 'resolve', ticketId: ticket.id })}>Resolved</button>
-                </> : undefined}
+                requestActions={requestFlow ? (
+                    <RequestHeaderActions
+                        flow={requestFlow}
+                        onEdit={() => setRequestAction({ kind: 'edit', ticketId: ticket.id })}
+                        onResolve={() => setRequestAction({ kind: 'resolve', ticketId: ticket.id })}
+                    />
+                ) : undefined}
                 isResolving={isResolving}
                 onForward={canAct ? () => setForwardOpen(true) : undefined}
                 onExtendSla={canExtendSla ? () => setExtendSlaOpen(true) : undefined}
@@ -552,6 +414,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     kind: requestFlow.kind,
                     phase: requestFlow.phase,
                     phaseLabel: requestFlow.phaseLabel,
+                    administrativeClosureReason: requestFlow.administrativeClosureReason,
                     paused: ['appr_mgr', 'appr_gm', 'procure', 'delivery'].includes(requestFlow.phase),
                     phaseSince: requestFlow.phaseSince,
                     installScheduledAt: requestFlow.installScheduledAt,

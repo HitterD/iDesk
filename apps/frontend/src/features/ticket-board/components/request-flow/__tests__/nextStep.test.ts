@@ -56,7 +56,7 @@ describe('nextStep: IT', () => {
         const waiting = as(view({ phase: 'schedule', hardwareSource: 'IT_STOCK', hardware: hw(schedule()) }), 'ICT');
         expect(waiting.mine).toBe(false);
         expect(waiting.primary).toBeUndefined();
-        expect(waiting.second).toBeUndefined();
+        expect(waiting.second).toMatchObject({ act: 'resolveWithoutRequester', label: 'Resolved' });
         expect(waiting.more.map((m) => m.act)).toContain('pickSlot');
     });
 
@@ -143,6 +143,17 @@ describe('nextStep: the ends', () => {
         const n = as(view({ phase: 'rejected' }), 'ICT');
         expect(n.title).toBe('Permintaan ditolak');
         expect(n.primary).toBeUndefined();
+    });
+
+    it('rejected E-Form distinguishes administrative closure from ordinary rejection and includes ICT reason', () => {
+        const closed = as(eform({ phase: 'rejected', administrativeClosureReason: 'Bukti tanda tangan belum diunggah' }), 'REQUESTER');
+        expect(closed.title).toBe('Ditutup tanpa pemberian akses');
+        expect(closed.sub).toContain('Bukti tanda tangan belum diunggah');
+        expect(closed.sub).toMatch(/tidak ada akses|kredensial/i);
+        expect(closed.primary).toBeUndefined();
+
+        const rejected = as(eform({ phase: 'rejected' }), 'REQUESTER');
+        expect(rejected.title).toBe('Permintaan ditolak');
     });
 });
 
@@ -254,12 +265,25 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         expect(withRev.sub).toContain('Kurang TTD GM');
     });
 
-    it('ICT on upload phase waits for requester; on fulfill phase gets Form valid + Minta revisi', () => {
-        expect(as(paperView('upload'), 'ICT')).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD' });
+    it('ICT can close without access in upload phase, but keeps Form valid and Minta revisi after upload', () => {
+        const uploadIt = as(paperView('upload'), 'ICT');
+        expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'resolveWithoutRequester', label: 'Tutup tanpa pemberian akses' } });
         expect(as(paperView('fulfill'), 'ICT')).toMatchObject({
+            mine: true,
+            primary: { act: 'fulfill', label: 'Form valid' },
+        });
+        expect(as(paperView('fulfill'), 'ICT').second).toBeUndefined();
+        expect(as(paperView('fulfill', 'Kurang TTD GM'), 'ICT')).toMatchObject({
             mine: true,
             primary: { act: 'fulfill', label: 'Form valid' },
             second: { act: 'reviseSigned', label: 'Minta revisi' },
         });
+    });
+
+    it('ICT on unstarted CONFIRMED install gets resolveWithoutRequester in more menu', () => {
+        const confirmed = as(view({ phase: 'install', hardware: hw(schedule({ chosen: 0, status: 'CONFIRMED', technicianId: 'tech-1' })) }), 'ICT');
+        expect(confirmed.more.map((m) => m.act)).toContain('resolveWithoutRequester');
+        const running = as(view({ phase: 'install', hardware: hw(schedule({ chosen: 0, status: 'IN_PROGRESS', technicianId: 'tech-1' })) }), 'ICT');
+        expect(running.more.map((m) => m.act)).not.toContain('resolveWithoutRequester');
     });
 });

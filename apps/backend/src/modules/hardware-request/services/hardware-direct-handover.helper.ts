@@ -14,14 +14,20 @@ const PENDING_SCHEDULE_STATUSES = [
     InstallStatus.RESCHEDULE_REQUESTED,
 ];
 
+export interface DirectHandoverOptions {
+    withoutRequester?: boolean;
+    notes?: string;
+}
+
 /**
- * Transitions an IT_STOCK request directly from INSTALLATION (schedule phase) to
- * AWAITING_USER_CONFIRMATION, cancelling any open schedule proposals and recording the skipped schedule.
+ * Transitions a request directly from INSTALLATION (schedule or unstarted CONFIRMED schedule) to
+ * AWAITING_USER_CONFIRMATION, cancelling open/unstarted schedules and recording the skipped schedule.
  */
 export async function completeDirectHandoverWith(
     mgr: EntityManager,
     requestId: string,
     actorId: string,
+    options?: DirectHandoverOptions,
 ): Promise<HardwareRequest> {
     const requestRepo = mgr.getRepository(HardwareRequest);
     const activityRepo = mgr.getRepository(HardwareRequestActivity);
@@ -32,9 +38,14 @@ export async function completeDirectHandoverWith(
         throw new InvalidStateTransitionError(req.status, RequestStatus.AWAITING_USER_CONFIRMATION);
     }
 
+    const withoutRequester = Boolean(options?.withoutRequester);
+    const statusesToCancel = withoutRequester
+        ? [...PENDING_SCHEDULE_STATUSES, InstallStatus.CONFIRMED]
+        : PENDING_SCHEDULE_STATUSES;
+
     await mgr.update(
         InstallationSchedule,
-        { requestId, status: In(PENDING_SCHEDULE_STATUSES) },
+        { requestId, status: In(statusesToCancel) },
         { status: InstallStatus.CANCELLED },
     );
 
@@ -46,7 +57,9 @@ export async function completeDirectHandoverWith(
         requestId: req.id,
         actorId,
         action: ActivityAction.INSTALL_COMPLETED,
-        metadata: { directHandover: true, skippedSchedule: true },
+        metadata: withoutRequester
+            ? { withoutRequester: true, skippedSchedule: true, ...(options?.notes ? { notes: options.notes } : {}) }
+            : { directHandover: true, skippedSchedule: true },
         fromStatus: RequestStatus.INSTALLATION,
         toStatus: RequestStatus.AWAITING_USER_CONFIRMATION,
     }));

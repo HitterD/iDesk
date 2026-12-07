@@ -167,27 +167,27 @@ export class InstallationScheduleService {
     }
 
     async startInstallation(requestId: string, actor: ActingUser): Promise<InstallationSchedule> {
-        const sched = await this.repo.findOne({ where: { requestId, status: InstallStatus.CONFIRMED } });
-        if (!sched) throw new ConflictException('no confirmed schedule');
-        if (actor.role !== 'ICT_STAFF' || sched.technicianId !== actor.id) throw new ForbiddenException('HR_PERMISSION_DENIED');
-
-        // Site isolation (derive site from request)
-        if (actor.siteId !== undefined && actor.siteId !== null && actor.userRole) {
-            const req = await this.reqRepo.findOne({ where: { id: requestId } });
-            if (req) {
-                const siteActor: SiteActor = { role: actor.userRole, siteId: actor.siteId };
-                assertSiteAccess(siteActor, req.siteId);
+        const { saved, requesterId } = await this.dataSource.transaction(async (manager) => {
+            // Same order as request-flow installDone: lock the parent before inspecting the schedule.
+            const req = await manager.getRepository(HardwareRequest).findOne({
+                where: { id: requestId }, lock: { mode: 'pessimistic_write' },
+            });
+            if (!req || req.status !== RequestStatus.INSTALLATION) throw new ConflictException('invalid state: must be INSTALLATION');
+            const repo = manager.getRepository(InstallationSchedule);
+            const sched = await repo.findOne({
+                where: { requestId, status: InstallStatus.CONFIRMED }, lock: { mode: 'pessimistic_write' },
+            });
+            if (!sched) throw new ConflictException('no confirmed schedule');
+            if (actor.role !== 'ICT_STAFF' || sched.technicianId !== actor.id) throw new ForbiddenException('HR_PERMISSION_DENIED');
+            if (actor.siteId != null && actor.userRole) {
+                assertSiteAccess({ role: actor.userRole, siteId: actor.siteId }, req.siteId);
             }
-        }
-
-        sched.status = InstallStatus.IN_PROGRESS;
-        sched.startedAt = new Date();
-        const saved = await this.repo.save(sched);
+            const saved = await repo.save({ ...sched, status: InstallStatus.IN_PROGRESS, startedAt: new Date() });
+            return { saved, requesterId: req.requesterId };
+        });
         await this.activity.log(requestId, actor.id, 'INSTALL_STARTED', { scheduleId: saved.id });
-        const req = await this.reqRepo.findOne({ where: { id: requestId } });
-        this.emitter.emit(HR_EVT.INSTALL_STARTED, { 
-            requestId, scheduleId: saved.id, requesterId: req?.requesterId ?? '',
-            actorId: actor.id, occurredAt: new Date() 
+        this.emitter.emit(HR_EVT.INSTALL_STARTED, {
+            requestId, scheduleId: saved.id, requesterId, actorId: actor.id, occurredAt: new Date(),
         });
         return saved;
     }
@@ -215,6 +215,7 @@ export class InstallationScheduleService {
         const sched = await repo.findOne({
             where: { requestId, status: In(COMPLETABLE_STATUSES) },
             order: { createdAt: 'DESC' },
+            lock: { mode: 'pessimistic_write' },
         });
         if (!sched) {
             throw new ConflictException('Belum ada jadwal terkonfirmasi untuk pemasangan ini');

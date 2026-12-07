@@ -29,12 +29,14 @@ export interface TicketSystemEvent {
         phase: HardwareTicketPhase;
         at?: string | null;
         directHandover?: boolean;
+        withoutRequester?: boolean;
+        notes?: string;
         photoUrl?: string;
         recipientName?: string | null;
         items?: { name: string; quantity: number; codes: string[] }[];
     };
     /** A step of an e-form access request proposed from this ticket (rendered by ticket-eform, not here). */
-    eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase };
+    eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase; withoutRequester?: boolean; notes?: string };
 }
 
 type Change = TicketSystemEvent['changes'][number];

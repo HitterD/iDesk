@@ -9,6 +9,8 @@ import { ImageProcessorUnavailableError, validateUploadedImageContent } from '..
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
+import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
+import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { ActivityAction } from '../../hardware-request/domain/enums/activity-action.enum';
@@ -23,8 +25,8 @@ import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
-import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { PHOTO_URL, PHOTO_URL_MAX, type InstallDoneDto } from '../dto/install-done.dto';
+import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { INSTALL_NOTE_MIN, PHOTO_URL, PHOTO_URL_MAX, type InstallDoneDto } from '../dto/install-done.dto';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
@@ -44,6 +46,9 @@ const MESSAGES = {
     badTicketId: 'ID tiket tidak valid',
     notHardware: 'Permintaan ini bukan permintaan hardware',
     notInstalling: 'Permintaan ini tidak sedang dalam tahap pemasangan',
+    alreadyStarted: 'Pemasangan sudah dimulai; selesaikan lewat tahap akhir pemasangan',
+    pendingDelivery: 'Tunggu barang yang masih belum tiba dan catat penerimaannya sebelum menyelesaikan permintaan',
+    notesRequired: `Keterangan penyelesaian wajib diisi (minimal ${INSTALL_NOTE_MIN} karakter)`,
     codePerUnit: 'Setiap barang yang sudah tiba harus punya satu kode aset',
     notArrived: 'Barang belum tiba atau bukan bagian permintaan ini',
     alreadyInstalled: 'Barang ini sudah punya aset terpasang',
@@ -75,63 +80,96 @@ export class RequestInstallFlowService {
     async installDone(actor: FlowActor, ticketId: string, dto: InstallDoneDto, request?: Request): Promise<InstallDoneResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
-        const photoUrl = await this.assertValidUploadedPhoto(dto.photoUrl);
-        const sig = await prepareSigningSnapshot(this.userSignatures, {
-            userId: actor.userId,
-            signatureData: dto.signatureData,
-            useSavedSignature: dto.useSavedSignature,
-            signatureSource: dto.signatureSource,
-            saveForNext: dto.saveForNext,
-        });
+        const withoutRequester = Boolean(dto.withoutRequester);
+        const notes = dto.notes?.trim() ?? '';
+        if (withoutRequester && notes.length < INSTALL_NOTE_MIN) throw new BadRequestException(MESSAGES.notesRequired);
 
-        const { ctx, saved, publish, finished } = await this.dataSource.transaction(async (manager) => {
+        const photoUrl = !withoutRequester || dto.photoUrl?.trim()
+            ? await this.assertValidUploadedPhoto(dto.photoUrl)
+            : undefined;
+        const wantsSig = !withoutRequester || Boolean(dto.signatureData || dto.useSavedSignature);
+        const sig = wantsSig
+            ? await prepareSigningSnapshot(this.userSignatures, {
+                userId: actor.userId,
+                signatureData: dto.signatureData,
+                useSavedSignature: dto.useSavedSignature,
+                signatureSource: dto.signatureSource,
+                saveForNext: dto.saveForNext,
+            })
+            : null;
+
+        const { ctx, saved, publish, finished, idempotent } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
-            const request = ctx.hardware;
-            if (!request) throw new ConflictException(MESSAGES.notHardware);
+            const request = await this.loadInstallationRequest(manager, ctx.hardware, withoutRequester);
+            if (withoutRequester) assertLocalIct(actor, ctx.ticket.siteId, request.siteId);
+
+            if (withoutRequester && request.status === RequestStatus.AWAITING_USER_CONFIRMATION) {
+                const prior = typeof manager.findOne === 'function'
+                    ? await manager.findOne(HardwareRequestActivity, {
+                        where: { requestId: request.id, action: ActivityAction.INSTALL_COMPLETED },
+                        order: { createdAt: 'DESC' },
+                    })
+                    : null;
+                if (prior?.metadata?.withoutRequester === true) {
+                    return { ctx, saved: request, publish: async () => undefined, finished: null, idempotent: true };
+                }
+            }
+
             const agreed = await manager.count(InstallationSchedule, { where: { requestId: request.id, status: In([...AGREED_SCHEDULE]) } });
             const phase = phaseOf('HARDWARE', request.status, {
                 hasOpenSchedule: agreed > 0, route: ctx.flow.route, signed: ctx.signed, returnedReason: ctx.flow.returnedReason,
             });
-            const directHandover = phase === 'schedule' && ctx.flow.hardwareSource === 'IT_STOCK';
-            if (phase !== 'install' && !directHandover) throw new ConflictException(MESSAGES.notInstalling);
+            const directHandover = !withoutRequester && phase === 'schedule' && ctx.flow.hardwareSource === 'IT_STOCK';
+            if (withoutRequester) {
+                if (request.status !== RequestStatus.INSTALLATION) throw new ConflictException(MESSAGES.notInstalling);
+                const running = await manager.findOne(InstallationSchedule, {
+                    where: { requestId: request.id, status: InstallStatus.IN_PROGRESS },
+                });
+                if (running) throw new ConflictException(MESSAGES.alreadyStarted);
+                if (request.items.some((item) => item.deliveryStatus === 'PENDING')) {
+                    throw new ConflictException(MESSAGES.pendingDelivery);
+                }
+            } else if (phase !== 'install' && !directHandover) {
+                throw new ConflictException(MESSAGES.notInstalling);
+            }
 
             // After an issue the technician comes back: units that already have an asset keep it, only the others need a code.
             const installed = await this.installedUnits(manager, request.items ?? []);
             const assets = this.checkCodes(request.items ?? [], dto, installed);
             if (assets.length > 0) await this.assets.createAssetsWith(manager, request.id, assets, actor.userId);
-            if (!directHandover) {
+            const handoverMode = withoutRequester || directHandover;
+            if (!handoverMode) {
                 await this.schedules.completeWith(manager, request.id, actor.userId);
             }
-            const saved = directHandover
-                ? await completeDirectHandoverWith(manager, request.id, actor.userId)
+            const saved = handoverMode
+                ? await completeDirectHandoverWith(manager, request.id, actor.userId, withoutRequester ? { withoutRequester: true, notes } : undefined)
                 : await this.hardware.completeInstallationWith(manager, request.id, actor.userId);
 
             const status = RequestStatus.AWAITING_USER_CONFIRMATION;
             // No code or signature in the trail of the count; the signature slot is read back for the document only.
-            await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
-                requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
-                metadata: stepSignatureMetadata('ICT', actor.userId, actor.fullName, 'digital', sig.signatureData),
-            }));
+            if (sig) {
+                await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
+                    requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
+                    metadata: stepSignatureMetadata('ICT', actor.userId, actor.fullName, 'digital', sig.signatureData),
+                }));
+            }
             await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                 requestId: request.id, actorId: actor.userId, action: ActivityAction.UPDATED, fromStatus: status, toStatus: status,
                 metadata: {
                     change: 'ASSETS_REGISTERED',
                     count: assets.length,
-                    photoUrl,
-                    ...(directHandover ? { directHandover: true, skippedSchedule: true } : {}),
+                    ...(photoUrl ? { photoUrl } : {}),
+                    ...(withoutRequester ? { withoutRequester: true, skippedSchedule: true, notes } : directHandover ? { directHandover: true, skippedSchedule: true } : {}),
                 },
             }));
-            await this.documents.bump(
-                ctx.flow.id,
-                'DIG',
-                directHandover
+            const revLabel = withoutRequester
+                ? `Diselesaikan ICT tanpa respons pemohon (${actor.fullName}) — ${assets.length} aset tercatat`
+                : directHandover
                     ? `Serah terima langsung (jadwal dilewati) — ${assets.length} aset tercatat`
-                    : `TTD teknisi — ${assets.length} aset tercatat`,
-                actor.userId,
-                manager,
-            );
-            const finished = !directHandover && dto.complete
+                    : `TTD teknisi — ${assets.length} aset tercatat`;
+            await this.documents.bump(ctx.flow.id, sig ? 'DIG' : 'GEN', revLabel, actor.userId, manager);
+            const finished = !handoverMode && dto.complete
                 ? await finishWithoutConfirmation(manager, { hardware: this.hardware, documents: this.documents }, ctx, actor)
                 : null;
             const handoverItems = (request.items ?? []).map((item) => ({
@@ -141,46 +179,58 @@ export class RequestInstallFlowService {
             }));
             // The ticket goes to RESOLVED in the same commit: a ticket that changed meanwhile rolls the report back instead of
             // leaving an installed request whose ticket keeps running the SLA and never opens the survey.
+            const text = withoutRequester
+                ? `Diselesaikan ICT tanpa respons pemohon: ${notes}`
+                : finished
+                    ? completedStepText(directHandover ? 'Diserahkan langsung (jadwal dilewati)' : 'Pemasangan selesai')
+                    : directHandover
+                        ? `Diserahkan langsung (jadwal dilewati) — menunggu ${ctx.requesterName} mengonfirmasi`
+                        : `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`;
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
                 phase: 'INSTALLED',
                 target: TicketStatus.RESOLVED,
-                text: finished
-                    ? completedStepText(directHandover ? 'Diserahkan langsung (jadwal dilewati)' : 'Pemasangan selesai')
-                    : directHandover
-                        ? `Diserahkan langsung (jadwal dilewati) — menunggu ${ctx.requesterName} mengonfirmasi`
-                        : `Pemasangan selesai — menunggu ${ctx.requesterName} mengecek`,
-                signatureSource: sig.source,
-                savedForNext: sig.shouldSaveForNext,
+                text,
+                ...(withoutRequester ? { reason: notes } : {}),
+                ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
                 handoverDetails: {
                     ...(directHandover ? { directHandover: true } : {}),
-                    photoUrl,
+                    ...(withoutRequester ? { withoutRequester: true, notes } : {}),
+                    ...(photoUrl ? { photoUrl } : {}),
                     recipientName: request.recipientName ?? ctx.requesterName,
                     items: handoverItems,
                 },
             });
-            return { ctx, saved, publish, finished };
+            return { ctx, saved, publish, finished, idempotent: false };
         });
 
-        const savedForNext = await persistSavedSignatureAfterCommit(this.userSignatures, {
-            userId: actor.userId,
-            signatureData: sig.signatureData,
-            shouldSaveForNext: sig.shouldSaveForNext,
-            request,
-        });
+        if (idempotent) {
+            return { status: saved.status, assets: dto.assets.length };
+        }
+
+        const savedForNext = sig
+            ? await persistSavedSignatureAfterCommit(this.userSignatures, {
+                userId: actor.userId,
+                signatureData: sig.signatureData,
+                shouldSaveForNext: sig.shouldSaveForNext,
+                request,
+            })
+            : false;
 
         this.audit?.logAsync({
             userId: actor.userId,
             action: AuditAction.HARDWARE_INSTALL_DONE,
             entityType: 'HardwareRequest',
             entityId: ctx.hardware!.id,
-            description: `Completed hardware installation (${dto.assets.length} asset(s)) via ${sig.source} signature`,
+            description: withoutRequester
+                ? `Completed hardware installation without requester response (${dto.assets.length} asset(s))`
+                : `Completed hardware installation (${dto.assets.length} asset(s)) via ${sig?.source ?? 'none'} signature`,
             newValue: {
                 ticketId: ctx.ticket.id,
                 assets: dto.assets.length,
                 confirmationSkipped: Boolean(finished),
-                signatureSource: sig.source,
-                savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
+                ...(withoutRequester ? { withoutRequester: true, notes } : {}),
+                ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
             },
             request,
         });
@@ -190,6 +240,19 @@ export class RequestInstallFlowService {
         else this.hardware.announceInstallCompleted(saved, actor.userId);
         await publish();
         return { status: finished ? RequestStatus.COMPLETED : saved.status, assets: dto.assets.length };
+    }
+
+    private async loadInstallationRequest(manager: EntityManager, request: HardwareRequest | null, exception: boolean): Promise<HardwareRequest> {
+        if (!request) throw new ConflictException(MESSAGES.notHardware);
+        // Flow → hardware request → schedule. Installation start takes the same hardware lock before the schedule.
+        const locked = await manager.getRepository(HardwareRequest).findOne({
+            where: { id: request.id }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) throw new ConflictException(MESSAGES.notHardware);
+        const items = exception
+            ? await manager.find(HardwareRequestItem, { where: { requestId: request.id }, order: { id: 'ASC' }, lock: { mode: 'pessimistic_write' } })
+            : request.items;
+        return { ...request, ...locked, items };
     }
 
     /** Units of this request that already have an asset registered (an earlier report that came back with an issue). */

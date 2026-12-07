@@ -58,6 +58,7 @@ export interface RequestFlowView {
     kind: RequestKind;
     phase: FlowPhase;
     phaseLabel: string;
+    administrativeClosureReason?: string;
     phaseSince: string | null;
     installScheduledAt: string | null;
     installScheduleMissed?: boolean;
@@ -187,10 +188,16 @@ export class RequestFlowQueryService {
             && scheduleDeadline
             && new Date(scheduleDeadline).getTime() < this.now().getTime(),
         );
+        const rawClosureReason = ctx.eform?.formData?.administrativeClosureReason;
+        const administrativeClosure = ctx.eform?.status === EFormStatus.CANCELLED
+            && typeof rawClosureReason === 'string'
+            && Boolean(rawClosureReason.trim());
+        const administrativeClosureReason = administrativeClosure ? rawClosureReason.trim() : undefined;
         return {
             kind: ctx.kind,
             phase,
-            phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }),
+            phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }, administrativeClosure),
+            ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
             phaseSince,
             installScheduledAt,
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
@@ -245,10 +252,16 @@ export class RequestFlowQueryService {
         return rows;
     }
 
-    private labelOf(phase: FlowPhase, schedule: ScheduleView | null, row: InstallationSchedule | null, subject: LabelSubject): string {
+    private labelOf(
+        phase: FlowPhase,
+        schedule: ScheduleView | null,
+        row: InstallationSchedule | null,
+        subject: LabelSubject,
+        administrativeClosure = false,
+    ): string {
         if (phase === 'schedule' && schedule && schedule.chosen === null) return LABEL_SCHEDULE_WAITING;
         if (phase === 'install' && row?.status === InstallStatus.IN_PROGRESS) return LABEL_INSTALLING;
-        return phaseLabelOf(phase, subject);
+        return phaseLabelOf(phase, subject, administrativeClosure);
     }
 
     /** The newest schedule that still stands; superseded and cancelled ones are history. */
@@ -335,7 +348,7 @@ export class RequestFlowQueryService {
 
     private async eformView(ctx: FlowContext): Promise<NonNullable<RequestFlowView['eform']>> {
         const eform = ctx.eform!;
-        const { [START_KEY]: start, [END_KEY]: end, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
+        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
         const fields: Record<string, string> = {};
         const extras: Record<string, unknown> = { ...rest, requestedWebsites: eform.requestedWebsites, networkPurpose: eform.networkPurpose };
         for (const [key, value] of Object.entries(extras)) {

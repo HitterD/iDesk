@@ -35,7 +35,8 @@ const fmtShort = (iso: string) =>
 
 function statusBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean): { text: string; tone: TicketPillTone; step: number } {
     if (req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 3 };
-    if (req.status === 'CANCELLED') return { text: 'Dibatalkan', tone: 'neutral', step: -1 };
+    if (req.status === 'AWAITING_CONFIRMATION') return { text: 'Menunggu konfirmasi pemohon', tone: 'amber', step: 3 };
+    if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason?.trim() ? 'Ditutup tanpa pemberian akses' : 'Dibatalkan', tone: 'neutral', step: -1 };
     if (req.status === 'REJECTED') return { text: 'Ditolak', tone: 'red', step: -1 };
     if (uploads[0]?.status === 'REVISION_REQUESTED') return { text: 'Revisi diminta', tone: 'red', step: 1 };
     if (req.status === 'PENDING_ICT') {
@@ -142,6 +143,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 })}
             </ol>
 
+            {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
+                <p role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+            )}
             {revReason && (
                 <div className="req-statuscard__ret" role="note">
                     <Undo2 aria-hidden="true" />
@@ -190,14 +194,16 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 {!isRequester && (
                     canIctAct ? (
                         <>
-                            <button type="button" className="req-btn" onClick={() => setDlg('revise')}>
-                                <Undo2 size={14} aria-hidden="true" /> Minta revisi
-                            </button>
+                            {uploads.length > 0 && (
+                                <button type="button" className="req-btn" onClick={() => setDlg('revise')}>
+                                    <Undo2 size={14} aria-hidden="true" /> Minta revisi
+                                </button>
+                            )}
                             <button type="button" className="req-btn req-btn--primary req-btn--green" onClick={() => setDlg('valid')}>
                                 <Check size={14} aria-hidden="true" /> Form valid
                             </button>
                         </>
-                    ) : request.status !== 'CONFIRMED' && !isStopped(request.status) ? (
+                    ) : request.status !== 'CONFIRMED' && request.status !== 'AWAITING_CONFIRMATION' && !isStopped(request.status) ? (
                         <button type="button" className="req-btn" disabled>
                             {revReason ? 'Menunggu unggah ulang' : 'Menunggu form ber-TTD'}
                         </button>

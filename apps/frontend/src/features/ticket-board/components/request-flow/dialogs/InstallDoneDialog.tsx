@@ -10,6 +10,7 @@ import '../request-flow-handover.css';
 export interface InstallItem { id: string; name: string; quantity: number; recipient: string }
 
 const CODE_MIN = 4;
+const NOTES_MIN = 5;
 const PHOTO_BYTES_MAX = 5 * 1024 * 1024;
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -30,6 +31,7 @@ interface InstallDoneDialogProps {
     open: boolean;
     complete?: boolean;
     directHandover?: boolean;
+    withoutRequester?: boolean;
     onClose: () => void;
     signerName: string;
     items: InstallItem[];
@@ -39,17 +41,19 @@ interface InstallDoneDialogProps {
         useSavedSignature?: boolean;
         signatureSource?: 'saved' | 'draw' | 'upload';
         saveForNext?: boolean;
-        photoUrl: string;
+        photoUrl?: string;
+        notes?: string;
     }) => Promise<unknown>;
 }
 
-/** The technician's report: one asset code per installed unit, mandatory handover photo, and signature. */
-export function InstallDoneDialog({ open, onClose, signerName, items, complete, directHandover, onSubmit }: InstallDoneDialogProps) {
+/** The technician's report: one asset code per installed unit, handover photo, notes, and signature. */
+export function InstallDoneDialog({ open, onClose, signerName, items, complete, directHandover, withoutRequester, onSubmit }: InstallDoneDialogProps) {
     const units = useMemo(
         () => items.flatMap((item) => Array.from({ length: item.quantity }, (_, index) => ({ item, index }))),
         [items],
     );
     const [codes, setCodes] = useState<string[]>(() => units.map(() => ''));
+    const [notes, setNotes] = useState('');
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [scanning, setScanning] = useState<number | null>(null);
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -74,16 +78,23 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
     };
     const errors = assetCodeErrors(codes);
     const touched = codes.map((code) => code !== '');
-    const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
-    const canSubmit = errors.every((error) => error === null) && Boolean(photoUrl) && signatureReady && !uploading;
+    const trimmedNotes = notes.trim();
+    const notesValid = !withoutRequester || trimmedNotes.length >= NOTES_MIN;
+    const photoReady = Boolean(withoutRequester || photoUrl);
+    const signatureReady = Boolean(withoutRequester || (signature && (signature.useSavedSignature || signature.signatureData)));
+    const canSubmit = errors.every((error) => error === null) && notesValid && photoReady && signatureReady && !uploading;
 
-    const title = directHandover
-        ? 'Serahkan langsung & selesai'
-        : complete ? 'Resolved · Tahap akhir' : 'Selesaikan pemasangan';
-    const intro = directHandover
-        ? 'Barang dari Stok IT diserahkan sekarang tanpa jadwal pemasangan. Isi kode aset tiap unit, foto serah terima, lalu tanda tangan.'
-        : 'Isi kode aset (barcode / serial) tiap unit, unggah foto serah terima, lalu tanda tangan.';
-    const submitLabel = directHandover ? 'Serahkan & selesaikan' : 'Selesaikan pemasangan';
+    const title = withoutRequester
+        ? 'Selesaikan tanpa respons pemohon'
+        : directHandover
+            ? 'Serahkan langsung & selesai'
+            : complete ? 'Resolved · Tahap akhir' : 'Selesaikan pemasangan';
+    const intro = withoutRequester
+        ? 'Pemohon belum merespons jadwal. Isi kode aset tiap unit dan keterangan penyelesaian. Foto serah terima dan tanda tangan bersifat opsional.'
+        : directHandover
+            ? 'Barang dari Stok IT diserahkan sekarang tanpa jadwal pemasangan. Isi kode aset tiap unit, foto serah terima, lalu tanda tangan.'
+            : 'Isi kode aset (barcode / serial) tiap unit, unggah foto serah terima, lalu tanda tangan.';
+    const submitLabel = withoutRequester ? 'Selesaikan tanpa respons' : directHandover ? 'Serahkan & selesaikan' : 'Selesaikan pemasangan';
 
     return (
         <FlowDialog
@@ -91,11 +102,21 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             submitLabel={submitLabel} canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
-                ...toSignaturePayload(signature),
-                photoUrl: photoUrl!,
+                ...(signature ? toSignaturePayload(signature) : {}),
+                ...(photoUrl ? { photoUrl } : {}),
+                ...(trimmedNotes ? { notes: trimmedNotes } : {}),
             })}
         >
-            {directHandover && (
+            {withoutRequester && (
+                <div className="req-warn req-warn--info">
+                    <span className="req-warn__ic"><Info aria-hidden="true" /></span>
+                    <div>
+                        <b>Menunggu konfirmasi pemohon</b>
+                        <p>Jadwal yang belum berjalan dibatalkan/dilewati dan pengingat jadwal dihentikan. Setelah disimpan, permintaan masuk ke tahap konfirmasi pemohon (tertutup otomatis 1 hari kerja).</p>
+                    </div>
+                </div>
+            )}
+            {directHandover && !withoutRequester && (
                 <div className="req-warn req-warn--info">
                     <span className="req-warn__ic"><Info aria-hidden="true" /></span>
                     <div>
@@ -104,7 +125,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                     </div>
                 </div>
             )}
-            {complete && !directHandover && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {complete && !directHandover && !withoutRequester && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div className="req-dialog__units">
                 {units.map(({ item, index }, position) => (
                     <label key={`${item.id}-${index}`} className="req-dialog__field ho-unit">
@@ -120,7 +141,19 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                 ))}
             </div>
             <label className="req-dialog__field">
-                <span>Foto serah terima *</span>
+                <span>{withoutRequester ? `Keterangan penyelesaian * (minimal ${NOTES_MIN} karakter)` : 'Keterangan penyelesaian (opsional)'}</span>
+                <textarea
+                    aria-label="Keterangan penyelesaian"
+                    placeholder="Jelaskan kondisi pemasangan atau serah terima..."
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                />
+                {withoutRequester && notes.length > 0 && !notesValid && (
+                    <small className="req-dialog__hint">Minimal {NOTES_MIN} karakter</small>
+                )}
+            </label>
+            <label className="req-dialog__field">
+                <span>{withoutRequester ? 'Foto serah terima (opsional)' : 'Foto serah terima *'}</span>
                 <input type="file" accept="image/*" aria-label="Foto serah terima" onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
                 {uploading && <small>Mengunggah foto...</small>}
                 {photoUrl && !uploading && (
@@ -130,8 +163,15 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                     </small>
                 )}
             </label>
+            {withoutRequester && <p className="req-dialog__hint">Tanda tangan ICT (opsional)</p>}
             <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />
-            {!canSubmit && <p className="req-dialog__hint ho-why">Tombol aktif setelah semua kode aset, foto, dan tanda tangan terisi.</p>}
+            {!canSubmit && (
+                <p className="req-dialog__hint ho-why">
+                    {withoutRequester
+                        ? `Tombol aktif setelah semua kode aset dan keterangan (minimal ${NOTES_MIN} karakter) terisi.`
+                        : 'Tombol aktif setelah semua kode aset, foto, dan tanda tangan terisi.'}
+                </p>
+            )}
             <BarcodeScannerModal open={scanning !== null} onClose={() => setScanning(null)}
                 onCapture={(code) => setCodes((current) => current.map((value, i) => (i === scanning ? code : value)))} />
         </FlowDialog>

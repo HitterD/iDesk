@@ -23,7 +23,7 @@ function context(over: { status?: EFormStatus; formType?: EFormType; requesterId
         ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
         kind: over.hardware ? 'HARDWARE' : 'EFORM', requesterId: over.requesterId ?? 'req-1', requesterName: 'Leony', number: 'F/ICT/04/0120',
         hardware,
-        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', formData: over.formData ?? { alasan: 'WFH' } } as never),
+        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', siteId: 'site-1', formData: over.formData ?? { alasan: 'WFH' } } as never),
         signed: { manager: true, gm: false }, phase: 'other', step: null, approverId: null,
     };
 }
@@ -292,5 +292,91 @@ describe('RequestFulfillFlowService.credentials', () => {
             request: req,
             newValue: expect.objectContaining({ signatureSource: 'draw', savedForNext: true }),
         }));
+    });
+});
+
+describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', () => {
+    it('closes paper upload administratively without recording or notifying a grant', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN });
+        const { service, manager, documents, stepper, notifier, audit } = setup(ctx);
+
+        const note = 'Bukti tanda tangan belum diterima';
+        const result = await service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note, withoutRequester: true });
+
+        expect(result).toEqual({ status: EFormStatus.CANCELLED, mode: 'NO_CREDENTIALS' });
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
+            status: EFormStatus.CANCELLED,
+            resolvedAt: expect.any(Date),
+            formData: { alasan: 'WFH', administrativeClosureReason: note },
+        }));
+        expect(manager.save).not.toHaveBeenCalled();
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Ditutup tanpa pemberian akses'), 'it-1', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            phase: 'CLOSED_WITHOUT_ACCESS', target: TicketStatus.CLOSED, reason: note,
+        }));
+        expect(notifier.tellRequester).toHaveBeenCalledWith(ctx, 'Ditutup tanpa pemberian akses', expect.stringContaining(note));
+        expect(audit.logAsync).not.toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_FULFILL }));
+    });
+
+    it('rejects withoutRequester on appr_mgr, appr_gm, review, and PENDING_ICT', async () => {
+        for (const status of [EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_ICT]) {
+            const ctx = context({ status, approvalMode: 'PAPER_UPLOAD' });
+            await expect(setup(ctx).service.fulfill(IT, TID, {
+                mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+            } as FulfillDto)).rejects.toBeInstanceOf(ConflictException);
+        }
+    });
+
+    it('requires note even in CREDENTIALS mode when withoutRequester is true, and enforces ICT + site', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD' });
+        await expect(setup(ctx).service.fulfill(IT, TID, {
+            mode: 'CREDENTIALS', username: 'u', password: 'p', note: '', withoutRequester: true,
+        } as FulfillDto)).rejects.toThrow('Catatan wajib diisi');
+        await expect(setup(ctx).service.fulfill({ ...IT, role: UserRole.USER }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(ctx).service.fulfill({ ...IT, siteId: 'site-2' }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it.each([
+        { mode: 'CREDENTIALS', username: 'user', password: 'test-only' },
+        { username: 'user' }, { password: 'test-only' }, { server: 'server' }, { accountName: 'existing' },
+        { accessExpiresAt: '2099-01-01' }, { signatureData: 'signature' }, { useSavedSignature: true }, { complete: true },
+    ])('rejects grant fields %j without writing anything', async (extra) => {
+        const { service, manager } = setup(context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD' }));
+        await expect(service.fulfill(IT, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true, ...extra,
+        } as FulfillDto)).rejects.toThrow('Penutupan administratif hanya menerima alasan');
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { role: UserRole.ADMIN, siteId: 'site-2' }, { role: UserRole.ADMIN, siteId: null }, { role: UserRole.AGENT },
+    ])('rejects out-of-scope actor %j', async (over) => {
+        const { service } = setup(context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD' }));
+        await expect(service.fulfill({ ...IT, ...over }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        })).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('is idempotent on double submit after already completing withoutRequester', async () => {
+        const ctx = context({
+            status: EFormStatus.CANCELLED,
+            approvalMode: 'PAPER_UPLOAD',
+            formData: { administrativeClosureReason: 'Bukti tidak diterima' },
+        });
+        const { service, manager, stepper, notifier } = setup(ctx);
+
+        const result = await service.fulfill(IT, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto);
+
+        expect(result).toEqual({ status: EFormStatus.CANCELLED, mode: 'NO_CREDENTIALS' });
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+        expect(notifier.tellRequester).not.toHaveBeenCalled();
     });
 });

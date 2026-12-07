@@ -92,6 +92,14 @@ describe('RequestConfirmFlowService.confirm (e-form)', () => {
         await expect(setup(context('EFORM')).service.confirm(REQUESTER, 'nope', ok())).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('cannot confirm or reopen a cancelled E-Form as active access', async () => {
+        const { service, manager, stepper } = setup(context('EFORM', EFormStatus.CANCELLED));
+        await expect(service.confirm(REQUESTER, TID, ok())).rejects.toBeInstanceOf(ConflictException);
+        await expect(service.confirm(IT, TID, issue())).rejects.toBeInstanceOf(ConflictException);
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+    });
+
     it('rejects the answer and announces nothing when the ticket cannot move', async () => {
         const { service, stepper, audit } = setup(context('EFORM'));
         stepper.tellWithin.mockRejectedValueOnce(new Error('ticket save failed'));
@@ -181,6 +189,13 @@ describe('RequestFlowFinalizer (ticket closed or disputed outside the request ca
         await finalizer.onTicketUpdated(event({ closedReason: 'auto_unconfirmed' }));
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ status: EFormStatus.CONFIRMED }));
         expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', 'Final · terkunci · F/ICT/04/0120', null, manager);
+    });
+
+    it('auto-close cannot turn a cancelled E-Form into active access', async () => {
+        const { finalizer, manager, documents } = finalizerSetup(context('EFORM', EFormStatus.CANCELLED));
+        await finalizer.onTicketUpdated(event({ closedReason: 'auto_unconfirmed' }));
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(documents.bump).not.toHaveBeenCalled();
     });
 
     it('the requester confirming on the ticket itself finalises the request too', async () => {

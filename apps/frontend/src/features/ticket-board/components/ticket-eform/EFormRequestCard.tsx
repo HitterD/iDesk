@@ -29,6 +29,8 @@ export interface EFormPhaseEvent {
     code: string;
     formType: string;
     phase: EFormTicketPhase;
+    withoutRequester?: boolean;
+    notes?: string;
 }
 
 interface EFormRequestCardProps {
@@ -56,6 +58,7 @@ const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
     REVISION_REQUESTED: { icon: Undo2, text: 'meminta revisi form ber-TTD', tone: 'warn' },
     DECLINED: { icon: CircleSlash, text: 'ditolak pemohon', tone: 'bad' },
     WITHDRAWN: { icon: CircleSlash, text: 'ditarik tim IT', tone: 'info' },
+    CLOSED_WITHOUT_ACCESS: { icon: CircleSlash, text: 'ditutup tanpa pemberian akses', tone: 'info' },
     // Whether the GM comes next is the request's own setting (and may change); the live card shows the next step.
     MANAGER_APPROVED: { icon: UserCheck, text: 'disetujui atasan', tone: 'ok' },
     GM_APPROVED: { icon: PenLine, text: 'disetujui GM, diteruskan ke ICT', tone: 'ok' },
@@ -88,17 +91,22 @@ export const EFormRequestCard: React.FC<EFormRequestCardProps> = (props) => {
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, eformBasePath, ticketMove }: EFormRequestCardProps) {
     const known = PHASE[event.phase as Exclude<EFormTicketPhase, 'PROPOSED'>];
-    const meta = known ?? FALLBACK_PHASE;
-    const text = phaseLineText(event.phase, known?.text, content);
+    const isWithoutRequester = event.phase === 'FULFILLED' && Boolean(event.withoutRequester);
+    const notes = event.notes ?? reason ?? '';
+    const meta = isWithoutRequester ? { icon: CheckCircle2, text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`, tone: 'ok' as const } : (known ?? FALLBACK_PHASE);
+    const text = isWithoutRequester ? meta.text : phaseLineText(event.phase, known?.text, content);
+    const moveText = ticketMove
+        ? (event.phase === 'CLOSED_WITHOUT_ACCESS' && ticketMove === 'closed' ? 'Tiket ditutup' : TICKET_MOVE_TEXT[ticketMove])
+        : null;
     const Icon = meta.icon;
     return (
         <div className={cn('thw-line', `is-${meta.tone}`)}>
             <span className="thw-line-ico"><Icon aria-hidden="true" /></span>
             <span className="thw-line-text">
-                <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{ticketMove && `. ${TICKET_MOVE_TEXT[ticketMove]}`}
+                <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{moveText && `. ${moveText}`}
                 {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
                 {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
-                {reason && <span className="thw-line-reason">“{reason}”</span>}
+                {reason && !isWithoutRequester && <span className="thw-line-reason">“{reason}”</span>}
                 {savedForNext && <span className="block text-[11.5px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
             </span>
             <time dateTime={createdAt}>{formatMessageTime(createdAt)}</time>
@@ -179,6 +187,9 @@ function ProposalCard({ event, actorName, createdAt, request, ticketId, isReques
                 {request.note && <p className="thw-card-why">{request.note}</p>}
                 {!pending && <EFormProgress request={request} />}
                 {request.status === 'REJECTED' && request.rejectionReason && <p className="thw-card-note">Alasan: {request.rejectionReason}</p>}
+                {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
+                    <p className="thw-card-note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+                )}
                 {pending && isRequester && (
                     <p className="thw-ask-q"><FileSignature aria-hidden="true" />Lengkapi data, pilih atasan penyetuju lalu tanda tangan. Sebagian sudah diisi tim IT.</p>
                 )}

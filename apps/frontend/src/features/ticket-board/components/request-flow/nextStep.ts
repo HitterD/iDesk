@@ -1,5 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
-import { RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -78,6 +78,17 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
         return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', '') });
     }
     if (phase === 'rejected') {
+        if (isAdministrativeClosure(view)) {
+            const reason = view.administrativeClosureReason?.trim();
+            return step({
+                tone: 'navy',
+                icon: 'xC',
+                title: CLOSED_WITHOUT_ACCESS_LABEL,
+                sub: reason
+                    ? `Alasan: ${reason}. Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.`
+                    : 'Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.',
+            });
+        }
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
     }
 
@@ -160,6 +171,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 icon: 'hourglass',
                 title: 'Menunggu form ber-TTD',
                 sub: 'Pemohon belum mengunggah form yang sudah ditandatangani.',
+                second: P('resolveWithoutRequester', 'Tutup tanpa pemberian akses', 'check', ''),
                 more: [{ act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' }],
             });
         case 'review':
@@ -183,6 +195,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 return step({
                     tone: 'navy', icon: 'cal', title: 'Menunggu pemohon memilih jadwal',
                     sub: `Usulan: ${schedule.slots.map((s) => slotLabel.format(new Date(s.start))).join(' / ')}`,
+                    second: P('resolveWithoutRequester', 'Resolved', 'check', ''),
                     more: [{ act: 'pickSlot', label: 'Pilih atas nama pemohon', icon: 'cal' }, ...editMore],
                 });
             }
@@ -199,7 +212,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                         : 'Pilih teknisi dan 1–3 pilihan waktu; pemohon tinggal memilih.',
                 primary: P('schedule', 'Usulkan jadwal', 'cal'),
                 ...(stock ? { second: P('directHandover', 'Serahkan langsung', 'packageCheck', '') } : {}),
-                more: editMore,
+                more: [{ act: 'resolveWithoutRequester', label: 'Selesaikan tanpa respons pemohon', icon: 'check' }, ...editMore],
             });
         }
         case 'install': {
@@ -208,6 +221,10 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             const when = schedule && schedule.chosen !== null ? slotLabel.format(new Date(schedule.slots[schedule.chosen].start)) : '';
             // Only the assigned technician starts an installation, while any site ICT can finish it (#6).
             const otherTechnician = Boolean(!running && viewerId && schedule?.technicianId && schedule.technicianId !== viewerId);
+            const unstartedMore: StepAction[] = [
+                { act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' },
+                { act: 'resolveWithoutRequester', label: 'Selesaikan tanpa respons pemohon', icon: 'check' },
+            ];
             if (otherTechnician) {
                 return step({
                     mine: true, icon: 'wrench', title: `Pemasangan ${when}`,
@@ -216,7 +233,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                         : `Dijadwalkan ke ${schedule?.technicianName ?? 'teknisi IT'} untuk memulai; ICT site dapat menyelesaikan jika sudah terpasang.`,
                     missedSchedule,
                     primary: P('installDone', 'Selesaikan pemasangan', 'barcode'),
-                    more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
+                    more: unstartedMore,
                 });
             }
             return running
@@ -227,18 +244,19 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                         ? `Jadwal sudah terlewat (${schedule?.technicianName ?? 'IT'}). Segera mulai pemasangan atau ubah jadwal.`
                         : `Teknisi ${schedule?.technicianName ?? 'IT'}. Tekan saat mulai bekerja di lokasi.`,
                     missedSchedule,
-                    primary: P('startInstall', 'Mulai pemasangan', 'wrench'), more: [{ act: 'reschedule', label: 'Ubah jadwal', icon: 'cal' }],
+                    primary: P('startInstall', 'Mulai pemasangan', 'wrench'), more: unstartedMore,
                 });
         }
         case 'fulfill':
             if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
+                const hasUploads = (view.eform?.signedUploads?.length ?? 0) > 0;
                 return step({
                     mine: true,
                     icon: 'check',
                     title: 'Form ber-TTD diunggah — Konfirmasi ICT',
                     sub: 'Periksa form ber-TTD. Pilih Form valid untuk memberi akses, atau Minta revisi.',
                     primary: P('fulfill', 'Form valid', 'check', 'green'),
-                    second: P('reviseSigned', 'Minta revisi', 'undo', ''),
+                    ...(hasUploads ? { second: P('reviseSigned', 'Minta revisi', 'undo', '') } : {}),
                 });
             }
             return step({

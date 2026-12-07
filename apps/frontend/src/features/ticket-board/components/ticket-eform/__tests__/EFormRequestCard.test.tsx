@@ -174,4 +174,41 @@ describe('EFormRequestCard', () => {
         expect(screen.getByRole('button', { name: /Minta revisi/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Form valid/ })).toBeInTheDocument();
     });
+
+    it('renders administrative closure distinctly on ProposalCard, SimpleEFormCard, and PhaseLine with ICT reason', () => {
+        const { unmount } = renderCard({
+            event: { ...proposed, phase: 'CLOSED_WITHOUT_ACCESS' },
+            ticketMove: 'closed',
+            reason: 'Bukti tanda tangan belum diterima',
+        });
+        expect(screen.getByText(/ditutup tanpa pemberian akses\. Tiket ditutup$/)).toBeInTheDocument();
+        expect(screen.queryByText(/Tiket ditutup otomatis/)).not.toBeInTheDocument();
+        expect(screen.getByText('“Bukti tanda tangan belum diterima”')).toBeInTheDocument();
+        unmount();
+
+        const { unmount: unmountProposal } = renderCard({
+            isRequester: false,
+            request: { ...request, status: 'CANCELLED', administrativeClosureReason: 'Pemohon tidak melengkapi TTD' },
+        });
+        expect(screen.getAllByText('Ditutup tanpa pemberian akses').length).toBeGreaterThan(0);
+        expect(screen.getByText('Alasan penutupan: Pemohon tidak melengkapi TTD')).toBeInTheDocument();
+        unmountProposal();
+
+        const { unmount: unmountSimple } = renderCard({
+            event: { id: 'ef-1', code: '#3F2A9C1B', formType: 'VPN', phase: 'SUBMITTED' },
+            request: { ...request, approvalMode: 'PAPER_UPLOAD', status: 'CANCELLED', administrativeClosureReason: 'Bukti belum masuk' },
+            isRequester: false,
+        });
+        expect(screen.getByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.getByText('Alasan penutupan: Bukti belum masuk')).toBeInTheDocument();
+        unmountSimple();
+
+        renderCard({
+            event: { id: 'ef-1', code: '#3F2A9C1B', formType: 'VPN', phase: 'SUBMITTED' },
+            request: { ...request, approvalMode: 'PAPER_UPLOAD', status: 'REJECTED', rejectionReason: 'Tidak sesuai kebijakan' },
+            isRequester: false,
+        });
+        expect(screen.getByText('Ditolak')).toBeInTheDocument();
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+    });
 });

@@ -103,4 +103,29 @@ describe('InstallDoneDialog', () => {
             photoUrl: '/uploads/foto.png',
         }));
     });
+
+    it('withoutRequester mode requires asset codes and notes (>= 5 chars) while photo and signature are optional', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={[items[1]]} onSubmit={onSubmit} />);
+        expect(screen.getByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
+        expect(screen.getByText('Foto serah terima (opsional)')).toBeInTheDocument();
+        expect(screen.getByText('Tanda tangan ICT (opsional)')).toBeInTheDocument();
+
+        const send = screen.getByRole('button', { name: 'Selesaikan tanpa respons' });
+        expect(send).toBeDisabled();
+
+        fireEvent.change(screen.getByLabelText('Kode aset Monitor'), { target: { value: 'AST-010' } });
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'abcd' } });
+        expect(screen.getByText('Minimal 5 karakter')).toBeInTheDocument();
+        expect(send).toBeDisabled();
+
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'Pemohon sulit dihubungi, unit dipasang di meja kerja.' } });
+        expect(send).toBeEnabled();
+
+        fireEvent.click(send);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+            assets: [{ itemId: 'i-2', code: 'AST-010' }],
+            notes: 'Pemohon sulit dihubungi, unit dipasang di meja kerja.',
+        }));
+    });
 });

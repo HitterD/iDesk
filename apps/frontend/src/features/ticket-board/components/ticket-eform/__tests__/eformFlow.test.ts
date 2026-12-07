@@ -29,4 +29,14 @@ describe('e-form access on a ticket', () => {
         expect(statusSentence({ status: 'PENDING_GM', approverName: null })).toBe('Menunggu persetujuan GM');
         expect(staffTodo({ status: 'PENDING_MANAGER' })).toBeNull();
     });
+
+    it('distinguishes administrative closure from ordinary rejection and plain cancellation in statusSentence', () => {
+        expect(statusSentence({
+            status: 'CANCELLED',
+            approverName: null,
+            administrativeClosureReason: 'Bukti TTD belum diunggah',
+        })).toBe('Ditutup tanpa pemberian akses');
+        expect(statusSentence({ status: 'CANCELLED', approverName: null })).toBe('Tidak dilanjutkan');
+        expect(statusSentence({ status: 'REJECTED', approverName: null })).toBe('Ditolak');
+    });
 });

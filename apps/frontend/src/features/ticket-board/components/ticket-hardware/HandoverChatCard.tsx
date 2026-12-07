@@ -12,6 +12,7 @@ import type { TicketHardwareRequest } from './hardwareFlow';
 interface HandoverChatCardProps {
     event: HardwarePhaseEvent;
     actorName?: string | null;
+    reason?: string | null;
     signatureSource?: TicketSignatureSource;
     createdAt: string;
     request?: TicketHardwareRequest;
@@ -21,6 +22,7 @@ interface HandoverChatCardProps {
 export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
     event,
     actorName,
+    reason,
     signatureSource,
     createdAt,
     request,
@@ -31,14 +33,19 @@ export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
     const recipient = event.recipientName ?? '';
     const href = `${hardwareBasePath}/${event.id}`;
     const photoSrc = event.photoUrl ? getAttachmentUrl(event.photoUrl) : '';
+    const withoutRequester = Boolean(event.withoutRequester);
+    const notes = event.notes ?? reason ?? '';
+    const showProof = !withoutRequester || Boolean(photoSrc) || Boolean(signatureSource);
 
     return (
         <article className="thw-card" aria-label={`Serah terima ${event.number}`}>
             <header className="thw-card-head">
                 <span className="thw-card-ico"><PackageCheck aria-hidden="true" /></span>
                 <span className="thw-card-title">
-                    <b>Diserahkan langsung</b>
-                    <small>{event.number} · Stok IT · {formatMessageTime(createdAt)}</small>
+                    <b>{withoutRequester ? 'Diselesaikan ICT tanpa respons pemohon' : 'Diserahkan langsung'}</b>
+                    <small>
+                        {event.number} · {withoutRequester ? (actorName ? toDisplayName(actorName) : 'Tim IT') : 'Stok IT'} · {formatMessageTime(createdAt)}
+                    </small>
                 </span>
             </header>
 
@@ -68,33 +75,43 @@ export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
                 </ul>
             )}
 
-            <div className="ho-proof">
-                <figure>
-                    {photoSrc ? (
-                        <a href={photoSrc} target="_blank" rel="noopener noreferrer" className="ho-photo ho-photo--img">
-                            <img src={photoSrc} alt="Foto serah terima" />
-                        </a>
-                    ) : (
-                        <div className="ho-photo"><ImageIcon aria-hidden="true" /><span>Foto serah terima</span></div>
+            {showProof && (
+                <div className="ho-proof">
+                    {(!withoutRequester || photoSrc) && (
+                        <figure>
+                            {photoSrc ? (
+                                <a href={photoSrc} target="_blank" rel="noopener noreferrer" className="ho-photo ho-photo--img">
+                                    <img src={photoSrc} alt="Foto serah terima" />
+                                </a>
+                            ) : (
+                                <div className="ho-photo"><ImageIcon aria-hidden="true" /><span>Foto serah terima</span></div>
+                            )}
+                            <figcaption>Foto serah terima</figcaption>
+                        </figure>
                     )}
-                    <figcaption>Foto serah terima</figcaption>
-                </figure>
-                <figure>
-                    <div className="ho-sig"><PenLine aria-hidden="true" /><span>{signatureSource ? SIGNATURE_SOURCE_LABEL[signatureSource] : 'Ditandatangani digital'}</span></div>
-                    <figcaption>TTD {actorName ? toDisplayName(actorName) : 'Tim IT'}</figcaption>
-                </figure>
-            </div>
+                    {(!withoutRequester || signatureSource) && (
+                        <figure>
+                            <div className="ho-sig"><PenLine aria-hidden="true" /><span>{signatureSource ? SIGNATURE_SOURCE_LABEL[signatureSource] : 'Ditandatangani digital'}</span></div>
+                            <figcaption>TTD {actorName ? toDisplayName(actorName) : 'Tim IT'}</figcaption>
+                        </figure>
+                    )}
+                </div>
+            )}
 
             <p className="ho-note">
                 <Info aria-hidden="true" />
                 <span>
-                    Tanpa jadwal pemasangan (jadwal dilewati &amp; dicatat di riwayat).
+                    {withoutRequester
+                        ? <>Diselesaikan ICT tanpa respons pemohon: {notes ? (notes.endsWith('.') ? notes : `${notes}.`) : 'Tanpa keterangan.'}</>
+                        : <>Tanpa jadwal pemasangan (jadwal dilewati &amp; dicatat di riwayat).</>}
                     {!isCompleted && ' Tiket otomatis ditutup 1 hari kerja setelah serah terima.'}
                 </span>
             </p>
 
             <footer className="thw-card-foot">
-                <span className="thw-card-meta">{recipient ? `Diterima ${recipient}` : 'Serah terima stok IT'}</span>
+                <span className="thw-card-meta">
+                    {recipient ? `Diterima ${recipient}` : withoutRequester ? 'Menunggu konfirmasi pemohon' : 'Serah terima stok IT'}
+                </span>
                 <Button asChild variant="soft">
                     <Link to={href}>Lihat detail<ArrowUpRight aria-hidden="true" /></Link>
                 </Button>

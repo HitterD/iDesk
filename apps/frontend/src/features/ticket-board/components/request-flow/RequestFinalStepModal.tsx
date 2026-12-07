@@ -4,7 +4,7 @@ import { useAuth } from '@/stores/useAuth';
 import { TicketActionDialog } from '../ticket-detail/TicketActionDialog';
 import { FulfillDialog } from './dialogs/FulfillDialog';
 import { InstallDoneDialog } from './dialogs/InstallDoneDialog';
-import { hasOfferedSlots, isFinalStepPhase, requestNextStepMessage } from './requestFinalStep';
+import { canResolveFromFlow, hasOfferedSlots, isWithoutRequesterFlow, requestNextStepMessage } from './requestFinalStep';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from './useRequestFlow';
 
 interface RequestFinalStepModalProps {
@@ -27,7 +27,7 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
             onClose();
             return;
         }
-        if (view && !isFinalStepPhase(view.phase)) {
+        if (view && !canResolveFromFlow(view.phase)) {
             notified.current = true;
             toast.info(requestNextStepMessage(view.phase, { slotsOffered: hasOfferedSlots(view) }));
             onClose();
@@ -44,9 +44,11 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
         );
     }
 
-    if (!view || !isFinalStepPhase(view.phase)) return null;
+    if (!view || !canResolveFromFlow(view.phase)) return null;
 
-    if (view.phase === 'install') {
+    const withoutRequester = isWithoutRequesterFlow(view);
+
+    if (view.kind === 'HARDWARE' && (view.phase === 'install' || view.phase === 'schedule')) {
         const items = view.hardware?.items ?? [];
         const installedIds = new Set((view.hardware?.assets ?? []).map((asset) => asset.itemId));
         const flowItems = items
@@ -55,11 +57,15 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
         return (
             <InstallDoneDialog
                 open
-                complete
+                complete={!withoutRequester}
+                withoutRequester={withoutRequester}
                 onClose={onClose}
                 signerName={user?.fullName ?? ''}
                 items={flowItems}
-                onSubmit={(payload) => action.mutateAsync(flowCalls.installDone(ticketId, { ...payload, complete: true }))}
+                onSubmit={(payload) => action.mutateAsync(flowCalls.installDone(ticketId, {
+                    ...payload,
+                    ...(withoutRequester ? { withoutRequester: true } : { complete: true }),
+                }))}
             />
         );
     }
@@ -67,13 +73,17 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
     return (
         <FulfillDialog
             open
-            complete
+            complete={!withoutRequester}
+            withoutRequester={withoutRequester}
             onClose={onClose}
             signerName={user?.fullName ?? ''}
             formType={view.eform?.formType ?? ''}
             endDate={view.eform?.endDate}
             approvalMode={view.eform?.approvalMode}
-            onSubmit={(payload) => action.mutateAsync(flowCalls.fulfill(ticketId, { ...payload, complete: true }))}
+            onSubmit={(payload) => action.mutateAsync(flowCalls.fulfill(ticketId, {
+                ...payload,
+                ...(withoutRequester ? { withoutRequester: true } : { complete: true }),
+            }))}
         />
     );
 }

@@ -1,5 +1,5 @@
 import { Check, Clock, FileText } from 'lucide-react';
-import type { RequestFlowView } from './flowTypes';
+import { isAdministrativeClosure, type RequestFlowView } from './flowTypes';
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
@@ -15,6 +15,9 @@ export function RequestStatusCard({ view, onDocument }: { view: RequestFlowView;
             <div><b>{row.name || row.label}</b><small>{row.name ? row.label : ''}</small></div>
             <span>{row.signed ? `Sudah tanda tangan${row.signedAt ? ` · ${dateLabel.format(new Date(row.signedAt))}` : ''}` : 'Belum tanda tangan'}</span>
         </li>)}</ul>}
+        {isAdministrativeClosure(view) && view.administrativeClosureReason && (
+            <p className="req-warn"><b>Alasan penutupan:</b> {view.administrativeClosureReason}</p>
+        )}
         {view.returnedReason && <p className="req-warn"><b>Dikembalikan ke IT:</b> {view.returnedReason}</p>}
     </section>;
 }

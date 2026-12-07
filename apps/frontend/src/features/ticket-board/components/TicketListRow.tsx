@@ -38,7 +38,7 @@ import { nextActionLabel } from './request-flow/nextActionLabel';
 import { RequestTypeTag } from './request-flow/RequestTypeTag';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
 import {
-    isFinalStepPhase,
+    canResolveFromFlow,
     isRequestFlowResolveBlocked,
     parseFinalStepConflict,
     requestNextStepMessage,
@@ -76,6 +76,7 @@ export interface TicketRowData {
     requestKind?: 'HARDWARE' | 'EFORM' | null;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     flowScheduleAwaitingUser?: boolean;
@@ -193,7 +194,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
 
     const handleResolveAction = () => {
         if (isRequestTicket && isRequestFlowResolveBlocked(ticket.flowPhase)) {
-            if (isFinalStepPhase(ticket.flowPhase)) {
+            if (canResolveFromFlow(ticket.flowPhase)) {
                 setFinalStepOpen(true);
             } else {
                 toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));

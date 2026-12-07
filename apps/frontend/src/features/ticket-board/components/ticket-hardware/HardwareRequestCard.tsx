@@ -32,6 +32,8 @@ export interface HardwarePhaseEvent {
     phase: HardwareTicketPhase;
     at?: string | null;
     directHandover?: boolean;
+    withoutRequester?: boolean;
+    notes?: string;
     photoUrl?: string;
     recipientName?: string | null;
     items?: { name: string; quantity: number; codes: string[] }[];
@@ -85,16 +87,17 @@ const STATUS_TONE: Partial<Record<RequestStatus, TicketPillTone>> = {
     DRAFT: 'amber', COMPLETED: 'green', CLOSED: 'green', REJECTED: 'red', CANCELLED: 'neutral', AWAITING_USER_CONFIRMATION: 'amber',
 };
 
-/** A hardware request message in the ticket chat: the proposal and direct-handover summary as cards, later steps as one-line events. */
+/** A hardware request message in the ticket chat: the proposal and direct-handover / without-requester summary as cards, later steps as one-line events. */
 export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) => {
     if (props.event.phase === 'PROPOSED') return <ProposalCard {...props} />;
-    if (props.event.phase === 'INSTALLED' && props.event.directHandover) {
+    if (props.event.phase === 'INSTALLED' && (props.event.directHandover || props.event.withoutRequester)) {
         return (
             <>
                 <PhaseLine {...props} />
                 <HandoverChatCard
                     event={props.event}
                     actorName={props.actorName}
+                    reason={props.reason}
                     signatureSource={props.signatureSource}
                     createdAt={props.createdAt}
                     request={props.request}
@@ -108,10 +111,14 @@ export const HardwareRequestCard: React.FC<HardwareRequestCardProps> = (props) =
 
 function PhaseLine({ event, actorName, reason, content, signatureSource, savedForNext, createdAt, hardwareBasePath, ticketMove }: HardwareRequestCardProps) {
     const known = PHASE[event.phase as Exclude<HardwareTicketPhase, 'PROPOSED'>];
-    const meta = event.phase === 'INSTALLED' && event.directHandover
-        ? { icon: PackageCheck, text: 'diserahkan langsung (jadwal dilewati), menunggu konfirmasi pemohon', tone: 'ok' as const }
-        : (known ?? FALLBACK_PHASE);
-    const text = event.phase === 'INSTALLED' && event.directHandover
+    const withoutRequesterNote = event.notes ?? reason ?? '';
+    const isWithoutRequester = event.phase === 'INSTALLED' && event.withoutRequester;
+    const meta = isWithoutRequester
+        ? { icon: PackageCheck, text: `Diselesaikan ICT tanpa respons pemohon: ${withoutRequesterNote}`, tone: 'ok' as const }
+        : event.phase === 'INSTALLED' && event.directHandover
+            ? { icon: PackageCheck, text: 'diserahkan langsung (jadwal dilewati), menunggu konfirmasi pemohon', tone: 'ok' as const }
+            : (known ?? FALLBACK_PHASE);
+    const text = isWithoutRequester || (event.phase === 'INSTALLED' && event.directHandover)
         ? meta.text
         : phaseLineText(event.phase, known?.text, content);
     const Icon = meta.icon;
@@ -123,7 +130,7 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
                 {(event.phase === 'SCHEDULED' || event.phase === 'SCHEDULE_PROPOSED') && event.at && <> · <b>{WIB.format(new Date(event.at))} WIB</b></>}
                 {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
                 {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
-                {reason && <span className="thw-line-reason">“{reason}”</span>}
+                {reason && !isWithoutRequester && <span className="thw-line-reason">“{reason}”</span>}
                 {savedForNext && <span className="block text-[11.5px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
             </span>
             <time dateTime={createdAt}>{formatMessageTime(createdAt)}</time>

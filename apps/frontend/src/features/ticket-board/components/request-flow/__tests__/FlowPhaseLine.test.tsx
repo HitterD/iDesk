@@ -31,4 +31,24 @@ describe('FlowPhaseLine', () => {
         render(<FlowPhaseLine ticket={{ ticketType: 'HARDWARE_REQUEST' }} />);
         expect(screen.getByText('Tanpa SLA')).toBeInTheDocument();
     });
+
+    it('distinguishes administrative closure label and reason title from ordinary rejection', () => {
+        const { unmount } = render(<FlowPhaseLine ticket={{
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Form TTD tidak diterima',
+        }} />);
+        expect(screen.getByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.getByTitle('Alasan: Form TTD tidak diterima')).toBeInTheDocument();
+        unmount();
+
+        render(<FlowPhaseLine ticket={{
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditolak',
+        }} />);
+        expect(screen.getByText('Ditolak')).toBeInTheDocument();
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+    });
 });

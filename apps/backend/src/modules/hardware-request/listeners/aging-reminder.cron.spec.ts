@@ -56,6 +56,7 @@ describe('AgingReminderCron', () => {
         expect(emitter.emit).toHaveBeenCalledWith('hardware-request.schedule.missed', expect.objectContaining({
             requestId: 'r-missed', scheduleId: 's-1', technicianId: 'tech-1', scheduledAt: missedAt,
         }));
+        expect(String(dataSource.query.mock.calls[0][0])).toContain(`r."status"::text = 'INSTALLATION'`);
         expect(String(dataSource.query.mock.calls[0][0])).toContain(`s."status"::text = 'CONFIRMED'`);
     });
 

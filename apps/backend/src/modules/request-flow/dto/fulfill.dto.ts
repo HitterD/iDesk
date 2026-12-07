@@ -66,6 +66,11 @@ export class FulfillDto {
     @IsBoolean()
     complete?: boolean;
 
+    /** At the signed-upload wait stage: administrative closure with a reason, not an access grant. */
+    @IsOptional()
+    @IsBoolean()
+    withoutRequester?: boolean;
+
     @ValidateIf((o: FulfillDto) => Boolean(o.signatureData))
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)
