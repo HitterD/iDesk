@@ -112,6 +112,10 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
     if (isError || !view) return slot === 'rail' || slot === 'float' ? null : <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>;
 
     const send = (call: FlowCall) => action.mutateAsync(call);
+    const sendNumber = async (value: string) => {
+        const result = (await send(flowCalls.documentNumber(ticketId, value))) as { signedFormStale?: boolean };
+        if (result?.signedFormStale) toast.warning('Nomor diubah. Form ber-TTD yang sudah diunggah masih memakai nomor lama, minta pemohon menandatangani ulang.');
+    };
     const close = () => { setDialog(null); setComplete(false); };
     const refresh = () => {
         void queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId] });
@@ -281,7 +285,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = "", req
             {(dialog === 'editItems' || dialog === 'reviewItems') && (
                 <EditItemsDialog open onClose={dialog === 'reviewItems' ? () => setDialog('review') : close} catalog={catalog.data ?? []} initial={basket} onSubmit={(payload) => send(flowCalls.editItems(ticketId, payload))} />
             )}
-            {dialog === 'docNumber' && <DocNumberDialog open onClose={close} current={view.eform?.documentNumber ?? view.hardware?.requestNumber ?? ''} onSubmit={(value) => send(flowCalls.documentNumber(ticketId, value))} />}
+            {dialog === 'docNumber' && <DocNumberDialog open onClose={close} current={view.eform?.documentNumber ?? view.hardware?.requestNumber ?? ''} signedUploaded={Boolean(view.eform?.signedUploads?.length)} onSubmit={(value) => sendNumber(value)} />}
             {dialog === 'credentials' && credentials && <CredentialDialog open onClose={close} credentials={credentials} />}
             {dialog === 'rejectIT' && <RejectDialog open onClose={close} title="Tolak permintaan" onSubmit={(reason) => send(flowCalls.rejectByIt(ticketId, reason))} />}
             {dialog === 'cancelReq' && <RejectDialog open onClose={close} title="Batalkan permintaan" confirmLabel="Batalkan permintaan" onSubmit={() => send(flowCalls.cancel(ticketId))} noReason />}

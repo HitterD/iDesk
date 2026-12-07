@@ -82,4 +82,14 @@ describe('EFormPdfService long text', () => {
     const usb = await new EFormPdfService().generatePdf(base({ formType: EFormType.FLASHDISK, formData: { dariTanggal: '2026-01-23', alasan: 'x', hostname: 'PC-ACC-01', flashdiskInfo: 'SanDisk Ultra '.repeat(20) } }));
     expect((await pdfParse(usb)).text.replace(/\s+/g, ' ').match(/SanDisk Ultra/g)?.length).toBe(20);
   });
+
+  it('labels a preview as DRAFT and prints the real number once it exists', async () => {
+    const pdfParse = require('pdf-parse');
+    const draft = await new EFormPdfService().generatePdf(base({ status: EFormStatus.DRAFT, documentNumber: null }));
+    expect((await pdfParse(draft)).text).toContain('DRAFT - belum bernomor');
+    const numbered = await new EFormPdfService().generatePdf(base({ documentNumber: 'F/ICT/04/0007' }));
+    const text = (await pdfParse(numbered)).text;
+    expect(text).toContain('F/ICT/04/0007');
+    expect(text).not.toContain('DRAFT');
+  });
 });

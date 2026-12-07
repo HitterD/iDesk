@@ -35,6 +35,9 @@ export interface DocumentFooter { qrText: string; version: number; route?: Appro
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
 
+/** Printed in the number cell of a preview: the real number is taken when the request is submitted. */
+export const DRAFT_DOC_NO = 'DRAFT - belum bernomor';
+
 /** Above this many characters the document number is printed smaller so it fits the header cell. */
 const DOC_NO_FIT_CHARS = 18;
 
@@ -80,7 +83,8 @@ export class EFormPdfService {
           formTitle = 'Permintaan Akses Synology NAS';
         }
         // The running number; the bare form code only for a request numbered before it existed (never submitted).
-        const docNo = eformRequest.documentNumber || EFORM_DOCUMENT_CODE[eformRequest.formType] || EFORM_DOCUMENT_CODE[EFormType.VPN];
+        const docNo = eformRequest.documentNumber
+          || (eformRequest.status === EFormStatus.DRAFT ? DRAFT_DOC_NO : EFORM_DOCUMENT_CODE[eformRequest.formType] || EFORM_DOCUMENT_CODE[EFormType.VPN]);
 
         const formattedCreatedDate = formatDateId(eformRequest.createdAt);
 
