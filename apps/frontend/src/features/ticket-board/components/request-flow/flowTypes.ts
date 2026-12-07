@@ -55,6 +55,7 @@ export interface RequestFlowView {
     kind: RequestKind;
     phase: FlowPhase;
     phaseLabel: string;
+    administrativeClosureReason?: string;
     phaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;
@@ -86,3 +87,12 @@ export interface RequestFlowView {
 
 /** A requester can ask for another install time at most this many times. */
 export const RESCHEDULE_LIMIT = 3;
+
+export const CLOSED_WITHOUT_ACCESS_LABEL = 'Ditutup tanpa pemberian akses';
+
+export function isAdministrativeClosure(
+    view?: Partial<Pick<RequestFlowView, 'kind' | 'phase' | 'phaseLabel' | 'administrativeClosureReason'>> | null,
+): boolean {
+    if (!view || view.kind !== 'EFORM' || view.phase !== 'rejected') return false;
+    return Boolean(view.administrativeClosureReason?.trim()) || view.phaseLabel === CLOSED_WITHOUT_ACCESS_LABEL;
+}

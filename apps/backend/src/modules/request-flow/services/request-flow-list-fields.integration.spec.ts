@@ -16,6 +16,8 @@ const T_INPROG = 'aaaa3333-3333-4333-8333-333333333333';
 const T_EF_NULL = 'bbbb1111-1111-4111-8111-111111111111';
 const T_EF_INACTIVE = 'bbbb2222-2222-4222-8222-222222222222';
 const T_EF_ACTIVE = 'bbbb3333-3333-4333-8333-333333333333';
+const T_EF_ADMIN_CLOSED = 'bbbb4444-4444-4444-8444-444444444444';
+const T_EF_REJECTED = 'bbbb5555-5555-4555-8555-555555555555';
 const T_HW_INACTIVE_GM = 'aaaa4444-4444-4444-8444-444444444444';
 
 /**
@@ -43,7 +45,7 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             await runner.query(`CREATE TEMP TABLE tickets ("id" uuid, "ticketNumber" text, "title" text, "createdAt" timestamptz, "deletedAt" timestamptz) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE hardware_requests ("id" uuid, "status" text, "requesterId" uuid, "submittedAt" timestamptz, "approvedAt" timestamptz, "procuredAt" timestamptz, "install_marked_done_at" timestamptz, "completedAt" timestamptz, "updatedAt" timestamptz) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE hardware_request_activities ("id" uuid, "requestId" uuid, "action" text, "metadata" jsonb, "createdAt" timestamptz) ON COMMIT DROP`);
-            await runner.query(`CREATE TEMP TABLE eform_requests ("id" uuid, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz) ON COMMIT DROP`);
+            await runner.query(`CREATE TEMP TABLE eform_requests ("id" uuid, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE eform_approvals ("id" uuid, "eformRequestId" uuid, "role" text, "action" text, "actionAt" timestamptz) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE eform_signed_uploads ("id" uuid, "eformRequestId" uuid, "status" text, "version" int) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE installation_schedules ("id" uuid, "requestId" uuid, "status" text, "scheduledStart" timestamptz, "scheduledEnd" timestamptz, "startedAt" timestamptz, "createdAt" timestamptz) ON COMMIT DROP`);
@@ -64,6 +66,8 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
                 [T_EF_NULL, 'EF-NULL-1', 'VPN Null GM'],
                 [T_EF_INACTIVE, 'EF-DEAD-1', 'VPN Inactive GM'],
                 [T_EF_ACTIVE, 'EF-OK-1', 'VPN Active GM'],
+                [T_EF_ADMIN_CLOSED, 'EF-CLOSE-1', 'VPN Admin Closed'],
+                [T_EF_REJECTED, 'EF-REJ-1', 'VPN Rejected'],
                 [T_HW_INACTIVE_GM, 'HW-DEAD-GM', 'Laptop Inactive GM'],
             ];
             for (const [id, num, title] of ticketRows) {
@@ -91,11 +95,15 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             const ef1 = 'eeee1111-1111-4111-8111-111111111111';
             const ef2 = 'eeee2222-2222-4222-8222-222222222222';
             const ef3 = 'eeee3333-3333-4333-8333-333333333333';
-            await runner.query(`INSERT INTO eform_requests ("id", "status", "formType", "approvalMode", "requesterId", "requesterName", "gmApproverId", "currentApproverId", "updatedAt") VALUES
-                ($1, 'PENDING_GM', 'VPN', 'IN_APP', $4, 'Pemohon', NULL, NULL, $5),
-                ($2, 'PENDING_GM', 'VPN', 'IN_APP', $4, 'Pemohon', $6, $6, $5),
-                ($3, 'PENDING_GM', 'VPN', 'IN_APP', $4, 'Pemohon', $7, $7, $5)`,
-                [ef1, ef2, ef3, U_REQ, now, U_GM_INACTIVE, U_GM_ACTIVE]);
+            const ef4 = 'eeee4444-4444-4444-8444-444444444444';
+            const ef5 = 'eeee5555-5555-4555-8555-555555555555';
+            await runner.query(`INSERT INTO eform_requests ("id", "status", "formType", "approvalMode", "formData", "requesterId", "requesterName", "gmApproverId", "currentApproverId", "updatedAt") VALUES
+                ($1, 'PENDING_GM', 'VPN', 'IN_APP', '{}'::jsonb, $6, 'Pemohon', NULL, NULL, $7),
+                ($2, 'PENDING_GM', 'VPN', 'IN_APP', '{}'::jsonb, $6, 'Pemohon', $8, $8, $7),
+                ($3, 'PENDING_GM', 'VPN', 'IN_APP', '{}'::jsonb, $6, 'Pemohon', $9, $9, $7),
+                ($4, 'CANCELLED', 'VPN', 'PAPER_UPLOAD', '{"administrativeClosureReason":"  Bukti TTD belum diterima  "}'::jsonb, $6, 'Pemohon', NULL, NULL, $7),
+                ($5, 'REJECTED', 'VPN', 'IN_APP', '{}'::jsonb, $6, 'Pemohon', NULL, NULL, $7)`,
+                [ef1, ef2, ef3, ef4, ef5, U_REQ, now, U_GM_INACTIVE, U_GM_ACTIVE]);
             for (const efId of [ef1, ef2, ef3]) {
                 await runner.query(`INSERT INTO eform_approvals ("id", "eformRequestId", "role", "action", "actionAt") VALUES (md5($1)::uuid, $1::uuid, 'MANAGER', 'APPROVED', $2)`, [efId, past]);
             }
@@ -107,8 +115,10 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
                 ('ffff4444-4444-4444-8444-444444444444', $7, 'EFORM', 'MANAGER_GM', NULL, $11, NULL, $10, $10),
                 ('ffff5555-5555-4555-8555-555555555555', $8, 'EFORM', 'MANAGER_GM', NULL, $12, $14, $10, $10),
                 ('ffff6666-6666-4666-8666-666666666666', $9, 'EFORM', 'MANAGER_GM', NULL, $13, $15, $10, $10),
-                ('ffff7777-7777-4777-8777-777777777777', $16, 'HARDWARE', 'MANAGER_GM', $17, NULL, $14, $10, $10)`,
-                [T_MISSED, T_FUTURE, T_INPROG, hr1, hr2, hr3, T_EF_NULL, T_EF_INACTIVE, T_EF_ACTIVE, now, ef1, ef2, ef3, U_GM_INACTIVE, U_GM_ACTIVE, T_HW_INACTIVE_GM, hr4]);
+                ('ffff7777-7777-4777-8777-777777777777', $16, 'HARDWARE', 'MANAGER_GM', $17, NULL, $14, $10, $10),
+                ('ffff8888-8888-4888-8888-888888888888', $18, 'EFORM', 'NONE', NULL, $19, NULL, $10, $10),
+                ('ffff9999-9999-4999-8999-999999999999', $20, 'EFORM', 'MANAGER_GM', NULL, $21, NULL, $10, $10)`,
+                [T_MISSED, T_FUTURE, T_INPROG, hr1, hr2, hr3, T_EF_NULL, T_EF_INACTIVE, T_EF_ACTIVE, now, ef1, ef2, ef3, U_GM_INACTIVE, U_GM_ACTIVE, T_HW_INACTIVE_GM, hr4, T_EF_ADMIN_CLOSED, ef4, T_EF_REJECTED, ef5]);
 
             return await fn(runner);
         } finally {
@@ -121,7 +131,11 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
         await withSyntheticTables(async (runner) => {
             const fields = await loadFlowListFields(
                 runner.manager,
-                [{ id: T_MISSED }, { id: T_FUTURE }, { id: T_INPROG }, { id: T_EF_NULL }, { id: T_EF_INACTIVE }, { id: T_EF_ACTIVE }, { id: T_HW_INACTIVE_GM }],
+                [
+                    { id: T_MISSED }, { id: T_FUTURE }, { id: T_INPROG },
+                    { id: T_EF_NULL }, { id: T_EF_INACTIVE }, { id: T_EF_ACTIVE },
+                    { id: T_EF_ADMIN_CLOSED }, { id: T_EF_REJECTED }, { id: T_HW_INACTIVE_GM },
+                ],
                 { userId: U_ICT, role: UserRole.AGENT_OPERATIONAL_SUPPORT },
             );
 
@@ -131,6 +145,13 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             expect(fields.get(T_EF_NULL)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
             expect(fields.get(T_EF_INACTIVE)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
             expect(fields.get(T_EF_ACTIVE)).toMatchObject({ flowPhase: 'appr_gm', needsMyAction: false });
+            expect(fields.get(T_EF_ADMIN_CLOSED)).toMatchObject({
+                flowPhase: 'rejected',
+                flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+                administrativeClosureReason: 'Bukti TTD belum diterima',
+            });
+            expect(fields.get(T_EF_REJECTED)).toMatchObject({ flowPhase: 'rejected', flowPhaseLabel: 'Ditolak' });
+            expect(fields.get(T_EF_REJECTED)?.administrativeClosureReason).toBeUndefined();
             expect(fields.get(T_HW_INACTIVE_GM)).toMatchObject({ flowPhase: 'review', needsMyAction: true });
         });
     });

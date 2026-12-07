@@ -8,7 +8,7 @@ import { offHoursLabel, slaCountdown, useSlaClock, type SlaClockInfo } from '@/l
 import {
     describeWorkingHours, formatSlaSpan, formatSlaTarget, formatSlaTargetFull, MS_PER_MINUTE, workingDayMinutes,
 } from '@/lib/utils/slaDuration';
-import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
+import { describeNonSlaStage, isAdministrativeClosureStage, isNonSlaTicket } from '../utils/nonSlaTicket';
 
 export interface TargetDateCellProps {
     ticket?: {
@@ -27,6 +27,7 @@ export interface TargetDateCellProps {
         requestKind?: 'HARDWARE' | 'EFORM' | null;
         flowPhase?: string | null;
         flowPhaseLabel?: string | null;
+        administrativeClosureReason?: string | null;
         flowPhaseSince?: string | null;
         installScheduledAt?: string | null;
         installScheduleMissed?: boolean;
@@ -44,6 +45,7 @@ export interface TargetDateCellProps {
     requestKind?: 'HARDWARE' | 'EFORM' | null;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;
@@ -91,6 +93,7 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
     requestKind,
     flowPhase,
     flowPhaseLabel,
+    administrativeClosureReason,
     flowPhaseSince,
     installScheduledAt,
     installScheduleMissed,
@@ -128,7 +131,16 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
     const dayMinutes = dayMinutesFor(slaClock, effectivePriority);
     const hoursNote = dayMinutes && slaClock ? `\nDihitung dalam jam kerja ${describeWorkingHours(slaClock.schedule)}.` : '';
 
-    if (effectiveStatus === 'RESOLVED' || effectiveStatus === 'CLOSED') {
+    const effectiveFlowPhase = ticket?.flowPhase ?? flowPhase;
+    const effectiveFlowPhaseLabel = ticket?.flowPhaseLabel ?? flowPhaseLabel;
+    const effectiveClosureReason = ticket?.administrativeClosureReason ?? administrativeClosureReason;
+    const adminClosed = nonSla && isAdministrativeClosureStage({
+        ...nonSlaInput,
+        flowPhase: effectiveFlowPhase,
+        flowPhaseLabel: effectiveFlowPhaseLabel,
+        administrativeClosureReason: effectiveClosureReason,
+    });
+    if ((effectiveStatus === 'RESOLVED' || effectiveStatus === 'CLOSED') && !adminClosed) {
         return (
             <TicketPill tone="green" aria-label="Tiket selesai">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -141,8 +153,9 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
         const stage = describeNonSlaStage({
             ...nonSlaInput,
             status: effectiveStatus,
-            flowPhase: ticket?.flowPhase ?? flowPhase,
-            flowPhaseLabel: ticket?.flowPhaseLabel ?? flowPhaseLabel,
+            flowPhase: effectiveFlowPhase,
+            flowPhaseLabel: effectiveFlowPhaseLabel,
+            administrativeClosureReason: effectiveClosureReason,
             flowPhaseSince: ticket?.flowPhaseSince ?? flowPhaseSince,
             installScheduledAt: ticket?.installScheduledAt ?? installScheduledAt,
             installScheduleMissed: ticket?.installScheduleMissed ?? installScheduleMissed,
@@ -151,7 +164,7 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
         }, now);
 
         if (stage.isCancelled) {
-            return <TicketPill tone="neutral" title={stage.tooltip} aria-label="Permintaan dibatalkan">Dibatalkan</TicketPill>;
+            return <TicketPill tone="neutral" title={stage.tooltip} aria-label={stage.top}>{stage.top}</TicketPill>;
         }
 
         const StageIcon = stage.isLong ? Hourglass : CircleDashed;

@@ -1,5 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
-import { RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -78,6 +78,17 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
         return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', '') });
     }
     if (phase === 'rejected') {
+        if (isAdministrativeClosure(view)) {
+            const reason = view.administrativeClosureReason?.trim();
+            return step({
+                tone: 'navy',
+                icon: 'xC',
+                title: CLOSED_WITHOUT_ACCESS_LABEL,
+                sub: reason
+                    ? `Alasan: ${reason}. Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.`
+                    : 'Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.',
+            });
+        }
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
     }
 

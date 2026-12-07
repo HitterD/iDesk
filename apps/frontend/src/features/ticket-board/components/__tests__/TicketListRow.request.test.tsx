@@ -248,4 +248,30 @@ describe('TicketListRow request tickets', () => {
         expect(toast.info).toHaveBeenCalledWith('Menunggu konfirmasi pemohon');
         expect(onUpdateStatus).not.toHaveBeenCalled();
     });
+
+    it('shows "Ditutup tanpa pemberian akses" and ICT reason tooltip for administratively closed E-Form rows instead of "Selesai"', () => {
+        renderRow({
+            ...base,
+            status: 'CLOSED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti TTD tidak diterima',
+        });
+        expect(screen.getAllByText('Ditutup tanpa pemberian akses').length).toBeGreaterThan(0);
+        expect(screen.queryByText('Selesai')).toBeNull();
+        expect(screen.getAllByTitle(/Bukti TTD tidak diterima/).length).toBeGreaterThan(0);
+    });
+
+    it('keeps ordinary rejected E-Form rows distinct from administrative closure', () => {
+        renderRow({
+            ...base,
+            status: 'CANCELLED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditolak',
+        });
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+        expect(screen.getAllByText('Dibatalkan').length).toBeGreaterThan(0);
+    });
 });

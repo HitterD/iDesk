@@ -270,4 +270,32 @@ describe('RequestFlowQueryService.view', () => {
         expect(view.phase).toBe('confirm');
         expect(view.hardware?.directHandover).toBe(true);
     });
+
+    it('distinguishes E-Form administrative closure from ordinary rejection in phaseLabel and reason', async () => {
+        const base = context('EFORM');
+        const closedCtx = context('EFORM', {
+            eform: {
+                ...base.eform!,
+                status: EFormStatus.CANCELLED,
+                formData: { alasan: 'WFH', dariTanggal: '2026-11-23', administrativeClosureReason: 'Bukti TTD belum diterima' },
+            } as never,
+        });
+        const closedView = await setup(closedCtx).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(closedView.phase).toBe('rejected');
+        expect(closedView.phaseLabel).toBe('Ditutup tanpa pemberian akses');
+        expect(closedView.administrativeClosureReason).toBe('Bukti TTD belum diterima');
+        expect(closedView.eform?.fields).not.toHaveProperty('administrativeClosureReason');
+
+        const rejectedCtx = context('EFORM', {
+            eform: {
+                ...base.eform!,
+                status: EFormStatus.REJECTED,
+                formData: { alasan: 'WFH', dariTanggal: '2026-11-23' },
+            } as never,
+        });
+        const rejectedView = await setup(rejectedCtx).service.view(viewer('it-1', UserRole.AGENT), TID);
+        expect(rejectedView.phase).toBe('rejected');
+        expect(rejectedView.phaseLabel).toBe('Ditolak');
+        expect(rejectedView.administrativeClosureReason).toBeUndefined();
+    });
 });

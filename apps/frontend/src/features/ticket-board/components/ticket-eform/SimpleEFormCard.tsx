@@ -36,7 +36,7 @@ const fmtShort = (iso: string) =>
 function statusBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean): { text: string; tone: TicketPillTone; step: number } {
     if (req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 3 };
     if (req.status === 'AWAITING_CONFIRMATION') return { text: 'Menunggu konfirmasi pemohon', tone: 'amber', step: 3 };
-    if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason ? 'Ditutup tanpa pemberian akses' : 'Dibatalkan', tone: 'neutral', step: -1 };
+    if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason?.trim() ? 'Ditutup tanpa pemberian akses' : 'Dibatalkan', tone: 'neutral', step: -1 };
     if (req.status === 'REJECTED') return { text: 'Ditolak', tone: 'red', step: -1 };
     if (uploads[0]?.status === 'REVISION_REQUESTED') return { text: 'Revisi diminta', tone: 'red', step: 1 };
     if (req.status === 'PENDING_ICT') {
@@ -143,7 +143,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 })}
             </ol>
 
-            {request.administrativeClosureReason && <p role="note">Alasan penutupan: {request.administrativeClosureReason}</p>}
+            {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
+                <p role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+            )}
             {revReason && (
                 <div className="req-statuscard__ret" role="note">
                     <Undo2 aria-hidden="true" />

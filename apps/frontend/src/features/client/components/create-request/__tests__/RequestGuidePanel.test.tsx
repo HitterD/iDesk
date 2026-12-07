@@ -30,6 +30,12 @@ describe('RequestGuidePanel', () => {
         render(<RequestGuidePanel kind="HARDWARE" userId="u-1" />);
         expect(screen.getByText('Alur & ketentuan · Hardware')).toBeTruthy();
         expect(screen.getByText('Review ICT')).toBeTruthy();
+        expect(REQUEST_GUIDES.HARDWARE.terms.join(' ')).toMatch(/konfirmasi pemohon/i);
+    });
+
+    it('states that E-Form administrative closure grants no access, credentials, or confirmation', () => {
+        const vpnTerms = REQUEST_GUIDES.VPN.terms.join(' ');
+        expect(vpnTerms).toMatch(/tanpa pemberian akses, kredensial, atau konfirmasi pemohon/i);
     });
 
     it('aria-controls always points at a mounted node, also when collapsed', () => {

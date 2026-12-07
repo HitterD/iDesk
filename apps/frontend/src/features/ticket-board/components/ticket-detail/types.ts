@@ -35,6 +35,7 @@ export interface TicketDetail {
     isNonSla?: boolean;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;

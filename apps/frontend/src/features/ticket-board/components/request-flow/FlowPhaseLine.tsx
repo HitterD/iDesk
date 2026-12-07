@@ -6,6 +6,7 @@ export interface FlowFields {
     isNonSla?: boolean;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     /** @deprecated Hardware & E-Form tickets do not use SLA; kept on type for backward compatibility. */
@@ -22,7 +23,11 @@ export function FlowPhaseLine({ ticket }: { ticket: FlowFields }) {
         return <span className="queue-nosla">Tanpa SLA</span>;
     }
     return (
-        <span className="req-phase" data-flow-phase={ticket.flowPhase ?? undefined}>
+        <span
+            className="req-phase"
+            data-flow-phase={ticket.flowPhase ?? undefined}
+            title={ticket.administrativeClosureReason ? `Alasan: ${ticket.administrativeClosureReason}` : undefined}
+        >
             <span className="req-phase__label">{ticket.flowPhaseLabel}</span>
             <span className="queue-nosla">Tanpa SLA</span>
         </span>

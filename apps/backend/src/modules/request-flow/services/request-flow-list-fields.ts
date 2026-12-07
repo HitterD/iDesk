@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { ApprovalRoute } from '../domain/approval-route';
@@ -20,6 +21,7 @@ export interface FlowListFields {
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean;
+    administrativeClosureReason?: string | null;
 }
 
 export interface FlowListRow {
@@ -28,6 +30,7 @@ export interface FlowListRow {
     /** E-form type, for the approver labels; null for hardware. */
     formType?: string | null;
     status: string;
+    administrativeClosureReason?: string | null;
     route: ApprovalRoute | null;
     returnedReason: string | null;
     managerId: string | null;
@@ -77,10 +80,17 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = n
         && (row.installScheduleMissed
             || (row.installScheduleStatus === 'CONFIRMED' && Number.isFinite(deadlineMs) && deadlineMs < now.getTime())),
     );
+    const rawClosureReason = row.kind === 'EFORM' && row.status === EFormStatus.CANCELLED
+        ? row.administrativeClosureReason
+        : null;
+    const administrativeClosureReason = typeof rawClosureReason === 'string' && rawClosureReason.trim()
+        ? rawClosureReason.trim()
+        : undefined;
     return {
         requestKind: row.kind,
         flowPhase,
-        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }),
+        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }, Boolean(administrativeClosureReason)),
+        ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
         flowPhaseSince: row.phaseTimestamps ? phaseSinceOf(flowPhase, row.phaseTimestamps) : null,
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
         ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
@@ -99,6 +109,9 @@ const FLOW_LIST_SQL = `
          LIMIT 1) AS "gmId",
         f."reviewedAt" AS "flowReviewedAt", f."createdAt" AS "flowCreatedAt", f."updatedAt" AS "flowUpdatedAt",
         COALESCE(h."status"::text, e."status"::text) AS "status",
+        CASE WHEN f."kind" = 'EFORM' AND e."status"::text = 'CANCELLED'
+            THEN NULLIF(BTRIM(e."formData"->>'administrativeClosureReason'), '')
+        END AS "administrativeClosureReason",
         e."formType"::text AS "formType",
         e."approvalMode"::text AS "eformApprovalMode",
         e."documentNumber"::text AS "eformDocumentNumber",
@@ -175,7 +188,9 @@ export async function loadFlowListFields(
             updatedAt: r.hwUpdatedAt ?? r.efUpdatedAt ?? r.flowUpdatedAt ?? null,
         };
         const base = listFieldsOf({
-            ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status, route: r.route, returnedReason: r.returnedReason,
+            ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status,
+            administrativeClosureReason: r.administrativeClosureReason ?? null,
+            route: r.route, returnedReason: r.returnedReason,
             managerId: r.managerId, gmId: r.gmId, requesterId: r.requesterId,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
             hasOpenSchedule: r.hasOpenSchedule,

@@ -61,6 +61,41 @@ describe('describeNonSlaStage', () => {
             isCancelled: true,
             isDone: false,
         });
+        expect(describeNonSlaStage({
+            status: 'CLOSED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti tanda tangan belum diunggah',
+        }, now)).toMatchObject({
+            top: 'Ditutup tanpa pemberian akses',
+            bottom: '',
+            chipText: 'Ditutup tanpa pemberian akses',
+            tooltip: expect.stringContaining('Bukti tanda tangan belum diunggah'),
+            isCancelled: true,
+            isDone: false,
+        });
+        expect(describeNonSlaStage({
+            status: 'CLOSED',
+            requestKind: 'HARDWARE',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditolak',
+        }, now).top).not.toBe('Ditutup tanpa pemberian akses');
+        expect(describeNonSlaStage({
+            status: 'CLOSED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+        }, now).top).not.toBe('Ditutup tanpa pemberian akses');
+        expect(describeNonSlaStage({
+            status: 'CANCELLED',
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditolak',
+        }, now)).toMatchObject({
+            top: 'Dibatalkan',
+            isCancelled: true,
+            isDone: false,
+        });
     });
 
     it('prefers confirmed installation schedule over wait duration', () => {

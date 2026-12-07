@@ -28,6 +28,24 @@ describe('listFieldsOf', () => {
         expect(listFieldsOf(row({ kind: 'EFORM', status: 'PENDING_GM' }), IT)).toMatchObject({ requestKind: 'EFORM', flowPhase: 'appr_gm', flowPaused: true });
     });
 
+    it('distinguishes E-Form administrative closure from ordinary rejection and plain cancellation', () => {
+        expect(listFieldsOf(row({
+            kind: 'EFORM', status: 'CANCELLED', administrativeClosureReason: 'Bukti TTD belum diunggah',
+        }), IT)).toMatchObject({
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti TTD belum diunggah',
+        });
+        const rejected = listFieldsOf(row({ kind: 'EFORM', status: 'REJECTED' }), IT);
+        expect(rejected).toMatchObject({ flowPhase: 'rejected', flowPhaseLabel: 'Ditolak' });
+        expect(rejected.administrativeClosureReason).toBeUndefined();
+
+        const cancelledWithoutReason = listFieldsOf(row({ kind: 'EFORM', status: 'CANCELLED' }), IT);
+        expect(cancelledWithoutReason).toMatchObject({ flowPhase: 'rejected', flowPhaseLabel: 'Ditolak' });
+        expect(cancelledWithoutReason.administrativeClosureReason).toBeUndefined();
+    });
+
     it('needsMyAction: the approver whose turn it is, IT on its own phases, the requester when asked to confirm', () => {
         const waitingManager = row({ status: 'UNDER_REVIEW', route: 'MANAGER' });
         expect(listFieldsOf(waitingManager, { userId: 'mgr-1', role: UserRole.MANAGER }).needsMyAction).toBe(true);
@@ -71,13 +89,18 @@ describe('loadFlowListFields', () => {
                         managerId: null, gmId: null, requesterId: 'r', managerSigned: false, gmSigned: false, hasOpenSchedule: true,
                         installScheduledAt: past, installScheduleStatus: 'IN_PROGRESS', installScheduleDeadline: past,
                     },
+                    {
+                        ticketId: 't-4', kind: 'EFORM', status: 'CANCELLED', administrativeClosureReason: 'Bukti belum masuk',
+                        route: null, returnedReason: null, managerId: null, gmId: null, requesterId: 'r',
+                        managerSigned: false, gmSigned: false, hasOpenSchedule: false,
+                    },
                 ];
                 return [];
             }),
         };
         const map = await loadFlowListFields(
             manager as never,
-            [{ id: 't-1', ticketType: 'SERVICE' }, { id: 't-2', ticketType: 'SERVICE' }, { id: 't-3', ticketType: 'SERVICE' }],
+            [{ id: 't-1', ticketType: 'SERVICE' }, { id: 't-2', ticketType: 'SERVICE' }, { id: 't-3', ticketType: 'SERVICE' }, { id: 't-4', ticketType: 'EFORM_REQUEST' }],
             IT,
         );
         expect(manager.query).toHaveBeenCalledTimes(1);
@@ -89,5 +112,11 @@ describe('loadFlowListFields', () => {
             flowPhase: 'install', installScheduleMissed: true, needsMyAction: true,
         });
         expect(map.get('t-3')?.installScheduleMissed).toBeUndefined();
+        expect(map.get('t-4')).toMatchObject({
+            requestKind: 'EFORM',
+            flowPhase: 'rejected',
+            flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti belum masuk',
+        });
     });
 });

@@ -95,12 +95,15 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
     const notes = event.notes ?? reason ?? '';
     const meta = isWithoutRequester ? { icon: CheckCircle2, text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`, tone: 'ok' as const } : (known ?? FALLBACK_PHASE);
     const text = isWithoutRequester ? meta.text : phaseLineText(event.phase, known?.text, content);
+    const moveText = ticketMove
+        ? (event.phase === 'CLOSED_WITHOUT_ACCESS' && ticketMove === 'closed' ? 'Tiket ditutup' : TICKET_MOVE_TEXT[ticketMove])
+        : null;
     const Icon = meta.icon;
     return (
         <div className={cn('thw-line', `is-${meta.tone}`)}>
             <span className="thw-line-ico"><Icon aria-hidden="true" /></span>
             <span className="thw-line-text">
-                <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{ticketMove && `. ${TICKET_MOVE_TEXT[ticketMove]}`}
+                <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{moveText && `. ${moveText}`}
                 {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
                 {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
                 {reason && !isWithoutRequester && <span className="thw-line-reason">“{reason}”</span>}
@@ -184,6 +187,9 @@ function ProposalCard({ event, actorName, createdAt, request, ticketId, isReques
                 {request.note && <p className="thw-card-why">{request.note}</p>}
                 {!pending && <EFormProgress request={request} />}
                 {request.status === 'REJECTED' && request.rejectionReason && <p className="thw-card-note">Alasan: {request.rejectionReason}</p>}
+                {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
+                    <p className="thw-card-note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+                )}
                 {pending && isRequester && (
                     <p className="thw-ask-q"><FileSignature aria-hidden="true" />Lengkapi data, pilih atasan penyetuju lalu tanda tangan. Sebagian sudah diisi tim IT.</p>
                 )}

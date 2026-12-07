@@ -414,6 +414,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     kind: requestFlow.kind,
                     phase: requestFlow.phase,
                     phaseLabel: requestFlow.phaseLabel,
+                    administrativeClosureReason: requestFlow.administrativeClosureReason,
                     paused: ['appr_mgr', 'appr_gm', 'procure', 'delivery'].includes(requestFlow.phase),
                     phaseSince: requestFlow.phaseSince,
                     installScheduledAt: requestFlow.installScheduledAt,

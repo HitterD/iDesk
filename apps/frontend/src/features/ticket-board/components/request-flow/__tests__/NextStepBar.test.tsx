@@ -121,9 +121,65 @@ describe('NextStepBar', () => {
         expect(screen.getByRole('button', { name: 'Usulkan jadwal' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Serahkan langsung' })).toBeInTheDocument();
     });
+
+    it('distinguishes E-Form administrative closure from ordinary rejection in NextStepBar and NextStepFloatBar', () => {
+        const closedView = view('rejected', 'REQUESTER', {
+            kind: 'EFORM',
+            hardware: undefined,
+            phaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti tanda tangan belum diterima',
+        });
+        const { unmount } = render(<NextStepBar view={closedView} onAct={vi.fn()} />);
+        expect(screen.getByText('Ditutup')).toBeInTheDocument();
+        expect(screen.getByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.queryByText('Ditolak')).not.toBeInTheDocument();
+        expect(screen.queryByText('Permintaan ditolak')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Detail' }));
+        expect(screen.getByText(/Bukti tanda tangan belum diterima/)).toBeInTheDocument();
+        unmount();
+
+        const { unmount: unmountFloat } = render(<NextStepFloatBar view={closedView} onAct={vi.fn()} />);
+        expect(screen.getByText('Ditutup')).toBeInTheDocument();
+        expect(screen.getByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.queryByText('Ditolak')).not.toBeInTheDocument();
+        unmountFloat();
+
+        const rejectedView = view('rejected', 'REQUESTER', { kind: 'EFORM', hardware: undefined, phaseLabel: 'Ditolak' });
+        render(<NextStepBar view={rejectedView} onAct={vi.fn()} />);
+        expect(screen.getByText('Ditolak')).toBeInTheDocument();
+        expect(screen.getByText('Permintaan ditolak')).toBeInTheDocument();
+    });
 });
 
 describe('ProgressCard', () => {
+    it.each([
+        ['Bukti belum diterima', 'Ditutup tanpa pemberian akses'],
+        [undefined, 'Ditolak'],
+    ])('distinguishes the terminal label when the closure reason is %s', (administrativeClosureReason, label) => {
+        const request = { ...view('rejected', 'ICT', { kind: 'EFORM', hardware: undefined }), administrativeClosureReason };
+        render(<ProgressCard view={request} />);
+        expect(screen.getByText(label, { selector: '.r' })).toBeInTheDocument();
+        if (administrativeClosureReason) {
+            expect(screen.getByText(administrativeClosureReason)).toBeInTheDocument();
+            expect(screen.queryByText('Akses aktif')).not.toBeInTheDocument();
+        }
+    });
+
+    it('hides Akses aktif in ProgressCard for PAPER_UPLOAD administrative closure', () => {
+        render(<ProgressCard view={view('rejected', 'ICT', {
+            kind: 'EFORM',
+            hardware: undefined,
+            administrativeClosureReason: 'Pemohon belum unggah TTD',
+            eform: {
+                formType: 'VPN', documentNumber: 'F/01', startDate: '2026-12-01', endDate: null,
+                approvalMode: 'PAPER_UPLOAD', fields: {}, hasCredentials: false, requiresGm: true,
+            },
+        })} />);
+        expect(screen.getByText('Ditutup tanpa pemberian akses', { selector: '.r' })).toBeInTheDocument();
+        expect(screen.getByText('Pemohon belum unggah TTD')).toBeInTheDocument();
+        expect(screen.queryByText('Akses aktif')).not.toBeInTheDocument();
+    });
+
     it('lists the stages, opens the current one and marks it "Sekarang"', () => {
         render(<ProgressCard view={view('procure', 'ICT')} />);
         expect(screen.getByText('Tahap 3 dari 5')).toBeInTheDocument();

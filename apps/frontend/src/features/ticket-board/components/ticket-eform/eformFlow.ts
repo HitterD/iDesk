@@ -61,7 +61,7 @@ export function currentStep(type: EFormType, status: EFormStatus, requiresGm?: b
 }
 
 /** One-line state for the requester and the agent alike. */
-export function statusSentence(request: Pick<TicketEFormRequest, 'status' | 'approverName'>): string {
+export function statusSentence(request: Pick<TicketEFormRequest, 'status' | 'approverName' | 'administrativeClosureReason'>): string {
     switch (request.status) {
         case 'DRAFT': return 'Menunggu pemohon melengkapi & tanda tangan';
         case 'AWAITING_SIGNED_UPLOAD': return 'Menunggu form ber-TTD';
@@ -72,7 +72,7 @@ export function statusSentence(request: Pick<TicketEFormRequest, 'status' | 'app
         case 'AWAITING_CONFIRMATION': return 'Akses diberikan, menunggu konfirmasi pemohon';
         case 'CONFIRMED': return 'Akses sudah aktif';
         case 'REJECTED': return 'Ditolak';
-        case 'CANCELLED': return 'Tidak dilanjutkan';
+        case 'CANCELLED': return request.administrativeClosureReason?.trim() ? 'Ditutup tanpa pemberian akses' : 'Tidak dilanjutkan';
         default: return request.status;
     }
 }

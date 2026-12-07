@@ -1,5 +1,5 @@
 import { Check, ListChecks, X } from 'lucide-react';
-import type { RequestFlowView } from './flowTypes';
+import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, type RequestFlowView } from './flowTypes';
 import { stageInfo, type Stage } from './progress';
 
 function StageBody({ stage }: { stage: Stage }) {
@@ -24,10 +24,26 @@ function StageBody({ stage }: { stage: Stage }) {
 /** The step-by-step progress of a request ticket: big numbered stages, sub-steps only inside the one being worked on. */
 export function ProgressCard({ view }: { view: RequestFlowView }) {
     const { stages, curIdx } = stageInfo(view);
-    const label = view.phase === 'done' ? 'Selesai' : view.phase === 'rejected' ? 'Ditolak' : `Tahap ${curIdx + 1} dari ${stages.length}`;
+    const adminClosed = isAdministrativeClosure(view);
+    const closureReason = view.administrativeClosureReason?.trim();
+    const label = view.phase === 'done'
+        ? 'Selesai'
+        : adminClosed
+            ? CLOSED_WITHOUT_ACCESS_LABEL
+            : view.phase === 'rejected'
+                ? 'Ditolak'
+                : `Tahap ${curIdx + 1} dari ${stages.length}`;
     return (
         <section className={`req-card req-pcard req-pcard--${view.kind === 'HARDWARE' ? 'hw' : 'ef'}`} aria-label="Progres" data-inspector-section="prog">
             <h3><ListChecks aria-hidden="true" />Progres <span className="r">{label}</span></h3>
+            {adminClosed && closureReason && (
+                <div className="req-statuscard__ret" role="note">
+                    <div>
+                        <b>Alasan penutupan</b>
+                        <p>{closureReason}</p>
+                    </div>
+                </div>
+            )}
             <ol className="req-stages">
                 {stages.map((stage, index) => (
                     <li key={stage.name} className={`req-stg req-stg--${stage.skipped ? 'done' : stage.state}`}>

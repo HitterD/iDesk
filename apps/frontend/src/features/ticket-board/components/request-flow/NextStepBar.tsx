@@ -1,7 +1,7 @@
 import { canEditRequest } from './approvalLabels';
 import { useState } from 'react';
 import { AlertTriangle, ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
-import type { RequestFlowView } from './flowTypes';
+import { isAdministrativeClosure, type RequestFlowView } from './flowTypes';
 import { useAuth } from '@/stores/useAuth';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
@@ -61,7 +61,9 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
     const [expanded, setExpanded] = useState(false);
     const Icon = stepIcon(step.icon);
     const finished = view.phase === 'done' || view.phase === 'rejected';
-    const stageShort = finished ? (view.phase === 'done' ? 'Selesai' : 'Ditolak') : `Tahap ${curIdx + 1}/${stages.length}`;
+    const stageShort = finished
+        ? (view.phase === 'done' ? 'Selesai' : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        : `Tahap ${curIdx + 1}/${stages.length}`;
     const stageText = finished ? stageShort : `${stageShort} · ${stages[curIdx].name}`;
     const inlineAction = step.primary ?? step.second;
     const parallelSecond = step.primary && original.second ? original.second : undefined;
@@ -159,7 +161,9 @@ export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
         : original;
     const { stages, curIdx } = stageInfo(view);
     const finished = view.phase === 'done' || view.phase === 'rejected';
-    const stageShort = finished ? (view.phase === 'done' ? 'Selesai' : 'Ditolak') : `Tahap ${curIdx + 1}/${stages.length}`;
+    const stageShort = finished
+        ? (view.phase === 'done' ? 'Selesai' : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        : `Tahap ${curIdx + 1}/${stages.length}`;
     const inlineAction = step.primary ?? step.second;
     const parallelSecond = step.primary && original.second ? original.second : undefined;
     const summaryLine = conciseStatusTitle(view, step.title);

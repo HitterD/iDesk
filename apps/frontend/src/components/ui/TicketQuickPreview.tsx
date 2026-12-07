@@ -44,6 +44,7 @@ export interface TicketPreviewData {
     requestKind?: 'HARDWARE' | 'EFORM' | null;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;

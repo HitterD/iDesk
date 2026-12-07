@@ -144,6 +144,17 @@ describe('nextStep: the ends', () => {
         expect(n.title).toBe('Permintaan ditolak');
         expect(n.primary).toBeUndefined();
     });
+
+    it('rejected E-Form distinguishes administrative closure from ordinary rejection and includes ICT reason', () => {
+        const closed = as(eform({ phase: 'rejected', administrativeClosureReason: 'Bukti tanda tangan belum diunggah' }), 'REQUESTER');
+        expect(closed.title).toBe('Ditutup tanpa pemberian akses');
+        expect(closed.sub).toContain('Bukti tanda tangan belum diunggah');
+        expect(closed.sub).toMatch(/tidak ada akses|kredensial/i);
+        expect(closed.primary).toBeUndefined();
+
+        const rejected = as(eform({ phase: 'rejected' }), 'REQUESTER');
+        expect(rejected.title).toBe('Permintaan ditolak');
+    });
 });
 
 describe('nextStep: cancel the request', () => {

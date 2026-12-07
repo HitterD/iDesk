@@ -8,6 +8,7 @@ export interface NonSlaStageInput extends NonSlaCheckInput {
     status?: string | null;
     flowPhase?: string | null;
     flowPhaseLabel?: string | null;
+    administrativeClosureReason?: string | null;
     flowPhaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean | null;
@@ -28,6 +29,16 @@ export interface NonSlaStageDisplay {
 
 const MS_PER_DAY = 86_400_000;
 const LONG_WAIT_DAYS = 7;
+export const CLOSED_WITHOUT_ACCESS_LABEL = 'Ditutup tanpa pemberian akses';
+
+export function isAdministrativeClosureStage(
+    input?: Pick<NonSlaStageInput, 'requestKind' | 'ticketType' | 'flowPhase' | 'flowPhaseLabel' | 'administrativeClosureReason'> | null,
+): boolean {
+    if (!input || input.flowPhase !== 'rejected') return false;
+    if (input.requestKind && input.requestKind !== 'EFORM') return false;
+    if (!input.requestKind && input.ticketType && input.ticketType !== 'EFORM_REQUEST') return false;
+    return Boolean(input.administrativeClosureReason?.trim()) || input.flowPhaseLabel === CLOSED_WITHOUT_ACCESS_LABEL;
+}
 
 const SHORT_WIB_DATE = new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
@@ -69,6 +80,20 @@ export function elapsedDaysSince(sinceIso?: string | null, now: Date = new Date(
 /** Neutral stage and wait-age summary for Hardware & E-Form tickets (never uses SLA urgency). */
 export function describeNonSlaStage(input: NonSlaStageInput, now: Date = new Date()): NonSlaStageDisplay {
     const status = input.status ?? '';
+    const closureReason = input.administrativeClosureReason?.trim();
+    if (isAdministrativeClosureStage(input)) {
+        return {
+            top: CLOSED_WITHOUT_ACCESS_LABEL,
+            bottom: '',
+            chipText: CLOSED_WITHOUT_ACCESS_LABEL,
+            tooltip: `${CLOSED_WITHOUT_ACCESS_LABEL}${closureReason ? `: ${closureReason}` : ''} · Hardware & E-Form tidak memakai SLA`,
+            isLong: false,
+            isScheduled: false,
+            isDone: false,
+            isCancelled: true,
+        };
+    }
+
     if (status === 'RESOLVED' || status === 'CLOSED') {
         return {
             top: 'Selesai',

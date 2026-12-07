@@ -1,5 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
-import type { FlowPhase, RequestFlowView } from './flowTypes';
+import { isAdministrativeClosure, type FlowPhase, type RequestFlowView } from './flowTypes';
 
 export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
 export interface SubStage { k: string; label: string; who: string; state: SubState }
@@ -14,6 +14,7 @@ interface StageBlueprint { name: string; subs: Blueprint[] }
 function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
     const latest = view.eform?.signedUploads?.[0];
     const hasRevision = latest?.status === 'REVISION_REQUESTED';
+    const adminClosed = isAdministrativeClosure(view);
     const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';
     return [
         { name: 'Pengajuan', subs: [{ k: '_', label: 'Form terisi dibuat dari isian Anda', who: 'Pemohon', forceDone: true }] },
@@ -21,12 +22,21 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
             name: 'Form ber-TTD',
             subs: [{
                 k: 'upload',
-                label: hasRevision ? 'Perlu diunggah ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
+                label: adminClosed
+                    ? 'Form ber-TTD belum diterima'
+                    : hasRevision ? 'Perlu diunggah ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
                 who: 'Pemohon',
             }],
         },
-        { name: 'Konfirmasi ICT', subs: [{ k: 'fulfill', label: 'ICT memeriksa form dan memberi akses', who: 'Tim IT' }] },
-        { name: 'Selesai', subs: [{ k: 'done', label: 'Akses aktif', who: view.eform?.hasCredentials ? 'Kredensial tersedia' : 'Tiket selesai' }] },
+        { name: 'Konfirmasi ICT', subs: [{ k: 'fulfill', label: adminClosed ? 'Penutupan administratif tanpa pemberian akses' : 'ICT memeriksa form dan memberi akses', who: 'Tim IT' }] },
+        {
+            name: 'Selesai',
+            subs: [{
+                k: 'done',
+                label: adminClosed ? 'Tidak ada akses yang diberikan' : 'Akses aktif',
+                who: adminClosed ? 'Tidak ada kredensial atau konfirmasi pemohon' : (view.eform?.hasCredentials ? 'Kredensial tersedia' : 'Tiket selesai'),
+            }],
+        },
     ];
 }
 

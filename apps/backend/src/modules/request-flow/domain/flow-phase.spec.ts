@@ -1,7 +1,7 @@
 import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { Logger } from '@nestjs/common';
-import { isSlaPausedPhase, PHASE_LABEL, phaseOf, type FlowPhase } from './flow-phase';
+import { CLOSED_WITHOUT_ACCESS_LABEL, isSlaPausedPhase, PHASE_LABEL, phaseLabelOf, phaseOf, type FlowPhase } from './flow-phase';
 
 const NO_SCHEDULE = { hasOpenSchedule: false };
 const SIGNED_NONE = { manager: false, gm: false };
@@ -63,6 +63,12 @@ describe('phase labels and SLA', () => {
     it('paused phases are approval, procurement, delivery', () => {
         const paused = (Object.keys(PHASE_LABEL) as FlowPhase[]).filter(isSlaPausedPhase);
         expect(paused).toEqual(['appr_mgr', 'appr_gm', 'procure', 'delivery']);
+    });
+
+    it('distinguishes E-Form administrative closure from ordinary rejection in phaseLabelOf', () => {
+        expect(phaseLabelOf('rejected', { kind: 'EFORM', formType: 'VPN' }, true)).toBe(CLOSED_WITHOUT_ACCESS_LABEL);
+        expect(phaseLabelOf('rejected', { kind: 'EFORM', formType: 'VPN' }, false)).toBe('Ditolak');
+        expect(phaseLabelOf('rejected', { kind: 'HARDWARE' }, true)).toBe('Ditolak');
     });
 });
 

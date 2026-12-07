@@ -260,4 +260,29 @@ describe('BentoTicketKanban request-flow & 409 handling', () => {
 
         expect(await screen.findByText('Jadwal terlewat')).toBeInTheDocument();
     });
+
+    it('renders "Ditutup tanpa pemberian akses" on kanban card when E-Form is administratively closed', async () => {
+        mocks.tickets = [{
+            id: 't-admin-close', ticketNumber: 'EF-CLOSE', title: 'VPN Tanpa TTD', status: 'CLOSED', priority: 'MEDIUM',
+            requestKind: 'EFORM', flowPhase: 'rejected', flowPhaseLabel: 'Ditutup tanpa pemberian akses',
+            administrativeClosureReason: 'Bukti TTD tidak diterima',
+            createdAt: '2026-10-20T01:00:00Z',
+        }];
+        renderKanban();
+
+        expect(await screen.findByText('Ditutup tanpa pemberian akses')).toBeInTheDocument();
+        expect(screen.queryByText('Selesai')).toBeNull();
+    });
+
+    it('does not render "Ditutup tanpa pemberian akses" on kanban card when rejected without administrative closure marker', async () => {
+        mocks.tickets = [{
+            id: 't-rejected', ticketNumber: 'EF-REJ', title: 'VPN Ditolak Atasan', status: 'CLOSED', priority: 'MEDIUM',
+            requestKind: 'EFORM', flowPhase: 'rejected', flowPhaseLabel: 'Ditolak',
+            createdAt: '2026-10-20T01:00:00Z',
+        }];
+        renderKanban();
+
+        expect(await screen.findByText('VPN Ditolak Atasan')).toBeInTheDocument();
+        expect(screen.queryByText('Ditutup tanpa pemberian akses')).toBeNull();
+    });
 });
