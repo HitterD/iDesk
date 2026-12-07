@@ -21,7 +21,7 @@ interface Props {
 }
 
 const HARDWARE_FIELDS = ['title', 'justification', 'division', 'recipients', 'items'];
-const EFORM_FIELDS = ['requesterDepartment', 'startDate', 'endDate', 'formData', 'requestedWebsites', 'networkPurpose', 'synologyAccountStatus', 'synologyAccountName', 'selectedNasServers'];
+const EFORM_FIELDS = ['requesterDepartment', 'requesterDivision', 'requesterJobTitle', 'startDate', 'endDate', 'formData', 'requestedWebsites', 'networkPurpose', 'synologyAccountStatus', 'synologyAccountName', 'selectedNasServers'];
 
 export function RequestEditDialog({ view, ticketId, ticketNumber, ticketTitle, catalog, onClose, onSave }: Props) {
     const { user } = useAuth();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    addNasFolder, durationDays, efMissing, emailLocalPart, emptyEform, periodPresets, presetDates, toEformPayload, type EformForm,
+    addNasFolder, durationDays, efMissing, emailLocalPart, emptyEform, periodPresets, presetDates, toEformPayload, toPreviewPdfPayload, type EformForm,
 } from '../eformRules';
 
 const form = (over: Partial<EformForm> = {}): EformForm => ({ ...emptyEform('VPN', '2026-11-23'), need: 'NETWORK', reason: 'WFH', terms: true, signature: 'data:image/png;base64,AAAA', ...over });
@@ -121,5 +121,19 @@ describe('metadata hostname VPN', () => {
         const network = { ...form, need: 'NETWORK', host: 'PC-QC-0024' };
         expect(toEformPayload(network, 'Pemohon', true).formData).toHaveProperty('hostname', 'PC-QC-0024');
         expect(toEformPayload(network, 'Pemohon').formData).not.toHaveProperty('hostname');
+    });
+});
+
+describe('departemen, divisi, jabatan', () => {
+    it('dikirim di pengajuan dan di pratinjau PDF, dipangkas dari spasi', () => {
+        const filled = form({ to: '2027-01-01', dept: ' SECURITY & NETWORK ', division: ' Divisi ICT ', jobTitle: ' Engineer ' });
+        expect(toEformPayload(filled, 'Leony')).toMatchObject({ requesterDepartment: 'SECURITY & NETWORK', requesterDivision: 'Divisi ICT', requesterJobTitle: 'Engineer' });
+        expect(toPreviewPdfPayload(filled)).toMatchObject({ requesterDepartment: 'SECURITY & NETWORK', requesterDivision: 'Divisi ICT', requesterJobTitle: 'Engineer' });
+    });
+
+    it('kosong di pratinjau berarti tidak dikirim, supaya server memakai profil', () => {
+        const payload = toPreviewPdfPayload(form());
+        expect(payload.requesterDivision).toBeUndefined();
+        expect(payload.requesterJobTitle).toBeUndefined();
     });
 });

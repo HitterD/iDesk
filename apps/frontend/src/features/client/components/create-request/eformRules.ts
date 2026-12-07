@@ -20,6 +20,8 @@ export interface EformForm {
     to: string;
     reason: string;
     dept: string;
+    division: string;
+    jobTitle: string;
     managerId: string;
     terms: boolean;
     signature: string | null;
@@ -45,7 +47,7 @@ export const isLegacyEform = (form: Pick<EformForm, 'kind' | 'useAppApproval'>):
     form.kind === 'SYNOLOGY_NAS' || Boolean(form.useAppApproval);
 
 export const emptyEform = (kind: EformKind, from: string): EformForm => ({
-    kind, from, to: '', reason: '', dept: '', managerId: '', terms: false, signature: null, need: '', websites: '', net: '', host: '',
+    kind, from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '', terms: false, signature: null, need: '', websites: '', net: '', host: '',
     usb: 'RO', fdInfo: '', email: '', emailType: 'PERSONAL', acct: 'NEW', acctName: '', servers: [], folders: [], shotUrls: [],
     useAppApproval: false, useSavedSignatureOpt: false,
 });
@@ -127,6 +129,8 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
     return {
         formType: form.kind,
         requesterDepartment: form.dept.trim() || undefined,
+        requesterDivision: form.division.trim() || undefined,
+        requesterJobTitle: form.jobTitle.trim() || undefined,
         startDate: form.from,
         ...(form.to ? { endDate: form.to } : {}),
         formData: { alasan: form.reason.trim() || '-', ...typeData(form, false) },
@@ -159,7 +163,9 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
     return {
         formType: form.kind,
         requesterName,
-        requesterDepartment: form.dept,
+        requesterDepartment: form.dept.trim(),
+        requesterDivision: form.division.trim(),
+        requesterJobTitle: form.jobTitle.trim(),
         startDate: form.from,
         ...(form.to ? { endDate: form.to } : {}),
         formData: { alasan: form.reason.trim(), ...typeData(form, editing) },
