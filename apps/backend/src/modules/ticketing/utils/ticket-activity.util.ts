@@ -17,7 +17,7 @@ export interface TicketActivityChange {
 /** Steps of an e-form access request proposed from a ticket, as the ticket shows them. */
 export type EFormTicketPhase =
     | 'PROPOSED' | 'DECLINED' | 'WITHDRAWN' | 'SUBMITTED' | 'UPLOADED' | 'REVISION_REQUESTED' | 'MANAGER_APPROVED' | 'GM_APPROVED' | 'GRANTED' | 'REJECTED'
-    | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'FULFILLED' | 'CONFIRMED' | 'ISSUE_REPORTED';
+    | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'FULFILLED' | 'CONFIRMED' | 'ISSUE_REPORTED' | 'CLOSED_WITHOUT_ACCESS';
 
 export type HardwareTicketPhase =
     | 'PROPOSED' | 'SUBMITTED' | 'DECLINED' | 'WITHDRAWN' | 'APPROVED' | 'REJECTED' | 'PROCUREMENT_DONE'

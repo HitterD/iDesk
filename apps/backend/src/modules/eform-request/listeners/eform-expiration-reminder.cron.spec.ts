@@ -244,6 +244,19 @@ describe('EFormExpirationReminderCron', () => {
     expect(mockNotificationCenter.send).not.toHaveBeenCalled();
   });
 
+  it('does not remind an administrative closure even if the submitted access date would expire today', async () => {
+    const cancelled = {
+      status: EFormStatus.CANCELLED, approvalMode: 'PAPER_UPLOAD', requesterId: 'user-1',
+      formType: EFormType.VPN, formData: { sampaiTanggal: '2026-12-04', administrativeClosureReason: 'Bukti belum ada' },
+    };
+    mockEformRepo.find.mockImplementation(async ({ where }: { where: { status: EFormStatus } }) =>
+      [cancelled].filter((row) => row.status === where.status));
+    const now = new Date('2026-12-04T08:00:00Z');
+    expect(await cron.scanAndNotify(now)).toBe(0);
+    expect(await cron.scanPendingSignedUploads(now)).toBe(0);
+    expect(mockNotificationCenter.send).not.toHaveBeenCalled();
+  });
+
   describe('WIB (Asia/Jakarta) calendar-day comparison across 17:00 UTC boundary', () => {
     afterEach(() => {
       jest.useRealTimers();

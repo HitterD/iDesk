@@ -76,7 +76,7 @@ describe('FulfillDialog', () => {
     );
   });
 
-  it('withoutRequester mode requires note even for CREDENTIALS and allows submitting without signature', async () => {
+  it('administrative closure requires a reason and never submits access data', async () => {
     const onSubmit = vi.fn(async () => undefined);
     render(
       <FulfillDialog
@@ -91,28 +91,22 @@ describe('FulfillDialog', () => {
       />,
     );
 
-    expect(screen.getByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
-    const btn = screen.getByRole('button', { name: 'Selesaikan tanpa respons' });
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
+    expect(screen.getByRole('dialog', { name: 'Ditutup tanpa pemberian akses' })).toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: 'Tutup tanpa pemberian akses' });
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Akses berakhir pada')).not.toBeInTheDocument();
     expect(btn).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'ab' } });
+    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'ab' } });
     expect(btn).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Pemohon tidak mengunggah form, akses diaktifkan sementara.' } });
+    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'Bukti tanda tangan belum diterima.' } });
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
 
-    await waitFor(() =>
-      expect(onSubmit).toHaveBeenCalledWith({
-        mode: 'CREDENTIALS',
-        username: 'leony.r',
-        password: 'Pass123!',
-        accessExpiresAt: '2027-02-28',
-        withoutRequester: true,
-        note: 'Pemohon tidak mengunggah form, akses diaktifkan sementara.',
-      }),
-    );
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+      mode: 'NO_CREDENTIALS', withoutRequester: true, note: 'Bukti tanda tangan belum diterima.',
+    }));
   });
 });

@@ -58,6 +58,7 @@ const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
     REVISION_REQUESTED: { icon: Undo2, text: 'meminta revisi form ber-TTD', tone: 'warn' },
     DECLINED: { icon: CircleSlash, text: 'ditolak pemohon', tone: 'bad' },
     WITHDRAWN: { icon: CircleSlash, text: 'ditarik tim IT', tone: 'info' },
+    CLOSED_WITHOUT_ACCESS: { icon: CircleSlash, text: 'ditutup tanpa pemberian akses', tone: 'info' },
     // Whether the GM comes next is the request's own setting (and may change); the live card shows the next step.
     MANAGER_APPROVED: { icon: UserCheck, text: 'disetujui atasan', tone: 'ok' },
     GM_APPROVED: { icon: PenLine, text: 'disetujui GM, diteruskan ke ICT', tone: 'ok' },

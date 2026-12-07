@@ -173,17 +173,16 @@ describe('Compact chat cards below 1440 px', () => {
         expect(screen.getByText('AST-0027')).toBeInTheDocument();
     });
 
-    it('renders EForm FULFILLED phase line in withoutRequester mode with ICT completion notes', () => {
+    it('renders the administrative closure and its reason without implying active access', () => {
         wrap(
             <EFormRequestCard
                 event={{
                     id: 'ef-1',
                     code: '#3F2A9C1B',
                     formType: 'VPN',
-                    phase: 'FULFILLED',
-                    withoutRequester: true,
-                    notes: 'Akses diaktifkan sesuai persetujuan lisan manajer.',
+                    phase: 'CLOSED_WITHOUT_ACCESS',
                 }}
+                reason="Bukti tanda tangan belum diterima."
                 actorName="Bagastyo"
                 createdAt="2026-12-05T02:00:00Z"
                 ticketId="t-1"
@@ -192,6 +191,8 @@ describe('Compact chat cards below 1440 px', () => {
             />,
         );
 
-        expect(screen.getByText(/Diselesaikan ICT tanpa respons pemohon: Akses diaktifkan sesuai persetujuan lisan manajer\./)).toBeInTheDocument();
+        expect(screen.getByText(/ditutup tanpa pemberian akses/i)).toBeInTheDocument();
+        expect(screen.getByText(/Bukti tanda tangan belum diterima/)).toBeInTheDocument();
+        expect(screen.queryByText(/akses aktif|menunggu konfirmasi/i)).not.toBeInTheDocument();
     });
 });

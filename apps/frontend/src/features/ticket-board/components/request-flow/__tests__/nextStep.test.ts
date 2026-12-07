@@ -254,9 +254,9 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         expect(withRev.sub).toContain('Kurang TTD GM');
     });
 
-    it('ICT on upload phase gets Resolved (without requester); on fulfill phase with upload gets Form valid + Minta revisi', () => {
+    it('ICT can close without access in upload phase, but keeps Form valid and Minta revisi after upload', () => {
         const uploadIt = as(paperView('upload'), 'ICT');
-        expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'resolveWithoutRequester', label: 'Resolved' } });
+        expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'resolveWithoutRequester', label: 'Tutup tanpa pemberian akses' } });
         expect(as(paperView('fulfill'), 'ICT')).toMatchObject({
             mine: true,
             primary: { act: 'fulfill', label: 'Form valid' },

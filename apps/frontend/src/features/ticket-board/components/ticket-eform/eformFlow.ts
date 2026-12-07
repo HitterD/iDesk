@@ -4,7 +4,7 @@ import type { SignedUploadVersion } from '../request-flow/flowTypes';
 export type EFormTicketPhase =
     | 'PROPOSED' | 'DECLINED' | 'WITHDRAWN' | 'SUBMITTED' | 'UPLOADED' | 'REVISION_REQUESTED'
     | 'MANAGER_APPROVED' | 'GM_APPROVED' | 'GRANTED' | 'REJECTED'
-    | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'FULFILLED' | 'CONFIRMED' | 'ISSUE_REPORTED';
+    | 'REVIEWED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'FULFILLED' | 'CONFIRMED' | 'ISSUE_REPORTED' | 'CLOSED_WITHOUT_ACCESS';
 
 export type EFormStatus =
     | 'DRAFT' | 'AWAITING_SIGNED_UPLOAD' | 'PENDING_REVIEW' | 'PENDING_MANAGER' | 'PENDING_GM' | 'PENDING_ICT' | 'AWAITING_CONFIRMATION'
@@ -28,6 +28,7 @@ export interface TicketEFormRequest {
     /** Whether the GM approves after the manager; absent from older payloads (then the per-type default). */
     requiresGm?: boolean;
     rejectionReason: string | null;
+    administrativeClosureReason?: string;
     createdAt: string;
     submittedAt: string | null;
     resolvedAt: string | null;

@@ -66,7 +66,7 @@ export class FulfillDto {
     @IsBoolean()
     complete?: boolean;
 
-    /** Sent when ICT resolves at the E-Form signed-upload wait stage without requester response (keeps confirmation active). */
+    /** At the signed-upload wait stage: administrative closure with a reason, not an access grant. */
     @IsOptional()
     @IsBoolean()
     withoutRequester?: boolean;

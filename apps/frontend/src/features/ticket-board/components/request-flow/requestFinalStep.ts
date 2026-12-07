@@ -30,7 +30,7 @@ export function canResolveFromFlow(phase?: string | null): boolean {
     return phase === 'upload' || phase === 'schedule' || phase === 'install' || phase === 'fulfill';
 }
 
-/** Whether resolving at the current stage runs in "tanpa respons pemohon" mode (notes required, confirmation stays active). */
+/** Whether resolving uses the exception: administrative E-Form closure or Hardware handover with requester confirmation. */
 export function isWithoutRequesterFlow(view?: Pick<RequestFlowView, 'phase' | 'hardware'> | null): boolean {
     if (!view) return false;
     if (view.phase === 'upload' || view.phase === 'schedule') return true;
@@ -61,7 +61,8 @@ export function headerResolveTooltip(
     phase: FlowPhase,
     opts?: { slotsOffered?: boolean; scheduleStatus?: string | null },
 ): string {
-    if (phase === 'upload' || phase === 'schedule' || (phase === 'install' && opts?.scheduleStatus === 'CONFIRMED')) {
+    if (phase === 'upload') return 'Tutup tanpa pemberian akses';
+    if (phase === 'schedule' || (phase === 'install' && opts?.scheduleStatus === 'CONFIRMED')) {
         return 'Selesaikan tanpa respons pemohon';
     }
     if (isFinalStepPhase(phase)) return 'Selesaikan permintaan lewat tahap akhir';

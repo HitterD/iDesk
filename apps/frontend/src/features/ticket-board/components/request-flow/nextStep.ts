@@ -160,7 +160,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 icon: 'hourglass',
                 title: 'Menunggu form ber-TTD',
                 sub: 'Pemohon belum mengunggah form yang sudah ditandatangani.',
-                second: P('resolveWithoutRequester', 'Resolved', 'check', ''),
+                second: P('resolveWithoutRequester', 'Tutup tanpa pemberian akses', 'check', ''),
                 more: [{ act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' }],
             });
         case 'review':

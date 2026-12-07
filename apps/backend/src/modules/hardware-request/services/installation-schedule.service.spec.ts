@@ -177,6 +177,16 @@ describe('InstallationScheduleService', () => {
     });
 
     describe('startInstallation', () => {
+        beforeEach(() => {
+            requestRepo.findOne.mockResolvedValue({ id: 'r1', status: RequestStatus.INSTALLATION, requesterId: 'u1' });
+        });
+
+        it('rejects starting after the request was handed over', async () => {
+            requestRepo.findOne.mockResolvedValue({ id: 'r1', status: RequestStatus.AWAITING_USER_CONFIRMATION });
+            await expect(svc.startInstallation('r1', { id: 't1', role: 'ICT_STAFF' })).rejects.toThrow(/invalid state/i);
+            expect(scheduleRepo.save).not.toHaveBeenCalled();
+        });
+
         it('CONFIRMED → IN_PROGRESS by TECH owning the schedule', async () => {
             scheduleRepo.findOne.mockResolvedValue({
                 id: 'sch-1', requestId: 'r1', status: InstallStatus.CONFIRMED, technicianId: 't1',

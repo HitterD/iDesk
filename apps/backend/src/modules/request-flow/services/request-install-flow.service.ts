@@ -9,6 +9,8 @@ import { ImageProcessorUnavailableError, validateUploadedImageContent } from '..
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
+import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
+import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { ActivityAction } from '../../hardware-request/domain/enums/activity-action.enum';
@@ -23,7 +25,7 @@ import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
-import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { INSTALL_NOTE_MIN, PHOTO_URL, PHOTO_URL_MAX, type InstallDoneDto } from '../dto/install-done.dto';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader } from './request-flow-reader';
@@ -45,6 +47,7 @@ const MESSAGES = {
     notHardware: 'Permintaan ini bukan permintaan hardware',
     notInstalling: 'Permintaan ini tidak sedang dalam tahap pemasangan',
     alreadyStarted: 'Pemasangan sudah dimulai; selesaikan lewat tahap akhir pemasangan',
+    pendingDelivery: 'Tunggu barang yang masih belum tiba dan catat penerimaannya sebelum menyelesaikan permintaan',
     notesRequired: `Keterangan penyelesaian wajib diisi (minimal ${INSTALL_NOTE_MIN} karakter)`,
     codePerUnit: 'Setiap barang yang sudah tiba harus punya satu kode aset',
     notArrived: 'Barang belum tiba atau bukan bagian permintaan ini',
@@ -98,8 +101,8 @@ export class RequestInstallFlowService {
         const { ctx, saved, publish, finished, idempotent } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
-            const request = ctx.hardware;
-            if (!request) throw new ConflictException(MESSAGES.notHardware);
+            const request = await this.loadInstallationRequest(manager, ctx.hardware, withoutRequester);
+            if (withoutRequester) assertLocalIct(actor, ctx.ticket.siteId, request.siteId);
 
             if (withoutRequester && request.status === RequestStatus.AWAITING_USER_CONFIRMATION) {
                 const prior = typeof manager.findOne === 'function'
@@ -120,11 +123,12 @@ export class RequestInstallFlowService {
             const directHandover = !withoutRequester && phase === 'schedule' && ctx.flow.hardwareSource === 'IT_STOCK';
             if (withoutRequester) {
                 if (request.status !== RequestStatus.INSTALLATION) throw new ConflictException(MESSAGES.notInstalling);
-                if (phase === 'install' && typeof manager.findOne === 'function') {
-                    const running = await manager.findOne(InstallationSchedule, {
-                        where: { requestId: request.id, status: InstallStatus.IN_PROGRESS },
-                    });
-                    if (running) throw new ConflictException(MESSAGES.alreadyStarted);
+                const running = await manager.findOne(InstallationSchedule, {
+                    where: { requestId: request.id, status: InstallStatus.IN_PROGRESS },
+                });
+                if (running) throw new ConflictException(MESSAGES.alreadyStarted);
+                if (request.items.some((item) => item.deliveryStatus === 'PENDING')) {
+                    throw new ConflictException(MESSAGES.pendingDelivery);
                 }
             } else if (phase !== 'install' && !directHandover) {
                 throw new ConflictException(MESSAGES.notInstalling);
@@ -236,6 +240,19 @@ export class RequestInstallFlowService {
         else this.hardware.announceInstallCompleted(saved, actor.userId);
         await publish();
         return { status: finished ? RequestStatus.COMPLETED : saved.status, assets: dto.assets.length };
+    }
+
+    private async loadInstallationRequest(manager: EntityManager, request: HardwareRequest | null, exception: boolean): Promise<HardwareRequest> {
+        if (!request) throw new ConflictException(MESSAGES.notHardware);
+        // Flow → hardware request → schedule. Installation start takes the same hardware lock before the schedule.
+        const locked = await manager.getRepository(HardwareRequest).findOne({
+            where: { id: request.id }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) throw new ConflictException(MESSAGES.notHardware);
+        const items = exception
+            ? await manager.find(HardwareRequestItem, { where: { requestId: request.id }, order: { id: 'ASC' }, lock: { mode: 'pessimistic_write' } })
+            : request.items;
+        return { ...request, ...locked, items };
     }
 
     /** Units of this request that already have an asset registered (an earlier report that came back with an issue). */

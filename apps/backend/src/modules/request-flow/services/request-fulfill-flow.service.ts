@@ -12,11 +12,11 @@ import { CREDENTIAL_READER_ROLES } from '../../eform-request/eform-roles.constan
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
-import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { periodError } from '../domain/eform-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader } from './request-flow-reader';
@@ -32,6 +32,8 @@ const MESSAGES = {
     notEform: 'Permintaan ini bukan pengajuan akses',
     notFulfilling: 'Pengajuan ini tidak sedang menunggu pemberian akses',
     notWaitingUpload: 'Pengajuan ini tidak sedang menunggu unggah form ber-TTD dari pemohon',
+    administrativeOnly: 'Penutupan administratif hanya menerima alasan, tanpa data pemberian akses atau tanda tangan',
+    closedWithoutAccess: 'Ditutup tanpa pemberian akses',
     credentialsRequired: 'Username dan password wajib diisi',
     noteRequired: `Catatan wajib diisi (minimal ${FULFILL_NOTE_MIN} karakter)`,
     denied: 'Tidak berhak membuka kredensial ini',
@@ -62,6 +64,7 @@ export class RequestFulfillFlowService {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         this.checkInput(dto);
+        if (dto.withoutRequester) return this.closeWithoutAccess(actor, ticketId, dto, request);
 
         const wantsSig = Boolean(dto.signatureData || dto.useSavedSignature);
         const sig = wantsSig
@@ -74,25 +77,13 @@ export class RequestFulfillFlowService {
             })
             : null;
 
-        const withoutRequester = Boolean(dto.withoutRequester);
-        const { ctx, publish, finished, idempotent } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, publish, finished } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const eform = ctx.eform;
             if (!eform) throw new ConflictException(MESSAGES.notEform);
-
-            if (withoutRequester && eform.status === EFormStatus.AWAITING_CONFIRMATION && eform.formData?.resolvedWithoutRequester === true) {
-                return { ctx, publish: async () => undefined, finished: false, idempotent: true };
-            }
-
-            if (withoutRequester) {
-                if (eform.status !== EFormStatus.AWAITING_SIGNED_UPLOAD || eform.approvalMode !== 'PAPER_UPLOAD') {
-                    throw new ConflictException(MESSAGES.notWaitingUpload);
-                }
-            } else {
-                if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
-                if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
-            }
+            if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
+            if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
             this.checkExpiry(eform, dto.accessExpiresAt);
 
             // A retry after an issue replaces what IT gave before.
@@ -110,7 +101,7 @@ export class RequestFulfillFlowService {
                 }));
             }
             const paperMode = eform.approvalMode === 'PAPER_UPLOAD';
-            if (paperMode && !withoutRequester) {
+            if (paperMode) {
                 const latestUpload = await manager.findOne(EFormSignedUpload, {
                     where: { eformRequestId: eform.id },
                     order: { version: 'DESC' },
@@ -123,34 +114,12 @@ export class RequestFulfillFlowService {
                     });
                 }
             }
-            const nextStatus = paperMode && !withoutRequester ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION;
             await manager.update(EFormRequest, { id: eform.id }, {
-                status: nextStatus,
+                status: paperMode ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION,
                 currentApproverId: null,
-                ...(paperMode && !withoutRequester ? { resolvedAt: new Date() } : {}),
-                ...(withoutRequester ? { signedUploadReminderSentAt: new Date() } : {}),
+                ...(paperMode ? { resolvedAt: new Date() } : {}),
                 formData: this.fulfilledFormData(eform.formData, dto) as never,
             });
-            if (withoutRequester) {
-                const notes = dto.note!.trim();
-                await this.documents.bump(
-                    ctx.flow.id,
-                    sig ? 'DIG' : 'GEN',
-                    `Diselesaikan ICT tanpa respons pemohon (${actor.fullName})`,
-                    actor.userId,
-                    manager,
-                );
-                const publish = await this.stepper.tellWithin(manager, ctx, {
-                    actorId: actor.userId,
-                    phase: 'FULFILLED',
-                    target: TicketStatus.RESOLVED,
-                    reason: notes,
-                    text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`,
-                    ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
-                    eformDetails: { withoutRequester: true, notes },
-                });
-                return { ctx, publish, finished: false, idempotent: false };
-            }
             if (paperMode) {
                 await this.documents.bump(ctx.flow.id, 'FIN', `Form valid & akses diberikan — ${actor.fullName}`, actor.userId, manager);
                 const publish = await this.stepper.tellWithin(manager, ctx, {
@@ -160,7 +129,7 @@ export class RequestFulfillFlowService {
                     text: `Form valid & akses diberikan oleh ${actor.fullName}`,
                     ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
                 });
-                return { ctx, publish, finished: true, idempotent: false };
+                return { ctx, publish, finished: true };
             }
             await this.documents.bump(ctx.flow.id, 'DIG', 'TTD IT — akses diberikan', actor.userId, manager);
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware!, documents: this.documents }, ctx, actor) : null;
@@ -171,12 +140,8 @@ export class RequestFulfillFlowService {
                 text: finished ? completedStepText('Akses diberikan') : `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
                 ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
             });
-            return { ctx, publish, finished: Boolean(finished), idempotent: false };
+            return { ctx, publish, finished: Boolean(finished) };
         });
-
-        if (idempotent) {
-            return { status: EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
-        }
 
         const savedForNext = sig
             ? await persistSavedSignatureAfterCommit(this.userSignatures, {
@@ -193,15 +158,12 @@ export class RequestFulfillFlowService {
             action: AuditAction.EFORM_FULFILL,
             entityType: 'EFormRequest',
             entityId: ctx.eform!.id,
-            description: withoutRequester
-                ? `Fulfilled E-Form without requester response (${dto.mode})`
-                : `Gave E-Form access ${dto.mode === 'CREDENTIALS' ? 'with' : 'without'} credentials`,
+            description: `Gave E-Form access ${dto.mode === 'CREDENTIALS' ? 'with' : 'without'} credentials`,
             newValue: {
                 ticketId: ctx.ticket.id,
                 mode: dto.mode,
                 accessExpiresAt: dto.accessExpiresAt ?? null,
                 confirmationSkipped: finished,
-                ...(withoutRequester ? { withoutRequester: true, notes: dto.note?.trim() } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
             },
             request,
@@ -211,6 +173,46 @@ export class RequestFulfillFlowService {
             ? `Form valid dan akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan.`
             : `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Silakan coba dan konfirmasi.`);
         return { status: finished ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
+    }
+
+    private async closeWithoutAccess(actor: FlowActor, ticketId: string, dto: FulfillDto, request?: Request): Promise<FulfillResult> {
+        const note = dto.note!.trim();
+        const closure = await this.dataSource.transaction(async (manager) => {
+            const ctx = await this.reader.load(ticketId, manager, true);
+            const eform = ctx.eform;
+            if (!eform) throw new ConflictException(MESSAGES.notEform);
+            assertLocalIct(actor, ctx.ticket.siteId, eform.siteId);
+            if (eform.status === EFormStatus.CANCELLED && eform.formData?.administrativeClosureReason) return null;
+            if (eform.approvalMode !== 'PAPER_UPLOAD' || eform.status !== EFormStatus.AWAITING_SIGNED_UPLOAD) {
+                throw new ConflictException(MESSAGES.notWaitingUpload);
+            }
+
+            // Preserve submitted answers, not fulfillment metadata from an earlier attempt.
+            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, ...answers } = eform.formData ?? {};
+            await manager.delete(EFormCredential, { eformRequestId: eform.id });
+            await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
+            await manager.update(EFormRequest, { id: eform.id }, {
+                status: EFormStatus.CANCELLED, resolvedAt: new Date(), currentApproverId: null,
+                formData: { ...answers, administrativeClosureReason: note } as never,
+            });
+            await this.documents.bump(ctx.flow.id, 'FIN', MESSAGES.closedWithoutAccess, actor.userId, manager);
+            const publish = await this.stepper.tellWithin(manager, ctx, {
+                actorId: actor.userId, phase: 'CLOSED_WITHOUT_ACCESS', target: TicketStatus.CLOSED,
+                reason: note, text: `${MESSAGES.closedWithoutAccess}: ${note}`,
+            });
+            return { ctx, publish };
+        });
+        if (closure) {
+            const { ctx, publish } = closure;
+            this.audit.logAsync({
+                userId: actor.userId, action: AuditAction.EFORM_CLOSED_WITHOUT_ACCESS,
+                entityType: 'EFormRequest', entityId: ctx.eform!.id, description: MESSAGES.closedWithoutAccess,
+                newValue: { ticketId, reason: note }, request,
+            });
+            await publish();
+            await this.notifier.tellRequester(ctx, MESSAGES.closedWithoutAccess, `${ctx.ticket.ticketNumber}: ${note}`);
+        }
+        return { status: EFormStatus.CANCELLED, mode: dto.mode };
     }
 
     /** The requester, or ICT of the request's site. Every read is written to the audit trail (never the secrets). */
@@ -225,6 +227,9 @@ export class RequestFulfillFlowService {
         // The requester keeps access when another site's IT handled the request; staff stay site-scoped.
         if (!isRequester) assertSiteAccess(actor, ctx.ticket.siteId);
 
+        if (eform.status === EFormStatus.CANCELLED && eform.formData?.administrativeClosureReason) {
+            throw new NotFoundException(MESSAGES.notReady);
+        }
         const row = await this.dataSource.manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } });
         if (!row) throw new NotFoundException(MESSAGES.notReady);
         // The read is written to the audit trail first: if that fails, nothing is decrypted or disclosed.
@@ -243,11 +248,16 @@ export class RequestFulfillFlowService {
     }
 
     private checkInput(dto: FulfillDto): void {
-        if (dto.mode === 'CREDENTIALS') {
-            if (!dto.username?.trim() || !dto.password) throw new BadRequestException(MESSAGES.credentialsRequired);
-        }
         if ((dto.mode === 'NO_CREDENTIALS' || dto.withoutRequester) && (dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
             throw new BadRequestException(MESSAGES.noteRequired);
+        }
+        if (dto.withoutRequester) {
+            const { mode, note, withoutRequester, ...grantFields } = dto;
+            if (mode !== 'NO_CREDENTIALS' || Object.values(grantFields).some((value) => value !== undefined)) {
+                throw new BadRequestException(MESSAGES.administrativeOnly);
+            }
+        } else if (dto.mode === 'CREDENTIALS' && (!dto.username?.trim() || !dto.password)) {
+            throw new BadRequestException(MESSAGES.credentialsRequired);
         }
     }
 
@@ -264,7 +274,7 @@ export class RequestFulfillFlowService {
         if (err) throw new BadRequestException(err);
     }
 
-    private async storeCredentials(manager: import('typeorm').EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto): Promise<void> {
+    private async storeCredentials(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto): Promise<void> {
         const user = this.credentialCrypto.encrypt(dto.username!.trim());
         const pass = this.credentialCrypto.encrypt(dto.password!);
         const expiryStr = dto.accessExpiresAt ?? (typeof eform.formData?.sampaiTanggal === 'string' && eform.formData.sampaiTanggal ? eform.formData.sampaiTanggal : undefined);
@@ -290,8 +300,7 @@ export class RequestFulfillFlowService {
         return {
             ...rest,
             ...(dto.accessExpiresAt !== undefined ? { sampaiTanggal: dto.accessExpiresAt || '' } : {}),
-            ...((withoutCredentials || dto.withoutRequester) && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
-            ...(dto.withoutRequester ? { resolvedWithoutRequester: true } : {}),
+            ...(withoutCredentials && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
             ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),
             fulfilledWithoutCredentials: withoutCredentials,
         };

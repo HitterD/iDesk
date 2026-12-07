@@ -56,7 +56,7 @@ function context(items: HardwareRequestItem[], status: string = RequestStatus.IN
         flow: { id: 'flow-1', ticketId: TID, kind: 'HARDWARE', route: 'MANAGER', hardwareSource, returnedReason: null, documentVersion: 4 } as never,
         ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
         kind: 'HARDWARE', requesterId: 'req-1', requesterName: 'Leony', number: 'HR-2026-0042',
-        hardware: { id: 'hr-1', requestNumber: 'HR-2026-0042', recipientName: 'Leony', status, items } as never,
+        hardware: { id: 'hr-1', siteId: 'site-1', requestNumber: 'HR-2026-0042', recipientName: 'Leony', status, items } as never,
         eform: null, signed: { manager: true, gm: false }, phase: 'other', step: null, approverId: null,
     };
 }
@@ -67,7 +67,8 @@ function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] =
         HardwareRequestActivity: { create: jest.fn((v: unknown) => v), save: jest.fn(async (v: unknown) => v) },
     };
     const manager = {
-        find: jest.fn(async (..._args: unknown[]) => installedItemIds.map((itemId) => ({ itemId }))),
+        find: jest.fn(async (entity: unknown) => entity === HardwareRequestItem ? ctx.hardware?.items ?? [] : installedItemIds.map((itemId) => ({ itemId }))),
+        findOne: jest.fn(async (_entity: unknown): Promise<unknown> => null),
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
         count: jest.fn(async () => openSchedules),
@@ -464,7 +465,7 @@ describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42
         await expect(service.installDone({ ...IT, role: UserRole.USER }, TID, {
             assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
         })).rejects.toBeInstanceOf(ForbiddenException);
-        await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, {
+        await expect(service.installDone({ ...IT, role: UserRole.ADMIN, siteId: 'site-2' }, TID, {
             assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
         })).rejects.toBeInstanceOf(ForbiddenException);
         await expect(service.installDone(IT, TID, {
@@ -473,6 +474,17 @@ describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42
         await expect(service.installDone(IT, TID, {
             assets: [], withoutRequester: true, notes: 'Keterangan valid',
         })).rejects.toThrow('Setiap barang yang sudah tiba harus punya satu kode aset');
+    });
+
+    it('leaves an installation with pending items available for the remaining delivery', async () => {
+        const ctx = context([unit('a'), unit('b', { deliveryStatus: 'PENDING' })], RequestStatus.INSTALLATION, 'NON_BUDGET');
+        const { service, manager, assets, stepper } = setup(ctx, 0);
+        await expect(service.installDone(IT, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
+        })).rejects.toThrow('Tunggu barang yang masih belum tiba');
+        expect(assets.createAssetsWith).not.toHaveBeenCalled();
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
     });
 
     it('is idempotent on double submit after already completing withoutRequester', async () => {

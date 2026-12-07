@@ -86,7 +86,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             HardwareRequestActivity: { create: jest.fn((v: unknown) => v), save: jest.fn(async (v: unknown) => v) },
         };
         const manager = {
-            find: jest.fn(async () => []),
+            find: jest.fn(async (entity: { name?: string }) => entity?.name === 'HardwareRequestItem' ? flowCtx.hardware?.items ?? [] : []),
             findOne: jest.fn(async (_e: unknown, opts?: any) => (opts?.where?.id ? { id: opts.where.id, isActive: activeUserIds.has(opts.where.id) } : null)),
             save: jest.fn(async (_e: unknown, v: unknown) => v),
             create: jest.fn((_e: unknown, v: unknown) => v),
@@ -118,6 +118,10 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             dataSource as never, reader as never, assets as never, schedules as never,
             hardwareCmd as never, docsSvc as never, stepper as never,
         );
+        const fulfillService = new RequestFulfillFlowService(
+            dataSource as never, reader as never, {} as never, docsSvc as never, stepper, notifier as never,
+            { logAsync: jest.fn() } as never,
+        );
         const userRepo = {
             exists: jest.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => activeUserIds.has(where.id)),
             findOne: jest.fn(async () => null),
@@ -143,6 +147,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             controllers: [RequestFlowController, EFormDocumentController],
             providers: [
                 { provide: RequestInstallFlowService, useValue: installService },
+                { provide: RequestFulfillFlowService, useValue: fulfillService },
                 { provide: RequestFlowReviewService, useValue: reviewService },
                 { provide: EFormGmService, useValue: gmService },
                 { provide: EFormDocumentService, useValue: {} },
@@ -157,7 +162,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                 { provide: EFormRequestService, useValue: eformRequests },
                 ...([
                     RequestFlowService, RequestFlowQueryService, RequestItemsService,
-                    RequestProcurementFlowService, RequestFulfillFlowService, RequestConfirmFlowService,
+                    RequestProcurementFlowService, RequestConfirmFlowService,
                     RequestDocumentNumberService, DevicesAccessService, RequestFlowLegacyService,
                     RequestDetailsEditService, EformSignedUploadService,
                 ].map((token) => ({ provide: token, useValue: {} }))),
@@ -196,7 +201,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             ticket: { id: TICKET_ID, ticketNumber: '051026-GEN-0006', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
             kind: 'HARDWARE', requesterId: 'req-1', requesterName: 'Andi', number: 'HR-2026-0001',
             hardware: {
-                id: 'hr-1', requestNumber: 'HR-2026-0001', recipientName: 'Andi', status: RequestStatus.INSTALLATION,
+                id: 'hr-1', siteId: 'site-1', requestNumber: 'HR-2026-0001', recipientName: 'Andi', status: RequestStatus.INSTALLATION,
                 items: [{ id: ITEM_ID, deliveryStatus: 'ARRIVED', quantity: 1, categorySnapshot: { name: 'Laptop' } } as any],
             } as never,
             eform: null, signed: { manager: false, gm: false }, phase: 'other', step: null, approverId: null,
@@ -205,6 +210,25 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             id: EFORM_ID, formType: EFormType.VPN, siteId: 'site-1', requesterId: 'req-1', status: EFormStatus.PENDING_GM,
             approvalMode: 'IN_APP', currentApproverId: GM_ID, requiresGm: true, gmApproverId: GM_ID, gmApprovedAt: null,
         };
+    });
+
+    it('POST /request-flow/:ticketId/fulfill only accepts a reason to close paper upload without access', async () => {
+        flowCtx = {
+            ...flowCtx, kind: 'EFORM', hardware: null, phase: 'other',
+            eform: { ...eformRow, approvalMode: 'PAPER_UPLOAD', status: EFormStatus.AWAITING_SIGNED_UPLOAD } as never,
+        };
+        const post = () => request(app.getHttpServer()).post(`/request-flow/${TICKET_ID}/fulfill`);
+        const closure = { mode: 'NO_CREDENTIALS', withoutRequester: true, note: 'Bukti tanda tangan belum diterima' };
+        await post().send({ ...closure, mode: 'CREDENTIALS', username: 'test', password: 'only-synthetic' }).expect(400);
+        await post().send({ ...closure, signatureData: SIGNATURE }).expect(400);
+        await post().send({ ...closure, note: ' ' }).expect(400);
+        await post().send({ ...closure, withoutRequester: false }).expect(409);
+        actor = { ...actor, role: UserRole.ADMIN, siteId: 'site-2' };
+        await post().send(closure).expect(403);
+        actor = { ...actor, siteId: 'site-1' };
+        await post().send(closure).expect(200, { status: EFormStatus.CANCELLED, mode: 'NO_CREDENTIALS' });
+        expect(notifier.tellRequester).toHaveBeenCalledTimes(1);
+        expect(notifier.tellRequester).toHaveBeenCalledWith(expect.anything(), 'Ditutup tanpa pemberian akses', expect.stringContaining(closure.note));
     });
 
     it('POST /request-flow/:ticketId/install-done keeps requester confirmation on direct handover even when complete: true', async () => {

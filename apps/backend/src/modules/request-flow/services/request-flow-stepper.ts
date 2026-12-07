@@ -43,7 +43,7 @@ export interface SignResult { step: ApprovalStep; next: ApprovalStep | null; ver
 export interface TellInput {
     actorId: string | null;
     text: string;
-    phase: 'REVIEWED' | 'UPLOADED' | 'REVISION_REQUESTED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'WITHDRAWN' | 'REJECTED' | 'INSTALLED' | 'FULFILLED' | 'CONFIRMED' | 'COMPLETED' | 'ISSUE_REPORTED';
+    phase: 'REVIEWED' | 'UPLOADED' | 'REVISION_REQUESTED' | 'SIGNED' | 'RETURNED' | 'REMINDED' | 'WITHDRAWN' | 'REJECTED' | 'INSTALLED' | 'FULFILLED' | 'CONFIRMED' | 'COMPLETED' | 'ISSUE_REPORTED' | 'CLOSED_WITHOUT_ACCESS';
     target?: TicketStatus;
     /** Only with target IN_PROGRESS: take a RESOLVED ticket back (the requester reported an issue). */
     reopenResolved?: boolean;

@@ -10,11 +10,10 @@ const NOTE_MIN = 3;
 /** Access IT activates in place, with no username and password to hand over. */
 const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 
-export function fulfillReady(form: FulfillForm, withoutRequester = false): boolean {
-    const noteOk = form.note.trim().length >= NOTE_MIN;
+export function fulfillReady(form: FulfillForm): boolean {
     return form.mode === 'CREDENTIALS'
-        ? form.username.trim() !== '' && form.password !== '' && (!withoutRequester || noteOk)
-        : noteOk;
+        ? form.username.trim() !== '' && form.password !== ''
+        : form.note.trim().length >= NOTE_MIN;
 }
 
 interface FulfillDialogProps {
@@ -48,15 +47,29 @@ export function FulfillDialog({
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const withCredentials = form.mode === 'CREDENTIALS';
     const set = (change: Partial<FulfillForm>) => setForm((current) => ({ ...current, ...change }));
-    const signatureReady = paperMode || Boolean(withoutRequester) || Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const signatureReady = paperMode || Boolean(signature && (signature.useSavedSignature || signature.signatureData));
     const approverLabel = formType === 'VPN' ? 'atasan dan GM' : 'atasan langsung dan atasan tidak langsung';
+
+    if (withoutRequester) {
+        const reason = form.note.trim();
+        return (
+            <FlowDialog open={open} onClose={onClose} title="Ditutup tanpa pemberian akses"
+                intro="Bukti form ber-TTD belum diterima. Permintaan ditutup secara administratif tanpa akses, kredensial, atau konfirmasi pemohon."
+                submitLabel="Tutup tanpa pemberian akses" canSubmit={reason.length >= NOTE_MIN}
+                onSubmit={() => onSubmit({ mode: 'NO_CREDENTIALS', withoutRequester: true, note: reason })}>
+                <label className="req-dialog__field">
+                    <span>Alasan penutupan * (minimal {NOTE_MIN} karakter)</span>
+                    <textarea aria-label="Alasan penutupan" value={form.note} onChange={(e) => set({ note: e.target.value })} />
+                </label>
+            </FlowDialog>
+        );
+    }
 
     const send = () => {
         const payload: Record<string, unknown> = {
             mode: form.mode,
-            ...(!paperMode || withoutRequester ? toSignaturePayload(signature) : {}),
+            ...(!paperMode ? toSignaturePayload(signature) : {}),
             ...(accessExpiresAt ? { accessExpiresAt } : {}),
-            ...(withoutRequester ? { withoutRequester: true } : {}),
         };
         if (withCredentials) {
             payload.username = form.username.trim();
@@ -67,17 +80,11 @@ export function FulfillDialog({
         return onSubmit(payload);
     };
 
-    const title = withoutRequester
-        ? 'Selesaikan tanpa respons pemohon'
-        : paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses';
-    const intro = withoutRequester
-        ? 'Pemohon belum mengunggah form ber-TTD. Isi akses dan keterangan penyelesaian. Tanda tangan bersifat opsional.'
-        : paperMode
-            ? 'Isi data akses. Permintaan selesai setelah disimpan.'
-            : 'Aktifkan akses di sistem terlebih dahulu, lalu catat di sini.';
-    const submitLabel = withoutRequester
-        ? 'Selesaikan tanpa respons'
-        : paperMode ? 'Form valid & berikan akses' : 'Berikan akses';
+    const title = paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses';
+    const intro = paperMode
+        ? 'Isi data akses. Permintaan selesai setelah disimpan.'
+        : 'Aktifkan akses di sistem terlebih dahulu, lalu catat di sini.';
+    const submitLabel = paperMode ? 'Form valid & berikan akses' : 'Berikan akses';
 
     return (
         <FlowDialog
@@ -86,19 +93,10 @@ export function FulfillDialog({
             title={title}
             intro={intro}
             submitLabel={submitLabel}
-            canSubmit={fulfillReady(form, Boolean(withoutRequester)) && signatureReady}
+            canSubmit={fulfillReady(form) && signatureReady}
             onSubmit={send}
         >
-            {withoutRequester && (
-                <div className="req-warn req-warn--info">
-                    <span className="req-warn__ic"><ShieldCheck size={16} aria-hidden="true" /></span>
-                    <div>
-                        <b>Menunggu konfirmasi pemohon</b>
-                        <p>Pengingat upload form ber-TTD dihentikan. Setelah disimpan, permintaan masuk ke tahap konfirmasi pemohon (tertutup otomatis 1 hari kerja).</p>
-                    </div>
-                </div>
-            )}
-            {paperMode && !withoutRequester && (
+            {paperMode && (
                 <div className="req-warn req-warn--info">
                     <span className="req-warn__ic"><ShieldCheck size={16} aria-hidden="true" /></span>
                     <div>
@@ -107,7 +105,7 @@ export function FulfillDialog({
                     </div>
                 </div>
             )}
-            {!paperMode && !withoutRequester && complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {!paperMode && complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
                 {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([mode, text]) => (
                     <button key={mode} type="button" role="radio" aria-checked={form.mode === mode} className={form.mode === mode ? 'is-on' : ''} onClick={() => set({ mode })}>{text}</button>
@@ -123,11 +121,7 @@ export function FulfillDialog({
                 </>
             )}
             <label className="req-dialog__field">
-                <span>
-                    {withoutRequester
-                        ? `Keterangan penyelesaian * (minimal ${NOTE_MIN} karakter)`
-                        : withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}
-                </span>
+                <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
                 <textarea aria-label="Catatan" value={form.note} onChange={(e) => set({ note: e.target.value })} />
             </label>
             <label className="req-dialog__field">
@@ -137,12 +131,7 @@ export function FulfillDialog({
                     {endDate ? `Terisi dari periode pengajuan (${endDate.slice(0, 10)}). ` : ''}Bisa diubah. Dipakai untuk pengingat kedaluwarsa.
                 </small>
             </label>
-            {(!paperMode || withoutRequester) && (
-                <>
-                    {withoutRequester && <p className="req-dialog__hint">Tanda tangan ICT (opsional)</p>}
-                    <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />
-                </>
-            )}
+            {!paperMode && <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />}
         </FlowDialog>
     );
 }
