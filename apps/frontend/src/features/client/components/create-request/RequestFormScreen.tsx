@@ -10,6 +10,7 @@ import type { CatalogEntry } from '@/features/ticket-board/components/request-fl
 import type { RequestTicketType } from '../create-ticket/createTicketConfig';
 import { EformRequestForm } from './EformRequestForm';
 import { HardwareRequestForm } from './HardwareRequestForm';
+import { RequestGuidePanel } from './RequestGuidePanel';
 import type { RenewSource } from './eformPrefill';
 
 interface RequestFormScreenProps {
@@ -93,6 +94,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                     <p>{newEform ? 'Isi, cetak form terisi, mintakan tanda tangan, lalu unggah.' : copy.sub}</p>
                 </div>
             </header>
+            {type === 'hardware' && <RequestGuidePanel kind="HARDWARE" userId={user.id} />}
             {waiting ? <p aria-busy="true">Memuat…</p> : type === 'hardware' ? (
                 <HardwareRequestForm userId={user.id} userName={user.fullName} userDepartment={department} catalog={catalog.data ?? []} onSubmit={create} onCancel={onBack} />
             ) : (

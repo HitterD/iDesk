@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Info } from 'lucide-react';
 import './eform-create.css';
 import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
 import { SignaturePicker } from '@/components/ui/SignaturePicker';
@@ -10,7 +11,8 @@ import { EformTypeFields } from './EformTypeFields';
 import { EformIdentityFields } from './EformIdentityFields';
 import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
-import { draftKey, useRequestDraft } from './useRequestDraft';
+import { RequestGuidePanel } from './RequestGuidePanel';
+import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
 import { efMissing, emptyEform, isLegacyEform, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
@@ -43,7 +45,12 @@ interface EformRequestFormProps {
 /** The E-Form request form: simple wet-signature flow by default (except Synology NAS), with optional legacy app-approval toggle. */
 export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
-    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), edit?.initial ?? initial);
+    const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
+    // Read before useRequestDraft's first render: a restored draft means a kind was already picked, whichever kind it is.
+    const [restored] = useState(() => hasRequestDraft(formDraftKey));
+    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(formDraftKey, edit?.initial ?? initial);
+    // A new request starts with no kind picked (VPN is only the data default), so the guide waits for the first click.
+    const [kindChosen, setKindChosen] = useState(Boolean(edit || renew) || restored);
     const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -78,8 +85,8 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
     };
 
     const kindButton = ({ kind, label }: { kind: EformKind; label: string }) => (
-        <button key={kind} type="button" className={form.kind === kind ? 'is-on' : ''} aria-pressed={form.kind === kind}
-            disabled={Boolean(edit)} onClick={() => { if (kind !== form.kind) chooseKind(kind); }}>{label}</button>
+        <button key={kind} type="button" className={kindChosen && form.kind === kind ? 'is-on' : ''} aria-pressed={kindChosen && form.kind === kind}
+            disabled={Boolean(edit)} onClick={() => { setKindChosen(true); if (kind !== form.kind) chooseKind(kind); }}>{label}</button>
     );
 
     return (
@@ -94,6 +101,9 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                         {EFORM_KINDS.flatMap(({ kinds }) => kinds.map(kindButton))}
                     </div>
                 )}
+                {!edit && (kindChosen
+                    ? <RequestGuidePanel kind={form.kind} userId={userId} />
+                    : <p className="gd-wait"><Info aria-hidden="true" />Pilih jenis akses untuk melihat alur dan ketentuannya.</p>)}
             </section>
 
             <section className="req-fsec"><h3><span>2</span>Detail akses {LABEL[form.kind]}</h3>

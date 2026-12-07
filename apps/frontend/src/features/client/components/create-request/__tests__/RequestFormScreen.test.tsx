@@ -38,6 +38,11 @@ async function submit() {
 }
 
 describe('RequestFormScreen', () => {
+    it('the Hardware create page shows the guide under the header', async () => {
+        renderScreen();
+        expect(await screen.findByText('Alur & ketentuan · Hardware')).toBeInTheDocument();
+    });
+
     it('the requester portal opens the new ticket under /client', async () => {
         auth.user.role = 'USER';
         renderScreen();
