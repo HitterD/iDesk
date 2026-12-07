@@ -56,6 +56,20 @@ describe('EformRequestForm', () => {
         })));
     });
 
+    it('the guide waits for a kind, then follows the chosen kind', () => {
+        localStorage.clear();
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.queryByLabelText('Alur dan ketentuan')).toBeNull();
+        expect(screen.getByText('Pilih jenis akses untuk melihat alur dan ketentuannya.')).toBeInTheDocument();
+        click('VPN');
+        expect(screen.getByText('VPN tidak bisa permanen.')).toBeInTheDocument();
+        click('Synology NAS');
+        expect(screen.queryByText('VPN tidak bisa permanen.')).toBeNull();
+        expect(screen.getByText(/Langsung ke ICT: tidak perlu cetak/)).toBeInTheDocument();
+        click('Website');
+        expect(screen.getByText('Alur & ketentuan · Website')).toBeInTheDocument();
+    });
+
     it('Departemen, Divisi, dan Jabatan punya placeholder yang berbeda', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         const hints = ['Departemen', 'Divisi', 'Jabatan'].map((name) => screen.getByLabelText(name).getAttribute('placeholder'));

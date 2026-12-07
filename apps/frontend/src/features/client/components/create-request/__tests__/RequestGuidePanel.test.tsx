@@ -1,0 +1,50 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RequestGuidePanel } from '../RequestGuidePanel';
+import { REQUEST_GUIDES } from '../requestGuideConfig';
+
+afterEach(cleanup);
+beforeEach(() => localStorage.clear());
+
+describe('RequestGuidePanel', () => {
+    it('shows the steps and rules of the given kind', () => {
+        render(<RequestGuidePanel kind="VPN" userId="u-1" />);
+        expect(screen.getByText('Alur & ketentuan · VPN')).toBeTruthy();
+        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+        expect(screen.getByText('VPN tidak bisa permanen.')).toBeTruthy();
+        expect(screen.getByText(/maksimal 3 file, masing-masing 10 MB/)).toBeTruthy();
+    });
+
+    it('VPN differs from a permanent kind and from NAS', () => {
+        expect(REQUEST_GUIDES.VPN.terms).toContain('Maksimal 12 bulan. Bisa diperpanjang nanti.');
+        expect(REQUEST_GUIDES.WEBSITE.terms).toContain('Boleh permanen.');
+        expect(REQUEST_GUIDES.WEBSITE.terms).not.toContain('VPN tidak bisa permanen.');
+        expect(REQUEST_GUIDES.SYNOLOGY_NAS.steps).toHaveLength(4);
+        expect(REQUEST_GUIDES.VPN.steps).toHaveLength(6);
+        expect(REQUEST_GUIDES.VPN.steps[2].label).toContain('GM');
+        expect(REQUEST_GUIDES.NETWORK.steps[2].label).toContain('atasan tidak langsung');
+        expect(REQUEST_GUIDES.FLASHDISK.terms.join(' ')).toContain('+1 hari atau +1 minggu');
+    });
+
+    it('renders the Hardware guide', () => {
+        render(<RequestGuidePanel kind="HARDWARE" userId="u-1" />);
+        expect(screen.getByText('Alur & ketentuan · Hardware')).toBeTruthy();
+        expect(screen.getByText('Review ICT')).toBeTruthy();
+    });
+
+    it('collapses to a summary and remembers it per user', () => {
+        const first = render(<RequestGuidePanel kind="VPN" userId="u-1" />);
+        fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
+        expect(screen.queryByText('Unduh PDF terisi')).toBeNull();
+        expect(screen.getByText(/6 langkah · TTD atasan & GM di kertas/)).toBeTruthy();
+        first.unmount();
+        render(<RequestGuidePanel kind="WEBSITE" userId="u-1" />);
+        expect(screen.queryByText('Unduh PDF terisi')).toBeNull();
+        cleanup();
+        render(<RequestGuidePanel kind="VPN" userId="u-2" />);
+        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Tampilkan/ }));
+        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+    });
+});
