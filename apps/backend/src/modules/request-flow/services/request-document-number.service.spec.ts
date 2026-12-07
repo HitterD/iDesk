@@ -116,6 +116,15 @@ describe('RequestDocumentNumberService.update', () => {
         expect(manager.update).toHaveBeenCalledTimes(1);
     });
 
+    it('mengambil kunci penomoran jenis form sebelum membaca nomor tertinggi', async () => {
+        const { service, manager } = setup(context('EFORM'));
+        await service.update(IT, TID, 'F/ICT/04/0125');
+        const calls = (manager.query as jest.Mock).mock.calls;
+        expect(calls[0][0]).toContain('pg_advisory_xact_lock');
+        expect(calls[0][1][0]).toBe('eform-document-number:F/ICT/04/');
+        expect(calls[1][0]).toContain('MAX(');
+    });
+
     it('memberi tahu bila form ber-TTD sudah diunggah, karena kertas lama memakai nomor lama', async () => {
         const stale = setup(context('EFORM'), false, true);
         await expect(stale.service.update(IT, TID, 'F/ICT/04/0125')).resolves.toMatchObject({ signedFormStale: true });

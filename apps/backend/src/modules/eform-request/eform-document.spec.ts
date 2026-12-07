@@ -98,7 +98,14 @@ describe('EFormDocumentService', () => {
             exists: jest.fn().mockResolvedValue(false),
             save: jest.fn(async (v: any) => ({ ...v })),
             metadata: { columns: [{ propertyName: 'id' }, { propertyName: 'gmApprovalFile' }] },
-            manager: { query: jest.fn().mockResolvedValue([{ maxSeq: '3' }]) },
+            manager: undefined,
+        };
+        // Number edits run in a transaction: the manager shares the repo's exists/save mocks and records every query.
+        repo.manager = {
+            query: jest.fn().mockResolvedValue([{ maxSeq: '3' }]),
+            exists: (_entity: unknown, options: unknown) => repo.exists(options),
+            save: (_entity: unknown, value: unknown) => repo.save(value),
+            transaction: async (work: (manager: unknown) => unknown) => work(repo.manager),
         };
         audit = { logAsync: jest.fn() };
         emit = jest.fn();
@@ -118,6 +125,15 @@ describe('EFormDocumentService', () => {
                 oldValue: { documentNumber: 'F/ICT/04/0003' },
                 newValue: { documentNumber: 'F/ICT/04/0010' },
             }));
+        });
+
+        it('takes the numbering lock of the form type before it reads the highest number', async () => {
+            load();
+            await service.updateDocumentNumber(ICT, ID, 'agent-1', 'F/ICT/04/0004');
+            const sql = (repo.manager.query as jest.Mock).mock.calls.map(([text]: [string]) => text);
+            expect(sql[0]).toContain('pg_advisory_xact_lock');
+            expect(sql[1]).toContain('MAX(');
+            expect((repo.manager.query as jest.Mock).mock.calls[0][1][0]).toBe('eform-document-number:F/ICT/04/');
         });
 
         it('refuses a number that jumps too far ahead or belongs to another form type', async () => {

@@ -39,6 +39,14 @@ export function documentNumberError(formType: EFormType, value: string, highest:
   return null;
 }
 
+/**
+ * Serializes everything that reads or writes the sequence of one form type: submissions taking the next number and
+ * ICT edits checking the jump limit. Transaction-scoped, so it is released at commit; call it before `highestSequence`.
+ */
+export async function lockDocumentNumbering(manager: EntityManager, formType: EFormType): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${NUMBERING_LOCK_KEY}:${EFORM_DOCUMENT_CODE[formType]}/`]);
+}
+
 /** Highest sequence issued for a form type (0 when none). Free-form or other types' numbers do not count. */
 export async function highestSequence(manager: EntityManager, formType: EFormType): Promise<number> {
   const prefix = `${EFORM_DOCUMENT_CODE[formType]}/`;
@@ -58,7 +66,6 @@ export async function highestSequence(manager: EntityManager, formType: EFormTyp
  * including numbers IT edited by hand, so an edit to `.../0050` makes the next one `.../0051` and nothing repeats.
  */
 export async function nextDocumentNumber(manager: EntityManager, formType: EFormType): Promise<string> {
-  const prefix = `${EFORM_DOCUMENT_CODE[formType]}/`;
-  await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${NUMBERING_LOCK_KEY}:${prefix}`]);
+  await lockDocumentNumbering(manager, formType);
   return formatDocumentNumber(formType, (await highestSequence(manager, formType)) + 1);
 }
