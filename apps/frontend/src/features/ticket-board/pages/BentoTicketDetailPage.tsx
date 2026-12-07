@@ -71,7 +71,6 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     const queryClient = useQueryClient();
     const { user } = useAuth();
     const [lightboxImage, setLightboxImage] = useState<string | null>(null);
-    const [notesOpen, setNotesOpen] = useState(false);
     const [forwardOpen, setForwardOpen] = useState(false);
     const [extendSlaOpen, setExtendSlaOpen] = useState(false);
     const [reminderOpen, setReminderOpen] = useState(false);
@@ -532,8 +531,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 isCompact={isHeaderCompact}
                 isConnected={isConnected}
                 onJumpToRoot={() => chatRef.current?.jumpToRootIssue()}
-                notesAction={ticket.viewerAccess === 'handler' && user?.id ? <TicketNotesAction ticketId={ticket.id} userId={user.id} open={notesOpen} onOpenChange={setNotesOpen} /> : undefined}
-                onOpenNotes={ticket.viewerAccess === 'handler' && user?.id ? () => setNotesOpen(true) : undefined}
+                notesAction={ticket.viewerAccess === 'handler' && user?.id ? <TicketNotesAction ticketId={ticket.id} userId={user.id} /> : undefined}
                 onCancel={canAct && !isRequestTicket ? handleCancelTicket : undefined}
                 isCancelling={cancelMutation.isPending}
                 onResolve={canAct && !isRequestTicket ? handleResolveTicket : undefined}

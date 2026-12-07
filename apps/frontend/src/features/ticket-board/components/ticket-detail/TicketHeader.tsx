@@ -21,7 +21,6 @@ import {
     Forward,
     Download,
     Pencil,
-    LockKeyhole,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -78,8 +77,6 @@ interface TicketHeaderProps {
     isConnected?: boolean;
     /** Scrolls the conversation back to the opening report from the header pin popover. */
     onJumpToRoot?: () => void;
-    /** Opens internal notes from the "..." menu when the notes button no longer fits. */
-    onOpenNotes?: () => void;
 }
 
 type SlaState = 'none' | 'normal' | 'paused' | 'overdue' | 'warning';
@@ -107,7 +104,6 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
     isCompact = false,
     isConnected,
     onJumpToRoot,
-    onOpenNotes,
 }) => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -459,7 +455,7 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                 <Forward aria-hidden="true" /><span>Teruskan</span>
                             </Button>
                         )}
-                        {(canCancel || canForward || onEditRequest || onOpenNotes || onToggleSidebar || (flow && onDownloadPdf)) && (
+                        {(canCancel || canForward || onEditRequest || onToggleSidebar || (flow && onDownloadPdf)) && (
                             <DropdownMenu modal={false}>
                                 <DropdownMenuTrigger asChild>
                                     <Button variant="subtle" size="icon" className="td-act-more" aria-label="Aksi lainnya" title="Aksi lainnya">
@@ -469,7 +465,6 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
                                 <DropdownMenuContent align="end" variant="compact" className="ticket-action-menu" aria-label="Aksi lainnya">
                                     {onEditRequest && <DropdownMenuItem onSelect={onEditRequest}><Pencil />Ubah permintaan</DropdownMenuItem>}
                                     {canForward && <DropdownMenuItem className="ticket-action-forward-menu" onSelect={() => onForward?.()}><Forward />Teruskan ke tim / site lain</DropdownMenuItem>}
-                                    {onOpenNotes && <DropdownMenuItem onSelect={onOpenNotes}><LockKeyhole />Catatan Internal</DropdownMenuItem>}
                                     <DropdownMenuItem onSelect={handleCopyNumber}><Copy />Salin nomor tiket</DropdownMenuItem>
                                     {flow && onDownloadPdf && <DropdownMenuItem onSelect={onDownloadPdf}><Download />Unduh dokumen PDF</DropdownMenuItem>}
                                     {onToggleSidebar && <DropdownMenuItem onSelect={onToggleSidebar}><PanelRightOpen />Properti tiket</DropdownMenuItem>}

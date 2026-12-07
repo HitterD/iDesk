@@ -13,14 +13,14 @@ const DESKTOP_QUERY = '(min-width: 1024px)';
 const chatOption = (messageCount: number | undefined): SegmentedOption<DetailTab> => ({
     value: 'chat',
     icon: MessageCircle,
-    title: messageCount === undefined ? undefined : `${messageCount} pesan`,
+    title: messageCount === undefined ? 'Percakapan' : `${messageCount} pesan`,
     // The count is visual only, so the segment keeps "Percakapan" as its accessible name.
     label: messageCount === undefined ? 'Percakapan' : (
         <>Percakapan<span className="td-tab-count" aria-hidden="true" data-testid="chat-tab-count">{messageCount}</span></>
     ),
 });
-const DETAILS: SegmentedOption<DetailTab> = { value: 'details', label: 'Properti', icon: SlidersHorizontal };
-const ACTIVITY: SegmentedOption<DetailTab> = { value: 'activity', label: 'Aktivitas', icon: History };
+const DETAILS: SegmentedOption<DetailTab> = { value: 'details', label: 'Properti', title: 'Properti', icon: SlidersHorizontal };
+const ACTIVITY: SegmentedOption<DetailTab> = { value: 'activity', label: 'Aktivitas', title: 'Aktivitas', icon: History };
 
 /** Non-system messages, as counted on the "Percakapan" tab (same rule as before the redesign). */
 export const countChatMessages = (messages: ReadonlyArray<{ isSystemMessage?: boolean }> | undefined): number =>

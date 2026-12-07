@@ -34,8 +34,9 @@ describe('TicketHeader overflow', () => {
         expect(container.querySelector('header.ah')).toHaveAttribute('data-ovf');
     });
 
-    it('Catatan Internal masuk menu "..." bila onOpenNotes diberikan', () => {
-        renderHeader({ onOpenNotes: vi.fn() });
-        expect(screen.getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
+    it('menu "..." tidak memuat Catatan Internal (selalu tampil sebagai tombol sendiri)', () => {
+        renderHeader({ notesAction: <button type="button" className="td-notes-btn">Catatan</button> });
+        expect(screen.getByRole('button', { name: 'Catatan' })).not.toHaveClass('td-act-wide');
+        expect(screen.queryByText('Catatan Internal')).not.toBeInTheDocument();
     });
 });

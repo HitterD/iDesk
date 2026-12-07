@@ -17,7 +17,6 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah.is-compact .ah-title { font-size: 14px; }
 .ah.is-compact .req-tag, .ah.is-compact .ticket-id-pill { display: none; }
 
-.ticket-detail.is-narrow .ah-tabs .portal-seg-btn svg,
 .ticket-detail.is-narrow .ah .td-secondary-pill,
 .ticket-detail.is-narrow .ah .req-tag__label { display: none; }
 .ticket-detail.is-narrow .ah .req-tag.req-tag--lg { gap: 0; padding: 0 7px; height: 26px; }
@@ -30,14 +29,13 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .ah[data-ovf="2"], .ah[data-ovf="3"], .ah[data-ovf="4"], .ah[data-ovf="5"], .ah[data-ovf="6"] { --ah-tight: 1; }
 .ah[data-ovf="2"] .ah-row, .ah[data-ovf="3"] .ah-row, .ah[data-ovf="4"] .ah-row, .ah[data-ovf="5"] .ah-row, .ah[data-ovf="6"] .ah-row { gap: 4px; }
 .ah[data-ovf="2"] .td-acts, .ah[data-ovf="3"] .td-acts, .ah[data-ovf="4"] .td-acts, .ah[data-ovf="5"] .td-acts, .ah[data-ovf="6"] .td-acts { gap: 4px; }
-.ah[data-ovf="2"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="3"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="4"] .ah-tabs .portal-seg-btn svg,
-.ah[data-ovf="5"] .ah-tabs .portal-seg-btn svg, .ah[data-ovf="6"] .ah-tabs .portal-seg-btn svg,
-.ah[data-ovf="2"] .req-tag__label, .ah[data-ovf="3"] .req-tag__label, .ah[data-ovf="4"] .req-tag__label, .ah[data-ovf="5"] .req-tag__label, .ah[data-ovf="6"] .req-tag__label,
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .ah-tabs .portal-seg-label,
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .req-tag__label,
 .ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .td-notes-label { display: none; }
-.ah[data-ovf="2"] .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
+.ah:is([data-ovf="2"], [data-ovf="3"], [data-ovf="4"], [data-ovf="5"], [data-ovf="6"]) .ah-tabs .portal-seg-btn { padding: 0 8px; }
+.ah[data-ovf="2"] .td-notes-btn, .ah[data-ovf="3"] .td-notes-btn { padding: 0 8px; gap: 5px; font-size: 12px; }
 .ah[data-ovf="2"] .req-tag.req-tag--lg, .ah[data-ovf="3"] .req-tag.req-tag--lg { gap: 0; padding: 0 7px; height: 26px; }
 .ah[data-ovf="2"] .ticket-id-pill, .ah[data-ovf="3"] .ticket-id-pill { font-size: 11px; padding: 2px 5px; }
-.ah[data-ovf="2"] .ah-tabs .portal-seg-btn, .ah[data-ovf="3"] .ah-tabs .portal-seg-btn { padding: 0 7px; font-size: 12px; }
 /* Level 3+: aksi sekunder pindah ke menu "..." (Batalkan, Teruskan, Ubah, Catatan Internal). */
 .ah[data-ovf="3"] .td-acts .td-act-wide, .ah[data-ovf="4"] .td-acts .td-act-wide, .ah[data-ovf="5"] .td-acts .td-act-wide, .ah[data-ovf="6"] .td-acts .td-act-wide,
 .ah[data-ovf="3"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="4"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="5"] .td-acts .req-btn.td-act-wide, .ah[data-ovf="6"] .td-acts .req-btn.td-act-wide { display: none; }
@@ -138,3 +136,13 @@ div.ticket-detail.is-narrow { gap: 8px; }
 /* Pesan tersemat: judul/cuplikan wrap maksimal 2 baris (tooltip memuat teks penuh), bukan terpotong satu baris. */
 .chat-pins .chat-pins-text span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .chat-pins .chat-pins-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Catatan Internal: selalu terlihat (ICT). Ikon + badge jumlah; aksen amber bila ada catatan. */
+.td-notes-btn { flex: none; }
+.td-notes-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 650; line-height: 1; background: var(--td-fill-2); color: hsl(var(--idesk-text-secondary)); }
+.td-notes-label + .td-notes-count { margin-left: 0; }
+.td-notes-btn.has-notes { border-color: var(--td-amber-line); background: var(--td-amber-soft); color: hsl(var(--idesk-text)); }
+.td-notes-btn.has-notes svg { color: #b45309; }
+.dark .td-notes-btn.has-notes svg { color: var(--td-amber); }
+.td-notes-btn.has-notes .td-notes-count { background: var(--td-amber); color: #3b2a00; }
+.ah .ah-tabs .portal-seg-btn svg { flex: none; }
