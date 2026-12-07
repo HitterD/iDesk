@@ -47,7 +47,8 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
     const [form, setForm, clearDraft] = useRequestDraft<EformForm>(edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform'), edit?.initial ?? initial);
     // A new request starts with no kind picked (VPN is only the data default), so the guide waits for the first click.
-    const [kindChosen, setKindChosen] = useState(Boolean(edit || renew));
+    // A restored draft of another kind means one was already picked.
+    const [kindChosen, setKindChosen] = useState(Boolean(edit || renew) || form.kind !== 'VPN');
     const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
