@@ -6,6 +6,7 @@ import * as QRCode from 'qrcode';
 import { EFormRequest, EFormStatus, EFormType } from './entities';
 import { resolveSantosLogoPath } from '../../shared/core/utils/brand-logo.util';
 import { EFORM_DOCUMENT_CODE } from './eform-document-number';
+import { drawFieldGrid, drawWrappedBox, drawWrappedRows, type GridCell } from './eform-pdf-wrap';
 
 export interface DecryptedCredentialData {
   username?: string;
@@ -148,62 +149,22 @@ export class EFormPdfService {
         doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#000000').text('PEMOHON', startX, curY);
 
         curY += 14;
-        const pemohonH = 56;
-        const pemohonRowH = pemohonH / 4;
-        const midX = startX + pageWidth / 2;
-
-        // Outer box & rows for Pemohon
-        doc.rect(startX, curY, pageWidth, pemohonH).lineWidth(0.75).stroke('#000000');
-        for (let i = 1; i < 4; i++) {
-          doc.moveTo(startX, curY + i * pemohonRowH).lineTo(startX + pageWidth, curY + i * pemohonRowH).stroke('#000000');
-        }
-        doc.moveTo(midX, curY).lineTo(midX, curY + pemohonH).stroke('#000000');
-
-        // Field labels & values
-        const colLeftLabel = startX + 6;
-        const colLeftVal = startX + 65;
-        const colRightLabel = midX + 6;
-        const colRightVal = midX + 65;
-
-        // Row 1
-        doc.font('Helvetica').fontSize(8).fillColor('#000000');
-        doc.text('Nama:', colLeftLabel, curY + 3);
-        doc.font('Helvetica-Bold').text(eformRequest.requesterName || '-', colLeftVal, curY + 3);
-        doc.font('Helvetica').text('Nomor HP:', colRightLabel, curY + 3);
-        doc.text('-', colRightVal, curY + 3);
-
-        // Row 2
-        const r2Y = curY + pemohonRowH;
-        doc.text('E-mail:', colLeftLabel, r2Y + 3);
-        doc.text(eformRequest.requesterEmail || `${eformRequest.requesterName.toLowerCase().replace(/\s+/g, '.')}@kapalapi.co.id`, colLeftVal, r2Y + 3);
-        doc.text('IP Server:', colRightLabel, r2Y + 3);
-        doc.font(credential?.vpnServer ? 'Helvetica-Bold' : 'Helvetica-Oblique')
-          .fillColor(credential?.vpnServer ? '#000000' : '#64748B')
-          .text(credential?.vpnServer || 'Diisi oleh ICT', colRightVal, r2Y + 3);
-
-        // Row 3
-        const r3Y = curY + pemohonRowH * 2;
-        doc.fillColor('#000000').font('Helvetica').text('Jabatan:', colLeftLabel, r3Y + 3);
-        doc.text(eformRequest.requesterJobTitle || 'Staff', colLeftVal, r3Y + 3);
-        doc.text('Username:', colRightLabel, r3Y + 3);
-        doc.font(credential?.username ? 'Helvetica-Bold' : 'Helvetica-Oblique')
-          .fillColor(credential?.username ? '#000000' : '#64748B')
-          .text(credential?.username || 'Diisi oleh ICT', colRightVal, r3Y + 3);
-
-        // Row 4
-        const r4Y = curY + pemohonRowH * 3;
-        doc.fillColor('#000000').font('Helvetica').text('Departemen:', colLeftLabel, r4Y + 3);
-        doc.text(eformRequest.requesterDepartment || '-', colLeftVal, r4Y + 3);
-        doc.text('Password:', colRightLabel, r4Y + 3);
-        doc.font(credential?.password ? 'Helvetica-Bold' : 'Helvetica-Oblique')
-          .fillColor(credential?.password ? '#000000' : '#64748B')
-          .text(credential?.password || (isConfirmed ? '-' : 'Diisi oleh ICT'), colRightVal, r4Y + 3);
-
+        const secret = (value: string | undefined, fallback: string): GridCell =>
+          ({ label: '', value: value || fallback, bold: Boolean(value), muted: !value });
+        const email = eformRequest.requesterEmail || `${eformRequest.requesterName.toLowerCase().replace(/\s+/g, '.')}@kapalapi.co.id`;
+        const division = String(eformRequest.formData?.divisi ?? '').trim();
+        const pemohonEnd = drawFieldGrid(doc, startX, curY, pageWidth, [
+          { left: { label: 'Nama:', value: eformRequest.requesterName || '-', bold: true }, right: { label: 'Nomor HP:', value: '-' } },
+          { left: { label: 'E-mail:', value: email }, right: { ...secret(credential?.vpnServer, 'Diisi oleh ICT'), label: 'IP Server:' } },
+          { left: { label: 'Jabatan:', value: eformRequest.requesterJobTitle || 'Staff' }, right: { ...secret(credential?.username, 'Diisi oleh ICT'), label: 'Username:' } },
+          { left: { label: 'Departemen:', value: eformRequest.requesterDepartment || '-' }, right: { ...secret(credential?.password, isConfirmed ? '-' : 'Diisi oleh ICT'), label: 'Password:' } },
+          { left: { label: 'Divisi:', value: division || '-' } },
+        ]);
 
         // ==========================================
         // 3. DETAIL AKSES SECTION
         // ==========================================
-        curY += pemohonH + 16;
+        curY = pemohonEnd + 16;
         doc.fillColor('#000000').font('Helvetica-Bold').fontSize(9.5).text('DETAIL AKSES', startX, curY);
 
         curY += 13;
@@ -240,41 +201,32 @@ export class EFormPdfService {
           nextDetailY = cb2Y + 18;
           if (eformRequest.formData?.hostname) {
             doc.fillColor('#000000').font('Helvetica').fontSize(8).text('Hostname PC:', startX, nextDetailY + 2);
-            doc.rect(startX + 65, nextDetailY, 160, 14).lineWidth(0.6).stroke('#000000');
-            doc.font('Helvetica').fontSize(8).text(String(eformRequest.formData.hostname), startX + 71, nextDetailY + 3, { width: 150 });
-            nextDetailY += 18;
+            const hostH = drawWrappedBox(doc, String(eformRequest.formData.hostname), startX + 65, nextDetailY, 160, { fontSize: 8, minH: 14 });
+            nextDetailY += hostH + 4;
           }
         } else if (eformRequest.formType === EFormType.WEBSITE) {
           doc.font('Helvetica').fontSize(8).text('Website / URL:', startX, curY);
-          doc.rect(startX + 65, curY - 2, 260, 24).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica').fontSize(7.5).fillColor('#000000')
-            .text(eformRequest.requestedWebsites || '-', startX + 70, curY + 1, { width: 250 });
-          nextDetailY = curY + 28;
+          const boxH = drawWrappedBox(doc, eformRequest.requestedWebsites || '-', startX + 65, curY - 2, 260, { minH: 24 });
+          nextDetailY = curY - 2 + boxH + 4;
         } else if (eformRequest.formType === EFormType.NETWORK) {
           doc.font('Helvetica').fontSize(8).text('Target Jaringan:', startX, curY);
-          doc.rect(startX + 65, curY - 2, 260, 24).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica').fontSize(7.5).fillColor('#000000')
-            .text(eformRequest.networkPurpose || '-', startX + 70, curY + 1, { width: 250 });
-          nextDetailY = curY + 28;
+          const boxH = drawWrappedBox(doc, eformRequest.networkPurpose || '-', startX + 65, curY - 2, 260, { minH: 24 });
+          nextDetailY = curY - 2 + boxH + 4;
         } else if (eformRequest.formType === EFormType.FLASHDISK) {
           const hostname = eformRequest.formData?.hostname || '-';
           const accessLevel = eformRequest.formData?.accessLevel === 'READ_WRITE' ? 'Read & Write (Baca & Tulis)' : 'Read Only (Hanya Baca)';
           const flashdiskInfo = eformRequest.formData?.flashdiskInfo || '-';
 
           doc.font('Helvetica').fontSize(8).text('Hostname PC:', startX, curY);
-          doc.rect(startX + 65, curY - 2, 120, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(hostname, startX + 70, curY + 1.5, { width: 110 });
-
           doc.font('Helvetica').fontSize(8).text('Tipe Akses:', startX + 195, curY);
-          doc.rect(startX + 245, curY - 2, 140, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(accessLevel, startX + 250, curY + 1.5, { width: 130 });
-
-          const infoY = curY + 18;
-          doc.font('Helvetica').fontSize(8).text('Info Media USB:', startX, infoY);
-          doc.rect(startX + 65, infoY - 2, 320, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica').fontSize(7.5).fillColor('#000000').text(flashdiskInfo, startX + 70, infoY + 1.5, { width: 310 });
-
-          nextDetailY = infoY + 20;
+          const fdTop = Math.max(
+            drawWrappedBox(doc, hostname, startX + 65, curY - 2, 120, { font: 'Helvetica-Bold' }),
+            drawWrappedBox(doc, accessLevel, startX + 245, curY - 2, 140, { font: 'Helvetica-Bold' }),
+          );
+          const infoY = curY - 2 + fdTop + 4;
+          doc.font('Helvetica').fontSize(8).text('Info Media USB:', startX, infoY + 2);
+          const infoH = drawWrappedBox(doc, flashdiskInfo, startX + 65, infoY, 320);
+          nextDetailY = infoY + infoH + 5;
         } else if (eformRequest.formType === EFormType.EMAIL) {
           const proposedEmail = eformRequest.formData?.proposedEmail || '-';
           const emailDomain = eformRequest.formData?.emailDomain || '@kapalapi.co.id';
@@ -282,19 +234,15 @@ export class EFormPdfService {
           const accountType = eformRequest.formData?.accountType === 'SHARING' ? 'Sharing / Departemen' : 'Personal / Karyawan';
 
           doc.font('Helvetica').fontSize(8).text('Usulan Email:', startX, curY);
-          doc.rect(startX + 65, curY - 2, 160, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(fullEmail, startX + 70, curY + 1.5, { width: 150 });
-
           doc.font('Helvetica').fontSize(8).text('Tipe Akun:', startX + 235, curY);
-          doc.rect(startX + 285, curY - 2, 120, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(accountType, startX + 290, curY + 1.5, { width: 110 });
-
-          const infoY = curY + 18;
-          doc.font('Helvetica').fontSize(8).text('Keterangan:', startX, infoY);
-          doc.rect(startX + 65, infoY - 2, 340, 15).lineWidth(0.6).stroke('#000000');
-          doc.font('Helvetica').fontSize(7).fillColor('#334155').text('Nama akun dan mailbox resmi dikonfigurasikan serta diterbitkan oleh Divisi ICT.', startX + 70, infoY + 2, { width: 330 });
-
-          nextDetailY = infoY + 20;
+          const mailTop = Math.max(
+            drawWrappedBox(doc, fullEmail, startX + 65, curY - 2, 160, { font: 'Helvetica-Bold' }),
+            drawWrappedBox(doc, accountType, startX + 285, curY - 2, 120, { font: 'Helvetica-Bold' }),
+          );
+          const infoY = curY - 2 + mailTop + 4;
+          doc.font('Helvetica').fontSize(8).text('Keterangan:', startX, infoY + 2);
+          const noteH = drawWrappedBox(doc, 'Nama akun dan mailbox resmi dikonfigurasikan serta diterbitkan oleh Divisi ICT.', startX + 65, infoY, 340, { fontSize: 7, color: '#334155' });
+          nextDetailY = infoY + noteH + 5;
         } else if (eformRequest.formType === EFormType.SYNOLOGY_NAS) {
           const selections = Array.isArray(eformRequest.formData?.nasSelections) ? eformRequest.formData.nasSelections : [];
 
@@ -302,51 +250,36 @@ export class EFormPdfService {
             doc.font('Helvetica-Bold').fontSize(8).fillColor('#000000').text('Daftar Folder Synology NAS yang Diminta:', startX, curY);
 
             const tableY = curY + 12;
-            const colNoW = 22;
-            const colNasW = 85;
-            const colPathW = 215;
-            const colAccessW = 118;
-            const rowH = 14;
-
-            // Table Header
-            doc.rect(startX, tableY, 440, rowH).fillAndStroke('#f1f5f9', '#000000');
-            doc.font('Helvetica-Bold').fontSize(7).fillColor('#0f172a');
-            doc.text('No', startX + 2, tableY + 3.5, { width: colNoW, align: 'center' });
-            doc.text('Lokasi NAS', startX + colNoW + 4, tableY + 3.5, { width: colNasW - 8 });
-            doc.text('Direktori / Path Folder', startX + colNoW + colNasW + 4, tableY + 3.5, { width: colPathW - 8 });
-            doc.text('Hak Akses', startX + colNoW + colNasW + colPathW + 4, tableY + 3.5, { width: colAccessW - 8 });
-
-            let curRowY = tableY + rowH;
-            selections.forEach((sel: any, idx: number) => {
-              doc.rect(startX, curRowY, 440, rowH).fillAndStroke(idx % 2 === 0 ? '#ffffff' : '#f8fafc', '#000000');
-              doc.font('Helvetica').fontSize(7).fillColor('#000000');
-              doc.text(String(idx + 1), startX + 2, curRowY + 3.5, { width: colNoW, align: 'center' });
-              doc.font('Helvetica-Bold').text(sel.nasName || sel.nasId || 'NAS', startX + colNoW + 4, curRowY + 3.5, { width: colNasW - 8 });
-              doc.font('Helvetica').text(sel.folderPath || '-', startX + colNoW + colNasW + 4, curRowY + 3.5, { width: colPathW - 8 });
-              const accLabel = sel.accessLevel === 'READ_WRITE' ? 'Read & Write' : 'Read Only';
-              doc.font('Helvetica-Bold').text(accLabel, startX + colNoW + colNasW + colPathW + 4, curRowY + 3.5, { width: colAccessW - 8 });
-              curRowY += rowH;
-            });
-
-            nextDetailY = curRowY + 8;
+            const columns = [
+              { width: 22, value: (r: Record<string, string>) => r.no, center: true },
+              { width: 85, value: (r: Record<string, string>) => r.nas, bold: true },
+              { width: 215, value: (r: Record<string, string>) => r.path },
+              { width: 118, value: (r: Record<string, string>) => r.access, bold: true },
+            ];
+            const headH = drawWrappedRows(doc, startX, tableY, columns, [
+              { no: 'No', nas: 'Lokasi NAS', path: 'Direktori / Path Folder', access: 'Hak Akses' },
+            ]);
+            const endY = drawWrappedRows(doc, startX, headH, columns, selections.map((sel: any, idx: number) => ({
+              no: String(idx + 1),
+              nas: String(sel.nasName || sel.nasId || 'NAS'),
+              path: String(sel.folderPath || '-'),
+              access: sel.accessLevel === 'READ_WRITE' ? 'Read & Write' : 'Read Only',
+            })));
+            nextDetailY = endY + 8;
           } else {
             const folderPath = eformRequest.formData?.folderPath || '-';
             const accessLevel = eformRequest.formData?.accessLevel === 'READ_WRITE' ? 'Read & Write (Baca & Tulis)' : 'Read Only (Hanya Baca)';
 
             doc.font('Helvetica').fontSize(8).text('Folder / Path NAS:', startX, curY);
-            doc.rect(startX + 80, curY - 2, 180, 15).lineWidth(0.6).stroke('#000000');
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(folderPath, startX + 85, curY + 1.5, { width: 170 });
-
             doc.font('Helvetica').fontSize(8).text('Hak Akses:', startX + 270, curY);
-            doc.rect(startX + 320, curY - 2, 130, 15).lineWidth(0.6).stroke('#000000');
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#000000').text(accessLevel, startX + 325, curY + 1.5, { width: 120 });
-
-            const infoY = curY + 18;
-            doc.font('Helvetica').fontSize(8).text('Tipe Akses:', startX, infoY);
-            doc.rect(startX + 80, infoY - 2, 370, 15).lineWidth(0.6).stroke('#000000');
-            doc.font('Helvetica').fontSize(7.5).fillColor('#000000').text('Akun Sharing / Shared Folder Network Attached Storage (NAS)', startX + 85, infoY + 1.5, { width: 360 });
-
-            nextDetailY = infoY + 20;
+            const nasTop = Math.max(
+              drawWrappedBox(doc, folderPath, startX + 80, curY - 2, 180, { font: 'Helvetica-Bold' }),
+              drawWrappedBox(doc, accessLevel, startX + 320, curY - 2, 130, { font: 'Helvetica-Bold' }),
+            );
+            const infoY = curY - 2 + nasTop + 4;
+            doc.font('Helvetica').fontSize(8).text('Tipe Akses:', startX, infoY + 2);
+            const typeH = drawWrappedBox(doc, 'Akun Sharing / Shared Folder Network Attached Storage (NAS)', startX + 80, infoY, 370);
+            nextDetailY = infoY + typeH + 5;
           }
         } else {
           nextDetailY = curY + 28;
@@ -372,13 +305,12 @@ export class EFormPdfService {
         // Alasan
         const alasanY = sampaiY + 17;
         doc.text('Alasan:', startX, alasanY + 2);
-        doc.rect(dateBoxX, alasanY, dateBoxW, 26).lineWidth(0.6).stroke('#000000');
-        doc.font('Helvetica').fontSize(7.5).text(eformRequest.formData?.alasan || '-', dateBoxX + 6, alasanY + 3, { width: dateBoxW - 12 });
+        const alasanH = drawWrappedBox(doc, String(eformRequest.formData?.alasan || '-'), dateBoxX, alasanY, dateBoxW, { minH: 26 });
 
         // ==========================================
         // 4. SYARAT & KETENTUAN SECTION
         // ==========================================
-        curY = alasanY + 35;
+        curY = alasanY + alasanH + 9;
         let termsTitle = 'Syarat & Ketentuan Akses VPN PT.SANTOS JAYA ABADI';
         let termsAgreement = 'Saya mengerti dan menyetujui Syarat & Ketentuan Akses VPN PT.SANTOS JAYA ABADI';
         let termsPoints = [
