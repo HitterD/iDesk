@@ -34,6 +34,14 @@ export interface DocumentFooter { qrText: string; version: number; route?: Appro
 
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
+/** The body must end above the footer (or above this line when there is none); a longer body is scaled down to fit. */
+const BODY_LIMIT_WITH_FOOTER = FOOTER_Y - 6;
+const BODY_LIMIT_NO_FOOTER = 820;
+const PAGE_WIDTH = 595;
+/** Never shrink below this: smaller text is unreadable, and the per-cell height caps keep every form above it. */
+const MIN_SCALE = 0.6;
+/** Folders listed on the form; the rest are summarised in one line (the ticket has the full list). */
+const NAS_MAX_ROWS = 20;
 
 /** Printed in the number cell of a preview: the real number is taken when the request is submitted. */
 export const DRAFT_DOC_NO = 'DRAFT - belum bernomor';
@@ -48,8 +56,21 @@ export class EFormPdfService {
   async generatePdf(eformRequest: EFormRequest, credential?: DecryptedCredentialData, footer?: DocumentFooter): Promise<Buffer> {
     // Rendered up front: pdfkit is synchronous, the QR encoder is not.
     const qrPng = footer ? await QRCode.toBuffer(footer.qrText, { margin: 0, width: FOOTER_QR_SIZE * 4 }) : null;
+    const first = await this.render(eformRequest, credential, footer, qrPng, 1);
+    const limit = footer ? BODY_LIMIT_WITH_FOOTER : BODY_LIMIT_NO_FOOTER;
+    if (first.bottom <= limit) return first.buffer;
+    // Long answers: draw the same form smaller so the signatures, the ICT block and the QR all stay on the page.
+    return (await this.render(eformRequest, credential, footer, qrPng, Math.max(MIN_SCALE, limit / first.bottom))).buffer;
+  }
+
+  /** Draws the form once; `bottom` is where the body ended (unscaled), so the caller can decide whether it fits. */
+  private render(
+    eformRequest: EFormRequest, credential: DecryptedCredentialData | undefined, footer: DocumentFooter | undefined,
+    qrPng: Buffer | null, scale: number,
+  ): Promise<{ buffer: Buffer; bottom: number }> {
     return new Promise((resolve, reject) => {
       try {
+        let bottom = 0;
         const doc = new PDFDocument({
           size: 'A4',
           margin: 0,
@@ -62,7 +83,14 @@ export class EFormPdfService {
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
         doc.on('error', reject);
-        doc.on('end', () => resolve(Buffer.concat(buffers)));
+        doc.on('end', () => resolve({ buffer: Buffer.concat(buffers), bottom }));
+        // The body is placed by hand and may run past the page before it is scaled: never let pdfkit start a new page.
+        doc.page.margins.bottom = -100000;
+        if (scale < 1) {
+          doc.save();
+          doc.translate((PAGE_WIDTH * (1 - scale)) / 2, 0);
+          doc.scale(scale);
+        }
 
         // Coordinates & Geometry
         const startX = 35;
@@ -263,13 +291,20 @@ export class EFormPdfService {
             const headH = drawWrappedRows(doc, startX, tableY, columns, [
               { no: 'No', nas: 'Lokasi NAS', path: 'Direktori / Path Folder', access: 'Hak Akses' },
             ]);
-            const endY = drawWrappedRows(doc, startX, headH, columns, selections.map((sel: any, idx: number) => ({
+            const shown = selections.slice(0, NAS_MAX_ROWS);
+            const endY = drawWrappedRows(doc, startX, headH, columns, shown.map((sel: any, idx: number) => ({
               no: String(idx + 1),
               nas: String(sel.nasName || sel.nasId || 'NAS'),
               path: String(sel.folderPath || '-'),
               access: sel.accessLevel === 'READ_WRITE' ? 'Read & Write' : 'Read Only',
             })));
             nextDetailY = endY + 8;
+            if (selections.length > shown.length) {
+              doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155')
+                .text(`... dan ${selections.length - shown.length} folder lainnya (rincian lengkap ada di tiket)`, startX, endY + 3, { width: pageWidth, lineBreak: false });
+              doc.fillColor('#000000');
+              nextDetailY = endY + 16;
+            }
           } else {
             const folderPath = eformRequest.formData?.folderPath || '-';
             const accessLevel = eformRequest.formData?.accessLevel === 'READ_WRITE' ? 'Read & Write (Baca & Tulis)' : 'Read Only (Hanya Baca)';
@@ -554,6 +589,9 @@ export class EFormPdfService {
 
         doc.text('Tanda Tangan:', rightStartX, curY + 34);
         doc.rect(boxRightX, curY + 32, boxRightW, 26).lineWidth(0.6).stroke('#000000');
+
+        bottom = curY + ictBoxH;
+        if (scale < 1) doc.restore();
 
         if (footer && qrPng) {
           const qrX = startX + pageWidth - FOOTER_QR_SIZE;

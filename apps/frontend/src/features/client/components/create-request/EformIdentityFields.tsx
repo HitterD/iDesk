@@ -35,15 +35,15 @@ export function EformIdentityFields({ dept, division, jobTitle, onChange, hint }
         <>
             <label className="req-dialog__field">
                 <span>Departemen *</span>
-                <input aria-label="Departemen" list="eform-dept-options" value={dept} maxLength={120} onChange={(event) => onChange({ dept: event.target.value })} />
+                <input aria-label="Departemen" list="eform-dept-options" placeholder="Mis. Security & Network Infrastructure" value={dept} maxLength={120} onChange={(event) => onChange({ dept: event.target.value })} />
             </label>
             <label className="req-dialog__field">
                 <span>Divisi</span>
-                <input aria-label="Divisi" list="eform-dept-options" value={division} maxLength={120} onChange={(event) => onChange({ division: event.target.value })} />
+                <input aria-label="Divisi" list="eform-dept-options" placeholder="Mis. Divisi Teknologi Informasi" value={division} maxLength={120} onChange={(event) => onChange({ division: event.target.value })} />
             </label>
             <label className="req-dialog__field">
                 <span>Jabatan</span>
-                <input aria-label="Jabatan" value={jobTitle} maxLength={120} onChange={(event) => onChange({ jobTitle: event.target.value })} />
+                <input aria-label="Jabatan" placeholder="Mis. Staff IT Infrastruktur" value={jobTitle} maxLength={120} onChange={(event) => onChange({ jobTitle: event.target.value })} />
             </label>
             <datalist id="eform-dept-options">{names.map((name) => <option key={name} value={name} />)}</datalist>
             {hint && <small className="sp-hint">Terisi otomatis dari profil Anda. Pilih dari daftar atau ketik sendiri; keduanya bisa diubah.</small>}

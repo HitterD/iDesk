@@ -5,6 +5,10 @@
 type PdfDoc = PDFKit.PDFDocument;
 
 const PAD_Y = 3;
+/** One cell never grows past this; a longer answer ends in an ellipsis. Keeps the form on one page. */
+const CELL_MAX_H = 36;
+const BOX_MAX_H = 120;
+const ROW_MAX_H = 30;
 const MIN_ROW_H = 14;
 const LABEL_W = 59;
 const CELL_PAD_X = 6;
@@ -36,13 +40,13 @@ function valueWidth(cellWidth: number): number {
 
 function cellHeight(doc: PdfDoc, cell: GridCell, cellWidth: number, fontSize: number): number {
   doc.font(fontOf(cell)).fontSize(fontSize);
-  return measureText(doc, cell.value, valueWidth(cellWidth)) + PAD_Y * 2 - 1;
+  return Math.min(measureText(doc, cell.value, valueWidth(cellWidth)), CELL_MAX_H) + PAD_Y * 2 - 1;
 }
 
 function drawCell(doc: PdfDoc, cell: GridCell, x: number, y: number, cellWidth: number, fontSize: number): void {
   doc.font('Helvetica').fontSize(fontSize).fillColor(LINE).text(cell.label, x + CELL_PAD_X, y + PAD_Y, { width: LABEL_W - 2, lineBreak: false });
   doc.font(fontOf(cell)).fontSize(fontSize).fillColor(cell.muted ? MUTED : LINE)
-    .text(cell.value, x + LABEL_W + CELL_PAD_X, y + PAD_Y, { width: valueWidth(cellWidth) });
+    .text(cell.value, x + LABEL_W + CELL_PAD_X, y + PAD_Y, { width: valueWidth(cellWidth), height: CELL_MAX_H, ellipsis: true });
   doc.fillColor(LINE);
 }
 
@@ -76,7 +80,7 @@ const BOX_PAD_Y = 7;
 /** Height a bordered box needs for `text`; lets boxes side by side share the taller one. */
 export function boxHeight(doc: PdfDoc, text: string, width: number, fontSize = 7.5, font = 'Helvetica', minH = 15): number {
   doc.font(font).fontSize(fontSize);
-  return Math.max(minH, measureText(doc, text, width - CELL_PAD_X * 2) + BOX_PAD_Y);
+  return Math.min(BOX_MAX_H, Math.max(minH, measureText(doc, text, width - CELL_PAD_X * 2) + BOX_PAD_Y));
 }
 
 /** A bordered value box whose height follows the wrapped text. Returns the box height. */
@@ -87,7 +91,7 @@ export function drawWrappedBox(
   const { fontSize = 7.5, font = 'Helvetica', color = LINE, minH = 15 } = opts;
   const height = boxHeight(doc, text, width, fontSize, font, minH);
   doc.lineWidth(0.6).rect(x, y, width, height).stroke(LINE);
-  doc.fillColor(color).text(text, x + CELL_PAD_X, y + 3.5, { width: width - CELL_PAD_X * 2 });
+  doc.fillColor(color).text(text, x + CELL_PAD_X, y + 3.5, { width: width - CELL_PAD_X * 2, height: height - BOX_PAD_Y + 3.5, ellipsis: true });
   doc.fillColor(LINE);
   return height;
 }
@@ -103,14 +107,14 @@ export function drawWrappedRows(
     const inner = (col: TableColumn) => col.width - 8;
     const height = Math.max(MIN_ROW_H, ...columns.map((col) => {
       doc.font(col.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
-      return measureText(doc, col.value(row), inner(col)) + 7;
+      return Math.min(measureText(doc, col.value(row), inner(col)), ROW_MAX_H) + 7;
     }));
     const totalW = columns.reduce((sum, col) => sum + col.width, 0);
     doc.rect(x, rowY, totalW, height).fillAndStroke(idx % 2 === 0 ? '#ffffff' : '#f8fafc', LINE);
     let colX = x;
     columns.forEach((col) => {
       doc.font(col.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize).fillColor(LINE)
-        .text(col.value(row), colX + 4, rowY + 3.5, { width: inner(col), align: col.center ? 'center' : 'left' });
+        .text(col.value(row), colX + 4, rowY + 3.5, { width: inner(col), height: height - 7, ellipsis: true, align: col.center ? 'center' : 'left' });
       colX += col.width;
     });
     rowY += height;
