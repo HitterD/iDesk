@@ -91,7 +91,7 @@ export interface RequestFlowView {
         startDate: string;
         endDate: string | null;
         fields: Record<string, string>;
-        answers: { department: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
+        answers: { department: string; division: string; jobTitle: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
         signedUploads: Array<{
@@ -356,6 +356,8 @@ export class RequestFlowQueryService {
             fields,
             answers: {
                 department: eform.requesterDepartment ?? '',
+                division: typeof rest.divisi === 'string' ? rest.divisi : '',
+                jobTitle: eform.requesterJobTitle ?? '',
                 screenshots: stringList(rest.screenshots),
                 nasSelections: Array.isArray(rest.nasSelections) ? rest.nasSelections : [],
                 selectedNasServers: stringList(rest.selectedNasServers),

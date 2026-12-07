@@ -11,11 +11,11 @@ const ID = '0b6d3c4e-1111-4222-8333-444455556677';
 const actor: FlowActor = { userId: 'requester', fullName: 'Pemohon', role: UserRole.USER, siteId: 'site-other' };
 const dto = { startDate: '2026-12-04', formData: { alasan: 'Akses baru', password: 'do-not-store' }, reason: 'Lokasi berganti' };
 
-function setup(signed: boolean, status = EFormStatus.PENDING_ICT) {
+function setup(signed: boolean, status = EFormStatus.PENDING_ICT, storedDivision?: string) {
     const flow = { id: 'flow', route: 'MANAGER_GM', managerId: 'manager', gmId: 'gm', documentVersion: 4 };
     const ctx = {
         flow, ticket: { id: ID, siteId: 'site', ticketNumber: 'TKT-1' }, kind: 'EFORM', requesterId: actor.userId,
-        eform: { id: 'request', status, formType: EFormType.WEBSITE, formData: { alasan: 'Akses lama' } },
+        eform: { id: 'request', status, formType: EFormType.WEBSITE, formData: { alasan: 'Akses lama', ...(storedDivision ? { divisi: storedDivision } : {}) } },
         signed: { manager: signed, gm: signed },
     };
     const manager = { update: jest.fn(async (..._args: unknown[]) => undefined) };
@@ -40,6 +40,37 @@ describe('Edit E-Form setelah diajukan', () => {
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, ctx, expect.objectContaining({ text: expect.stringContaining('Akses lama → Akses baru') }));
         expect(notifier.askApprover).toHaveBeenCalledWith(ctx, 'MANAGER', 'manager');
         expect(notifier.tellUser).toHaveBeenCalledWith(ctx, 'gm', expect.any(String), expect.any(String));
+    });
+
+    it('mengubah departemen, divisi dan jabatan: tersimpan dan tercatat dengan label masing-masing', async () => {
+        const { service, manager, stepper } = setup(false, EFormStatus.PENDING_REVIEW);
+        await service.editEform(actor, ID, { ...dto, requesterDepartment: 'Security & Network Infrastructure', requesterDivision: 'Divisi ICT', requesterJobTitle: 'Engineer' } as never);
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'request' }, expect.objectContaining({
+            formData: expect.objectContaining({ divisi: 'Divisi ICT' }),
+            requesterDepartment: 'Security & Network Infrastructure',
+            requesterJobTitle: 'Engineer',
+        }));
+        const text = (stepper.tellWithin as jest.Mock).mock.calls[0][2].text as string;
+        expect(text).toContain('Departemen: ');
+        expect(text).toContain('Divisi: ');
+        expect(text).toContain('Jabatan: ');
+        expect(text).toContain('→ Divisi ICT');
+    });
+
+    it('mengosongkan Divisi menghapus nilai lama dan mencatatnya di riwayat', async () => {
+        const { service, manager, stepper } = setup(false, EFormStatus.PENDING_REVIEW, 'Divisi ICT');
+        await service.editEform(actor, ID, { ...dto, requesterDivision: '   ' } as never);
+        const written = manager.update.mock.calls.find(([entity]) => entity === EFormRequest)?.[2] as { formData: Record<string, unknown> };
+        expect(written.formData).not.toHaveProperty('divisi');
+        const text = (stepper.tellWithin as jest.Mock).mock.calls[0][2].text as string;
+        expect(text).toContain('Divisi: Divisi ICT → -');
+    });
+
+    it('tanpa kolom divisi di permintaan, divisi lama tetap', async () => {
+        const { service, manager } = setup(false, EFormStatus.PENDING_REVIEW, 'Divisi ICT');
+        await service.editEform(actor, ID, dto as never);
+        const written = manager.update.mock.calls.find(([entity]) => entity === EFormRequest)?.[2] as { formData: Record<string, unknown> };
+        expect(written.formData.divisi).toBe('Divisi ICT');
     });
 
     it('tanpa tanda tangan hanya membuat revisi', async () => {

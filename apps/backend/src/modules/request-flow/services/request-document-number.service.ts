@@ -3,7 +3,8 @@ import { isUUID } from 'class-validator';
 import { DataSource, Not } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
-import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN } from '../../eform-request/eform-document-number';
+import { DOCUMENT_NUMBER_MAX, DOCUMENT_NUMBER_PATTERN, documentNumberError, highestSequence, lockDocumentNumbering } from '../../eform-request/eform-document-number';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
@@ -39,7 +40,7 @@ export class RequestDocumentNumberService {
         private readonly documents: RequestDocumentService,
     ) {}
 
-    async update(actor: FlowActor, ticketId: string, raw: string): Promise<{ documentNumber: string }> {
+    async update(actor: FlowActor, ticketId: string, raw: string): Promise<{ documentNumber: string; signedFormStale: boolean }> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         const value = raw?.trim() ?? '';
@@ -53,7 +54,13 @@ export class RequestDocumentNumberService {
             const max = ctx.hardware ? HARDWARE_NUMBER_MAX : DOCUMENT_NUMBER_MAX;
             if (!value || value.length > max || !DOCUMENT_NUMBER_PATTERN.test(value)) throw new BadRequestException(invalidMessage(max));
             const previous = ctx.number;
-            if (value === previous) return { documentNumber: value };
+            if (value === previous) return { documentNumber: value, signedFormStale: false };
+            if (ctx.eform) {
+                // Same lock as numbering a new submission: two edits cannot both pass the jump limit on a stale maximum.
+                await lockDocumentNumbering(manager, ctx.eform.formType);
+                const refused = documentNumberError(ctx.eform.formType, value, await highestSequence(manager, ctx.eform.formType));
+                if (refused) throw new BadRequestException(refused);
+            }
 
             const id = (ctx.hardware ?? ctx.eform)!.id;
             const target = ctx.hardware ? HardwareRequest : EFormRequest;
@@ -82,7 +89,9 @@ export class RequestDocumentNumberService {
                     description: 'Changed E-Form document number', oldValue: { documentNumber: previous }, newValue: { documentNumber: value },
                 });
             }
-            return { documentNumber: value };
+            // A signed paper already uploaded carries the old number: tell IT so it is signed again.
+            const signedFormStale = ctx.eform ? await manager.exists(EFormSignedUpload, { where: { eformRequestId: id } }) : false;
+            return { documentNumber: value, signedFormStale };
         });
     }
 }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Eye, KeyRound, Undo2, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Eye, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,7 @@ import { getTypeConfig } from '@/features/request-center/components/eform/eform-
 import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread';
 import type { SignedUploadVersion } from '../request-flow/flowTypes';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from '../request-flow/useRequestFlow';
+import { DocNumberDialog } from '../request-flow/dialogs/DocNumberDialog';
 import { FulfillDialog } from '../request-flow/dialogs/FulfillDialog';
 import { ReviseSignedFormDialog } from '../request-flow/dialogs/ReviseSignedFormDialog';
 import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedFormDialog';
@@ -51,7 +52,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const fulfillAction = useRequestFlowAction(ticketId);
     const isNarrow = useIsNarrowInspector();
     const [cardExpanded, setCardExpanded] = useState(false);
-    const [dlg, setDlg] = useState<'upload' | 'revise' | 'valid' | null>(null);
+    const [dlg, setDlg] = useState<'upload' | 'revise' | 'valid' | 'number' | null>(null);
 
     const uploads = request.signedUploads ?? [];
     const latest = uploads[0] ?? null;
@@ -60,6 +61,12 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const badge = statusBadge(request, uploads, isRequester);
     const canUpload = isRequester && (request.status === 'AWAITING_SIGNED_UPLOAD' || request.status === 'PENDING_ICT');
     const canIctAct = !isRequester && request.status === 'PENDING_ICT';
+    const canEditNumber = !isRequester && !isStopped(request.status) && request.status !== 'CONFIRMED' && Boolean(request.documentNumber);
+    const editNumber = async (value: string) => {
+        const result = (await fulfillAction.mutateAsync(flowCalls.documentNumber(ticketId, value))) as { signedFormStale?: boolean };
+        if (result?.signedFormStale) toast.warning('Nomor diubah. Form ber-TTD yang sudah diunggah masih memakai nomor lama, minta pemohon menandatangani ulang.');
+        invalidateAll();
+    };
 
     const invalidateAll = () => {
         void queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId] });
@@ -108,6 +115,11 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     <b>E-Form {type.label}</b>
                     <small>{request.documentNumber ?? event.code} · {formatMessageTime(createdAt)}</small>
                 </span>
+                {canEditNumber && (
+                    <button type="button" className="req-link" aria-label="Ubah nomor dokumen" onClick={() => setDlg('number')}>
+                        <Pencil size={12} aria-hidden="true" /> Ubah nomor
+                    </button>
+                )}
                 {isNarrow && (
                     <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
                         Tutup
@@ -224,6 +236,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                         invalidateAll();
                     }}
                 />
+            )}
+            {dlg === 'number' && (
+                <DocNumberDialog open onClose={() => setDlg(null)} current={request.documentNumber ?? ''} signedUploaded={uploads.length > 0} onSubmit={editNumber} />
             )}
             {dlg === 'valid' && (
                 <FulfillDialog

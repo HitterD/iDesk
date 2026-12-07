@@ -28,6 +28,13 @@ const formDataOf = (dto: CreateEFormRequestDto): Record<string, unknown> => ({
   ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
   ...(dto.synologyAccountName?.trim() ? { synologyAccountName: dto.synologyAccountName.trim() } : {}),
   ...(dto.selectedNasServers?.length ? { selectedNasServers: dto.selectedNasServers } : {}),
+  ...(dto.requesterDivision?.trim() ? { divisi: dto.requesterDivision.trim() } : {}),
+});
+
+/** What the form prints under the applicant: what they typed, else their profile. */
+const profileFields = (dto: CreateEFormRequestDto, user: User | null) => ({
+  requesterDepartment: dto.requesterDepartment?.trim() || user?.department?.name || '',
+  requesterJobTitle: dto.requesterJobTitle?.trim() || user?.jobTitle || '',
 });
 
 /** Proposals from a ticket that were never signed (or were dropped) stay out of the e-form lists. */
@@ -85,7 +92,7 @@ export class EFormRequestService {
   }
 
   async createRequest(userId: string, userFullName: string, dto: CreateEFormRequestDto) {
-    const requester = await this.userRepo.findOne({ where: { id: userId } as any });
+    const requester = await this.userRepo.findOne({ where: { id: userId } as any, relations: ['department'] });
     const requesterSiteId = await this.handlingSites.handlingSiteId(requester?.siteId ?? null);
     const requesterName = dto.requesterName?.trim() || userFullName;
 
@@ -105,7 +112,7 @@ export class EFormRequestService {
       requesterId: userId,
       requesterName,
       requesterEmail: requester?.email ?? null,
-      requesterDepartment: dto.requesterDepartment || '',
+      ...profileFields(dto, requester),
       formData: formDataOf(dto),
       requestedWebsites: dto.requestedWebsites,
       networkPurpose: dto.networkPurpose,
@@ -167,7 +174,7 @@ export class EFormRequestService {
     dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP' },
     sourceTicketId: string,
   ): Promise<EFormRequest> {
-    const requester = await this.userRepo.findOne({ where: { id: userId } as any });
+    const requester = await this.userRepo.findOne({ where: { id: userId } as any, relations: ['department'] });
     const requesterName = dto.requesterName?.trim() || userFullName;
     const approvalMode = dto.approvalMode ?? 'IN_APP';
     const isPaperUpload = approvalMode === 'PAPER_UPLOAD';
@@ -178,7 +185,7 @@ export class EFormRequestService {
       requesterId: userId,
       requesterName,
       requesterEmail: requester?.email ?? null,
-      requesterDepartment: dto.requesterDepartment || '',
+      ...profileFields(dto as CreateEFormRequestDto, requester),
       formData: formDataOf(dto as CreateEFormRequestDto),
       requestedWebsites: dto.requestedWebsites,
       networkPurpose: dto.networkPurpose,

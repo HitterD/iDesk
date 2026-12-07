@@ -133,6 +133,7 @@ export class EformSignedUploadService {
             ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
             ...(dto.synologyAccountName?.trim() ? { synologyAccountName: dto.synologyAccountName.trim() } : {}),
             ...(dto.selectedNasServers?.length ? { selectedNasServers: dto.selectedNasServers } : {}),
+            ...(dto.requesterDivision?.trim() ? { divisi: dto.requesterDivision.trim() } : {}),
             dariTanggal: startDate,
             sampaiTanggal: dto.endDate ?? '',
         };
@@ -144,7 +145,7 @@ export class EformSignedUploadService {
             requesterId: actor.userId,
             requesterName: user?.fullName || actor.fullName,
             requesterEmail: user?.email ?? null,
-            requesterJobTitle: user?.jobTitle ?? 'Staff',
+            requesterJobTitle: dto.requesterJobTitle?.trim() || user?.jobTitle || 'Staff',
             requesterDepartment: dept,
             formData,
             requestedWebsites: dto.requestedWebsites ?? '',

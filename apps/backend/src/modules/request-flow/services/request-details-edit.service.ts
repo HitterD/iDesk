@@ -81,6 +81,7 @@ export class RequestDetailsEditService {
             const invalid = periodError(eform.formType, dto.startDate, dto.endDate);
             if (invalid) throw new BadRequestException(invalid);
             const { reason: _reason, startDate, endDate, formData, ...rest } = dto;
+            const division = rest.requesterDivision !== undefined ? String(rest.requesterDivision ?? '').trim() : String(eform.formData?.divisi ?? '');
             const nextData = {
                 ...editableAnswers(formData),
                 ...(rest.synologyAccountStatus ? { synologyAccountStatus: rest.synologyAccountStatus } : {}),
@@ -88,10 +89,13 @@ export class RequestDetailsEditService {
                 ...(rest.selectedNasServers?.length ? { selectedNasServers: rest.selectedNasServers } : {}),
                 dariTanggal: startDate,
                 sampaiTanggal: endDate ?? '',
+                ...(division ? { divisi: division } : {}),
             };
             const changes = diffLines([
                 ...formDataPairs(eform.formData ?? {}, nextData),
-                ['Divisi', eform.requesterDepartment, rest.requesterDepartment ?? eform.requesterDepartment],
+                ['Departemen', eform.requesterDepartment, rest.requesterDepartment ?? eform.requesterDepartment],
+                ['Divisi', eform.formData?.divisi, division],
+                ['Jabatan', eform.requesterJobTitle, rest.requesterJobTitle ?? eform.requesterJobTitle],
                 ['Website', eform.requestedWebsites, rest.requestedWebsites ?? eform.requestedWebsites],
                 ['Keperluan jaringan', eform.networkPurpose, rest.networkPurpose ?? eform.networkPurpose],
             ]);
@@ -100,6 +104,7 @@ export class RequestDetailsEditService {
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),
+                ...(rest.requesterJobTitle !== undefined ? { requesterJobTitle: rest.requesterJobTitle } : {}),
             });
             const reason = String(formData.alasan ?? '').trim();
             if (reason) await manager.update(Ticket, { id: ctx.ticket.id }, { description: reason });
@@ -151,6 +156,7 @@ export class RequestDetailsEditService {
 /** Before/after pairs for the answers of an e-form (only keys whose value changed are shown by `diffLines`). */
 function formDataPairs(before: Record<string, unknown>, after: Record<string, unknown>): Array<[string, unknown, unknown]> {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    keys.delete('divisi'); // shown under its own label
     return [...keys].map((key) => [key, before[key], after[key]]);
 }
 
