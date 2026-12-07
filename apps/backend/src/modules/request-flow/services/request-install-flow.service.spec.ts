@@ -468,6 +468,9 @@ describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42
         await expect(service.installDone({ ...IT, role: UserRole.ADMIN, siteId: 'site-2' }, TID, {
             assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
         })).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.installDone({ ...IT, role: UserRole.AGENT, siteId: 'site-2' }, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
+        })).rejects.toBeInstanceOf(ForbiddenException);
         await expect(service.installDone(IT, TID, {
             assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: '   ',
         })).rejects.toBeInstanceOf(BadRequestException);

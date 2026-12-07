@@ -354,12 +354,21 @@ describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', 
     });
 
     it.each([
-        { role: UserRole.ADMIN, siteId: 'site-2' }, { role: UserRole.ADMIN, siteId: null }, { role: UserRole.AGENT },
+        { role: UserRole.ADMIN, siteId: 'site-2' }, { role: UserRole.ADMIN, siteId: null }, { role: UserRole.AGENT, siteId: 'site-2' }, { role: UserRole.AGENT, siteId: null },
+        { role: UserRole.USER }, { role: UserRole.MANAGER },
     ])('rejects out-of-scope actor %j', async (over) => {
         const { service } = setup(context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD' }));
         await expect(service.fulfill({ ...IT, ...over }, TID, {
             mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
         })).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('accepts AGENT of the same site, consistent with the install stage', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN });
+        const result = await setup(ctx).service.fulfill({ ...IT, role: UserRole.AGENT }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        });
+        expect(result).toEqual({ status: EFormStatus.CANCELLED, mode: 'NO_CREDENTIALS' });
     });
 
     it('is idempotent on double submit after already completing withoutRequester', async () => {
