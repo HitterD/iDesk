@@ -1,93 +1,139 @@
 import { EFormPdfService } from './eform-pdf.service';
 import { EFormRequest, EFormStatus, EFormType } from './entities';
 
-const HUGE = 'SECURITY & NETWORK INFRASTRUCTURE AREA - SEMARANG - UNIT OPERASIONAL PELABUHAN TANJUNG EMAS '.repeat(8);
+const makeLong = (tag: string, repeat = 10) =>
+  `${tag}-START ` + `SECURITY & NETWORK INFRASTRUCTURE AREA SEMARANG PELABUHAN TANJUNG EMAS `.repeat(repeat) + `${tag}-END`;
+
+const LONG_DEPT = makeLong('DEPT', 8);
+const LONG_DIV = makeLong('DIVISI', 8);
+const LONG_JOB = makeLong('JABATAN', 8);
+const LONG_REASON = makeLong('ALASAN', 18);
 const FOOTER = { qrText: 'TKT-0001/v3', version: 3, paperApprovalSlots: true };
 const FOOTER_Y = 770;
 const A4_HEIGHT = 842;
 
 const base = (over: Partial<EFormRequest>): EFormRequest => ({
   id: 'req-overflow', formType: EFormType.VPN, status: EFormStatus.PENDING_ICT, documentNumber: 'F/ICT/04/0123',
-  requesterName: 'Bagas Pratama', requesterEmail: 'bagas@kapalapi.co.id', requesterJobTitle: HUGE, requesterDepartment: HUGE,
-  formData: { divisi: HUGE, kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-07', alasan: HUGE, hostname: 'PC-01' },
+  requesterName: 'Bagas Pratama', requesterEmail: 'bagas@kapalapi.co.id', requesterJobTitle: LONG_JOB, requesterDepartment: LONG_DEPT,
+  formData: { divisi: LONG_DIV, kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-07', alasan: LONG_REASON, hostname: 'PC-01' },
   signatures: [], createdAt: new Date('2026-12-07T08:00:00Z'), ...over,
 } as unknown as EFormRequest);
 
-interface TextPos { str: string; yTop: number }
+interface PageStats {
+  page: number;
+  text: string;
+  maxBodyY: number;
+  minFooterY: number;
+}
 
-async function inspect(request: EFormRequest, footer?: typeof FOOTER) {
+async function inspectPages(request: EFormRequest, footer?: typeof FOOTER) {
   const pdfParse = require('pdf-parse');
   const buffer = await new EFormPdfService().generatePdf(request, undefined, footer);
-  const items: TextPos[] = [];
+  const perPage: PageStats[] = [];
   const parsed = await pdfParse(buffer, {
     pagerender: async (pageData: any) => {
       const tc = await pageData.getTextContent();
       const vp = pageData.getViewport(1.0);
-      for (const it of tc.items) {
-        if (it.str?.trim()) items.push({ str: it.str, yTop: vp.height - it.transform[5] });
-      }
-      return tc.items.map((it: any) => it.str).join(' ');
+      const items = tc.items
+        .filter((it: any) => it.str?.trim())
+        .map((it: any) => ({ str: it.str as string, yTop: vp.height - it.transform[5] }));
+      const isFooter = (str: string) => Boolean(footer && (str.includes(footer.qrText) || str === `v${footer.version}`));
+      const bodyY = items.filter((i: any) => !isFooter(i.str)).map((i: any) => i.yTop);
+      const footerY = items.filter((i: any) => isFooter(i.str)).map((i: any) => i.yTop);
+      const pageText = tc.items.map((it: any) => it.str).join(' ');
+      perPage.push({
+        page: perPage.length + 1,
+        text: pageText.replace(/\s+/g, ' '),
+        maxBodyY: bodyY.length ? Math.max(...bodyY) : 0,
+        minFooterY: footerY.length ? Math.min(...footerY) : Infinity,
+      });
+      return pageText;
     },
   });
-  const isFooter = (item: TextPos) => Boolean(footer && (item.str.includes(footer.qrText) || item.str === `v${footer.version}`));
-  const bodyItems = items.filter((item) => !isFooter(item));
-  const footerItems = items.filter(isFooter);
   return {
     pages: parsed.numpages as number,
     text: (parsed.text as string).replace(/\s+/g, ' '),
-    maxBodyY: Math.max(...bodyItems.map((i) => i.yTop)),
-    minFooterY: footerItems.length ? Math.min(...footerItems.map((i) => i.yTop)) : Infinity,
+    perPage,
   };
 }
 
-describe('EFormPdfService very long answers', () => {
-  it('VPN: stays on one page above FOOTER_Y and still prints the ICT block and the footer', async () => {
-    const { pages, text, maxBodyY, minFooterY } = await inspect(base({}), FOOTER);
-    expect(pages).toBe(1);
+describe('EFormPdfService multi-page long answers without truncation', () => {
+  it('VPN: wraps full values without ellipsis, continues cleanly across pages above FOOTER_Y', async () => {
+    const { pages, text, perPage } = await inspectPages(base({}), FOOTER);
+    expect(pages).toBeGreaterThan(1);
+    expect(text).toContain('DEPT-START');
+    expect(text).toContain('DEPT-END');
+    expect(text).toContain('DIVISI-START');
+    expect(text).toContain('DIVISI-END');
+    expect(text).toContain('JABATAN-START');
+    expect(text).toContain('JABATAN-END');
+    expect(text).toContain('ALASAN-START');
+    expect(text).toContain('ALASAN-END');
     expect(text).toContain('DIISI OLEH ICT');
-    expect(text).toContain('TKT-0001/v3');
-    expect(maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
-    expect(minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
-    expect(maxBodyY).toBeLessThan(minFooterY);
+    expect(text).toContain(`: 1/${pages}`);
+    for (const p of perPage) {
+      expect(p.maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
+      expect(p.minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
+      expect(p.maxBodyY).toBeLessThan(p.minFooterY);
+    }
   });
 
-  it('NAS: many folders with very long paths stay on one page above FOOTER_Y, extra folders are summarised', async () => {
+  it('NAS: renders all 30 long-path folders across pages without dropping items or truncating text', async () => {
     const folders = Array.from({ length: 30 }, (_, i) => ({
-      nasId: 'SMG', nasName: 'SMG', accessLevel: 'READ_WRITE', folderPath: `/volume1/Departemen/Keuangan/${'Laporan-Konsolidasi-'.repeat(6)}${i}`,
+      nasId: 'SMG', nasName: 'SMG', accessLevel: 'READ_WRITE',
+      folderPath: `/volume1/Departemen/Keuangan/${'Laporan-Konsolidasi-'.repeat(4)}FOLDER-END-${i}`,
     }));
-    const { pages, text, maxBodyY, minFooterY } = await inspect(
-      base({ formType: EFormType.SYNOLOGY_NAS, formData: { divisi: HUGE, dariTanggal: '2026-12-07', alasan: HUGE, nasSelections: folders } }),
+    const { pages, text, perPage } = await inspectPages(
+      base({ formType: EFormType.SYNOLOGY_NAS, formData: { divisi: LONG_DIV, dariTanggal: '2026-12-07', alasan: LONG_REASON, nasSelections: folders } }),
       FOOTER,
     );
-    expect(pages).toBe(1);
-    expect(text).toContain('dan 10 folder lainnya');
+    const compact = text.replace(/\s+/g, '');
+    expect(pages).toBeGreaterThan(1);
+    expect(text).not.toContain('folder lainnya');
+    expect(compact).toContain('FOLDER-END-0');
+    expect(compact).toContain('FOLDER-END-19');
+    expect(compact).toContain('FOLDER-END-29');
+    expect(text).toContain('DEPT-END');
+    expect(text).toContain('ALASAN-END');
     expect(text).toContain('DIISI OLEH ICT');
-    expect(text).toContain('TKT-0001/v3');
-    expect(maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
-    expect(minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
-    expect(maxBodyY).toBeLessThan(minFooterY);
+    expect(text).toContain(`: 1/${pages}`);
+    expect(perPage[1].text).toContain('Direktori / Path Folder');
+    for (const p of perPage) {
+      expect(p.maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
+      expect(p.minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
+    }
   });
 
-  it('Website: a huge URL list stays on one page above FOOTER_Y and without footer stays inside A4 height', async () => {
-    const sites = Array.from({ length: 300 }, (_, i) => `situs-nomor-${i}.example.com`).join(', ');
-    const withFooter = await inspect(base({ formType: EFormType.WEBSITE, requestedWebsites: sites }), FOOTER);
-    expect(withFooter.pages).toBe(1);
+  it('Website: renders full huge URL list across pages above FOOTER_Y and inside A4 height without footer', async () => {
+    const sites = Array.from({ length: 200 }, (_, i) => `situs-nomor-${i}.example.com`).join(', ');
+    const withFooter = await inspectPages(base({ formType: EFormType.WEBSITE, requestedWebsites: sites }), FOOTER);
+    expect(withFooter.pages).toBeGreaterThan(1);
+    expect(withFooter.text).toContain('situs-nomor-0.example.com');
+    expect(withFooter.text).toContain('situs-nomor-199.example.com');
+    expect(withFooter.text).toContain('ALASAN-END');
     expect(withFooter.text).toContain('DIISI OLEH ICT');
-    expect(withFooter.maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
-    expect(withFooter.maxBodyY).toBeLessThan(withFooter.minFooterY);
+    expect(withFooter.perPage[2].text).not.toContain('Lanjutan:');
+    for (const p of withFooter.perPage) {
+      expect(p.maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
+      expect(p.minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
+    }
 
-    const noFooter = await inspect(base({ formType: EFormType.WEBSITE, requestedWebsites: sites }));
-    expect(noFooter.pages).toBe(1);
-    expect(noFooter.maxBodyY).toBeLessThanOrEqual(A4_HEIGHT - 20);
+    const noFooter = await inspectPages(base({ formType: EFormType.WEBSITE, requestedWebsites: sites }));
+    expect(noFooter.pages).toBeGreaterThan(1);
+    expect(noFooter.text).toContain('situs-nomor-199.example.com');
+    for (const p of noFooter.perPage) {
+      expect(p.maxBodyY).toBeLessThanOrEqual(A4_HEIGHT - 20);
+    }
   });
 
-  it('a normal form is not scaled: no extra margin, same single page above FOOTER_Y', async () => {
-    const { pages, maxBodyY, minFooterY } = await inspect(
-      base({ requesterJobTitle: 'Staff', requesterDepartment: 'IT', formData: { kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-07', alasan: 'WFH' } }),
+  it('normal form keeps the standard 1-page layout above FOOTER_Y', async () => {
+    const { pages, text, perPage } = await inspectPages(
+      base({ requesterJobTitle: 'Staff', requesterDepartment: 'IT', formData: { divisi: 'Divisi ICT', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-07', alasan: 'WFH' } }),
       FOOTER,
     );
     expect(pages).toBe(1);
-    expect(maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
-    expect(maxBodyY).toBeLessThan(minFooterY);
+    expect(text).toContain(': 1/1');
+    expect(perPage[0].maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
+    expect(perPage[0].minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);
   });
 });
