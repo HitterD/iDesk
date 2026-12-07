@@ -252,6 +252,26 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             .expect(403);
     });
 
+    it('POST /request-flow/:ticketId/install-done allows withoutRequester on NON_BUDGET/ANNUAL_BUDGET without photo or signature when notes are valid', async () => {
+        flowCtx.flow.hardwareSource = 'ANNUAL_BUDGET' as any;
+        await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], withoutRequester: true })
+            .expect(400);
+
+        const res = await request(app.getHttpServer())
+            .post(`/request-flow/${TICKET_ID}/install-done`)
+            .send({
+                assets: [{ itemId: ITEM_ID, code: 'AST-0001' }],
+                withoutRequester: true,
+                notes: 'Pemohon tidak memilih jadwal; perangkat sudah dipasang di meja kerja.',
+            })
+            .expect(200);
+
+        expect(res.body).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+        expect(hardwareCmd.announceInstallCompleted).toHaveBeenCalled();
+    });
+
     it('PATCH /eform-request/:id/gm-step rejects null/inactive GM when requiresGm is true and allows disabling GM', async () => {
         await request(app.getHttpServer())
             .patch(`/eform-request/${EFORM_ID}/gm-step`)

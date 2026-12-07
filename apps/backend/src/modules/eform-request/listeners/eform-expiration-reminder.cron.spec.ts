@@ -231,6 +231,19 @@ describe('EFormExpirationReminderCron', () => {
     expect(mockEformRepo.update).toHaveBeenCalledWith({ id: 'req-stale' }, { signedUploadReminderSentAt: expect.any(Date) });
   });
 
+  it('does not send upload reminder once request leaves AWAITING_SIGNED_UPLOAD or has signedUploadReminderSentAt set', async () => {
+    mockEformRepo.find.mockResolvedValue([]);
+    const sent = await cron.scanPendingSignedUploads(new Date('2026-12-04T08:00:00Z'));
+    expect(sent).toBe(0);
+    expect(mockEformRepo.find).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+        approvalMode: 'PAPER_UPLOAD',
+      }),
+    }));
+    expect(mockNotificationCenter.send).not.toHaveBeenCalled();
+  });
+
   describe('WIB (Asia/Jakarta) calendar-day comparison across 17:00 UTC boundary', () => {
     afterEach(() => {
       jest.useRealTimers();

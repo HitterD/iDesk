@@ -40,11 +40,20 @@ export interface TicketSystemEvent {
         phase: HardwareTicketPhase;
         at?: string | null;
         directHandover?: boolean;
+        withoutRequester?: boolean;
+        notes?: string;
         photoUrl?: string;
         recipientName?: string | null;
         items?: { name: string; quantity: number; codes: string[] }[];
     };
-    eformRequest?: { id: string; code: string; formType: string; phase: EFormTicketPhase };
+    eformRequest?: {
+        id: string;
+        code: string;
+        formType: string;
+        phase: EFormTicketPhase;
+        withoutRequester?: boolean;
+        notes?: string;
+    };
 }
 
 export type TicketActivitySnapshot = Record<TicketActivityField, string | null>;

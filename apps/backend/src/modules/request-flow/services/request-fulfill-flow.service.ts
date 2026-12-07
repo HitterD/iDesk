@@ -31,6 +31,7 @@ const MESSAGES = {
     badTicketId: 'ID tiket tidak valid',
     notEform: 'Permintaan ini bukan pengajuan akses',
     notFulfilling: 'Pengajuan ini tidak sedang menunggu pemberian akses',
+    notWaitingUpload: 'Pengajuan ini tidak sedang menunggu unggah form ber-TTD dari pemohon',
     credentialsRequired: 'Username dan password wajib diisi',
     noteRequired: `Catatan wajib diisi (minimal ${FULFILL_NOTE_MIN} karakter)`,
     denied: 'Tidak berhak membuka kredensial ini',
@@ -73,13 +74,25 @@ export class RequestFulfillFlowService {
             })
             : null;
 
-        const { ctx, publish, finished } = await this.dataSource.transaction(async (manager) => {
+        const withoutRequester = Boolean(dto.withoutRequester);
+        const { ctx, publish, finished, idempotent } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const eform = ctx.eform;
             if (!eform) throw new ConflictException(MESSAGES.notEform);
-            if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
-            if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
+
+            if (withoutRequester && eform.status === EFormStatus.AWAITING_CONFIRMATION && eform.formData?.resolvedWithoutRequester === true) {
+                return { ctx, publish: async () => undefined, finished: false, idempotent: true };
+            }
+
+            if (withoutRequester) {
+                if (eform.status !== EFormStatus.AWAITING_SIGNED_UPLOAD || eform.approvalMode !== 'PAPER_UPLOAD') {
+                    throw new ConflictException(MESSAGES.notWaitingUpload);
+                }
+            } else {
+                if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
+                if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
+            }
             this.checkExpiry(eform, dto.accessExpiresAt);
 
             // A retry after an issue replaces what IT gave before.
@@ -97,7 +110,7 @@ export class RequestFulfillFlowService {
                 }));
             }
             const paperMode = eform.approvalMode === 'PAPER_UPLOAD';
-            if (paperMode) {
+            if (paperMode && !withoutRequester) {
                 const latestUpload = await manager.findOne(EFormSignedUpload, {
                     where: { eformRequestId: eform.id },
                     order: { version: 'DESC' },
@@ -110,13 +123,34 @@ export class RequestFulfillFlowService {
                     });
                 }
             }
-            const nextStatus = paperMode ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION;
+            const nextStatus = paperMode && !withoutRequester ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION;
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: nextStatus,
                 currentApproverId: null,
-                ...(paperMode ? { resolvedAt: new Date() } : {}),
+                ...(paperMode && !withoutRequester ? { resolvedAt: new Date() } : {}),
+                ...(withoutRequester ? { signedUploadReminderSentAt: new Date() } : {}),
                 formData: this.fulfilledFormData(eform.formData, dto) as never,
             });
+            if (withoutRequester) {
+                const notes = dto.note!.trim();
+                await this.documents.bump(
+                    ctx.flow.id,
+                    sig ? 'DIG' : 'GEN',
+                    `Diselesaikan ICT tanpa respons pemohon (${actor.fullName})`,
+                    actor.userId,
+                    manager,
+                );
+                const publish = await this.stepper.tellWithin(manager, ctx, {
+                    actorId: actor.userId,
+                    phase: 'FULFILLED',
+                    target: TicketStatus.RESOLVED,
+                    reason: notes,
+                    text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`,
+                    ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
+                    eformDetails: { withoutRequester: true, notes },
+                });
+                return { ctx, publish, finished: false, idempotent: false };
+            }
             if (paperMode) {
                 await this.documents.bump(ctx.flow.id, 'FIN', `Form valid & akses diberikan — ${actor.fullName}`, actor.userId, manager);
                 const publish = await this.stepper.tellWithin(manager, ctx, {
@@ -126,7 +160,7 @@ export class RequestFulfillFlowService {
                     text: `Form valid & akses diberikan oleh ${actor.fullName}`,
                     ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
                 });
-                return { ctx, publish, finished: true };
+                return { ctx, publish, finished: true, idempotent: false };
             }
             await this.documents.bump(ctx.flow.id, 'DIG', 'TTD IT — akses diberikan', actor.userId, manager);
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware!, documents: this.documents }, ctx, actor) : null;
@@ -137,8 +171,12 @@ export class RequestFulfillFlowService {
                 text: finished ? completedStepText('Akses diberikan') : `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
                 ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
             });
-            return { ctx, publish, finished: Boolean(finished) };
+            return { ctx, publish, finished: Boolean(finished), idempotent: false };
         });
+
+        if (idempotent) {
+            return { status: EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
+        }
 
         const savedForNext = sig
             ? await persistSavedSignatureAfterCommit(this.userSignatures, {
@@ -155,12 +193,15 @@ export class RequestFulfillFlowService {
             action: AuditAction.EFORM_FULFILL,
             entityType: 'EFormRequest',
             entityId: ctx.eform!.id,
-            description: `Gave E-Form access ${dto.mode === 'CREDENTIALS' ? 'with' : 'without'} credentials`,
+            description: withoutRequester
+                ? `Fulfilled E-Form without requester response (${dto.mode})`
+                : `Gave E-Form access ${dto.mode === 'CREDENTIALS' ? 'with' : 'without'} credentials`,
             newValue: {
                 ticketId: ctx.ticket.id,
                 mode: dto.mode,
                 accessExpiresAt: dto.accessExpiresAt ?? null,
                 confirmationSkipped: finished,
+                ...(withoutRequester ? { withoutRequester: true, notes: dto.note?.trim() } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
             },
             request,
@@ -204,7 +245,8 @@ export class RequestFulfillFlowService {
     private checkInput(dto: FulfillDto): void {
         if (dto.mode === 'CREDENTIALS') {
             if (!dto.username?.trim() || !dto.password) throw new BadRequestException(MESSAGES.credentialsRequired);
-        } else if ((dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
+        }
+        if ((dto.mode === 'NO_CREDENTIALS' || dto.withoutRequester) && (dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
             throw new BadRequestException(MESSAGES.noteRequired);
         }
     }
@@ -242,12 +284,14 @@ export class RequestFulfillFlowService {
 
     /** The legacy keys the e-form pages and the PDF read; earlier values of a retried fulfilment are dropped. */
     private fulfilledFormData(current: Record<string, unknown> | null, dto: FulfillDto): Record<string, unknown> {
-        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, ...rest } = current ?? {};
+        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, ...rest } = current ?? {};
         const withoutCredentials = dto.mode === 'NO_CREDENTIALS';
+        const trimmedNote = dto.note?.trim();
         return {
             ...rest,
             ...(dto.accessExpiresAt !== undefined ? { sampaiTanggal: dto.accessExpiresAt || '' } : {}),
-            ...(withoutCredentials ? { fulfillmentNotes: dto.note } : {}),
+            ...((withoutCredentials || dto.withoutRequester) && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
+            ...(dto.withoutRequester ? { resolvedWithoutRequester: true } : {}),
             ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),
             fulfilledWithoutCredentials: withoutCredentials,
         };

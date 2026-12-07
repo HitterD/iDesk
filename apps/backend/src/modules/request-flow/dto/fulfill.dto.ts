@@ -66,6 +66,11 @@ export class FulfillDto {
     @IsBoolean()
     complete?: boolean;
 
+    /** Sent when ICT resolves at the E-Form signed-upload wait stage without requester response (keeps confirmation active). */
+    @IsOptional()
+    @IsBoolean()
+    withoutRequester?: boolean;
+
     @ValidateIf((o: FulfillDto) => Boolean(o.signatureData))
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)

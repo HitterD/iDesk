@@ -52,9 +52,15 @@ export interface TellInput {
     savedForNext?: boolean;
     handoverDetails?: {
         directHandover?: boolean;
+        withoutRequester?: boolean;
+        notes?: string;
         photoUrl?: string;
         recipientName?: string | null;
         items?: { name: string; quantity: number; codes: string[] }[];
+    };
+    eformDetails?: {
+        withoutRequester?: boolean;
+        notes?: string;
     };
 }
 
@@ -146,7 +152,16 @@ export class RequestFlowStepper {
                         ...(input.handoverDetails ?? {}),
                     },
                 }
-                : { ...eventBase, eformRequest: { id: ctx.eform!.id, code: eformCode(ctx.eform!.id), formType: ctx.eform!.formType, phase: input.phase as EFormTicketPhase } },
+                : {
+                    ...eventBase,
+                    eformRequest: {
+                        id: ctx.eform!.id,
+                        code: eformCode(ctx.eform!.id),
+                        formType: ctx.eform!.formType,
+                        phase: input.phase as EFormTicketPhase,
+                        ...(input.eformDetails ?? {}),
+                    },
+                },
         };
     }
 

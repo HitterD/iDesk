@@ -6,6 +6,7 @@ import { HardwareRequestActivity } from '../../hardware-request/domain/entities/
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
+import { InstallStatus } from '../../hardware-request/domain/enums/install-status.enum';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
@@ -366,5 +367,127 @@ describe('RequestInstallFlowService.installDone direct handover from schedule (I
             target: TicketStatus.RESOLVED,
             text: expect.stringContaining('Diserahkan langsung (jadwal dilewati)'),
         }));
+    });
+});
+
+describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42)', () => {
+    it.each(['ANNUAL_BUDGET', 'NON_BUDGET', 'IT_STOCK', null] as const)(
+        'resolves in schedule phase for hardwareSource=%s without photo/signature, keeps requester confirmation active, cancels schedules, and records chat + audit',
+        async (source) => {
+            const ctx = context([unit('a')], RequestStatus.INSTALLATION, source);
+            const { service, manager, assets, schedules, hardware, documents, stepper } = setup(ctx, 0);
+            const audit = { logAsync: jest.fn() };
+            const svc = new RequestInstallFlowService(
+                { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)) } as never,
+                { load: jest.fn(async () => ctx) } as never,
+                assets as never, schedules as never, hardware as never, documents as never, stepper as never,
+                undefined, audit as never,
+            );
+
+            const result = await svc.installDone(IT, TID, {
+                assets: [{ itemId: 'a', code: 'AST-0100' }],
+                withoutRequester: true,
+                notes: 'Perangkat sudah dipasang di meja pemohon',
+                complete: true,
+            });
+
+            expect(result).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+            expect(assets.createAssetsWith).toHaveBeenCalledWith(manager, 'hr-1', [{ itemId: 'a', barcode: 'AST-0100' }], 'it-1');
+            expect(schedules.completeWith).not.toHaveBeenCalled();
+            expect(hardware.confirmInstallationWith).not.toHaveBeenCalled();
+            expect(manager.update).toHaveBeenCalledWith(
+                InstallationSchedule,
+                expect.objectContaining({ requestId: 'hr-1' }),
+                { status: InstallStatus.CANCELLED },
+            );
+            expect(hardware.announceInstallCompleted).toHaveBeenCalledWith(expect.objectContaining({ id: 'hr-1' }), 'it-1');
+            expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+                actorId: 'it-1',
+                phase: 'INSTALLED',
+                target: TicketStatus.RESOLVED,
+                reason: 'Perangkat sudah dipasang di meja pemohon',
+                text: 'Diselesaikan ICT tanpa respons pemohon: Perangkat sudah dipasang di meja pemohon',
+                handoverDetails: expect.objectContaining({
+                    withoutRequester: true,
+                    notes: 'Perangkat sudah dipasang di meja pemohon',
+                    items: [{ name: 'Laptop A', quantity: 1, codes: ['AST-0100'] }],
+                }),
+            }));
+            expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+                userId: 'it-1',
+                newValue: expect.objectContaining({
+                    withoutRequester: true,
+                    notes: 'Perangkat sudah dipasang di meja pemohon',
+                    confirmationSkipped: false,
+                }),
+            }));
+        },
+    );
+
+    it('allows withoutRequester on CONFIRMED (unstarted) schedule and rejects when IN_PROGRESS', async () => {
+        const ctxConfirmed = context([unit('a')], RequestStatus.INSTALLATION, 'NON_BUDGET');
+        const sConfirmed = setup(ctxConfirmed, 1);
+        (sConfirmed.manager as any).findOne = jest.fn(async () => null); // no IN_PROGRESS schedule
+        await expect(sConfirmed.service.installDone(IT, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0200' }],
+            withoutRequester: true,
+            notes: 'Pemohon tidak hadir pada jadwal disepakati',
+        })).resolves.toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+
+        const ctxRunning = context([unit('a')], RequestStatus.INSTALLATION, 'NON_BUDGET');
+        const sRunning = setup(ctxRunning, 1);
+        (sRunning.manager as any).findOne = jest.fn(async () => ({ id: 'sch-1', status: InstallStatus.IN_PROGRESS }));
+        await expect(sRunning.service.installDone(IT, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0200' }],
+            withoutRequester: true,
+            notes: 'Sudah berjalan',
+        })).rejects.toThrow('Pemasangan sudah dimulai');
+    });
+
+    it.each([RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW, RequestStatus.APPROVED, RequestStatus.PROCUREMENT, RequestStatus.AWAITING_DELIVERY])(
+        'rejects withoutRequester in non-schedule/non-install status %s',
+        async (status) => {
+            const ctx = context([unit('a')], status, 'NON_BUDGET');
+            const { service } = setup(ctx, 0);
+            await expect(service.installDone(IT, TID, {
+                assets: [{ itemId: 'a', code: 'AST-0300' }],
+                withoutRequester: true,
+                notes: 'Keterangan valid',
+            })).rejects.toThrow(ConflictException);
+        },
+    );
+
+    it('rejects non-ICT, different site, empty notes, and missing asset codes', async () => {
+        const ctx = context([unit('a')], RequestStatus.INSTALLATION, 'NON_BUDGET');
+        const { service } = setup(ctx, 0);
+
+        await expect(service.installDone({ ...IT, role: UserRole.USER }, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
+        })).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.installDone({ ...IT, siteId: 'site-2' }, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: 'Keterangan valid',
+        })).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.installDone(IT, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }], withoutRequester: true, notes: '   ',
+        })).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.installDone(IT, TID, {
+            assets: [], withoutRequester: true, notes: 'Keterangan valid',
+        })).rejects.toThrow('Setiap barang yang sudah tiba harus punya satu kode aset');
+    });
+
+    it('is idempotent on double submit after already completing withoutRequester', async () => {
+        const ctx = context([unit('a')], RequestStatus.AWAITING_USER_CONFIRMATION, 'NON_BUDGET');
+        const { service, manager, assets, stepper } = setup(ctx, 0);
+        (manager as any).findOne = jest.fn(async () => ({ metadata: { withoutRequester: true } }));
+
+        const res = await service.installDone(IT, TID, {
+            assets: [{ itemId: 'a', code: 'AST-0301' }],
+            withoutRequester: true,
+            notes: 'Keterangan valid',
+        });
+
+        expect(res).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
+        expect(assets.createAssetsWith).not.toHaveBeenCalled();
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
     });
 });

@@ -294,3 +294,82 @@ describe('RequestFulfillFlowService.credentials', () => {
         }));
     });
 });
+
+describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', () => {
+    it('completes simple E-Form in upload phase without requester, moves to AWAITING_CONFIRMATION & stops upload reminder', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN });
+        const { service, manager, documents, stepper, notifier, audit } = setup(ctx);
+
+        const result = await service.fulfill(IT, TID, {
+            mode: 'CREDENTIALS',
+            username: 'leony.r',
+            password: 'S3cret!x',
+            note: 'Akses VPN diaktifkan karena kebutuhan mendesak',
+            withoutRequester: true,
+        } as FulfillDto);
+
+        expect(result).toEqual({ status: EFormStatus.AWAITING_CONFIRMATION, mode: 'CREDENTIALS' });
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
+            status: EFormStatus.AWAITING_CONFIRMATION,
+            signedUploadReminderSentAt: expect.any(Date),
+            formData: expect.objectContaining({
+                fulfillmentNotes: 'Akses VPN diaktifkan karena kebutuhan mendesak',
+                resolvedWithoutRequester: true,
+            }),
+        }));
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'GEN', expect.stringContaining('Diselesaikan ICT tanpa respons pemohon'), 'it-1', manager);
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            actorId: 'it-1',
+            phase: 'FULFILLED',
+            target: TicketStatus.RESOLVED,
+            reason: 'Akses VPN diaktifkan karena kebutuhan mendesak',
+            text: 'Diselesaikan ICT tanpa respons pemohon: Akses VPN diaktifkan karena kebutuhan mendesak',
+            eformDetails: { withoutRequester: true, notes: 'Akses VPN diaktifkan karena kebutuhan mendesak' },
+        }));
+        expect(notifier.tellRequester).toHaveBeenCalledWith(ctx, 'Akses aktif', expect.stringContaining('konfirmasi'));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'it-1',
+            newValue: expect.objectContaining({ withoutRequester: true, confirmationSkipped: false }),
+        }));
+    });
+
+    it('rejects withoutRequester on appr_mgr, appr_gm, review, and PENDING_ICT', async () => {
+        for (const status of [EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_ICT]) {
+            const ctx = context({ status, approvalMode: 'PAPER_UPLOAD' });
+            await expect(setup(ctx).service.fulfill(IT, TID, {
+                mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+            } as FulfillDto)).rejects.toBeInstanceOf(ConflictException);
+        }
+    });
+
+    it('requires note even in CREDENTIALS mode when withoutRequester is true, and enforces ICT + site', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD' });
+        await expect(setup(ctx).service.fulfill(IT, TID, {
+            mode: 'CREDENTIALS', username: 'u', password: 'p', note: '', withoutRequester: true,
+        } as FulfillDto)).rejects.toThrow('Catatan wajib diisi');
+        await expect(setup(ctx).service.fulfill({ ...IT, role: UserRole.USER }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(ctx).service.fulfill({ ...IT, siteId: 'site-2' }, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('is idempotent on double submit after already completing withoutRequester', async () => {
+        const ctx = context({
+            status: EFormStatus.AWAITING_CONFIRMATION,
+            approvalMode: 'PAPER_UPLOAD',
+            formData: { resolvedWithoutRequester: true },
+        });
+        const { service, manager, stepper, notifier } = setup(ctx);
+
+        const result = await service.fulfill(IT, TID, {
+            mode: 'NO_CREDENTIALS', note: 'Keterangan valid', withoutRequester: true,
+        } as FulfillDto);
+
+        expect(result).toEqual({ status: EFormStatus.AWAITING_CONFIRMATION, mode: 'NO_CREDENTIALS' });
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+        expect(notifier.tellRequester).not.toHaveBeenCalled();
+    });
+});

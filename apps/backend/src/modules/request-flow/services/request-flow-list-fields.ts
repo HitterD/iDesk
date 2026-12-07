@@ -109,17 +109,17 @@ const FLOW_LIST_SQL = `
         e."submittedAt" AS "efSubmittedAt", e."gmApprovedAt" AS "efGmApprovedAt", e."resolvedAt" AS "efResolvedAt", e."updatedAt" AS "efUpdatedAt",
         (SELECT MAX(a."createdAt") FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'MANAGER') AS "hwMgrApprovedAt",
         (SELECT MAX(p."actionAt") FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'MANAGER' AND p."action" = 'APPROVED') AS "efMgrApprovedAt",
-        (SELECT s."scheduledStart" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduledAt",
-        (SELECT s."startedAt" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installStartedAt",
+        (SELECT s."scheduledStart" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduledAt",
+        (SELECT s."startedAt" FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installStartedAt",
         CASE WHEN f."kind" = 'HARDWARE'
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'MANAGER')
             ELSE EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'MANAGER' AND p."action" = 'APPROVED') END AS "managerSigned",
         CASE WHEN f."kind" = 'HARDWARE'
             THEN EXISTS (SELECT 1 FROM hardware_request_activities a WHERE a."requestId" = h."id" AND a."action"::text = 'UPDATED' AND a."metadata"::jsonb->>'step' = 'GM')
             ELSE (e."gmApprovedAt" IS NOT NULL OR EXISTS (SELECT 1 FROM eform_approvals p WHERE p."eformRequestId" = e."id" AND p."role" = 'GM' AND p."action" = 'APPROVED')) END AS "gmSigned",
-        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE')) AS "hasOpenSchedule",
-        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleStatus",
-        (SELECT COALESCE(s."scheduledEnd", s."scheduledStart") FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleDeadline",
+        EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION')) AS "hasOpenSchedule",
+        (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleStatus",
+        (SELECT COALESCE(s."scheduledEnd", s."scheduledStart") FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text IN ('CONFIRMED', 'IN_PROGRESS', 'DONE') AND NOT (s."status"::text = 'DONE' AND h."status"::text = 'INSTALLATION') ORDER BY s."createdAt" DESC LIMIT 1) AS "installScheduleDeadline",
         (SELECT s."status"::text FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text NOT IN ('RESCHEDULED', 'CANCELLED', 'DONE') ORDER BY s."createdAt" DESC LIMIT 1) = 'PROPOSED_AWAITING_USER' AS "hasProposedSchedule"
     FROM request_flows f
     LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"
