@@ -4,6 +4,11 @@ const SAVE_DELAY_MS = 500;
 
 export const draftKey = (userId: string, kind: 'hardware' | 'eform' | `eform-renew-${string}`): string => `idesk:req-draft:${userId}:${kind}`;
 
+/** True when a saved draft exists for this key (storage errors count as none). */
+export function hasRequestDraft(key: string): boolean {
+    try { return localStorage.getItem(key) !== null; } catch { return false; }
+}
+
 function read<T>(key: string, initial: T): T {
     try {
         const raw = localStorage.getItem(key);

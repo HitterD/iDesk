@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { draftKey } from '../useRequestDraft';
 import { EformRequestForm } from '../EformRequestForm';
+import { emptyEform } from '../eformRules';
 
 vi.mock('@/components/ui/SignaturePad', () => ({
     SignaturePad: ({ onSave }: { onSave: (dataUrl: string) => void }) => <button type="button" onClick={() => onSave('data:image/png;base64,AAAA')}>Simpan tanda tangan</button>,
@@ -54,6 +55,33 @@ describe('EformRequestForm', () => {
             useAppApproval: false,
             formData: { alasan: 'Uji sintetis', kebutuhanAkses: 'Remote PC Kantor', hostname: 'PC-QC-0024' },
         })));
+    });
+
+    it('the guide waits for a kind, then follows the chosen kind', () => {
+        localStorage.clear();
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.queryByLabelText('Alur dan ketentuan')).toBeNull();
+        expect(screen.getByText('Pilih jenis akses untuk melihat alur dan ketentuannya.')).toBeInTheDocument();
+        click('VPN');
+        expect(screen.getByText('VPN tidak bisa permanen.')).toBeInTheDocument();
+        click('Synology NAS');
+        expect(screen.queryByText('VPN tidak bisa permanen.')).toBeNull();
+        expect(screen.getByText(/Langsung ke ICT: tidak perlu cetak/)).toBeInTheDocument();
+        click('Website');
+        expect(screen.getByText('Alur & ketentuan · Website')).toBeInTheDocument();
+    });
+
+    it('a restored VPN draft shows the guide without clicking VPN again', () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('VPN', '2026-11-23'), dept: 'QC' }));
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByText('Alur & ketentuan · VPN')).toBeInTheDocument();
+        expect(screen.queryByText('Pilih jenis akses untuk melihat alur dan ketentuannya.')).toBeNull();
+    });
+
+    it('a restored draft of another kind shows its guide right away', () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('WEBSITE', '2026-11-23'), dept: 'QC' }));
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByText('Alur & ketentuan · Website')).toBeInTheDocument();
     });
 
     it('Departemen, Divisi, dan Jabatan punya placeholder yang berbeda', () => {
