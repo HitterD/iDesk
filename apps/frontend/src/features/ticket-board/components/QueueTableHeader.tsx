@@ -2,6 +2,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SelectCheckbox } from './BulkActionsBar';
 import type { SortField, SortOrder } from './SortableHeader';
+import { PersonFilterControl } from './person-filter/PersonFilterControl';
+import type { PersonFilterModel } from '../hooks/usePersonFilters';
 
 interface QueueTableHeaderProps {
     showSiteColumn: boolean;
@@ -12,6 +14,8 @@ interface QueueTableHeaderProps {
     sortBy: SortField;
     sortOrder: SortOrder;
     onSort: (field: SortField) => void;
+    /** Pemohon / PIC filter shared with the toolbar; without it the headers are plain labels. */
+    personFilter?: PersonFilterModel;
 }
 
 const SORT_LABELS: Partial<Record<SortField, string>> = { title: 'Tiket', priority: 'Prioritas', status: 'Status', createdAt: 'Dibuat' };
@@ -33,7 +37,7 @@ function SortHead({ field, label, sortBy, sortOrder, onSort, className }: {
  * Mockup `.thead`: Tiket · Prioritas · Site · Status · Pemohon · PIC · SLA · Dibuat.
  * Keep the created-date sort in its own column, aligned with each row's date.
  */
-export function QueueTableHeader({ showSiteColumn, canEdit, isAllSelected, isIndeterminate, onSelectAll, sortBy, sortOrder, onSort }: QueueTableHeaderProps) {
+export function QueueTableHeader({ showSiteColumn, canEdit, isAllSelected, isIndeterminate, onSelectAll, sortBy, sortOrder, onSort, personFilter }: QueueTableHeaderProps) {
     const sort = { sortBy, sortOrder, onSort };
     return (
         <div className={cn('queue-grid queue-thead', showSiteColumn ? 'queue-grid-sites' : 'queue-grid-default')} role="row" aria-label="Kolom tabel">
@@ -45,8 +49,8 @@ export function QueueTableHeader({ showSiteColumn, canEdit, isAllSelected, isInd
             <SortHead field="priority" label="Prioritas" {...sort} />
             {showSiteColumn && <span>Site</span>}
             <SortHead field="status" label="Status" {...sort} />
-            <span>Pemohon</span>
-            <span>PIC</span>
+            {personFilter ? <PersonFilterControl field="requester" model={personFilter} variant="head" /> : <span>Pemohon</span>}
+            {personFilter ? <PersonFilterControl field="pic" model={personFilter} variant="head" /> : <span>PIC</span>}
             <span>SLA</span>
             <SortHead field="createdAt" label={SORT_LABELS.createdAt ?? 'Dibuat'} {...sort} className="queue-sort-created" />
         </div>

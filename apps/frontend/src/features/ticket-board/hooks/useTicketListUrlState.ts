@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from '../components/request-flow/requestKind';
+import { MAX_PERSON_FILTER_SELECTIONS } from '../components/person-filter/PersonFilterPopover';
 
 /** URL keys of a ticket list view; short so a restored or shared link stays readable. */
 const PARAM = {
@@ -10,8 +11,13 @@ const PARAM = {
     overdue: 'overdue',
     sites: 'sites',
     type: 'type',
+    requesters: 'req',
+    assignees: 'pic',
     page: 'page',
 } as const;
+
+const parseList = (raw: string | null): string[] =>
+    Array.from(new Set((raw ?? '').split(',').map((v) => v.trim()).filter(Boolean))).slice(0, MAX_PERSON_FILTER_SELECTIONS);
 
 const parsePage = (raw: string | null): number => {
     const page = Number.parseInt(raw ?? '', 10);
@@ -34,6 +40,9 @@ export function useTicketListUrlState() {
         () => (searchParams.get(PARAM.sites) ?? '').split(',').filter(Boolean),
     );
     const [requestKind, setRequestKind] = useState<RequestKindFilter>(() => requestKindFromParam(searchParams.get(PARAM.type)));
+    /** Pemohon (user ids) and PIC (user ids plus 'unassigned') multi-select filters. */
+    const [requesterIds, setRequesterIds] = useState<string[]>(() => parseList(searchParams.get(PARAM.requesters)));
+    const [assignedToIds, setAssignedToIds] = useState<string[]>(() => parseList(searchParams.get(PARAM.assignees)));
     const [currentPage, setCurrentPage] = useState(() => parsePage(searchParams.get(PARAM.page)));
 
     useEffect(() => {
@@ -45,10 +54,12 @@ export function useTicketListUrlState() {
         put(PARAM.overdue, overdueFilter ? '1' : '');
         put(PARAM.sites, selectedSites.join(','));
         put(PARAM.type, requestKindToParam(requestKind));
+        put(PARAM.requesters, requesterIds.join(','));
+        put(PARAM.assignees, assignedToIds.join(','));
         put(PARAM.page, currentPage > 1 ? String(currentPage) : '');
         // Also re-applies the state after a navigation that rewrote the query (scope tabs, view toggle).
         if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
-    }, [searchParams, setSearchParams, searchQuery, statusFilter, priorityFilter, overdueFilter, selectedSites, requestKind, currentPage]);
+    }, [searchParams, setSearchParams, searchQuery, statusFilter, priorityFilter, overdueFilter, selectedSites, requestKind, requesterIds, assignedToIds, currentPage]);
 
     return {
         searchQuery, setSearchQuery,
@@ -57,6 +68,8 @@ export function useTicketListUrlState() {
         overdueFilter, setOverdueFilter,
         selectedSites, setSelectedSites,
         requestKind, setRequestKind,
+        requesterIds, setRequesterIds,
+        assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
     };
 }

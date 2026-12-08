@@ -37,6 +37,8 @@ import { SecondaryFiltersMenu } from '../components/SecondaryFiltersMenu';
 import { VirtualizedTicketList } from '../components/VirtualizedTicketList';
 import { TicketBoardErrorBoundary } from '../components/TicketBoardErrorBoundary';
 import { TicketListPagination } from '../components/TicketListPagination';
+import { PersonFilterControl } from '../components/person-filter/PersonFilterControl';
+import { usePersonFilters } from '../hooks/usePersonFilters';
 import { TicketListActiveFilters } from '../components/TicketListActiveFilters';
 import { useTicketListMutations } from '../hooks/useTicketListMutations';
 import { useQueueStats } from '../hooks/useQueueStats';
@@ -62,6 +64,8 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
         statusFilter, setStatusFilter,
         priorityFilter, setPriorityFilter,
         selectedSites, setSelectedSites,
+        requesterIds, setRequesterIds,
+        assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
     } = useTicketListUrlState();
     const showAssignedToMe = searchParams.get('filter') === 'assigned_to_me';
@@ -79,7 +83,7 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
 
     const debouncedSearch = useDebounce(searchInput, 300);
 
-    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, selectedSites, showAssignedToMe, showCreatedByMe], setCurrentPage);
+    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, selectedSites, requesterIds, assignedToIds, showAssignedToMe, showCreatedByMe], setCurrentPage);
 
     const { data, isLoading, isError, refetch, isFetching } = useOracleK2Tickets({
         page: currentPage,
@@ -92,6 +96,8 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
         status: statusFilter,
         priority: priorityFilter,
         siteIds: selectedSites,
+        requesterIds,
+        assignedToIds,
     });
 
     const { isConnected } = useTicketListSocket({
@@ -116,6 +122,8 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
         },
         staleTime: 60_000,
     });
+
+    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds, { queue: 'oracle' });
 
     const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents);
 
@@ -179,13 +187,15 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
         [filteredTickets]
     );
 
-    const hasActiveFilters = Boolean(searchInput || statusFilter || priorityFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0);
+    const hasActiveFilters = Boolean(searchInput || statusFilter || priorityFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0 || requesterIds.length > 0 || assignedToIds.length > 0);
 
     const clearFilters = () => {
         setSearchInput('');
         setStatusFilter('');
         setPriorityFilter('');
         setSelectedSites([]);
+        setRequesterIds([]);
+        setAssignedToIds([]);
         setSearchParams({});
         setCurrentPage(1);
     };
@@ -497,6 +507,10 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
                             options={PRIORITY_FILTER_OPTIONS}
                         />
 
+                        {/* Pemohon & PIC multi-select (shared with the column headers) */}
+                        <PersonFilterControl field="requester" model={personFilter} variant="pop" />
+                        <PersonFilterControl field="pic" model={personFilter} variant="pop" />
+
                         {/* Site Selector - cross-site roles only */}
                         {showSiteColumn && (
                             <SiteSelector
@@ -546,6 +560,7 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
                     setSearchParams={setSearchParams}
                     selectedSites={selectedSites}
                     setSelectedSites={setSelectedSites}
+                    personFilter={personFilter}
                     clearFilters={clearFilters}
                 />
 
@@ -586,7 +601,7 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
                         </div>
                     ) : (
                         <>
-                            <QueueTableHeader showSiteColumn={showSiteColumn} canEdit={canEdit}
+                            <QueueTableHeader personFilter={personFilter} showSiteColumn={showSiteColumn} canEdit={canEdit}
                                 isAllSelected={isAllSelected} isIndeterminate={isIndeterminate} onSelectAll={handleSelectAll}
                                 sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
 

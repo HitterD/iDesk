@@ -15,6 +15,9 @@ export interface OracleK2TicketsParams {
     status?: string;
     priority?: string;
     siteIds?: string[];
+    /** Pemohon / PIC multi-select filters (PIC may include 'unassigned'). */
+    requesterIds?: string[];
+    assignedToIds?: string[];
 }
 
 export interface OracleK2TicketsResponse {
@@ -42,6 +45,8 @@ async function fetchOracleK2Tickets(params: OracleK2TicketsParams): Promise<Orac
             status: params.status || undefined,
             priority: params.priority || undefined,
             siteIds: params.siteIds?.length ? params.siteIds : undefined,
+            requesterIds: params.requesterIds?.length ? params.requesterIds : undefined,
+            assignedToIds: params.assignedToIds?.length ? params.assignedToIds : undefined,
         },
         // siteIds=a&siteIds=b, as PaginationDto expects.
         paramsSerializer: { indexes: null },
@@ -51,7 +56,7 @@ async function fetchOracleK2Tickets(params: OracleK2TicketsParams): Promise<Orac
 
 export function useOracleK2Tickets(params: OracleK2TicketsParams) {
     return useQuery({
-        queryKey: ['tickets', 'oracle-k2', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.siteIds ?? []],
+        queryKey: ['tickets', 'oracle-k2', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.siteIds ?? [], params.requesterIds ?? [], params.assignedToIds ?? []],
         queryFn: () => fetchOracleK2Tickets(params),
         placeholderData: keepPreviousData,
         staleTime: 30_000,
