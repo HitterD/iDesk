@@ -2144,7 +2144,7 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-dialog { display: flex; flex-direction: column; }
 .req-dialog > div:first-child { padding: 16px 20px; border-bottom: 1px solid hsl(var(--idesk-border)); }
 .req-dialog__intro { margin-top: 4px; color: hsl(var(--idesk-text-secondary)); font-size: 13px; }
-.req-dialog__body { padding: 16px 20px; display: grid; gap: 14px; overflow-y: auto; }
+.req-dialog__body { padding: 16px 20px; display: grid; grid-auto-rows: max-content; align-content: start; gap: 14px; min-height: 0; overflow-y: auto; }
 .req-dialog__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid hsl(var(--idesk-border)); }
 .req-dialog__field { display: grid; gap: 6px; }
 .req-dialog__field > span { font-size: 12px; font-weight: 650; }
