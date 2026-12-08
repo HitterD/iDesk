@@ -13,12 +13,22 @@ export interface DiscussionDraft {
     table: SheetTable | null;
     sending?: boolean;
     requestId?: string;
+    requestPayloadKey?: string;
 }
 
 export const EMPTY_DISCUSSION_DRAFT: DiscussionDraft = { content: '', files: [], mentions: [], table: null };
 
 export function createEmptyDiscussionDraft(): DiscussionDraft {
     return { ...EMPTY_DISCUSSION_DRAFT, requestId: crypto.randomUUID() };
+}
+
+export function discussionPayloadKey(draft: Pick<DiscussionDraft, 'content' | 'files' | 'mentions' | 'table'>): string {
+    return JSON.stringify({
+        content: draft.content,
+        mentions: draft.mentions,
+        table: draft.table,
+        files: draft.files.map(file => [file.name, file.size, file.lastModified]),
+    });
 }
 
 export function clearSentDiscussionDraft(
@@ -33,6 +43,7 @@ export function clearSentDiscussionDraft(
         table: current.table === sent.table ? null : current.table,
         sending: false,
         requestId: crypto.randomUUID(),
+        requestPayloadKey: undefined,
     };
 }
 

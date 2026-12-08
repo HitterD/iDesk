@@ -46,7 +46,7 @@ export function splitMessageTables(content: string): MessageSegment[] {
         let end = i + 2;
         while (end < lines.length && isTableLine(lines[end])) end += 1;
         const rows = [header, ...lines.slice(i + 2, end).map(splitRow)].map(row => row.map(parseCell));
-        const table = normalizeSheet(rows.map(row => Array.from({ length: header.length }, (_, j) => row[j] ?? { text: '' })));
+        const table = normalizeSheet(rows.map(row => Array.from({ length: header.length }, (_, j) => row[j] ?? { text: '' })), { preserveWidth: true });
         flush();
         if (table) segments.push({ kind: 'table', table });
         i = end - 1;

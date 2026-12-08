@@ -73,6 +73,16 @@ describe('GFM tables', () => {
         expect(hasMessageTable('a | b')).toBe(false);
         expect(hasMessageTable('| A |\n| --- |\n| 1 |')).toBe(true);
     });
+    it('round-trips a single-row TSV with trailing empty cell through GFM keeping 2 columns', () => {
+        const fromTsv = parseTsv('A\t', { allowSingleRow: true })!;
+        expect(texts(fromTsv.rows)).toEqual([['A', '']]);
+        const gfm = sheetToGfm(fromTsv);
+        expect(gfm).toBe('| A |  |\n| --- | --- |');
+        expect(splitMessageTables(gfm)).toEqual([{ kind: 'table', table: fromTsv }]);
+        expect(splitMessageTables('| A |  |\n| --- | --- |\n| B |  |')).toEqual([
+            { kind: 'table', table: { rows: [[{ text: 'A' }, { text: '' }], [{ text: 'B' }, { text: '' }]] } },
+        ]);
+    });
     it('rejects a divider whose column count differs from the header', () => {
         expect(splitMessageTables('| A | B |\n| --- |\n| 1 | 2 |')[0].kind).toBe('text');
     });

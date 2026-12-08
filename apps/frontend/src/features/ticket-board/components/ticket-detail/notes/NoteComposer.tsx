@@ -6,8 +6,8 @@ import { MentionPicker, useMentionQuery } from '../MentionPicker';
 import { SheetTablePreview } from '../sheet/SheetTablePreview';
 import { useSheetPaste } from '../sheet/useSheetPaste';
 import { composeTableMessage } from '../sheet/gfmTable';
-import { clearSentDiscussionDraft, createEmptyDiscussionDraft, type DiscussionDraft } from './noteWorkspaceState';
-import type { NoteUser } from './types';
+import { clearSentDiscussionDraft, createEmptyDiscussionDraft, discussionPayloadKey, type DiscussionDraft } from './noteWorkspaceState';
+import type { NoteMessage, NoteUser } from './types';
 
 const MAX_FILES = 5;
 const MAX_MESSAGE_LENGTH = 10_000;
@@ -34,7 +34,6 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
     const fallbackRequestId = useRef(crypto.randomUUID());
-    const activeRequestId = currentDraft.requestId ?? fallbackRequestId.current;
     const candidates = members.filter(user => user.id !== userId);
     const mention = useMentionQuery(content, caret, candidates);
     const pick = (user: NoteUser) => {
@@ -59,19 +58,23 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
         const sentFiles = files;
         const sentTable = sheet.table;
         const sentMentions = mentions;
-        const requestId = activeRequestId;
-        updateDraft(d => ({ ...d, sending: true, requestId: d.requestId ?? requestId }));
+        const sendKey = discussionPayloadKey({ content: sentContent, files: sentFiles, mentions: sentMentions, table: sentTable });
+        const reuseRequestId = !currentDraft.requestPayloadKey || currentDraft.requestPayloadKey === sendKey;
+        const requestId = reuseRequestId ? (currentDraft.requestId ?? fallbackRequestId.current) : crypto.randomUUID();
+        updateDraft(d => ({ ...d, sending: true, requestId, requestPayloadKey: sendKey }));
         try {
             const target = ensureBase ? await ensureBase() : base;
             const attachmentIds: string[] = [];
             for (const file of sentFiles) { const form = new FormData(); form.append('file', file); attachmentIds.push((await api.post(`${target}/attachments`, form)).data.id); }
             const kept = sentMentions.filter(id => sentContent.includes(`@${members.find(user => user.id === id)?.fullName}`));
-            await api.post(`${target}/messages`, { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId });
+            const { data: savedMessage } = await api.post<Partial<NoteMessage> | undefined>(`${target}/messages`,
+                { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId });
             fallbackRequestId.current = crypto.randomUUID();
-            updateDraft(d => {
-                if (d.content === sentContent) setCaret(0);
-                return clearSentDiscussionDraft(d, { content: sentContent, files: sentFiles, table: sentTable });
-            });
+            const confirmedPayload = savedMessage?.content === undefined || savedMessage.content === body;
+            if (confirmedPayload && inputRef.current?.value === sentContent) setCaret(0);
+            updateDraft(d => confirmedPayload
+                ? clearSentDiscussionDraft(d, { content: sentContent, files: sentFiles, table: sentTable })
+                : { ...d, sending: false, requestId: crypto.randomUUID(), requestPayloadKey: undefined });
             await onSent();
         } catch {
             updateDraft(d => ({ ...d, sending: false }));

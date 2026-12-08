@@ -176,4 +176,58 @@ describe('NotesDrawer + MentionPicker + Discussion draft regression', () => {
         await waitFor(() => expect(screen.getByText('Pesan pertama')).toBeInTheDocument());
         expect((screen.getByRole('textbox', { name: 'Tulis pesan diskusi' }) as HTMLTextAreaElement).value).toBe('Pesan pertama + susulan');
     });
+
+    it('uses a new clientRequestId when retrying a failed/lost-response send after editing the draft', async () => {
+        const byRequestId = new Map<string, { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }>();
+        const sentMessages: { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }[] = [];
+        let dropFirstResponse = true;
+        api.get.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes') return { data: [summary] };
+            if (url === '/tickets/t/notes/n1') return { data: { ...detail, hasUnread: false } };
+            if (url === '/tickets/t/notes/n1/messages') return { data: { messages: [...sentMessages], throughSequence: sentMessages.length } };
+            return { data: [] };
+        });
+        api.post.mockImplementation(async (url: string, body: { content?: string; clientRequestId?: string }) => {
+            if (!url.endsWith('/messages')) return { data: {} };
+            const reqId = body.clientRequestId!;
+            const existing = byRequestId.get(reqId);
+            if (existing) return { data: existing };
+            const saved = {
+                id: `m-${sentMessages.length + 1}`, authorId: 'me', content: body.content ?? '',
+                sequence: sentMessages.length + 1, createdAt: new Date().toISOString(), mentionedUserIds: [], attachmentIds: [],
+            };
+            byRequestId.set(reqId, saved);
+            sentMessages.push(saved);
+            if (dropFirstResponse) {
+                dropFirstResponse = false;
+                throw new Error('network timeout');
+            }
+            return { data: saved };
+        });
+
+        const user = userEvent.setup();
+        renderDrawer();
+        fireEvent.click(await screen.findByText('Catatan Uji'));
+        fireEvent.click(screen.getByRole('button', { name: 'Diskusi' }));
+        const composer = await screen.findByRole('textbox', { name: 'Tulis pesan diskusi' });
+        await user.type(composer, 'Pesan A');
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/belum terkirim/i));
+        expect((composer as HTMLTextAreaElement).value).toBe('Pesan A');
+
+        // User edits draft (changes text + pastes table) after lost response, then clicks Send again.
+        await user.type(composer, ' + revisi');
+        fireEvent.paste(composer, { clipboardData: { files: [], getData: (t: string) => (t === 'text/plain' ? 'PC\tIP\nA\t1' : '') } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+
+        await waitFor(() => expect(screen.getByText(/Pesan A \+ revisi/)).toBeInTheDocument());
+        const postCalls = api.post.mock.calls.filter(c => String(c[0]).endsWith('/messages'));
+        expect(postCalls).toHaveLength(2);
+        expect(postCalls[0][1].clientRequestId).not.toBe(postCalls[1][1].clientRequestId);
+        expect(sentMessages.map(m => m.content)).toEqual([
+            'Pesan A',
+            'Pesan A + revisi\n\n| PC | IP |\n| --- | --- |\n| A | 1 |',
+        ]);
+    });
 });
