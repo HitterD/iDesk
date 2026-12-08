@@ -78,8 +78,8 @@ describe('RequestItemsService.edit', () => {
             .rejects.toThrow(new ConflictException('Barang yang sudah tiba tidak bisa diubah'));
     });
 
-    it('refuses to rename an arrived unit but lets its note change', async () => {
-        const arrived = unit('a', 'Laptop A', { deliveryStatus: 'ARRIVED' });
+    it('refuses to rename a bought arrived unit but lets its note change', async () => {
+        const arrived = unit('a', 'Laptop A', { deliveryStatus: 'ARRIVED', procurementDecision: 'APPROVED' });
         const { service, manager } = setup(context([arrived], { status: 'INSTALLATION' }));
 
         await expect(service.edit(IT, TID, edit([{ existingItemIds: ['a'], manualName: 'Laptop Z', quantity: 1 }])))
@@ -87,6 +87,18 @@ describe('RequestItemsService.edit', () => {
 
         await service.edit(IT, TID, edit([{ existingItemIds: ['a'], manualName: 'Laptop A', quantity: 1, note: 'Warna hitam' }]));
         expect(savedRows(manager)[0]).toMatchObject({ id: 'a', notes: 'Warna hitam' });
+    });
+
+    it('swaps a stock unit that was marked arrived from the start (no purchase, no asset)', async () => {
+        const { service, manager } = setup(context([unit('a', 'Tablet', { deliveryStatus: 'ARRIVED' })], { status: 'INSTALLATION' }));
+        await service.edit(IT, TID, edit([{ existingItemIds: ['a'], catalogId: 'cat-2', quantity: 1, replacesName: 'Tablet' }]));
+        expect(savedRows(manager)[0]).toMatchObject({ id: 'a', categorySnapshot: { name: 'Laptop B', replaces: 'Tablet' } });
+    });
+
+    it('still refuses to swap a stock unit that already has a registered asset', async () => {
+        const { service, manager } = setup(context([unit('a', 'Tablet', { deliveryStatus: 'ARRIVED' })], { status: 'INSTALLATION' }));
+        manager.find.mockResolvedValueOnce([{ itemId: 'a' }]);
+        await expect(service.edit(IT, TID, edit([{ existingItemIds: ['a'], catalogId: 'cat-2', quantity: 1 }]))).rejects.toThrow('Barang yang sudah tiba tidak bisa diubah');
     });
 
     it('adding a unit creates one row per unit', async () => {

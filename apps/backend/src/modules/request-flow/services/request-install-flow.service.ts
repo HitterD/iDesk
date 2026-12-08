@@ -23,7 +23,7 @@ import { InstallationScheduleService } from '../../hardware-request/services/ins
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
-import { isAssetTracked } from '../domain/asset-tracking';
+import { isAssetTracked, mayHaveNoAssetCode } from '../domain/asset-tracking';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -50,6 +50,7 @@ const MESSAGES = {
     alreadyStarted: 'Pemasangan sudah dimulai; selesaikan lewat tahap akhir pemasangan',
     pendingDelivery: 'Tunggu barang yang masih belum tiba dan catat penerimaannya sebelum menyelesaikan permintaan',
     notesRequired: `Keterangan penyelesaian wajib diisi (minimal ${INSTALL_NOTE_MIN} karakter)`,
+    noCodeNotAllowed: 'Laptop, desktop, monitor, dan perangkat jaringan wajib punya kode aset',
     codePerUnit: 'Setiap barang yang sudah tiba harus punya satu kode aset',
     notArrived: 'Barang belum tiba atau bukan bagian permintaan ini',
     alreadyInstalled: 'Barang ini sudah punya aset terpasang',
@@ -99,7 +100,7 @@ export class RequestInstallFlowService {
             })
             : null;
 
-        const { ctx, saved, publish, finished, idempotent } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, saved, publish, finished, idempotent, waivedUnits } = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const request = await this.loadInstallationRequest(manager, ctx.hardware, withoutRequester);
@@ -113,7 +114,7 @@ export class RequestInstallFlowService {
                     })
                     : null;
                 if (prior?.metadata?.withoutRequester === true) {
-                    return { ctx, saved: request, publish: async () => undefined, finished: null, idempotent: true };
+                    return { ctx, saved: request, publish: async () => undefined, finished: null, idempotent: true, waivedUnits: [] as string[] };
                 }
             }
 
@@ -139,6 +140,7 @@ export class RequestInstallFlowService {
             const installed = await this.installedUnits(manager, request.items ?? []);
             const assets = this.checkCodes(request.items ?? [], dto, installed);
             if (assets.length > 0) await this.assets.createAssetsWith(manager, request.id, assets, actor.userId);
+            const waivedUnits = (request.items ?? []).filter((item) => (dto.noAssetItemIds ?? []).includes(item.id)).map((item) => item.categorySnapshot.name);
             const handoverMode = withoutRequester || directHandover;
             if (!handoverMode) {
                 await this.schedules.completeWith(manager, request.id, actor.userId);
@@ -160,6 +162,7 @@ export class RequestInstallFlowService {
                 metadata: {
                     change: 'ASSETS_REGISTERED',
                     count: assets.length,
+                    ...(waivedUnits.length ? { noAssetUnits: waivedUnits } : {}),
                     ...(photoUrl ? { photoUrl } : {}),
                     ...(withoutRequester ? { withoutRequester: true, skippedSchedule: true, notes } : directHandover ? { directHandover: true, skippedSchedule: true } : {}),
                 },
@@ -177,6 +180,7 @@ export class RequestInstallFlowService {
                 name: item.categorySnapshot.name,
                 quantity: item.quantity,
                 codes: dto.assets.filter((a) => a.itemId === item.id).map((a) => a.code),
+                ...((dto.noAssetItemIds ?? []).includes(item.id) ? { noAssetCode: true } : {}),
             }));
             // The ticket goes to RESOLVED in the same commit: a ticket that changed meanwhile rolls the report back instead of
             // leaving an installed request whose ticket keeps running the SLA and never opens the survey.
@@ -202,7 +206,7 @@ export class RequestInstallFlowService {
                     items: handoverItems,
                 },
             });
-            return { ctx, saved, publish, finished, idempotent: false };
+            return { ctx, saved, publish, finished, idempotent: false, waivedUnits };
         });
 
         if (idempotent) {
@@ -230,6 +234,7 @@ export class RequestInstallFlowService {
                 ticketId: ctx.ticket.id,
                 assets: dto.assets.length,
                 confirmationSkipped: Boolean(finished),
+                ...(waivedUnits.length ? { noAssetUnits: waivedUnits } : {}),
                 ...(withoutRequester ? { withoutRequester: true, notes } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
             },
@@ -278,8 +283,15 @@ export class RequestInstallFlowService {
             if (seenUnits.has(itemId)) throw new BadRequestException(MESSAGES.codePerUnit);
             seenUnits.add(itemId);
         }
-        // Only asset-tracked units must have a code; accessories may be left without one (a code is still registered when given).
-        const required = arrived.filter((unit) => isAssetTracked(unit.categorySnapshot?.category));
+        for (const itemId of new Set(dto.noAssetItemIds ?? [])) {
+            const unit = arrived.find((candidate) => candidate.id === itemId);
+            if (!unit) throw new BadRequestException(MESSAGES.notArrived);
+            if (seenUnits.has(itemId)) throw new BadRequestException(MESSAGES.codePerUnit);
+            if (!mayHaveNoAssetCode(unit.categorySnapshot?.category)) throw new ConflictException(MESSAGES.noCodeNotAllowed);
+        }
+        const waived = new Set(dto.noAssetItemIds ?? []);
+        // Only asset-tracked units must have a code; accessories and waived units may be left without one (a code is still registered when given).
+        const required = arrived.filter((unit) => isAssetTracked(unit.categorySnapshot?.category) && !waived.has(unit.id));
         if (required.some((unit) => !seenUnits.has(unit.id))) throw new BadRequestException(MESSAGES.codePerUnit);
         return dto.assets.map((a) => ({ itemId: a.itemId, barcode: a.code }));
     }

@@ -407,6 +407,48 @@ describe('RequestInstallFlowService.installDone accessories (hotfix resolve dial
     });
 });
 
+describe('RequestInstallFlowService.installDone "tanpa kode aset" (hotfix 2)', () => {
+    const other = (id: string, category: string | undefined = 'OTHER') => unit(id, { categorySnapshot: { name: 'Soft Case Tab Samsung A7', category } as never });
+    const run = (items: HardwareRequestItem[], body: Record<string, unknown>, actor = IT) => {
+        const { service, assets, manager } = setup(context(items, RequestStatus.INSTALLATION, 'IT_STOCK'), 0);
+        return { assets, manager, result: service.installDone(actor, TID, { assets: [], withoutRequester: true, notes: 'sudah diberikan casing', ...body } as never) };
+    };
+
+    it('an OTHER unit without code is refused until it is marked as having none', async () => {
+        await expect(run([other('a')], {}).result).rejects.toThrow('Setiap barang yang sudah tiba harus punya satu kode aset');
+    });
+
+    it('an OTHER unit marked as having no code resolves, registers no asset and leaves a trail', async () => {
+        const { result, assets, manager } = run([other('a')], { noAssetItemIds: ['a'] });
+        await expect(result).resolves.toMatchObject({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 0 });
+        expect(assets.createAssetsWith).not.toHaveBeenCalled();
+        const trail = manager.save.mock.calls.map(([, row]) => row).find((row: any) => row?.metadata?.change === 'ASSETS_REGISTERED') as any;
+        expect(trail.metadata.noAssetUnits).toEqual(['Soft Case Tab Samsung A7']);
+    });
+
+    it('a unit without category may be waived as well', async () => {
+        await expect(run([other('a', undefined)], { noAssetItemIds: ['a'] }).result).resolves.toMatchObject({ assets: 0 });
+    });
+
+    it.each(['LAPTOP', 'DESKTOP', 'MONITOR', 'NETWORK'])('%s cannot be waived (409)', async (category) => {
+        await expect(run([other('a', category)], { noAssetItemIds: ['a'] }).result).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('an OTHER unit that has a code still registers its asset', async () => {
+        const { result, assets } = run([other('a')], { assets: [{ itemId: 'a', code: 'AST-0100' }] });
+        await expect(result).resolves.toMatchObject({ assets: 1 });
+        expect(assets.createAssetsWith).toHaveBeenCalled();
+    });
+
+    it('waiving a unit that also got a code is refused', async () => {
+        await expect(run([other('a')], { assets: [{ itemId: 'a', code: 'AST-0100' }], noAssetItemIds: ['a'] }).result).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('a different site is refused with 403', async () => {
+        await expect(run([other('a')], { noAssetItemIds: ['a'] }, { ...IT, siteId: 'site-2', role: 'AGENT' } as never).result).rejects.toBeInstanceOf(ForbiddenException);
+    });
+});
+
 describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42)', () => {
     it.each(['ANNUAL_BUDGET', 'NON_BUDGET', 'IT_STOCK', null] as const)(
         'resolves in schedule phase for hardwareSource=%s without photo/signature, keeps requester confirmation active, cancels schedules, and records chat + audit',

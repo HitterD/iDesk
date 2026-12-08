@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable 
 import { isUUID } from 'class-validator';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
+import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { HardwareRequestItem } from '../../hardware-request/domain/entities/hardware-request-item.entity';
 import { ActivityAction } from '../../hardware-request/domain/enums/activity-action.enum';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
@@ -80,7 +81,8 @@ export class RequestItemsService {
     /** Applies the item lines inside the caller's transaction and records the activity; returns the before/after summary. */
     async applyWith(manager: EntityManager, ctx: FlowContext, actorId: string, lines: EditItemLineDto[], reason: string): Promise<{ before: string; after: string }> {
         const before = ctx.hardware!.items ?? [];
-        const { rows, removed } = await this.plan(ctx, before, lines);
+        const registered = await this.registeredUnits(manager, before);
+        const { rows, removed } = await this.plan(ctx, before, lines, registered);
         if (removed.length > 0) await manager.delete(HardwareRequestItem, removed.map((u) => u.id));
         const saved = await manager.save(HardwareRequestItem, rows.map((row) => (row.id ? row : manager.create(HardwareRequestItem, row))));
         ctx.hardware!.items = saved as HardwareRequestItem[];
@@ -107,7 +109,7 @@ export class RequestItemsService {
      * What the units look like afterwards: rows to save (kept ones carry their id) and units to drop. A reduction drops
      * the most removable units first (not yet bought, then bought, then arrived); dropping a bought or arrived one is refused.
      */
-    private async plan(ctx: FlowContext, current: HardwareRequestItem[], lines: EditItemLineDto[]) {
+    private async plan(ctx: FlowContext, current: HardwareRequestItem[], lines: EditItemLineDto[], registered: Set<string>) {
         const byId = new Map(current.map((unit) => [unit.id, unit]));
         const claimed = new Set<string>();
         const rows: Partial<HardwareRequestItem>[] = [];
@@ -122,7 +124,7 @@ export class RequestItemsService {
                 claimed.add(id);
                 return unit;
             }).sort((x, y) => protection(y) - protection(x));
-            keep.slice(0, line.quantity).forEach((unit) => rows.push(this.updated(unit, line, resolved)));
+            keep.slice(0, line.quantity).forEach((unit) => rows.push(this.updated(unit, line, resolved, registered.has(unit.id))));
             const extra = line.quantity - keep.length;
             added += Math.max(extra, 0);
             for (let n = 0; n < extra; n++) rows.push(this.fresh(ctx.hardware!.id, line, resolved));
@@ -146,14 +148,24 @@ export class RequestItemsService {
         return { catalogId: null, snapshot: { code: null, name, category: ItemCategory.OTHER, specs: {}, customFields } };
     }
 
+    /** Units of this request that already have an asset registered. */
+    private async registeredUnits(manager: EntityManager, units: HardwareRequestItem[]): Promise<Set<string>> {
+        const stock = units.filter((unit) => unit.deliveryStatus === 'ARRIVED' && unit.procurementDecision !== 'APPROVED');
+        if (stock.length === 0) return new Set();
+        const rows = await manager.find(HardwareAsset, { where: { itemId: In(stock.map((unit) => unit.id)) }, select: ['itemId'] });
+        return new Set(rows.map((row) => row.itemId));
+    }
+
     private withReplaces(snapshot: Snapshot, replaces?: string): Snapshot {
         return replaces ? { ...snapshot, replaces } as Snapshot : snapshot;
     }
 
     /** An arrived unit keeps what it is (only its note and fields may change); any other unit takes the new item. */
-    private updated(unit: HardwareRequestItem, line: EditItemLineDto, resolved: ResolvedLine): HardwareRequestItem {
+    private updated(unit: HardwareRequestItem, line: EditItemLineDto, resolved: ResolvedLine, hasAsset: boolean): HardwareRequestItem {
         const notes = line.note ?? null;
-        if (unit.deliveryStatus === 'ARRIVED') {
+        // Stock-sourced units are marked ARRIVED from the start; only a bought unit or one with a registered asset is fixed.
+        const fixed = unit.deliveryStatus === 'ARRIVED' && (unit.procurementDecision === 'APPROVED' || hasAsset);
+        if (unit.deliveryStatus === 'ARRIVED' && (fixed || unit.categorySnapshot.name === resolved.snapshot.name)) {
             if (unit.categorySnapshot.name !== resolved.snapshot.name) throw new ConflictException(MESSAGES.arrived);
             return { ...unit, notes, recipientName: line.recipientName ?? null, categorySnapshot: { ...unit.categorySnapshot, customFields: resolved.snapshot.customFields } };
         }
