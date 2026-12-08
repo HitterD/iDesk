@@ -23,6 +23,7 @@ import { InstallationScheduleService } from '../../hardware-request/services/ins
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
+import { isAssetTracked } from '../domain/asset-tracking';
 import { phaseOf } from '../domain/flow-phase';
 import { stepSignatureMetadata } from '../domain/hardware-signatures';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -262,8 +263,8 @@ export class RequestInstallFlowService {
         return new Set(rows.map((row) => row.itemId));
     }
 
-    /** One code per arrived unit, none twice, none for a unit that has not arrived. */
-    private checkCodes(units: { id: string; deliveryStatus: string; quantity: number }[], dto: InstallDoneDto, installed: Set<string>): { itemId: string; barcode: string }[] {
+    /** One code per arrived asset-tracked unit, none twice, none for a unit that has not arrived. */
+    private checkCodes(units: { id: string; deliveryStatus: string; quantity: number; categorySnapshot?: { category?: string } }[], dto: InstallDoneDto, installed: Set<string>): { itemId: string; barcode: string }[] {
         const arrived = units.filter((unit) => unit.deliveryStatus === 'ARRIVED' && !installed.has(unit.id));
         const known = new Set(arrived.map((unit) => unit.id));
         const seenCodes = new Set<string>();
@@ -277,7 +278,9 @@ export class RequestInstallFlowService {
             if (seenUnits.has(itemId)) throw new BadRequestException(MESSAGES.codePerUnit);
             seenUnits.add(itemId);
         }
-        if (seenUnits.size !== known.size) throw new BadRequestException(MESSAGES.codePerUnit);
+        // Only asset-tracked units must have a code; accessories may be left without one (a code is still registered when given).
+        const required = arrived.filter((unit) => isAssetTracked(unit.categorySnapshot?.category));
+        if (required.some((unit) => !seenUnits.has(unit.id))) throw new BadRequestException(MESSAGES.codePerUnit);
         return dto.assets.map((a) => ({ itemId: a.itemId, barcode: a.code }));
     }
 
