@@ -1,4 +1,5 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useRef } from 'react';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { useNavigate } from 'react-router-dom';
 
 interface ShortcutConfig {
@@ -78,6 +79,8 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
 };
 
 export const KeyboardShortcutsHelp: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeLayer(isOpen, onClose, dialogRef);
     if (!isOpen) return null;
 
     const shortcuts = [
@@ -94,6 +97,10 @@ export const KeyboardShortcutsHelp: React.FC<{ isOpen: boolean; onClose: () => v
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
             <div 
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Keyboard Shortcuts"
                 className="bg-white dark:bg-slate-800 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl"
                 onClick={e => e.stopPropagation()}
             >

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Download, Loader2, FileText, ExternalLink, PenLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import { toast } from 'sonner';
 import { logger } from '@/lib/logger';
 import { useAuth } from '@/stores/useAuth';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { SignoffEditor } from './SignoffEditor';
 import { SignoffLayout, builtInSignoff, signoffTypeOf, withSignoff } from '../signoff';
 
@@ -123,14 +124,9 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
         };
     }, [isOpen, pdfUrl, fetchUrl]);
 
-    useEffect(() => {
-        if (!isOpen || editorOpen) return;
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, editorOpen, onClose]);
+    // One layer per Esc: the sign-off editor closes first, then the preview; neither leaks to the page below.
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeLayer(isOpen, () => (editorOpen ? setEditorOpen(false) : onClose()), dialogRef);
 
     const handleDownload = () => {
         if (pdfBlobUrl) {
@@ -162,7 +158,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
             />
 
             {/* Modal */}
-            <div className="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-[90vw] max-w-5xl h-[85vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Pratinjau PDF" className="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-[90vw] max-w-5xl h-[85vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700">
                 {/* Header */}
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
                     <div className="flex items-center gap-3">

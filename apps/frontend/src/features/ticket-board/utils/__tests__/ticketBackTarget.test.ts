@@ -15,5 +15,7 @@ describe('resolveTicketBackTarget', () => {
 
     it('rejects non-local from values', () => {
         expect(resolveTicketBackTarget({ state: { from: 'https://evil' }, search: '' }).path).toBe('/tickets/list');
+        expect(resolveTicketBackTarget({ state: { from: '//evil.example/x' }, search: '' }).path).toBe('/tickets/list');
+        expect(resolveTicketBackTarget({ state: { from: '/\\evil.example' }, search: '' }).path).toBe('/tickets/list');
     });
 });

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, Smile, Upload, X } from 'lucide-react';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { toast } from 'sonner';
@@ -154,6 +155,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const [isDragging, setIsDragging] = useState(false);
     const [messageLength, setMessageLength] = useState(0);
     const [plusMenu, setPlusMenu] = useState<PlusMenu>('closed');
+    const plusMenuRef = useRef<HTMLDivElement>(null);
+    useEscapeLayer(plusMenu !== 'closed', () => setPlusMenu('closed'), plusMenuRef);
     const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing;
     /**
      * Esc ladder, one step per press: cancel edit / quote, then leave a box that still holds a draft
@@ -462,7 +465,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 )}
 
                 <div className="chat-composer-box">
-                    <div className={cn('relative flex-none', editing && 'hidden')} data-plus-menu>
+                    <div ref={plusMenuRef} className={cn('relative flex-none', editing && 'hidden')} data-plus-menu>
                         <button
                             type="button"
                             onClick={() => setPlusMenu(prev => (prev === 'closed' ? 'menu' : 'closed'))}

@@ -41,6 +41,10 @@ const TEAM_FALLBACK: Record<string, TicketBackTarget> = {
     MOBILE_DEV: FROM_PARAM['mobile-dev'],
 };
 
+/** Same-origin absolute path only: `//host` and `/\host` are protocol-relative and would leave the app. */
+const isLocalPath = (value: unknown): value is string =>
+    typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\');
+
 const DEFAULT_TARGET: TicketBackTarget = { path: '/tickets/list', label: 'Kembali ke Daftar Tiket' };
 
 /**
@@ -49,7 +53,7 @@ const DEFAULT_TARGET: TicketBackTarget = { path: '/tickets/list', label: 'Kembal
  */
 export function resolveTicketBackTarget({ state, search, handlingTeam }: BackTargetInput): TicketBackTarget {
     const stateFrom = (state as { from?: unknown } | null)?.from;
-    if (typeof stateFrom === 'string' && stateFrom.startsWith('/')) {
+    if (isLocalPath(stateFrom)) {
         const rawPath = stateFrom.split('?')[0];
         const match = LABEL_BY_PATH.find(([test]) => test(rawPath));
         return { path: stateFrom, label: match ? match[1] : DEFAULT_TARGET.label };
