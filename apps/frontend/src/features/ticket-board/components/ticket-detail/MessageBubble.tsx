@@ -10,6 +10,8 @@ import { QuoteSnippet } from './QuoteBlock';
 import { formatDateTimeID } from '@/lib/utils/dateFormat';
 import { DELETED_QUOTE, formatMessageTime, parseQuote, PHOTO_ONLY_PATTERN, toDisplayName, type ReadTick } from './messageThread';
 import type { TicketDetail } from './types';
+import { MessageWithTables } from './sheet/SheetTableView';
+import { hasMessageTable } from './sheet/gfmTable';
 
 type ChatMessage = NonNullable<TicketDetail['messages']>[number];
 
@@ -114,6 +116,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const quote = parseQuote(message.content);
     const text = quote ? quote.body : message.content;
     const showText = Boolean(text) && !PHOTO_ONLY_PATTERN.test(text.trim());
+    // A GFM table (e.g. a note solution shared to the requester) renders as a sheet in a wider bubble.
+    const hasTable = showText && hasMessageTable(text);
     // With files below the text, the time belongs under the files, not inside the text.
     const hasFiles = (message.attachments?.length ?? 0) > 0;
     // Attachment-only bubbles stay neutral so file cards read the same for both sides.
@@ -147,6 +151,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 isOutgoing && 'is-out',
                 isArriving && 'is-arriving',
                 isGroupStart ? 'mt-3' : 'mt-0.5',
+                hasTable && 'has-table',
                 press.open && 'tools-open',
                 isHighlighted && 'bg-primary/10 dark:bg-primary/15',
             )}
@@ -199,7 +204,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     className="mb-1.5"
                                 />
                             )}
-                            {showText && (
+                            {showText && !hasTable && (
                                 <p className="whitespace-pre-wrap">
                                     {highlightMentions(text, message.mentions ?? [], (name, key) => (
                                         <span key={key} className="chat-mention">{name}</span>
@@ -208,6 +213,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     {!hasFiles && meta}
                                 </p>
                             )}
+                            {hasTable && <MessageWithTables content={text} renderText={(segment, key) => (
+                                <p key={key} className="sheet-text whitespace-pre-wrap">
+                                    {highlightMentions(segment, message.mentions ?? [], (name, mentionKey) => (
+                                        <span key={mentionKey} className="chat-mention">{name}</span>
+                                    ))}
+                                </p>
+                            )} />}
                             <MessageAttachments
                                 attachments={message.attachments}
                                 attachmentInfo={message.attachmentInfo}
@@ -215,7 +227,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                 onPdfClick={onPdfClick}
                                 isRequester={!onAccent}
                             />
-                            {(!showText || hasFiles) && meta}
+                            {(!showText || hasFiles || hasTable) && meta}
                         </div>
                     )}
 

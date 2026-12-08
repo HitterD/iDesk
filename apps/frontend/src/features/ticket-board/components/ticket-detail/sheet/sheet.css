@@ -1,0 +1,35 @@
+/* Sheet-style table (mockup idesk-notes-esc-filter notes.css): discussion bubbles, composer preview, public chat. */
+.sheet-wrap { overflow-x: auto; max-width: 100%; margin: 6px 0 2px; border-radius: 9px; background: hsl(var(--idesk-surface)); box-shadow: 0 0 0 1px hsl(var(--idesk-border)); }
+.sheet-tbl { display: table; width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.4; color: hsl(var(--idesk-text)); }
+.sheet-tbl th, .sheet-tbl td { min-width: 96px; padding: 5px 10px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: normal; word-break: normal;
+  border-right: 1px solid hsl(var(--idesk-border) / .8); border-bottom: 1px solid hsl(var(--idesk-border) / .8); }
+.sheet-tbl th { background: hsl(var(--ticket-green) / .1); font-size: 12px; font-weight: 650; }
+.sheet-tbl tr > *:last-child { border-right: 0; }
+.sheet-tbl tbody tr:last-child > * { border-bottom: 0; }
+.sheet-tbl tbody tr:nth-child(even) td { background: hsl(var(--muted) / .35); }
+.sheet-tbl .sheet-rn { min-width: 28px; width: 28px; padding: 5px 6px; text-align: center; color: var(--td-text-3); background: hsl(var(--muted)); font-size: 11px; font-weight: 500; }
+.chat-bubble-out .sheet-wrap { box-shadow: 0 0 0 1px rgb(255 255 255 / .35); }
+.chat-msg.has-table { max-width: min(92%, 980px); }
+.chat-msg.has-table .chat-msg-col, .chat-msg.has-table .chat-bubble-wrap, .chat-msg.has-table .chat-bubble { min-width: 0; max-width: 100%; }
+.chat-bubble .sheet-text + .sheet-wrap, .chat-bubble .sheet-wrap + .sheet-text { margin-top: 6px; }
+
+/* Composer preview of a pasted table. */
+.sheet-preview { margin: 0 0 8px; padding: 8px 10px 6px; border-radius: 14px; background: hsl(35 90% 50% / .07); box-shadow: inset 0 0 0 1px hsl(35 90% 50% / .3); }
+.sheet-preview-h { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.sheet-preview-h svg { width: 14px; height: 14px; color: hsl(135 50% 32%); }
+.sheet-preview-h span { color: var(--td-text-3); }
+.sheet-preview-h button { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; cursor: pointer; display: grid; place-items: center; color: hsl(var(--idesk-text-secondary)); }
+.sheet-preview-h button:hover { background: hsl(var(--muted)); }
+.sheet-preview .sheet-wrap { max-height: 170px; overflow: auto; }
+
+/* TipTap tables in the note document (horizontal scroll for wide sheets). */
+.note-doc .tableWrapper { overflow-x: auto; margin: 6px 0 14px; border-radius: 10px; box-shadow: 0 0 0 1px hsl(var(--idesk-border)); max-width: 100%; }
+.note-doc table { border-collapse: collapse; font-size: 13px; min-width: 100%; margin: 0; table-layout: auto; }
+.note-doc th, .note-doc td { position: relative; border-right: 1px solid hsl(var(--idesk-border) / .8); border-bottom: 1px solid hsl(var(--idesk-border) / .8);
+  padding: 7px 12px; min-width: 150px; text-align: left; vertical-align: top; }
+.note-doc th { background: hsl(var(--muted)); font-weight: 650; font-size: 12.5px; }
+.note-doc th p, .note-doc td p { margin: 0; }
+.note-doc tr > *:last-child { border-right: 0; }
+.note-doc tr:last-child > * { border-bottom: 0; }
+.note-doc tr:nth-child(even) td { background: hsl(var(--muted) / .35); }
+.note-doc .selectedCell::after { content: ""; position: absolute; inset: 0; background: hsl(var(--idesk-sapphire) / .12); pointer-events: none; }

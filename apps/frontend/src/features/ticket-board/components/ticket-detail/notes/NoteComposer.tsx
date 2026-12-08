@@ -1,0 +1,99 @@
+import { useRef, useState } from 'react';
+import TextareaAutosize from 'react-textarea-autosize';
+import { ArrowUp, AtSign, ImagePlus, LockKeyhole, Table2, X } from 'lucide-react';
+import api from '@/lib/api';
+import { MentionPicker, useMentionQuery } from '../MentionPicker';
+import { SheetTablePreview } from '../sheet/SheetTablePreview';
+import { useSheetPaste } from '../sheet/useSheetPaste';
+import { composeTableMessage } from '../sheet/gfmTable';
+import type { NoteUser } from './types';
+
+const MAX_FILES = 5;
+const MAX_MESSAGE_LENGTH = 10_000;
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
+
+interface Props {
+    base: string; userId: string; members: NoteUser[];
+    /** Ensures the note exists on the server (a draft is created on first send) and returns its API base. */
+    ensureBase?: () => Promise<string>;
+    onSent: () => Promise<unknown>; onError: (message: string) => void;
+}
+
+export function NoteComposer({ base, userId, members, ensureBase, onSent, onError }: Props) {
+    const [content, setContent] = useState('');
+    const [files, setFiles] = useState<File[]>([]);
+    const [sending, setSending] = useState(false);
+    const [mentions, setMentions] = useState<string[]>([]);
+    const [caret, setCaret] = useState(0);
+    const sheet = useSheetPaste();
+    const inputRef = useRef<HTMLTextAreaElement>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+    const requestId = useRef(crypto.randomUUID());
+    const candidates = members.filter(user => user.id !== userId);
+    const mention = useMentionQuery(content, caret, candidates);
+    const pick = (user: NoteUser) => {
+        const next = mention.replace(user.fullName);
+        setContent(next.value); setCaret(next.caret);
+        setMentions(current => current.includes(user.id) ? current : [...current, user.id]);
+        requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(next.caret, next.caret); });
+    };
+    const startMention = () => {
+        const prefix = content && !/\s$/.test(content) ? ' @' : '@';
+        const next = content + prefix;
+        setContent(next); setCaret(next.length);
+        requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(next.length, next.length); });
+    };
+    const body = composeTableMessage(content, sheet.table);
+    const canSend = !sending && (body.length > 0 || files.length > 0);
+    const send = async () => {
+        if (!canSend) return;
+        if (body.length > MAX_MESSAGE_LENGTH) { onError(`Pesan maksimal ${MAX_MESSAGE_LENGTH.toLocaleString('id-ID')} karakter. Pecah tabel besar menjadi beberapa pesan.`); return; }
+        setSending(true);
+        try {
+            const target = ensureBase ? await ensureBase() : base;
+            const attachmentIds: string[] = [];
+            for (const file of files) { const form = new FormData(); form.append('file', file); attachmentIds.push((await api.post(`${target}/attachments`, form)).data.id); }
+            const kept = mentions.filter(id => content.includes(`@${members.find(user => user.id === id)?.fullName}`));
+            await api.post(`${target}/messages`, { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId.current });
+            requestId.current = crypto.randomUUID(); setContent(''); setCaret(0); setMentions([]); setFiles([]); sheet.clear();
+            await onSent();
+        } catch { onError('Pesan belum terkirim. Coba lagi; pesan tidak akan digandakan.'); }
+        finally { setSending(false); }
+    };
+    return <div className="chat-composer relative border-t">
+        {mention.active && <MentionPicker query={mention.query} users={candidates} onPick={pick} highlight={mention.index} onHighlight={mention.setIndex} />}
+        {sheet.table && <SheetTablePreview table={sheet.table} onRemove={sheet.clear} />}
+        {files.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Gambar dipilih">{files.map((file, i) => <li key={`${file.name}-${i}`}
+            className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs">{file.name}
+            <button type="button" aria-label={`Hapus ${file.name}`} onClick={() => setFiles(current => current.filter((_, j) => j !== i))}><X className="h-3 w-3" /></button></li>)}</ul>}
+        <div className="chat-compose-row">
+            <div className="chat-composer-box">
+                <button type="button" className="chat-compose-tool" aria-label="Lampirkan gambar" title="Lampirkan gambar" onClick={() => fileRef.current?.click()}>
+                    <ImagePlus aria-hidden="true" /></button>
+                <input ref={fileRef} type="file" multiple accept={IMAGE_ACCEPT} className="hidden" aria-label="Gambar diskusi"
+                    onChange={e => { setFiles(current => [...current, ...Array.from(e.target.files ?? [])].slice(0, MAX_FILES)); e.target.value = ''; }} />
+                <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_MESSAGE_LENGTH}
+                    aria-label="Tulis pesan diskusi" className="max-h-[140px]"
+                    placeholder={sheet.table ? 'Tambahkan pengantar (opsional)… ketik @ untuk menyebut' : 'Tulis pesan… ketik @ untuk menyebut anggota'}
+                    onChange={e => { setContent(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+                    onSelect={e => setCaret(e.currentTarget.selectionStart ?? content.length)}
+                    onPaste={e => {
+                        const pasted = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/'));
+                        if (pasted.length) { e.preventDefault(); setFiles(current => [...current, ...pasted].slice(0, MAX_FILES)); return; }
+                        sheet.onPaste(e);
+                    }}
+                    onKeyDown={e => {
+                        if (mention.active && mention.handleKey(e, candidates, pick)) return;
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+                    }} />
+                <button type="button" className="chat-compose-tool" aria-label="Tempel tabel dari Excel/Sheets" title="Tempel tabel dari Excel/Sheets"
+                    onClick={() => void sheet.pasteFromClipboard()}><Table2 aria-hidden="true" /></button>
+                {candidates.length > 0 && <button type="button" className="chat-compose-tool" aria-label="Sebut anggota" title="Sebut anggota" onClick={startMention}>
+                    <AtSign aria-hidden="true" /></button>}
+            </div>
+            <button type="button" className="chat-send" aria-label="Kirim pesan" aria-busy={sending} disabled={!canSend} onClick={() => void send()}>
+                <ArrowUp aria-hidden="true" /></button>
+        </div>
+        <p className="nt-discussion-note"><LockKeyhole aria-hidden="true" />Hanya terlihat oleh {members.length} anggota catatan. Pemohon tidak melihat pesan ini.</p>
+    </div>;
+}
