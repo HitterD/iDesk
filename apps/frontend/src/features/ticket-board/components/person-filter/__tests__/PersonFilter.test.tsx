@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { PersonFilterControl, summarize } from '../PersonFilterControl';
+import { PersonFilterChips } from '../PersonFilterChips';
+import { QueueTableHeader } from '../../QueueTableHeader';
+import type { PersonFilterModel } from '../../../hooks/usePersonFilters';
+
+vi.mock('@/components/ui/UserAvatar', () => ({ UserAvatar: () => <span data-testid="avatar" /> }));
+
+const ME = { id: 'me', name: 'RM BAGASTYO' };
+const PEOPLE = [
+    { id: 'u1', name: 'JARWO JIWO', sub: 'RMW' },
+    { id: 'u2', name: 'NOERMA ALIFAH', sub: 'FGW' },
+];
+
+function useModel(onSearch = vi.fn()): PersonFilterModel {
+    const [req, setReq] = useState<string[]>([]);
+    const [pic, setPic] = useState<string[]>([]);
+    const nameOf = (id: string) => (id === 'me' ? 'Saya' : id === 'unassigned' ? 'Belum ada PIC' : [...PEOPLE].find((p) => p.id === id)?.name ?? 'Pengguna');
+    return {
+        me: ME,
+        requester: { selected: req, onChange: setReq, options: PEOPLE, nameOf, onSearch, isLoading: false },
+        pic: { selected: pic, onChange: setPic, options: PEOPLE, nameOf },
+    };
+}
+
+function Harness({ onSearch }: { onSearch?: (q: string) => void }) {
+    const model = useModel(onSearch);
+    return (
+        <div>
+            <PersonFilterControl field="requester" model={model} variant="pop" />
+            <PersonFilterControl field="pic" model={model} variant="pop" />
+            <PersonFilterChips model={model} />
+            <QueueTableHeader showSiteColumn={false} canEdit={false} isAllSelected={false} isIndeterminate={false}
+                onSelectAll={vi.fn()} sortBy="createdAt" sortOrder="DESC" onSort={vi.fn()} personFilter={model} />
+        </div>
+    );
+}
+
+describe('summarize', () => {
+    it('shows Semua, a first name and a +N remainder', () => {
+        expect(summarize([])).toBe('Semua');
+        expect(summarize(['Saya'])).toBe('Saya');
+        expect(summarize(['JARWO JIWO'])).toBe('JARWO');
+        expect(summarize(['JARWO JIWO', 'Saya', 'X'])).toBe('JARWO +2');
+    });
+});
+
+describe('Pemohon / PIC multi-select filter', () => {
+    it('selects people, searches, and shows the count', () => {
+        const onSearch = vi.fn();
+        render(<Harness onSearch={onSearch} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: Semua' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /JARWO JIWO/ }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /NOERMA/ }));
+        expect(screen.getByText('2 dipilih')).toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Cari Pemohon'), { target: { value: 'noer' } });
+        expect(onSearch).toHaveBeenLastCalledWith('noer');
+        expect(screen.queryByRole('checkbox', { name: /JARWO/ })).not.toBeInTheDocument();
+    });
+
+    it('offers the Saya shortcut for both filters and Belum ada PIC for PIC only', () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: Semua' }));
+        expect(screen.getByRole('checkbox', { name: /Saya/ })).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox', { name: /Belum ada PIC/ })).not.toBeInTheDocument();
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filter Pemohon' }), { key: 'Escape' });
+
+        fireEvent.click(screen.getByRole('button', { name: 'PIC: Semua' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /Belum ada PIC/ }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /Saya/ }));
+        expect(screen.getByRole('button', { name: 'PIC: 2 dipilih' })).toHaveTextContent('Belum ada PIC +1');
+    });
+
+    it('clears the selection with Hapus pilihan and closes with Selesai', () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: Semua' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /JARWO/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Hapus pilihan' }));
+        expect(screen.getByText('Belum ada pilihan')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+        expect(screen.queryByRole('dialog', { name: 'Filter Pemohon' })).not.toBeInTheDocument();
+    });
+
+    it('closes on Esc without letting the key reach the page behind', () => {
+        const pageKey = vi.fn();
+        render(<div onKeyDown={pageKey}><Harness /></div>);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: Semua' }));
+        fireEvent.keyDown(screen.getByLabelText('Cari Pemohon'), { key: 'Escape' });
+        expect(screen.queryByRole('dialog', { name: 'Filter Pemohon' })).not.toBeInTheDocument();
+        expect(pageKey).not.toHaveBeenCalled();
+    });
+
+    it('shows removable chips and keeps the column header badge in sync', () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: Semua' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /JARWO/ }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /NOERMA/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+
+        expect(screen.getByRole('button', { name: 'Filter Pemohon, 2 dipilih' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Hapus filter Pemohon JARWO JIWO' }));
+        expect(screen.getByRole('button', { name: 'Filter Pemohon, 1 dipilih' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Pemohon: 1 dipilih' })).toBeInTheDocument();
+    });
+
+    it('opens the same filter from the column header', () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Filter PIC' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /Belum ada PIC/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+        expect(screen.getByRole('button', { name: 'PIC: 1 dipilih' })).toBeInTheDocument();
+    });
+});

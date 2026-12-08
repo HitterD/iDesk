@@ -64,6 +64,8 @@ import { TicketListRow } from '../components/TicketListRow';
 import { VirtualizedTicketList } from '../components/VirtualizedTicketList';
 import { BulkAssignDialog } from '../components/BulkAssignDialog';
 import { TicketBoardErrorBoundary } from '../components/TicketBoardErrorBoundary';
+import { PersonFilterControl } from '../components/person-filter/PersonFilterControl';
+import { usePersonFilters } from '../hooks/usePersonFilters';
 import { TicketListActiveFilters } from '../components/TicketListActiveFilters';
 import { TicketListPagination } from '../components/TicketListPagination';
 import { Ticket } from '../types/ticket.types';
@@ -135,6 +137,8 @@ export const BentoTicketListPage: React.FC = () => {
         overdueFilter, setOverdueFilter,
         selectedSites, setSelectedSites,
         requestKind, setRequestKind,
+        requesterIds, setRequesterIds,
+        assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
     } = useTicketListUrlState();
     const ITEMS_PER_PAGE = 20;
@@ -198,7 +202,7 @@ export const BentoTicketListPage: React.FC = () => {
     };
 
     // Reset to page 1 when filters change (before the query)
-    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, overdueFilter, showAssignedToMe, showCreatedByMe, selectedSites, teamFilter, requestKind], setCurrentPage);
+    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, overdueFilter, showAssignedToMe, showCreatedByMe, selectedSites, teamFilter, requestKind, requesterIds, assignedToIds], setCurrentPage);
 
     // Server-side paginated tickets query
     const { data: paginatedData, isLoading, isFetching } = useQuery<PaginatedResponse>({
@@ -215,6 +219,8 @@ export const BentoTicketListPage: React.FC = () => {
             allTeams: allTeams || undefined,
             team: teamFilter || undefined,
             requestKind: requestKind || undefined,
+            requesterIds: requesterIds.length ? requesterIds : undefined,
+            assignedToIds: assignedToIds.length ? assignedToIds : undefined,
             sortBy: sortBy || 'createdAt',
             sortOrder: sortOrder || 'DESC',
         }],
@@ -237,6 +243,8 @@ export const BentoTicketListPage: React.FC = () => {
             if (allTeams) params.append('allTeams', 'true');
             if (teamFilter) params.append('handlingTeam', teamFilter);
             if (requestKind) params.append('requestKind', requestKind);
+            requesterIds.forEach(id => params.append('requesterIds', id));
+            assignedToIds.forEach(id => params.append('assignedToIds', id));
             const res = await api.get(`/tickets/paginated?${params.toString()}`);
             return res.data;
         },
@@ -261,6 +269,8 @@ export const BentoTicketListPage: React.FC = () => {
         },
         staleTime: 60_000,
     });
+
+    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds);
 
     const [finalStepTicketId, setFinalStepTicketId] = useState<string | null>(null);
     const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents, {
@@ -328,6 +338,8 @@ export const BentoTicketListPage: React.FC = () => {
         setOverdueFilter(false);
         setSelectedSites([]);
         setRequestKind('');
+        setRequesterIds([]);
+        setAssignedToIds([]);
         setSearchParams({});
         setCurrentPage(1);
     };
@@ -487,7 +499,7 @@ export const BentoTicketListPage: React.FC = () => {
     }, [paginationInfo]);
 
     const currentView = searchParams.get('view') === 'kanban' ? 'kanban' : 'table';
-    const hasActiveFilters = Boolean(searchQuery || statusFilter || priorityFilter || overdueFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0 || teamFilter || requestKind);
+    const hasActiveFilters = Boolean(searchQuery || statusFilter || priorityFilter || overdueFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0 || teamFilter || requestKind || requesterIds.length > 0 || assignedToIds.length > 0);
     const canEdit = user?.role === 'ADMIN' || Boolean(user?.role && user.role.startsWith('AGENT')) || user?.role === 'MANAGER';
     const showSiteColumn = isCrossSiteRole(user?.role);
 
@@ -570,6 +582,9 @@ export const BentoTicketListPage: React.FC = () => {
                         options={PRIORITY_FILTER_OPTIONS}
                     />
 
+                    <PersonFilterControl field="requester" model={personFilter} variant="pop" />
+                    <PersonFilterControl field="pic" model={personFilter} variant="pop" />
+
                     {allTeams && (
                         <CustomDropdown
                             value={teamFilter}
@@ -632,6 +647,7 @@ export const BentoTicketListPage: React.FC = () => {
                 setSelectedSites={setSelectedSites}
                 requestKind={requestKind}
                 setRequestKind={setRequestKind}
+                personFilter={personFilter}
                 clearFilters={clearFilters}
             />
 
@@ -662,7 +678,7 @@ export const BentoTicketListPage: React.FC = () => {
                     </div>
                 ) : (
                     <>
-                        <QueueTableHeader showSiteColumn={showSiteColumn} canEdit={canEdit}
+                        <QueueTableHeader personFilter={personFilter} showSiteColumn={showSiteColumn} canEdit={canEdit}
                             isAllSelected={isAllSelected} isIndeterminate={isIndeterminate} onSelectAll={handleSelectAll}
                             sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
 

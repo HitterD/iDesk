@@ -1,6 +1,7 @@
-import { IsOptional, IsInt, Min, Max, IsString, IsIn, IsDateString, IsBoolean } from 'class-validator';
+import { IsOptional, IsInt, Min, Max, IsString, IsIn, IsDateString, IsBoolean, IsUUID } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { toAssignedToIds, toRequesterIds } from '../utils/ticket-person-filter.util';
 import { REPORT_TEAMS, type ReportTeam } from '../../reports/utils/report-team-scope.util';
 
 const toBoolean = ({ value }: { value: unknown }) => value === true || value === 'true';
@@ -86,6 +87,18 @@ export class PaginationDto {
     @IsOptional()
     @IsString()
     search?: string;
+
+    @ApiPropertyOptional({ description: 'Filter Pemohon (user IDs, repeated or comma-separated)', type: [String] })
+    @IsOptional()
+    @Transform(({ value }) => toRequesterIds(value))
+    @IsUUID('all', { each: true })
+    requesterIds?: string[];
+
+    @ApiPropertyOptional({ description: "Filter PIC (user IDs and/or 'unassigned')", type: [String] })
+    @IsOptional()
+    @Transform(({ value }) => toAssignedToIds(value))
+    @IsString({ each: true })
+    assignedToIds?: string[];
 
     @ApiPropertyOptional({ description: 'Filter by site ID' })
     @IsOptional()

@@ -111,6 +111,10 @@ export class UsersService {
         return this.userCrudService.getApprovers(excludeId);
     }
 
+    async searchRequesters(options: { q?: string; limit?: number; siteId?: string | null; crossSite: boolean; ids?: string[] }): Promise<User[]> {
+        return this.userCrudService.searchRequesters(options);
+    }
+
     async deleteUser(userId: string, adminId: string): Promise<{ success: boolean; message: string }> {
         return this.userCrudService.deleteUser(userId, adminId);
     }

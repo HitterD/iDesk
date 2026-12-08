@@ -62,3 +62,22 @@ describe('UsersController Oracle assignee scope & personal signature endpoints',
         expect(json.hasSignature).toBe(true);
     });
 });
+
+describe('UsersController.searchRequesters scope', () => {
+    const make = () => {
+        const usersService = { searchRequesters: jest.fn().mockResolvedValue([]) };
+        return { usersService, controller: new UsersController(usersService as never, {} as never) };
+    };
+
+    it('locks site-bound staff to their own site and ignores siteId query', async () => {
+        const { usersService, controller } = make();
+        await controller.searchRequesters({ user: { role: UserRole.AGENT, siteId: 'site-1' } }, 'bud', '10', 'site-2');
+        expect(usersService.searchRequesters).toHaveBeenCalledWith({ q: 'bud', limit: 10, siteId: 'site-1', crossSite: false, ids: undefined });
+    });
+
+    it('lets cross-site roles choose a site', async () => {
+        const { usersService, controller } = make();
+        await controller.searchRequesters({ user: { role: UserRole.MANAGER, siteId: null } }, undefined, undefined, 'site-2');
+        expect(usersService.searchRequesters).toHaveBeenCalledWith({ q: undefined, limit: undefined, siteId: 'site-2', crossSite: true, ids: undefined });
+    });
+});

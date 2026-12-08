@@ -40,6 +40,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ApiTags, ApiOperation, ApiResponse, ApiConsumes, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { MULTER_OPTIONS } from '../../shared/core/config/upload.config';
 import { CacheService } from '../../shared/core/cache/cache.service';
+import { toRequesterIds } from '../ticketing/utils/ticket-person-filter.util';
 import { isCrossSiteRole } from '../../shared/core/utils/site-scope.util';
 
 const SIGNATURE_UPLOAD_OPTIONS = {
@@ -299,6 +300,41 @@ export class UsersController {
     async getTechnicians(@Req() req: any, @Query('siteId') querySiteId?: string) {
         const siteId: string | null = isCrossSiteRole(req.user?.role) ? (querySiteId ?? null) : (req.user?.siteId ?? null);
         return this.usersService.getTechnicians(siteId);
+    }
+
+    @Get('requesters')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles(
+        UserRole.ADMIN,
+        UserRole.MANAGER,
+        UserRole.AGENT,
+        UserRole.AGENT_OPERATIONAL_SUPPORT,
+        UserRole.AGENT_ORACLE,
+        UserRole.AGENT_WEB_DEV,
+        UserRole.AGENT_MOBILE_DEV,
+        UserRole.AGENT_ADMIN,
+    )
+    @ApiOperation({ summary: 'Search active users for the Pemohon ticket filter (site-scoped for site-locked roles)' })
+    @ApiQuery({ name: 'q', required: false, description: 'Name or email fragment' })
+    @ApiQuery({ name: 'limit', required: false, description: 'Max 50, default 20' })
+    @ApiQuery({ name: 'siteId', required: false, description: 'Cross-site roles only' })
+    @ApiQuery({ name: 'ids', required: false, description: 'Comma-separated user IDs (resolve names of selected filters)' })
+    async searchRequesters(
+        @Req() req: any,
+        @Query('q') q?: string,
+        @Query('limit') limit?: string,
+        @Query('siteId') siteId?: string,
+        @Query('ids') ids?: string,
+    ) {
+        const crossSite = isCrossSiteRole(req.user?.role);
+        const parsed = Number.parseInt(limit ?? '', 10);
+        return this.usersService.searchRequesters({
+            q,
+            limit: Number.isNaN(parsed) ? undefined : parsed,
+            siteId: crossSite ? (siteId ?? null) : (req.user?.siteId ?? null),
+            crossSite,
+            ids: toRequesterIds(ids),
+        });
     }
 
     @Get('approvers')

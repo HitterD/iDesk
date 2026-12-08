@@ -2,6 +2,8 @@ import React from 'react';
 import { statusFilterLabel } from '../constants/statusFilters';
 import { X, UserCheck } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { PersonFilterChips } from './person-filter/PersonFilterChips';
+import type { PersonFilterModel } from '../hooks/usePersonFilters';
 import { REQUEST_KIND_META, type RequestKindFilter } from './request-flow/requestKind';
 
 interface TicketListActiveFiltersProps {
@@ -20,6 +22,8 @@ interface TicketListActiveFiltersProps {
     /** The "Tipe" filter (Hardware / E-Form / IT): shown as a chip when set. */
     requestKind?: RequestKindFilter;
     setRequestKind?: (v: RequestKindFilter) => void;
+    /** Pemohon / PIC multi-select chips. */
+    personFilter?: PersonFilterModel;
     clearFilters: () => void;
 }
 
@@ -38,9 +42,10 @@ export const TicketListActiveFilters: React.FC<TicketListActiveFiltersProps> = (
     setSelectedSites,
     requestKind,
     setRequestKind,
+    personFilter,
     clearFilters
 }) => {
-    const hasActiveFilters = Boolean(searchQuery || statusFilter || priorityFilter || overdueFilter || showAssignedToMe || selectedSites.length > 0 || requestKind);
+    const hasActiveFilters = Boolean(searchQuery || statusFilter || priorityFilter || overdueFilter || showAssignedToMe || selectedSites.length > 0 || requestKind || personFilter?.requester.selected.length || personFilter?.pic.selected.length);
 
     if (!hasActiveFilters) return null;
 
@@ -59,6 +64,7 @@ export const TicketListActiveFilters: React.FC<TicketListActiveFiltersProps> = (
                     </button>
                 </span>
             )}
+            {personFilter && <PersonFilterChips model={personFilter} />}
             {statusFilter && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full text-xs font-medium group">
                     Status: {statusFilterLabel(statusFilter)}

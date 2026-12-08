@@ -464,6 +464,33 @@ export class UserCrudService implements OnModuleInit {
         return qb.getMany();
     }
 
+    /** Opsi dropdown Pemohon: user aktif, dicari di server, dibatasi site untuk role non-lintas-site. */
+    async searchRequesters(
+        options: { q?: string; limit?: number; siteId?: string | null; crossSite: boolean; ids?: string[] },
+    ): Promise<User[]> {
+        const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+        if (!options.crossSite && !options.siteId) return [];
+        const qb = this.userRepo
+            .createQueryBuilder('user')
+            .leftJoin('user.department', 'department')
+            .leftJoin('user.site', 'site')
+            .select([
+                'user.id', 'user.fullName', 'user.email', 'user.role', 'user.avatarUrl', 'user.siteId',
+                'department.id', 'department.name', 'site.id', 'site.code',
+            ])
+            .where('user.isActive = :active', { active: true })
+            .orderBy('user.fullName', 'ASC')
+            .take(limit);
+
+        if (options.siteId) qb.andWhere('user.siteId = :siteId', { siteId: options.siteId });
+        if (options.ids?.length) qb.andWhere('user.id IN (:...ids)', { ids: options.ids.slice(0, 50) });
+        const term = options.q?.trim();
+        if (term) {
+            qb.andWhere('(user.fullName ILIKE :term OR user.email ILIKE :term)', { term: `%${term}%` });
+        }
+        return qb.getMany();
+    }
+
     async deleteUser(userId: string, adminId: string): Promise<{ success: boolean; message: string }> {
         this.logger.log(`Request to HARD DELETE user: ${userId} by admin ${adminId}`);
         // Prevent deleting self

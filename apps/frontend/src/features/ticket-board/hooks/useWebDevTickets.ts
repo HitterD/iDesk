@@ -15,6 +15,9 @@ export interface WebDevTicketsParams {
     status?: string;
     priority?: string;
     siteIds?: string[];
+    /** Pemohon / PIC multi-select filters (PIC may include 'unassigned'). */
+    requesterIds?: string[];
+    assignedToIds?: string[];
 }
 
 export interface WebDevTicketsResponse {
@@ -42,6 +45,8 @@ async function fetchWebDevTickets(params: WebDevTicketsParams): Promise<WebDevTi
             status: params.status || undefined,
             priority: params.priority || undefined,
             siteIds: params.siteIds?.length ? params.siteIds : undefined,
+            requesterIds: params.requesterIds?.length ? params.requesterIds : undefined,
+            assignedToIds: params.assignedToIds?.length ? params.assignedToIds : undefined,
         },
         // siteIds=a&siteIds=b, as PaginationDto expects.
         paramsSerializer: { indexes: null },
@@ -51,7 +56,7 @@ async function fetchWebDevTickets(params: WebDevTicketsParams): Promise<WebDevTi
 
 export function useWebDevTickets(params: WebDevTicketsParams) {
     return useQuery({
-        queryKey: ['tickets', 'web-dev', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.siteIds ?? []],
+        queryKey: ['tickets', 'web-dev', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.siteIds ?? [], params.requesterIds ?? [], params.assignedToIds ?? []],
         queryFn: () => fetchWebDevTickets(params),
         placeholderData: keepPreviousData,
         staleTime: 30_000,

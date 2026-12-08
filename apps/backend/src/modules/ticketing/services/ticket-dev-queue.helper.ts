@@ -8,6 +8,7 @@ import { applyServiceScopeFilter } from '../../../shared/core/utils/service-scop
 import { TICKET_ACTIVE_STATUSES_SQL, TICKET_DONE_STATUSES_SQL, TICKET_INACTIVE_STATUSES_SQL } from '../utils/ticket-status-sql.util';
 import { addSlaMinutes, isBusinessHoursOnly, SlaSnapshot } from './sla-clock.service';
 import { applyTeamFilter, type ReportTeam } from '../../reports/utils/report-team-scope.util';
+import { applyPersonFilters } from '../utils/ticket-person-filter.util';
 import { findNonSlaTicketIds, isNonSlaTicketType, isSlaTicketSql, stripSlaFields } from '../utils/non-sla-ticket.util';
 
 export const AGENT_ROLES_NON_ORACLE = [UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN] as const;
@@ -89,6 +90,8 @@ export interface DevQueueOptions {
     assignedToMe?: boolean;
     handlingTeam?: ReportTeam;
     requestKind?: RequestKindFilter;
+    requesterIds?: string[];
+    assignedToIds?: string[];
 }
 
 export type DevQueuePage = {
@@ -334,18 +337,19 @@ export async function queryDevQueuePage(
         .leftJoinAndSelect('ticket.forwardedFromSite', 'forwardedFromSite');
 
     applyStatusFilter(qb, status);
+    applyPersonFilters(qb, options);
     if (overdue) qb.andWhere(OVERDUE_SQL);
     if (priority) qb.andWhere('ticket.priority = :priority', { priority });
     if (search) {
         const searchTerm = search.trim();
         if (searchTerm.length <= 3 || /^\d{6}-/.test(searchTerm)) {
             qb.andWhere(
-                '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search)',
+                '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search OR user."fullName" ILIKE :search)',
                 { search: `%${searchTerm}%` },
             );
         } else {
             qb.andWhere(
-                `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch)`,
+                `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch OR user."fullName" ILIKE :ticketSearch)`,
                 { search: searchTerm, ticketSearch: `%${searchTerm}%` },
             );
         }
