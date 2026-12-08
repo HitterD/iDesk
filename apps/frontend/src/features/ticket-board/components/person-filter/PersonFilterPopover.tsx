@@ -81,11 +81,16 @@ export function PersonFilterPopover({ label, selected, onChange, options, me, al
         me && matches({ ...me, name: 'Saya', sub: me.name }, needle) ? { ...me, name: 'Saya', sub: me.name } : null,
         allowUnassigned && matches(unassignedOption, needle) ? unassignedOption : null,
     ].filter((option): option is PersonOption => option !== null);
+    const isSearchPending = Boolean(onSearch && isLoading);
     // Server-search mode (Pemohon) displays server results directly without re-filtering by name/subtitle,
-    // so matches on fields omitted from the subtitle (e.g. email) stay visible.
-    const list = onSearch
+    // so matches on fields omitted from the subtitle (e.g. email) stay visible. While a search request
+    // is pending, keep only already-selected options so stale results from an earlier query cannot be clicked.
+    const rawList = onSearch
         ? options.filter((option) => option.id !== me?.id)
         : options.filter((option) => option.id !== me?.id && matches(option, needle));
+    const list = isSearchPending
+        ? rawList.filter((option) => selected.includes(option.id))
+        : rawList;
 
     return (
         <Popover open={open} onOpenChange={handleOpenChange}>
@@ -108,7 +113,8 @@ export function PersonFilterPopover({ label, selected, onChange, options, me, al
                         const checked = selected.includes(option.id);
                         return <Row key={option.id} option={option} checked={checked} disabled={!checked && atLimit} onToggle={() => toggle(option.id)} />;
                     })}
-                    {list.length === 0 && <p className="pf-empty">{isLoading ? 'Memuat…' : 'Tidak ada nama yang cocok.'}</p>}
+                    {isSearchPending && <p className="pf-empty" role="status" aria-live="polite">Memuat…</p>}
+                    {!isSearchPending && list.length === 0 && <p className="pf-empty">Tidak ada nama yang cocok.</p>}
                 </div>
                 {atLimit && (
                     <p className="pf-limit" role="status" aria-live="polite">

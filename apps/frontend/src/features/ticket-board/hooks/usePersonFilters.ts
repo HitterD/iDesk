@@ -60,15 +60,16 @@ export function usePersonFilters(
     const { user } = useAuth();
     const [query, setQuery] = useState('');
     const debounced = useDebounce(query, 250);
+    const trimmedQuery = query.trim();
+    const trimmedDebounced = debounced.trim();
     const queue = options?.queue;
     const idsKey = requesterIds.slice(0, MAX_PERSON_FILTER_SELECTIONS).join(',');
 
     const search = useQuery<RequesterRow[]>({
-        queryKey: ['users', 'requesters', queue ?? 'default', debounced],
+        queryKey: ['users', 'requesters', queue ?? 'default', trimmedDebounced],
         queryFn: async () => (await api.get('/users/requesters', {
-            params: { q: debounced || undefined, limit: REQUESTER_LIMIT, queue },
+            params: { q: trimmedDebounced || undefined, limit: REQUESTER_LIMIT, queue },
         })).data,
-        placeholderData: keepPreviousData,
         staleTime: 60_000,
     });
     // Resolves names of selected people (restored from the URL) that the search list does not contain.
@@ -78,17 +79,25 @@ export function usePersonFilters(
             params: { ids: idsKey, limit: MAX_PERSON_FILTER_SELECTIONS, queue },
         })).data,
         enabled: requesterIds.length > 0,
+        placeholderData: keepPreviousData,
         staleTime: 5 * 60_000,
     });
 
+    const isSearchPending = trimmedQuery !== trimmedDebounced || search.isFetching;
+
     return useMemo(() => {
         const me: PersonOption | null = user ? { id: user.id, name: user.fullName, avatarUrl: user.avatarUrl } : null;
+        const selectedOptions = (selectedRows.data ?? []).map(toOption);
         const requesterMap = new Map<string, PersonOption>();
         [...(selectedRows.data ?? []), ...(search.data ?? [])].forEach((row) => requesterMap.set(row.id, toOption(row)));
         const allKnownRequesters = Array.from(requesterMap.values());
-        const visibleRequesters = debounced.trim()
-            ? (search.data ?? []).map(toOption)
-            : allKnownRequesters;
+        // While a search input change is debouncing or fetching, hide stale unselected results
+        // and keep only already-selected options so users cannot click results from an older query.
+        const visibleRequesters = isSearchPending
+            ? selectedOptions
+            : trimmedDebounced
+                ? (search.data ?? []).map(toOption)
+                : allKnownRequesters;
         const picList = agents.map(agentOption);
         const nameIn = (list: PersonOption[]) => (id: string) => {
             if (id === me?.id) return 'Saya';
@@ -99,9 +108,9 @@ export function usePersonFilters(
             me,
             requester: {
                 selected: requesterIds, onChange: setRequesterIds, options: visibleRequesters, nameOf: nameIn(allKnownRequesters),
-                onSearch: setQuery, isLoading: search.isFetching,
+                onSearch: setQuery, isLoading: isSearchPending,
             },
             pic: { selected: assignedToIds, onChange: setAssignedToIds, options: picList, nameOf: nameIn(picList) },
         };
-    }, [user, agents, debounced, search.data, search.isFetching, selectedRows.data, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds]);
+    }, [user, agents, trimmedDebounced, isSearchPending, search.data, selectedRows.data, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds]);
 }

@@ -89,6 +89,8 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             aniId: string;
             budiId: string;
             citraId: string;
+            dinaId: string;
+            ekoId: string;
         }) => Promise<T>,
     ): Promise<T> {
         const runner = ds.createQueryRunner();
@@ -104,10 +106,12 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
 
             const spj = await siteRepo.save(siteRepo.create({ code: 'SPJ', name: 'Site SPJ' }));
             const krw = await siteRepo.save(siteRepo.create({ code: 'KRW', name: 'Site KRW' }));
+            const skd = await siteRepo.save(siteRepo.create({ code: 'SKD', name: 'Site SKD', handledBySiteId: spj.id }));
 
             const deptFin = await deptRepo.save(deptRepo.create({ code: 'FIN', name: 'Finance Accounting', siteId: spj.id }));
             const deptOps = await deptRepo.save(deptRepo.create({ code: 'OPS', name: 'Plant Operations', siteId: krw.id }));
             const deptHr = await deptRepo.save(deptRepo.create({ code: 'HRD', name: 'Human Capital', siteId: krw.id }));
+            const deptSkd = await deptRepo.save(deptRepo.create({ code: 'SKD', name: 'Sukodono Ops', siteId: skd.id }));
 
             const ani = await userRepo.save(userRepo.create({
                 email: 'ani@spj.test',
@@ -139,6 +143,24 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                 role: UserRole.USER,
                 siteId: spj.id,
                 departmentId: deptFin.id,
+                isActive: true,
+            }));
+            // Delegated user: profile stays at SKD while IT ticket is routed to SPJ.
+            const dina = await userRepo.save(userRepo.create({
+                email: 'dina.sukodono@skd.test',
+                fullName: 'Dina Sukodono',
+                role: UserRole.USER,
+                siteId: skd.id,
+                departmentId: deptSkd.id,
+                isActive: true,
+            }));
+            // User with dev ticketType under non-dev OPS_SUPPORT handlingTeam at KRW.
+            const eko = await userRepo.save(userRepo.create({
+                email: 'eko.ops@krw.test',
+                fullName: 'Eko OpsOnly',
+                role: UserRole.USER,
+                siteId: krw.id,
+                departmentId: deptOps.id,
                 isActive: true,
             }));
 
@@ -195,6 +217,32 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                     siteId: krw.id,
                     userId: budi.id,
                 }),
+                ticketRepo.create({
+                    ticketNumber: '081226-SKD-0005',
+                    title: 'Printer gudang SKD rusak',
+                    description: 'Tidak bisa cetak surat jalan',
+                    category: 'HARDWARE',
+                    status: TicketStatus.TODO,
+                    priority: TicketPriority.MEDIUM,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.SERVICE,
+                    handlingTeam: HandlingTeam.OPS_SUPPORT,
+                    siteId: spj.id,
+                    userId: dina.id,
+                }),
+                ticketRepo.create({
+                    ticketNumber: '081226-OPS-0006',
+                    title: 'Tiket tipe oracle tapi tim OPS',
+                    description: 'Bukan antrean dev',
+                    category: 'GENERAL',
+                    status: TicketStatus.TODO,
+                    priority: TicketPriority.LOW,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.ORACLE_REQUEST,
+                    handlingTeam: HandlingTeam.OPS_SUPPORT,
+                    siteId: krw.id,
+                    userId: eko.id,
+                }),
             ]);
 
             const ticketQuery = new TicketQueryService(
@@ -212,6 +260,8 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                 aniId: ani.id,
                 budiId: budi.id,
                 citraId: citra.id,
+                dinaId: dina.id,
+                ekoId: eko.id,
             });
         } finally {
             await runner.rollbackTransaction();
@@ -257,8 +307,8 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
         });
     });
 
-    it('matches department/email and restricts dev-queue requester lookup to authorized tickets', async () => {
-        await withSeeded(async ({ requesterLookup, siteSpjId, aniId, budiId, citraId }) => {
+    it('matches department/email and restricts dev-queue and delegated IT requester lookup to authorized tickets', async () => {
+        await withSeeded(async ({ requesterLookup, siteSpjId, aniId, budiId, citraId, dinaId, ekoId }) => {
             const byDept = await requesterLookup.searchRequesters({
                 q: 'Finance',
                 role: UserRole.AGENT_OPERATIONAL_SUPPORT,
@@ -267,8 +317,8 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             });
             expect(byDept.map((u) => u.id)).toContain(aniId);
 
-            // Dev role on oracle queue sees cross-site requester Budi (has Oracle ticket),
-            // finds by email, and never sees cross-site user Citra (no Oracle ticket).
+            // Dev role on oracle queue sees cross-site requester Budi (has ORACLE_DEV ticket),
+            // finds by email, and never sees Citra (no ticket) or Eko (ORACLE_REQUEST under non-dev OPS_SUPPORT).
             const devCandidates = await requesterLookup.searchRequesters({
                 role: UserRole.AGENT_ORACLE,
                 siteId: siteSpjId,
@@ -277,6 +327,16 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             });
             expect(devCandidates.map((u) => u.id).sort()).toEqual([aniId, budiId].sort());
             expect(devCandidates.map((u) => u.id)).not.toContain(citraId);
+            expect(devCandidates.map((u) => u.id)).not.toContain(ekoId);
+
+            // Dev role without queue falls back to normal IT site scope, not cross-site dev ticketType.
+            const devWithoutQueue = await requesterLookup.searchRequesters({
+                ids: [aniId, budiId, ekoId],
+                role: UserRole.AGENT_ORACLE,
+                siteId: siteSpjId,
+                crossSite: false,
+            });
+            expect(devWithoutQueue.map((u) => u.id)).toEqual([aniId]);
 
             const byEmail = await requesterLookup.searchRequesters({
                 q: 'budi.santoso@krw.test',
@@ -296,14 +356,23 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             });
             expect(resolvedIds.map((u) => u.id)).toEqual([budiId]);
 
-            // Site-locked agent still cannot resolve or see KRW users.
+            // Site-locked SPJ agent sees delegated SKD requester Dina (ticket.siteId = SPJ),
+            // both via search and URL chip resolution, while still excluding KRW users.
+            const delegatedSearch = await requesterLookup.searchRequesters({
+                q: 'Dina Sukodono',
+                role: UserRole.AGENT_OPERATIONAL_SUPPORT,
+                siteId: siteSpjId,
+                crossSite: false,
+            });
+            expect(delegatedSearch.map((u) => u.id)).toEqual([dinaId]);
+
             const siteLocked = await requesterLookup.searchRequesters({
-                ids: [aniId, budiId],
+                ids: [aniId, dinaId, budiId, ekoId],
                 role: UserRole.AGENT,
                 siteId: siteSpjId,
                 crossSite: false,
             });
-            expect(siteLocked.map((u) => u.id)).toEqual([aniId]);
+            expect(siteLocked.map((u) => u.id).sort()).toEqual([aniId, dinaId].sort());
         });
     });
 });

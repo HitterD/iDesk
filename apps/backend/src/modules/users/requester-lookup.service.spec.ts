@@ -20,8 +20,8 @@ function build() {
 }
 
 describe('RequesterLookupService.searchRequesters', () => {
-    it('only returns active users, searches name/email/department, and caps limit at 50', async () => {
-        const { qb, service } = build();
+    it('allows own-site users or delegated IT-ticket requesters, searches name/email/department, and caps limit at 50', async () => {
+        const { qb, subQb, service } = build();
         await service.searchRequesters({
             q: ' Finance ',
             limit: 999,
@@ -30,7 +30,12 @@ describe('RequesterLookupService.searchRequesters', () => {
             crossSite: false,
         });
         expect(qb.where).toHaveBeenCalledWith('requester.isActive = :active', { active: true });
-        expect(qb.andWhere).toHaveBeenCalledWith('requester.siteId = :siteId', { siteId: 's1' });
+        expect(subQb.andWhere).toHaveBeenCalledWith('ticket.siteId = :ticketSiteId', { ticketSiteId: 's1' });
+        expect(subQb.andWhere).toHaveBeenCalledWith('(ticket."handlingTeam" = :opsTeam OR ticket."handlingTeam" IS NULL)', { opsTeam: 'OPS_SUPPORT' });
+        expect(qb.andWhere).toHaveBeenCalledWith(
+            '(requester.siteId = :siteId OR EXISTS (SELECT 1 FROM tickets ticket))',
+            { siteId: 's1' },
+        );
         expect(qb.andWhere).toHaveBeenCalledWith(
             '(requester.fullName ILIKE :term OR requester.email ILIKE :term OR department.name ILIKE :term)',
             { term: '%Finance%' },
@@ -46,7 +51,7 @@ describe('RequesterLookupService.searchRequesters', () => {
         expect(qb.getMany).not.toHaveBeenCalled();
     });
 
-    it('scopes dev roles on a dev queue to requesters of tickets in that queue across all sites', async () => {
+    it('scopes dev roles on a dev queue to requesters of tickets matching both handlingTeam and type', async () => {
         const { qb, subQb, service } = build();
         await service.searchRequesters({
             q: 'krw',
@@ -62,18 +67,30 @@ describe('RequesterLookupService.searchRequesters', () => {
         expect(qb.andWhere).toHaveBeenCalledWith('EXISTS (SELECT 1 FROM tickets ticket)');
     });
 
-    it('allows dev roles without a site or queue to look up only dev-ticket requesters', async () => {
+    it('fails closed for dev roles without a queue or site instead of opening cross-site directory', async () => {
+        const { qb, service } = build();
+        await expect(
+            service.searchRequesters({
+                ids: ['u-krw'],
+                role: UserRole.AGENT_WEB_DEV,
+                siteId: null,
+                crossSite: false,
+            }),
+        ).resolves.toEqual([]);
+        expect(qb.getMany).not.toHaveBeenCalled();
+    });
+
+    it('keeps dev roles with a site but no queue on normal IT site scope', async () => {
         const { qb, subQb, service } = build();
         await service.searchRequesters({
-            ids: ['u-krw'],
-            role: UserRole.AGENT_WEB_DEV,
-            siteId: null,
+            role: UserRole.AGENT_ORACLE,
+            siteId: 'site-spj',
             crossSite: false,
         });
-        expect(subQb.andWhere).toHaveBeenCalledWith(
-            '(ticket."handlingTeam" IN (:...devTeams) OR ticket.ticketType IN (:...devTypes))',
-            expect.objectContaining({ devTeams: ['ORACLE_DEV', 'WEB_DEV', 'MOBILE_DEV'] }),
+        expect(subQb.andWhere).toHaveBeenCalledWith('ticket.siteId = :ticketSiteId', { ticketSiteId: 'site-spj' });
+        expect(qb.andWhere).toHaveBeenCalledWith(
+            '(requester.siteId = :siteId OR EXISTS (SELECT 1 FROM tickets ticket))',
+            { siteId: 'site-spj' },
         );
-        expect(qb.andWhere).toHaveBeenCalledWith('EXISTS (SELECT 1 FROM tickets ticket)');
     });
 });

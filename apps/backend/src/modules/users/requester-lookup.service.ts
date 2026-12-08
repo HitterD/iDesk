@@ -13,11 +13,6 @@ import {
 
 const DEFAULT_REQUESTER_LIMIT = 20;
 const MAX_REQUESTER_LIMIT = 50;
-const DEV_HANDLING_TEAMS = [
-    HandlingTeam.ORACLE_DEV,
-    HandlingTeam.WEB_DEV,
-    HandlingTeam.MOBILE_DEV,
-] as const;
 
 export interface SearchRequestersOptions {
     q?: string;
@@ -31,27 +26,38 @@ export interface SearchRequestersOptions {
 
 function buildDevTicketExists(
     qb: SelectQueryBuilder<User>,
-    queue?: DevQueue,
+    queue: DevQueue,
+): string {
+    const filter = DEV_QUEUE_FILTERS[queue];
+    const sub = qb
+        .subQuery()
+        .select('1')
+        .from(Ticket, 'ticket')
+        .where('ticket.userId = "requester"."id"')
+        .andWhere('ticket.deletedAt IS NULL')
+        .andWhere(filter.team.sql, filter.team.params)
+        .andWhere(filter.type.sql, filter.type.params);
+
+    return `EXISTS ${sub.getQuery()}`;
+}
+
+function buildItSiteTicketExists(
+    qb: SelectQueryBuilder<User>,
+    siteId: string,
 ): string {
     const sub = qb
         .subQuery()
         .select('1')
         .from(Ticket, 'ticket')
         .where('ticket.userId = "requester"."id"')
-        .andWhere('ticket.deletedAt IS NULL');
-
-    if (queue) {
-        const filter = DEV_QUEUE_FILTERS[queue];
-        sub.andWhere(filter.team.sql, filter.team.params).andWhere(
-            filter.type.sql,
-            filter.type.params,
-        );
-    } else {
-        sub.andWhere(
-            '(ticket."handlingTeam" IN (:...devTeams) OR ticket.ticketType IN (:...devTypes))',
-            { devTeams: DEV_HANDLING_TEAMS, devTypes: DEV_TICKET_TYPES },
-        );
-    }
+        .andWhere('ticket.deletedAt IS NULL')
+        .andWhere('ticket.siteId = :ticketSiteId', { ticketSiteId: siteId })
+        .andWhere('(ticket."handlingTeam" = :opsTeam OR ticket."handlingTeam" IS NULL)', {
+            opsTeam: HandlingTeam.OPS_SUPPORT,
+        })
+        .andWhere('(ticket.ticketType NOT IN (:...devTypes) OR ticket.ticketType IS NULL)', {
+            devTypes: DEV_TICKET_TYPES,
+        });
 
     return `EXISTS ${sub.getQuery()}`;
 }
@@ -70,7 +76,8 @@ export class RequesterLookupService {
             MAX_REQUESTER_LIMIT,
         );
         const isDevRole = Boolean(options.role && DEV_ROLES.includes(options.role));
-        if (!options.crossSite && !isDevRole && !options.siteId) {
+        const hasDevQueueScope = Boolean(options.queue && (options.crossSite || isDevRole));
+        if (!options.crossSite && !hasDevQueueScope && !options.siteId) {
             return [];
         }
 
@@ -128,24 +135,16 @@ export class RequesterLookupService {
             return;
         }
 
-        if (isDevRole) {
-            if (options.queue) {
-                qb.andWhere(buildDevTicketExists(qb, options.queue));
-                return;
-            }
-            const existsSql = buildDevTicketExists(qb);
-            if (options.siteId) {
-                qb.andWhere(`(requester.siteId = :siteId OR ${existsSql})`, {
-                    siteId: options.siteId,
-                });
-            } else {
-                qb.andWhere(existsSql);
-            }
+        if (isDevRole && options.queue) {
+            qb.andWhere(buildDevTicketExists(qb, options.queue));
             return;
         }
 
         if (options.siteId) {
-            qb.andWhere('requester.siteId = :siteId', { siteId: options.siteId });
+            const delegatedItExists = buildItSiteTicketExists(qb, options.siteId);
+            qb.andWhere(`(requester.siteId = :siteId OR ${delegatedItExists})`, {
+                siteId: options.siteId,
+            });
         }
     }
 }

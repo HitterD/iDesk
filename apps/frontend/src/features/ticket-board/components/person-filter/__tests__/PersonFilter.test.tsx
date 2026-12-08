@@ -152,4 +152,35 @@ describe('Pemohon / PIC multi-select filter', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Selesai' }));
         expect(screen.getByRole('button', { name: 'PIC: 1 dipilih' })).toBeInTheDocument();
     });
+
+    it('hides unselected stale options and shows loading status while a server search is pending', () => {
+        function PendingHarness() {
+            const [selected, setSelected] = useState<string[]>(['u1']);
+            const [isLoading, setIsLoading] = useState(false);
+            const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? 'Pengguna';
+            const model: PersonFilterModel = {
+                me: ME,
+                requester: {
+                    selected,
+                    onChange: setSelected,
+                    options: PEOPLE,
+                    nameOf,
+                    onSearch: (q) => setIsLoading(Boolean(q)),
+                    isLoading,
+                },
+                pic: { selected: [], onChange: vi.fn(), options: [], nameOf },
+            };
+            return <PersonFilterControl field="requester" model={model} variant="pop" />;
+        }
+
+        render(<PendingHarness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: 1 dipilih' }));
+        expect(screen.getByRole('checkbox', { name: /NOERMA/ })).toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Cari Pemohon'), { target: { value: 'citra' } });
+        expect(screen.getByText('Memuat…')).toBeInTheDocument();
+        // Selected option remains visible & checked, while stale unselected option cannot be clicked.
+        expect(screen.getByRole('checkbox', { name: /JARWO JIWO/ })).toBeChecked();
+        expect(screen.queryByRole('checkbox', { name: /NOERMA/ })).not.toBeInTheDocument();
+    });
 });
