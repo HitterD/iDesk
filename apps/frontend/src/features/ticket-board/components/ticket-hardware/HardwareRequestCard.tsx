@@ -36,7 +36,7 @@ export interface HardwarePhaseEvent {
     notes?: string;
     photoUrl?: string;
     recipientName?: string | null;
-    items?: { name: string; quantity: number; codes: string[] }[];
+    items?: { name: string; quantity: number; codes: string[]; noAssetCode?: boolean }[];
 }
 
 interface HardwareRequestCardProps {

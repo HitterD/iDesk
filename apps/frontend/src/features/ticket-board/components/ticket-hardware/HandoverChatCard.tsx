@@ -60,6 +60,7 @@ export const HandoverChatCard: React.FC<HandoverChatCardProps> = ({
                             <span className="req-items__ic"><Package aria-hidden="true" /></span>
                             <div>
                                 <b>{item.name} ×{item.quantity}</b>
+                                {item.noAssetCode && item.codes.length === 0 && <span className="req-items__asset">Unit tanpa kode aset</span>}
                                 {item.codes.length > 0 && (
                                     <span>
                                         {item.codes.map((code) => (

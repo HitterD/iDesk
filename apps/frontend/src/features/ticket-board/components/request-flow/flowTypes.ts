@@ -34,6 +34,8 @@ export interface FlowItem {
     catalogId: string | null; fields: Record<string, unknown>;
     /** False for accessories: no asset code is required. */
     assetTracked?: boolean;
+    /** True when the technician may report the unit as having no asset code. */
+    codeWaivable?: boolean;
     deliveryStatus: string; procurementDecision: string | null;
     vendor: string | null; actualCost: string | null; invoiceNumber: string | null; invoiceDate: string | null;
 }

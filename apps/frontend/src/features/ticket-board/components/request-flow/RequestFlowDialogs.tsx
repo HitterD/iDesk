@@ -58,7 +58,7 @@ export function RequestFlowDialogs({
     const { user } = useAuth();
     const hardwareId = view.hardware?.requestId ?? '';
     const items = view.hardware?.items ?? [];
-    const flowItems = items.map((i) => ({ id: i.id, name: i.name, recipient: i.recipient, assetTracked: i.assetTracked, deliveryStatus: i.deliveryStatus, procurementDecision: i.procurementDecision, quantity: 1 }));
+    const flowItems = items.map((i) => ({ id: i.id, name: i.name, recipient: i.recipient, assetTracked: i.assetTracked, codeWaivable: i.codeWaivable, deliveryStatus: i.deliveryStatus, procurementDecision: i.procurementDecision, quantity: 1 }));
     const installedIds = new Set((view.hardware?.assets ?? []).map((asset) => asset.itemId));
     const readyItems = flowItems.filter((i) => i.deliveryStatus === 'ARRIVED' && !installedIds.has(i.id));
     const schedule = view.hardware?.schedule ?? null;

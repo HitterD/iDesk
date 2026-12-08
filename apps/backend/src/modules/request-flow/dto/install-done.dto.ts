@@ -35,6 +35,10 @@ export class InstallDoneDto {
     @Matches(PNG_DATA_URL, { message: 'Tanda tangan harus gambar PNG' })
     signatureData?: string;
 
+    /** Units the technician reports as having no asset code (case, IP phone...). Refused for laptop, desktop, monitor and network units. */
+    @IsOptional() @IsArray() @ArrayMaxSize(HARDWARE_TICKET_LIMITS.itemsMax * HARDWARE_TICKET_LIMITS.quantityMax) @IsUUID('all', { each: true })
+    noAssetItemIds?: string[];
+
     @IsOptional()
     @IsBoolean()
     useSavedSignature?: boolean;
