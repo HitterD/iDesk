@@ -6,7 +6,7 @@ import { MentionPicker, useMentionQuery } from '../MentionPicker';
 import { SheetTablePreview } from '../sheet/SheetTablePreview';
 import { useSheetPaste } from '../sheet/useSheetPaste';
 import { composeTableMessage } from '../sheet/gfmTable';
-import { EMPTY_DISCUSSION_DRAFT, type DiscussionDraft } from './noteWorkspaceState';
+import { clearSentDiscussionDraft, createEmptyDiscussionDraft, type DiscussionDraft } from './noteWorkspaceState';
 import type { NoteUser } from './types';
 
 const MAX_FILES = 5;
@@ -23,16 +23,18 @@ interface Props {
 }
 
 export function NoteComposer({ base, userId, members, ensureBase, draft, onDraftChange, onSent, onError }: Props) {
-    const [localDraft, setLocalDraft] = useState<DiscussionDraft>(EMPTY_DISCUSSION_DRAFT);
+    const [localDraft, setLocalDraft] = useState<DiscussionDraft>(createEmptyDiscussionDraft);
     const currentDraft = draft ?? localDraft;
     const updateDraft = onDraftChange ?? setLocalDraft;
     const { content, files, mentions, table } = currentDraft;
-    const [sending, setSending] = useState(false);
+    const sending = Boolean(currentDraft.sending);
+    const sendingRef = useRef(false);
     const [caret, setCaret] = useState(0);
     const sheet = useSheetPaste({ table, onTableChange: next => updateDraft(d => ({ ...d, table: next })) });
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
-    const requestId = useRef(crypto.randomUUID());
+    const fallbackRequestId = useRef(crypto.randomUUID());
+    const activeRequestId = currentDraft.requestId ?? fallbackRequestId.current;
     const candidates = members.filter(user => user.id !== userId);
     const mention = useMentionQuery(content, caret, candidates);
     const pick = (user: NoteUser) => {
@@ -50,19 +52,33 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
     const body = composeTableMessage(content, sheet.table);
     const canSend = !sending && (body.length > 0 || files.length > 0);
     const send = async () => {
-        if (!canSend) return;
+        if (!canSend || sendingRef.current) return;
         if (body.length > MAX_MESSAGE_LENGTH) { onError(`Pesan maksimal ${MAX_MESSAGE_LENGTH.toLocaleString('id-ID')} karakter. Pecah tabel besar menjadi beberapa pesan.`); return; }
-        setSending(true);
+        sendingRef.current = true;
+        const sentContent = content;
+        const sentFiles = files;
+        const sentTable = sheet.table;
+        const sentMentions = mentions;
+        const requestId = activeRequestId;
+        updateDraft(d => ({ ...d, sending: true, requestId: d.requestId ?? requestId }));
         try {
             const target = ensureBase ? await ensureBase() : base;
             const attachmentIds: string[] = [];
-            for (const file of files) { const form = new FormData(); form.append('file', file); attachmentIds.push((await api.post(`${target}/attachments`, form)).data.id); }
-            const kept = mentions.filter(id => content.includes(`@${members.find(user => user.id === id)?.fullName}`));
-            await api.post(`${target}/messages`, { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId.current });
-            requestId.current = crypto.randomUUID(); setCaret(0); updateDraft(EMPTY_DISCUSSION_DRAFT);
+            for (const file of sentFiles) { const form = new FormData(); form.append('file', file); attachmentIds.push((await api.post(`${target}/attachments`, form)).data.id); }
+            const kept = sentMentions.filter(id => sentContent.includes(`@${members.find(user => user.id === id)?.fullName}`));
+            await api.post(`${target}/messages`, { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId });
+            fallbackRequestId.current = crypto.randomUUID();
+            updateDraft(d => {
+                if (d.content === sentContent) setCaret(0);
+                return clearSentDiscussionDraft(d, { content: sentContent, files: sentFiles, table: sentTable });
+            });
             await onSent();
-        } catch { onError('Pesan belum terkirim. Coba lagi; pesan tidak akan digandakan.'); }
-        finally { setSending(false); }
+        } catch {
+            updateDraft(d => ({ ...d, sending: false }));
+            onError('Pesan belum terkirim. Coba lagi; pesan tidak akan digandakan.');
+        } finally {
+            sendingRef.current = false;
+        }
     };
     return <div className="chat-composer relative border-t" onKeyDown={e => {
         if (e.key === 'Escape' && mention.active) mention.handleKey(e, candidates, pick);

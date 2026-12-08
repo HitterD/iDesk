@@ -101,4 +101,31 @@ describe('TicketNoteQueryService', () => {
         expect(byChat.map(n => n.id)).toEqual(['n2']);
         expect(byChat[0].matchedSearch).toBe(true);
     });
+
+    it('finds matching notes past the 100-item default limit when search is active', async () => {
+        const allNotes = Array.from({ length: 101 }, (_, i) => ({
+            id: `n-${i}`, ticketId: 't', createdById: 'a',
+            title: i === 100 ? 'Catatan ke-101 target-101' : `Catatan ${i}`,
+            document: { type: 'doc', content: [] }, deletedAt: null,
+        }));
+        const memberships = allNotes.map(n => ({ noteId: n.id, userId: 'a', lastReadSequence: 0 }));
+        const manager: any = {
+            find: async (entity: any, opts: any) => {
+                if (entity === TicketNoteMember) return memberships;
+                if (entity === TicketNote) return opts?.take ? allNotes.slice(0, opts.take) : allNotes;
+                return [];
+            },
+            findOne: async (entity: any, opts: any) => {
+                if (entity === User) return actor;
+                if (entity === TicketNote) return allNotes.find(n => n.id === opts.where.id) ?? null;
+                if (entity === TicketNoteMember) return memberships.find(m => m.noteId === opts.where.noteId) ?? null;
+                if (entity === TicketNoteMessage) return null;
+                return ticket;
+            },
+        };
+        const service = new TicketNoteQueryService({ manager } as any, new TicketNoteAccessService({ manager } as any));
+        expect(await service.list('t', 'a')).toHaveLength(100);
+        const searched = await service.list('t', 'a', 'target-101');
+        expect(searched.map(n => n.id)).toEqual(['n-100']);
+    });
 });

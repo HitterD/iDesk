@@ -1,5 +1,6 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteWorkspace, type NoteWorkspaceHandle } from './NoteWorkspace';
@@ -157,5 +158,42 @@ describe('NoteWorkspace', () => {
         await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
         expect(api.put.mock.calls[1][1]).toMatchObject({ expectedVersion: 2 });
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Tersimpan'));
+    });
+
+    it('binds draft baseVersion to 0 on create-on-invite and rejects saving over a parallel v1 edit', async () => {
+        const createdNote = {
+            ...note, id: 'invited-1', title: '', contentVersion: 0,
+            members: [{ id: 'me', fullName: 'Agen Saya' }, { id: 'b', fullName: 'Budi' }],
+            document: { type: 'doc', content: [] },
+        };
+        let serverVersion = 0;
+        api.get.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes/candidates') return { data: [{ id: 'b', fullName: 'Budi' }] };
+            return { data: { ...createdNote, contentVersion: serverVersion } };
+        });
+        api.post.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes') return { data: createdNote };
+            if (url.endsWith('/lease')) return { data: { sessionId: 's-b', contentVersion: serverVersion, document: createdNote.document } };
+            return { data: {} };
+        });
+
+        const user = userEvent.setup();
+        renderWorkspace(null);
+        const docBox = await screen.findByRole('textbox', { name: 'Isi dokumen catatan' });
+        fireEvent.paste(docBox, { clipboardData: { files: [], getData: (t: string) => (t === 'text/plain' ? 'Lokal\tEdit\n1\t2' : '') } });
+
+        // Creating the note via member invite binds editor base version to 0.
+        await user.click(screen.getByTitle('Kelola akses'));
+        await user.click(await screen.findByRole('button', { name: /Budi/ }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes', { title: '', memberIds: ['b'] }));
+
+        // Meanwhile member B edits and advances the note on the server to v1.
+        serverVersion = 1;
+
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes/invited-1/lease/release', { sessionId: 's-b' }));
+        expect(api.put).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent(/diperbarui anggota lain/i);
+        expect(docBox).toHaveTextContent('Lokal');
     });
 });

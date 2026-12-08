@@ -11,9 +11,30 @@ export interface DiscussionDraft {
     files: File[];
     mentions: string[];
     table: SheetTable | null;
+    sending?: boolean;
+    requestId?: string;
 }
 
 export const EMPTY_DISCUSSION_DRAFT: DiscussionDraft = { content: '', files: [], mentions: [], table: null };
+
+export function createEmptyDiscussionDraft(): DiscussionDraft {
+    return { ...EMPTY_DISCUSSION_DRAFT, requestId: crypto.randomUUID() };
+}
+
+export function clearSentDiscussionDraft(
+    current: DiscussionDraft,
+    sent: { content: string; files: File[]; table: SheetTable | null },
+): DiscussionDraft {
+    const sameContent = current.content === sent.content;
+    return {
+        content: sameContent ? '' : current.content,
+        files: current.files.filter(file => !sent.files.includes(file)),
+        mentions: sameContent ? [] : current.mentions,
+        table: current.table === sent.table ? null : current.table,
+        sending: false,
+        requestId: crypto.randomUUID(),
+    };
+}
 
 export function isDiscussionDraftDirty(draft: DiscussionDraft): boolean {
     return draft.content.trim().length > 0 || draft.files.length > 0 || Boolean(draft.table);

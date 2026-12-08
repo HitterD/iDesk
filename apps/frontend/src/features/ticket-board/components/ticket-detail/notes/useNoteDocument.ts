@@ -101,6 +101,9 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
         isEmpty: () => editor?.isEmpty ?? true,
         getJSON: () => editor?.getJSON() ?? EMPTY_NOTE_DOCUMENT,
         getBaseVersion: () => baseVersion.current,
+        bindBaseVersion: (version: number) => {
+            if (baseVersion.current === undefined) baseVersion.current = version;
+        },
         upload: (file?: File) => { if (file) void handlers.current?.upload(file); },
         /** Shows an older version as an unsaved change, so restoring is an explicit save. */
         restore: (document: JSONContent) => { if (editor) replaceContent(editor, document, true); },

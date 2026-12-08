@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, MessageSquareText } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -18,7 +18,7 @@ import { useNoteDocument } from './useNoteDocument';
 import { useNoteLease } from './useNoteLease';
 import { useNotePersistence } from './useNotePersistence';
 import { formatNoteDate } from './noteListView';
-import { EMPTY_DISCUSSION_DRAFT, isDiscussionDraftDirty, isDraftDirty, type DiscussionDraft, type NoteExitTarget } from './noteWorkspaceState';
+import { createEmptyDiscussionDraft, isDiscussionDraftDirty, isDraftDirty, type DiscussionDraft, type NoteExitTarget } from './noteWorkspaceState';
 
 const TABS = [
     { value: 'doc', label: 'Dokumen', icon: FileText },
@@ -36,13 +36,14 @@ interface Props {
 
 export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function NoteWorkspace({ ticketId, userId, noteId: initialId, initialTab, onExit }, ref) {
     const me = useAuth(state => state.user);
+    const queryClient = useQueryClient();
     const [noteId, setNoteId] = useState(initialId);
     const [tab, setTab] = useState<NoteTab>(initialTab);
     const [title, setTitle] = useState('');
     const [savedTitle, setSavedTitle] = useState('');
     const [pendingExit, setPendingExit] = useState<NoteExitTarget | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
-    const [discussionDraft, setDiscussionDraft] = useState<DiscussionDraft>(EMPTY_DISCUSSION_DRAFT);
+    const [discussionDraft, setDiscussionDraft] = useState<DiscussionDraft>(createEmptyDiscussionDraft);
     useNoteRoom(noteId);
     const query = useQuery({ queryKey: ['private-ticket-note', userId, ticketId, noteId], enabled: Boolean(noteId),
         queryFn: async () => (await api.get<TicketNote>(notePath(ticketId, noteId!))).data, refetchInterval: DETAIL_POLL_MS, retry: false, gcTime: 0 });
@@ -84,7 +85,7 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
                 return;
             }
         }
-        if (action === 'discard') { doc.discard(); setTitle(savedTitle); setDiscussionDraft(EMPTY_DISCUSSION_DRAFT); }
+        if (action === 'discard') { doc.discard(); setTitle(savedTitle); setDiscussionDraft(createEmptyDiscussionDraft()); }
         setPendingExit(null); onExit(target);
     };
     const remove = async () => {
@@ -106,7 +107,7 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
             <SegmentedControl options={TABS} value={tab} onValueChange={setTab} aria-label="Bagian catatan" />
             {note && <span className="ws-meta">Dibuat {author} · diedit {formatNoteDate(note.updatedAt)}</span>}
         </div>
-        {noteId && !note
+        {noteId && !note && initialId
             ? <p role="status" className="p-5 text-sm text-muted-foreground">Memuat catatan…</p>
             : tab === 'doc'
                 ? <NoteDocumentEditor doc={doc} readonly={readonly} saving={persist.saving} error={lease.error}
@@ -115,7 +116,8 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
                     ? <NoteDiscussion note={note} userId={userId} readonly={readonly} refresh={persist.refresh}
                         draft={discussionDraft} onDraftChange={setDiscussionDraft} />
                     : <DraftDiscussion userId={userId} members={members} ensureBase={persist.ensureNote}
-                        draft={discussionDraft} onDraftChange={setDiscussionDraft} />}
+                        draft={discussionDraft} onDraftChange={setDiscussionDraft}
+                        onSent={async () => { await persist.refresh(); await queryClient.invalidateQueries({ queryKey: ['private-note-discussion', userId] }); }} />}
         <UnsavedChangesDialog open={Boolean(pendingExit)} title={title} saving={persist.saving}
             canSave={noteDirty} hasDiscussionDraft={discussionDirty}
             onSave={() => void resolveExit('save')} onDiscard={() => void resolveExit('discard')} onCancel={() => setPendingExit(null)} />
@@ -126,9 +128,10 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
 });
 
 /** Discussion tab of a not-yet-saved note: the first message creates the note. */
-function DraftDiscussion({ userId, members, ensureBase, draft, onDraftChange }: {
+function DraftDiscussion({ userId, members, ensureBase, draft, onDraftChange, onSent }: {
     userId: string; members: NoteUser[]; ensureBase: () => Promise<string>;
     draft: DiscussionDraft; onDraftChange: Dispatch<SetStateAction<DiscussionDraft>>;
+    onSent: () => Promise<unknown>;
 }) {
     return <section className="flex min-h-0 flex-1 flex-col" aria-label="Diskusi ICT">
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 text-center">
@@ -138,7 +141,7 @@ function DraftDiscussion({ userId, members, ensureBase, draft, onDraftChange }: 
         </div>
         <NoteComposer base="" userId={userId} members={members} ensureBase={ensureBase}
             draft={draft} onDraftChange={onDraftChange}
-            onSent={async () => undefined} onError={message => toast.error(message)} />
+            onSent={onSent} onError={message => toast.error(message)} />
     </section>;
 }
 

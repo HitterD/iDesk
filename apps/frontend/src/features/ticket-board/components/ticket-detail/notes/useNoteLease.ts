@@ -36,8 +36,12 @@ export function useNoteLease() {
     }, []);
 
     const acquire = useCallback(async (base: string, expectedVersion?: number): Promise<Live | null> => {
+        if (expectedVersion === undefined) {
+            updateError(LEASE_CONFLICT_MESSAGE);
+            return null;
+        }
         if (live.current?.base === base) {
-            if (expectedVersion !== undefined && live.current.version !== expectedVersion) {
+            if (live.current.version !== expectedVersion) {
                 await release();
                 updateError(LEASE_CONFLICT_MESSAGE);
                 return null;
@@ -46,7 +50,7 @@ export function useNoteLease() {
         }
         if (pending.current?.base === base) {
             const existing = await pending.current.promise;
-            if (existing && expectedVersion !== undefined && existing.version !== expectedVersion) {
+            if (existing && existing.version !== expectedVersion) {
                 await release();
                 updateError(LEASE_CONFLICT_MESSAGE);
                 return null;
@@ -54,7 +58,7 @@ export function useNoteLease() {
             return existing;
         }
         const promise = api.post<NoteSession>(`${base}/lease`).then(async ({ data }) => {
-            if (expectedVersion !== undefined && data.contentVersion !== expectedVersion) {
+            if (data.contentVersion !== expectedVersion) {
                 await api.post(`${base}/lease/release`, { sessionId: data.sessionId }).catch(() => undefined);
                 updateError(LEASE_CONFLICT_MESSAGE);
                 return null;
@@ -84,9 +88,13 @@ export function useNoteLease() {
 
     /** Saves under the lease (claiming one first when needed), then releases it. Throws on failure. */
     const save = useCallback(async (base: string, document: JSONContent, expectedVersion?: number): Promise<number> => {
+        if (expectedVersion === undefined) {
+            updateError(LEASE_CONFLICT_MESSAGE);
+            throw new Error(LEASE_CONFLICT_MESSAGE);
+        }
         const current = await acquire(base, expectedVersion);
         if (!current) throw new Error(errorRef.current || LEASE_BUSY_MESSAGE);
-        if (expectedVersion !== undefined && current.version !== expectedVersion) {
+        if (current.version !== expectedVersion) {
             await release();
             updateError(LEASE_CONFLICT_MESSAGE);
             throw new Error(LEASE_CONFLICT_MESSAGE);
@@ -94,7 +102,7 @@ export function useNoteLease() {
         let nextVersion: number;
         try {
             const { data } = await api.put<{ contentVersion: number }>(`${base}/document`,
-                { sessionId: current.sessionId, expectedVersion: expectedVersion ?? current.version, document });
+                { sessionId: current.sessionId, expectedVersion, document });
             nextVersion = data.contentVersion;
             current.version = nextVersion;
         } catch (failure) {

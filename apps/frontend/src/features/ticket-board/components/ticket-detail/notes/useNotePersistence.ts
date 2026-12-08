@@ -32,11 +32,15 @@ export function useNotePersistence({ ticketId, userId, noteId, onCreated, title,
     const ensureNote = useCallback((memberIds: string[] = []): Promise<string> => {
         if (idRef.current) return Promise.resolve(notePath(ticketId, idRef.current));
         creating.current ??= api.post<TicketNote>(notePath(ticketId), { title: title.trim(), memberIds }).then(({ data }) => {
-            idRef.current = data.id; setSavedTitle(data.title); onCreated(data.id); void refresh();
+            idRef.current = data.id;
+            setSavedTitle(data.title);
+            doc.bindBaseVersion(data.contentVersion ?? 0);
+            onCreated(data.id);
+            void refresh();
             return notePath(ticketId, data.id);
         }).finally(() => { creating.current = null; });
         return creating.current;
-    }, [ticketId, title, setSavedTitle, onCreated, refresh]);
+    }, [ticketId, title, setSavedTitle, doc, onCreated, refresh]);
 
     const savingRef = useRef(false);
     /** Saves title and document; resolves false (with the reason shown) when anything failed. */
@@ -49,8 +53,8 @@ export function useNotePersistence({ ticketId, userId, noteId, onCreated, title,
             const docWasDirty = doc.dirty;
             const docWasEmpty = doc.isEmpty();
             const snapshot = doc.getJSON();
-            const expectedVersion = doc.getBaseVersion();
             const base = await ensureNote();
+            const expectedVersion = doc.getBaseVersion();
             if (!wasDraft && title.trim() !== savedTitle) {
                 const { data } = await api.patch<{ title: string }>(base, { title });
                 setSavedTitle(data.title);

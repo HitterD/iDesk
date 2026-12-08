@@ -100,4 +100,80 @@ describe('NotesDrawer + MentionPicker + Discussion draft regression', () => {
         act(() => { fireEvent.click(screen.getByRole('button', { name: 'Semua catatan' })); });
         expect(screen.getByRole('alertdialog')).toHaveTextContent('Buang draf diskusi?');
     });
+
+    it('keeps MentionPicker behind Buang draf dialog on Esc, then closes MentionPicker first when topmost', async () => {
+        const user = userEvent.setup();
+        renderDrawer();
+        fireEvent.click(await screen.findByText('Catatan Uji'));
+        const composer = await screen.findByRole('textbox', { name: 'Tulis pesan diskusi' });
+
+        await user.type(composer, 'Cek @');
+        expect(await screen.findByRole('listbox', { name: 'Sebut anggota' })).toBeInTheDocument();
+
+        // Open Buang draf dialog on top of the open MentionPicker.
+        fireEvent.click(screen.getByRole('button', { name: 'Semua catatan' }));
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('Buang draf diskusi?');
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Batal' })).toHaveFocus());
+
+        // Esc must dismiss the topmost alertdialog first, keeping MentionPicker intact behind it.
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(screen.getByRole('listbox', { name: 'Sebut anggota' })).toBeInTheDocument();
+
+        // Now focus composer with no dialog above: Esc closes MentionPicker before workspace guard.
+        composer.focus();
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('listbox', { name: 'Sebut anggota' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    it('preserves sending state, clientRequestId, and follow-up typing across draft-to-created first message send', async () => {
+        let resolveMessage!: () => void;
+        const sentMessages: { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }[] = [];
+        api.get.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes') return { data: [] };
+            if (url === '/tickets/t/notes/draft-1') return { data: { ...detail, id: 'draft-1', contentVersion: 0, hasUnread: false } };
+            if (url === '/tickets/t/notes/draft-1/messages') return { data: { messages: sentMessages, throughSequence: sentMessages.length } };
+            return { data: [] };
+        });
+        api.post.mockImplementation(async (url: string, body: { content?: string }) => {
+            if (url === '/tickets/t/notes') return { data: { ...detail, id: 'draft-1', title: '', contentVersion: 0 } };
+            if (url === '/tickets/t/notes/draft-1/messages') {
+                return new Promise<{ data: object }>(resolve => {
+                    resolveMessage = () => {
+                        sentMessages.push({
+                            id: 'm-1', authorId: 'me', content: body.content ?? '', sequence: 1,
+                            createdAt: new Date().toISOString(), mentionedUserIds: [], attachmentIds: [],
+                        });
+                        resolve({ data: {} });
+                    };
+                });
+            }
+            return { data: {} };
+        });
+
+        const user = userEvent.setup();
+        renderDrawer();
+        fireEvent.click(await screen.findByRole('button', { name: /buat catatan baru/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Diskusi' }));
+        const composer = await screen.findByRole('textbox', { name: 'Tulis pesan diskusi' });
+        await user.type(composer, 'Pesan pertama');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes/draft-1/messages',
+            expect.objectContaining({ content: 'Pesan pertama', clientRequestId: expect.any(String) })));
+
+        // NoteWorkspace remounts NoteComposer into NoteDiscussion once detail loads; sending must stay locked.
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled());
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+        expect(api.post.mock.calls.filter(c => String(c[0]).endsWith('/messages'))).toHaveLength(1);
+
+        // New typing while POST is in flight must not be wiped when the first message finishes.
+        const activeComposer = screen.getByRole('textbox', { name: 'Tulis pesan diskusi' });
+        await user.type(activeComposer, ' + susulan');
+        await act(async () => { resolveMessage(); });
+
+        await waitFor(() => expect(screen.getByText('Pesan pertama')).toBeInTheDocument());
+        expect((screen.getByRole('textbox', { name: 'Tulis pesan diskusi' }) as HTMLTextAreaElement).value).toBe('Pesan pertama + susulan');
+    });
 });

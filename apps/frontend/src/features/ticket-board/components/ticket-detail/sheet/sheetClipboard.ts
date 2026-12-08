@@ -77,9 +77,12 @@ export function parseTsv(text: string, options?: { allowSingleRow?: boolean }): 
         else cell += char;
     }
     rows[rows.length - 1].push({ text: cell.trim() });
+    while (rows.length && !rows[rows.length - 1].some(item => item.text.trim())) rows.pop();
+    if (options?.allowSingleRow && rows.length === 1) {
+        return rows[0].length >= 2 && rows[0].some(item => item.text.trim()) ? { rows: [rows[0]] } : null;
+    }
     const table = normalizeSheet(rows);
-    if (!table) return null;
-    return table.rows.length >= 2 || options?.allowSingleRow ? atLeastTwoCells(table) : null;
+    return table && table.rows.length >= 2 ? atLeastTwoCells(table) : null;
 }
 
 function atLeastTwoCells(table: SheetTable | null): SheetTable | null {

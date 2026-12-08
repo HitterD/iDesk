@@ -23,11 +23,12 @@ export class TicketNoteQueryService {
         await this.access.assertHandler(ticketId, actorId);
         const members = await this.source.manager.find(TicketNoteMember, { where: { userId: actorId } });
         if (!members.length) return [];
+        const term = search.trim().toLowerCase();
         const notes = await this.source.manager.find(TicketNote, {
             where: { id: In(members.map(member => member.noteId)), ticketId, deletedAt: IsNull() },
-            order: { updatedAt: 'DESC' }, take: 100,
+            order: { updatedAt: 'DESC' },
+            ...(term ? {} : { take: 100 }),
         });
-        const term = search.trim().toLowerCase();
         const result: NoteListItem[] = [];
         for (const note of notes) {
             const membership = members.find(member => member.noteId === note.id);
@@ -37,6 +38,7 @@ export class TicketNoteQueryService {
                 if (term && !await this.matchesSearch(note, term)) continue;
                 const flags = await this.unread(note.id, actorId, membership.lastReadSequence);
                 result.push({ ...await this.card(note), ...flags, ...(term ? { matchedSearch: true } : {}) });
+                if (result.length >= 100) break;
             } catch (error) {
                 if (!(error instanceof NotFoundException)) throw error;
             }

@@ -63,12 +63,13 @@ interface Props<U extends MentionUser> {
 
 export function MentionPicker<U extends MentionUser>({ query, users, highlight, onHighlight, onPick, onDismiss, label = 'Sebut anggota' }: Props<U>) {
     const list = filterMembers(users, query);
+    const listRef = useRef<HTMLUListElement>(null);
     const dismissRef = useRef(onDismiss);
     useEffect(() => { dismissRef.current = onDismiss; }, [onDismiss]);
     useEffect(() => {
         if (!list.length || !onDismiss) return;
         const onKey = (e: globalThis.KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
+            if (e.key !== 'Escape' || !isTopLayerForMention(listRef.current)) return;
             e.preventDefault();
             e.stopPropagation();
             dismissRef.current?.();
@@ -77,13 +78,27 @@ export function MentionPicker<U extends MentionUser>({ query, users, highlight, 
         return () => window.removeEventListener('keydown', onKey, true);
     }, [list.length, onDismiss]);
     if (!list.length) return null;
-    return <ul role="listbox" data-mention-picker="true" aria-label={label}
+    return <ul ref={listRef} role="listbox" data-mention-picker="true" aria-label={label}
         className="absolute bottom-full left-3 right-3 z-20 mb-1 max-h-48 overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg">
         {list.map((user, i) => <li key={user.id} role="option" aria-selected={i === highlight}
             className={cn('flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm', i === highlight && 'bg-muted')}
             onMouseEnter={() => onHighlight(i)} onMouseDown={e => { e.preventDefault(); onPick(user); }} onClick={() => onPick(user)}>
             <UserAvatar user={user} size="xs" className="h-6 w-6 rounded-full text-[10px]" />{user.fullName}</li>)}
     </ul>;
+}
+
+function isTopLayerForMention(picker: HTMLElement | null): boolean {
+    if (!picker) return false;
+    const ownerDialog = picker.closest('[role="dialog"], [role="alertdialog"]');
+    const overlays = document.querySelectorAll('[role="alertdialog"], [role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]');
+    for (const overlay of overlays) {
+        if (overlay === ownerDialog || overlay.contains(picker)) continue;
+        return false;
+    }
+    const active = document.activeElement;
+    const composer = picker.closest('.chat-composer');
+    if (composer && active && active !== document.body && active !== ownerDialog && !composer.contains(active)) return false;
+    return true;
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

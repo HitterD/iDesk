@@ -34,7 +34,9 @@ describe('readClipboardTable', () => {
         expect(texts(parseTsv('PC\tIP', { allowSingleRow: true })!.rows)).toEqual([['PC', 'IP']]);
         expect(texts(readClipboardTable(clipboard({ 'text/plain': 'PC\tIP\tStatus' }), { allowSingleRowTsv: true })!.rows))
             .toEqual([['PC', 'IP', 'Status']]);
-        expect(parseTsv('PC\t', { allowSingleRow: true })).toBeNull();
+        expect(texts(parseTsv('A\t', { allowSingleRow: true })!.rows)).toEqual([['A', '']]);
+        expect(texts(parseTsv('A\t\r\n', { allowSingleRow: true })!.rows)).toEqual([['A', '']]);
+        expect(parseTsv('\t', { allowSingleRow: true })).toBeNull();
     });
     it('never executes markup from pasted HTML', () => {
         const table = parseHtmlTable('<table><tr><td><img src=x onerror="window.__pwned=1">A<script>window.__pwned=1</script></td><td>B</td></tr></table>')!;

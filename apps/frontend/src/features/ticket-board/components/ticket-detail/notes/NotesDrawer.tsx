@@ -14,7 +14,7 @@ import './notes.css';
  * so Radix still reports the key to the sheet; while one is open the sheet ignores it. Radix popovers
  * and menus (members, history, sort, "...") are layers and already consume Esc before the sheet.
  */
-const NESTED_OVERLAY = '[role="alertdialog"], [data-mention-picker]';
+const NESTED_OVERLAY = '[role="alertdialog"]';
 
 interface Props { ticketId: string; userId: string; open: boolean; onOpenChange: (open: boolean) => void; initialNoteId?: string }
 type View = { kind: 'list' } | { kind: 'note'; id: string | null; tab: NoteTab };
