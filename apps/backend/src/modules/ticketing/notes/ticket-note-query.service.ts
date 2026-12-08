@@ -6,35 +6,63 @@ import { TicketNoteMember } from './entities/ticket-note-member.entity';
 import { TicketNoteMessage } from './entities/ticket-note-message.entity';
 import { TicketNoteAccessService } from './ticket-note-access.service';
 import { resolveTicketViewerAccess } from '../services/ticket-oracle-access';
+import { extractNoteDocumentText, summarizeNoteDocument, summarizeNoteMessage } from './ticket-note-summary';
 
 export interface NoteMemberView { id: string; fullName: string; avatarUrl: string }
+export type NoteListItem = Omit<TicketNote, 'document'> & {
+    hasUnread: boolean; hasMention: boolean; members: NoteMemberView[];
+    createdBy: NoteMemberView | null; memberCount: number; previewText: string; hasTable: boolean;
+    matchedSearch?: boolean;
+};
 
 @Injectable()
 export class TicketNoteQueryService {
     constructor(private readonly source: DataSource, private readonly access: TicketNoteAccessService) {}
 
-    async list(ticketId: string, actorId: string) {
+    async list(ticketId: string, actorId: string, search = '') {
         await this.access.assertHandler(ticketId, actorId);
         const members = await this.source.manager.find(TicketNoteMember, { where: { userId: actorId } });
         if (!members.length) return [];
+        const term = search.trim().toLowerCase();
         const notes = await this.source.manager.find(TicketNote, {
             where: { id: In(members.map(member => member.noteId)), ticketId, deletedAt: IsNull() },
-            order: { updatedAt: 'DESC' }, take: 100,
+            order: { updatedAt: 'DESC' },
+            ...(term ? {} : { take: 100 }),
         });
-        const result: (Omit<TicketNote, 'document'> & { hasUnread: boolean; hasMention: boolean; members: NoteMemberView[] })[] = [];
+        const result: NoteListItem[] = [];
         for (const note of notes) {
             const membership = members.find(member => member.noteId === note.id);
             if (!membership || note.ticketId !== ticketId || note.deletedAt) continue;
             try {
                 await this.access.assertMember(note.id, actorId, undefined, false, ticketId);
+                if (term && !await this.matchesSearch(note, term)) continue;
                 const flags = await this.unread(note.id, actorId, membership.lastReadSequence);
-                const { document: _document, ...summary } = note;
-                result.push({ ...summary, ...flags, members: await this.members(note.id) });
+                result.push({ ...await this.card(note), ...flags, ...(term ? { matchedSearch: true } : {}) });
+                if (result.length >= 100) break;
             } catch (error) {
                 if (!(error instanceof NotFoundException)) throw error;
             }
         }
         return result;
+    }
+
+    private async matchesSearch(note: TicketNote, term: string): Promise<boolean> {
+        if ((note.title ?? '').toLowerCase().includes(term)) return true;
+        if (extractNoteDocumentText(note.document).toLowerCase().includes(term)) return true;
+        const messages = await this.source.manager.find(TicketNoteMessage, { where: { noteId: note.id }, select: ['content'] });
+        return messages.some(message => (message.content ?? '').toLowerCase().includes(term)
+            || summarizeNoteMessage(message.content).toLowerCase().includes(term));
+    }
+
+    /** Card metadata for the Grid/List view; the full document never leaves this method. */
+    private async card(note: TicketNote): Promise<Omit<NoteListItem, 'hasUnread' | 'hasMention'>> {
+        const { document, ...summary } = note;
+        const members = await this.members(note.id);
+        const { previewText, hasTable } = summarizeNoteDocument(document);
+        const preview = previewText || summarizeNoteMessage((await this.source.manager.findOne(TicketNoteMessage, {
+            where: { noteId: note.id }, order: { sequence: 'DESC' }, select: ['content'] }))?.content);
+        return { ...summary, members, memberCount: members.length, previewText: preview, hasTable,
+            createdBy: members.find(member => member.id === note.createdById) ?? null };
     }
 
     async detail(noteId: string, actorId: string, ticketId?: string) {

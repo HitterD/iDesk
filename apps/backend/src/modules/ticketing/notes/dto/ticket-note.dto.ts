@@ -1,9 +1,14 @@
 import { ArrayMaxSize, IsArray, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { NOTE_MESSAGE_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from '../ticket-note.constants';
 import { NoteDocumentNode } from '../entities/ticket-note.entity';
 
 export class CreateTicketNoteDto {
-    @IsOptional() @IsString() @MaxLength(200) title?: string;
+    @IsOptional() @IsString() @MaxLength(NOTE_TITLE_MAX_LENGTH) title?: string;
     @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) memberIds: string[] = [];
+}
+
+export class RenameTicketNoteDto {
+    @IsString() @MaxLength(NOTE_TITLE_MAX_LENGTH, { message: `Judul catatan maksimal ${NOTE_TITLE_MAX_LENGTH} karakter.` }) title: string;
 }
 
 export class AddTicketNoteMembersDto {
@@ -20,7 +25,7 @@ export class SaveTicketNoteDto extends TicketNoteSessionDto {
 }
 
 export class PostTicketNoteMessageDto {
-    @IsString() @MaxLength(10_000) content: string;
+    @IsString() @MaxLength(NOTE_MESSAGE_MAX_LENGTH, { message: `Pesan maksimal ${NOTE_MESSAGE_MAX_LENGTH} karakter. Pecah tabel besar menjadi beberapa pesan.` }) content: string;
     @IsUUID() clientRequestId: string;
     @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) mentionedUserIds: string[] = [];
     @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) attachmentIds: string[] = [];

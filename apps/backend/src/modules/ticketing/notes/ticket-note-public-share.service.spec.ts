@@ -16,4 +16,13 @@ describe('TicketNotePublicShareService', () => {
         expect(replies[0]).toEqual(['t', 'a', 'Restart service', [], [], false, [], 'request', expect.any(Function)]);
         expect(JSON.stringify(replies)).not.toContain('private-image');
     });
+    it('shares a GFM table message verbatim so the public chat can render it', async () => {
+        const content = 'Hasil:\n\n| PC | Status |\n| --- | --- |\n| RMW-PC-014 | OK |';
+        const replies: any[] = [];
+        const source: any = { manager: { save: async (_: any, value: any) => value, create: (_: any, value: any) => value, findOne: async () => ({ id: 'm', noteId: 'n', content, attachmentIds: [] }) } };
+        const access: any = { assertMember: async () => ({ note: { ticketId: 't', selectedSolutionMessageId: 'm' } }), assertWritable: () => {} };
+        const messaging: any = { replyToTicket: async (...args: any[]) => { replies.push(args); return { id: 'public' }; } };
+        await new TicketNotePublicShareService(source, access, messaging).share('n', 'a', 'm', 'request');
+        expect(replies[0][2]).toBe(content);
+    });
 });

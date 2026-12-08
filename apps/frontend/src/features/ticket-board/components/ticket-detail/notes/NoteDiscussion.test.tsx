@@ -77,4 +77,36 @@ describe('NoteDiscussion chat', () => {
         expect(screen.queryByRole('textbox', { name: 'Tulis pesan diskusi' })).not.toBeInTheDocument();
         expect(screen.getByText(/hanya dapat dibaca/i)).toBeInTheDocument();
     });
+
+    it('previews a pasted Sheets table and sends it with the intro text as a GFM table', async () => {
+        renderDiscussion();
+        const box = await screen.findByRole('textbox', { name: 'Tulis pesan diskusi' });
+        fireEvent.change(box, { target: { value: 'Hasil cek:' } });
+        fireEvent.paste(box, { clipboardData: { files: [], getData: (type: string) => (type === 'text/plain' ? 'PC\tStatus\nRMW-014\tOK\nRMW-021\tError' : '') } });
+        expect(screen.getByText('Tabel 2 kolom × 2 baris')).toBeInTheDocument();
+        expect((box as HTMLTextAreaElement).value).toBe('Hasil cek:');
+        fireEvent.keyDown(box, { key: 'Enter' });
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes/n/messages', expect.objectContaining({
+            content: 'Hasil cek:\n\n| PC | Status |\n| --- | --- |\n| RMW-014 | OK |\n| RMW-021 | Error |' })));
+    });
+
+    it('removing the pasted table keeps the typed text', async () => {
+        renderDiscussion();
+        const box = await screen.findByRole('textbox', { name: 'Tulis pesan diskusi' });
+        fireEvent.change(box, { target: { value: 'Tolong cek' } });
+        fireEvent.paste(box, { clipboardData: { files: [], getData: (type: string) => (type === 'text/plain' ? 'A\tB\n1\t2' : '') } });
+        fireEvent.click(screen.getByRole('button', { name: 'Hapus tabel dari pesan' }));
+        expect(screen.queryByText(/Tabel 2 kolom/)).not.toBeInTheDocument();
+        expect((box as HTMLTextAreaElement).value).toBe('Tolong cek');
+    });
+
+    it('renders a GFM table message as a sheet in the bubble', async () => {
+        api.get.mockResolvedValue({ data: { messages: [{ ...messages[1], id: 'm3', content: 'Rekap:\n\n| PC | Status |\n| --- | --- |\n| RMW-014 | OK |' }], throughSequence: 2 } });
+        renderDiscussion();
+        const table = await screen.findByRole('table');
+        expect(within(table).getByRole('columnheader', { name: 'PC' })).toBeInTheDocument();
+        expect(within(table).getByText('RMW-014')).toBeInTheDocument();
+        expect(screen.getByText('Rekap:')).toBeInTheDocument();
+        expect(table.closest('[data-direction]')).toHaveClass('has-table');
+    });
 });

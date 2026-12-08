@@ -4,11 +4,28 @@ import { NoteDocumentNode } from './entities/ticket-note.entity';
 const MAX_DOCUMENT_BYTES = 500_000;
 const MAX_DOCUMENT_DEPTH = 20;
 const MAX_DOCUMENT_NODES = 10_000;
+const MAX_TABLE_SPAN = 50;
+const MAX_COLUMN_WIDTH = 4_000;
+const CELL_ATTRIBUTES = ['colspan', 'rowspan', 'colwidth', 'align'];
+const CELL_ALIGNMENTS = ['left', 'center', 'right'];
 const NODE_ATTRIBUTES: Record<string, string[]> = {
     doc: [], paragraph: [], text: [], hardBreak: [], horizontalRule: [], blockquote: [],
     bulletList: [], orderedList: ['start', 'type'], listItem: [], heading: ['level'],
     codeBlock: ['language'], taskList: [], taskItem: ['checked'], image: ['attachmentId'],
+    table: [], tableRow: [], tableHeader: CELL_ATTRIBUTES, tableCell: CELL_ATTRIBUTES,
 };
+const TABLE_BLOCK_CHILDREN = [
+    'paragraph', 'heading', 'codeBlock', 'blockquote', 'horizontalRule',
+    'bulletList', 'orderedList', 'taskList', 'image', 'table',
+];
+const TABLE_CHILDREN: Record<string, string[]> = {
+    table: ['tableRow'],
+    tableRow: ['tableHeader', 'tableCell'],
+    tableHeader: TABLE_BLOCK_CHILDREN,
+    tableCell: TABLE_BLOCK_CHILDREN,
+};
+const REQUIRED_CHILDREN = new Set(['table', 'tableRow', 'tableHeader', 'tableCell']);
+const TABLE_PARTS = new Set(['tableRow', 'tableHeader', 'tableCell']);
 const MARKS = new Set(['bold', 'italic', 'strike', 'code', 'underline']);
 
 export function validateNoteDocument(value: unknown, attachmentIds: string[]): asserts value is NoteDocumentNode {
@@ -32,10 +49,19 @@ function validateNode(value: unknown, depth: number, state: { count: number; att
             if (!mark || !MARKS.has(mark.type) || Object.keys(mark).some(key => key !== 'type')) invalid();
         }
     }
+    if (REQUIRED_CHILDREN.has(node.type) && (!Array.isArray(node.content) || node.content.length === 0)) invalid();
     if (node.content !== undefined) {
         if (!Array.isArray(node.content) || node.type === 'text' || node.type === 'image') invalid();
-        for (const child of node.content) validateNode(child, depth + 1, state);
+        for (const child of node.content) {
+            validateNode(child, depth + 1, state);
+            validateTableNesting(node.type, (child as NoteDocumentNode).type);
+        }
     }
+}
+
+function validateTableNesting(parent: string, child: string): void {
+    const allowed = TABLE_CHILDREN[parent];
+    if (allowed ? !allowed.includes(child) : TABLE_PARTS.has(child)) invalid();
 }
 
 function validateAttributes(node: NoteDocumentNode, attachmentIds: Set<string>): void {
@@ -48,6 +74,18 @@ function validateAttributes(node: NoteDocumentNode, attachmentIds: Set<string>):
     if (attrs.type !== undefined && attrs.type !== null && !['1', 'a', 'A', 'i', 'I'].includes(attrs.type as string)) invalid();
     if (attrs.checked !== undefined && typeof attrs.checked !== 'boolean') invalid();
     if (attrs.language !== undefined && attrs.language !== null && (typeof attrs.language !== 'string' || !/^[\w+-]{0,30}$/.test(attrs.language))) invalid();
+    validateCellAttributes(attrs);
+}
+
+function validateCellAttributes(attrs: Record<string, unknown>): void {
+    for (const key of ['colspan', 'rowspan']) {
+        const span = attrs[key];
+        if (span !== undefined && (!Number.isSafeInteger(span) || (span as number) < 1 || (span as number) > MAX_TABLE_SPAN)) invalid();
+    }
+    const widths = attrs.colwidth;
+    if (widths !== undefined && widths !== null && (!Array.isArray(widths) || widths.length > MAX_TABLE_SPAN
+        || widths.some(width => width !== null && (!Number.isSafeInteger(width) || width < 0 || width > MAX_COLUMN_WIDTH)))) invalid();
+    if (attrs.align !== undefined && attrs.align !== null && !CELL_ALIGNMENTS.includes(attrs.align as string)) invalid();
 }
 
 function invalid(): never {

@@ -32,6 +32,20 @@ export class TicketNoteCommandService {
         });
     }
 
+    async rename(noteId: string, actorId: string, title: string): Promise<{ id: string; title: string }> {
+        const renamed = await this.source.transaction(async manager => {
+            const { note } = await this.access.assertMember(noteId, actorId, manager, true);
+            const next = title.trim();
+            if (next === note.title) return note;
+            const updated = { ...note, title: next };
+            await manager.save(TicketNote, updated);
+            await this.audit(manager, noteId, actorId, AuditAction.TICKET_NOTE_RENAME, { from: note.title, to: next });
+            return updated;
+        });
+        await this.notifications?.refreshMembers(renamed, actorId);
+        return { id: renamed.id, title: renamed.title };
+    }
+
     async addMembers(noteId: string, actorId: string, userIds: string[]): Promise<void> {
         await this.source.transaction(async manager => {
             await this.access.lockUsers(manager, [actorId, ...userIds]);

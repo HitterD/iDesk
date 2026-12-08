@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { Response } from 'express';
@@ -11,7 +11,7 @@ import { TicketNoteQueryService } from './ticket-note-query.service';
 import { TicketNoteDocumentService } from './ticket-note-document.service';
 import { TicketNoteDiscussionService } from './ticket-note-discussion.service';
 import { TicketNoteAttachmentService } from './ticket-note-attachment.service';
-import { AddTicketNoteMembersDto, CreateTicketNoteDto, PostTicketNoteMessageDto, SaveTicketNoteDto,
+import { AddTicketNoteMembersDto, CreateTicketNoteDto, PostTicketNoteMessageDto, RenameTicketNoteDto, SaveTicketNoteDto,
     TicketNoteReadDto, TicketNoteSessionDto, TicketNoteSolutionDto, ShareTicketNoteMessageDto } from './dto/ticket-note.dto';
 
 @Controller('tickets/:id/notes')
@@ -22,8 +22,8 @@ export class TicketNotesController {
         private readonly discussion: TicketNoteDiscussionService, private readonly attachments: TicketNoteAttachmentService,
         private readonly publicShare: TicketNotePublicShareService) {}
 
-    @Get() list(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-        return this.queries.list(id, this.actor(req));
+    @Get() list(@Param('id', ParseUUIDPipe) id: string, @Req() req: any, @Query('search') search?: string) {
+        return this.queries.list(id, this.actor(req), search);
     }
     @Get('candidates') candidates(@Param('id', ParseUUIDPipe) id: string, @Req() req: any, @Query('search') search?: string) {
         return this.queries.candidates(id, this.actor(req), search);
@@ -33,6 +33,9 @@ export class TicketNotesController {
     }
     @Get(':noteId') detail(@Param('id', ParseUUIDPipe) id: string, @Param('noteId', ParseUUIDPipe) noteId: string, @Req() req: any) {
         return this.queries.detail(noteId, this.actor(req), id);
+    }
+    @Patch(':noteId') async rename(@Param() params: Record<string, string>, @Req() req: any, @Body() input: RenameTicketNoteDto) {
+        await this.check(params, req); return this.commands.rename(params.noteId, this.actor(req), input.title);
     }
     @Delete(':noteId') async remove(@Param() params: Record<string, string>, @Req() req: any) {
         await this.check(params, req); return this.commands.softDelete(params.noteId, this.actor(req));
