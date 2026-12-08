@@ -7,7 +7,7 @@ import { BarcodeScannerModal } from '@/features/hardware-request/components/barc
 import { FlowDialog } from './FlowDialog';
 import '../request-flow-handover.css';
 
-export interface InstallItem { id: string; name: string; quantity: number; recipient: string }
+export interface InstallItem { id: string; name: string; quantity: number; recipient: string; /** False for accessories: the asset code is optional. Defaults to true. */ assetTracked?: boolean }
 
 const CODE_MIN = 4;
 const NOTES_MIN = 5;
@@ -76,13 +76,27 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             }
         } catch { toast.error('Gagal mengunggah foto.'); } finally { setUploading(false); }
     };
-    const errors = assetCodeErrors(codes);
+    // Only asset-tracked units must have a code; for the rest an empty field is fine (a filled one is still checked).
+    const errors = assetCodeErrors(codes).map((error, position) => (
+        error === 'Isi kode aset' && units[position]?.item.assetTracked === false ? null : error
+    ));
     const touched = codes.map((code) => code !== '');
     const trimmedNotes = notes.trim();
     const notesValid = !withoutRequester || trimmedNotes.length >= NOTES_MIN;
     const photoReady = Boolean(withoutRequester || photoUrl);
     const signatureReady = Boolean(withoutRequester || (signature && (signature.useSavedSignature || signature.signatureData)));
     const canSubmit = errors.every((error) => error === null) && notesValid && photoReady && signatureReady && !uploading;
+    const missing = [
+        ...errors.flatMap((error, position) => {
+            if (error === null) return [];
+            const { item, index } = units[position];
+            return [`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}: ${error.toLowerCase()}`];
+        }),
+        ...(notesValid ? [] : [`Keterangan penyelesaian minimal ${NOTES_MIN} karakter`]),
+        ...(photoReady ? [] : ['Foto serah terima belum diunggah']),
+        ...(signatureReady ? [] : ['Tanda tangan belum dibuat']),
+        ...(uploading ? ['Foto sedang diunggah'] : []),
+    ];
 
     const title = withoutRequester
         ? 'Selesaikan tanpa respons pemohon'
@@ -101,7 +115,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             open={open} onClose={onClose} title={title} intro={intro}
             submitLabel={submitLabel} canSubmit={canSubmit}
             onSubmit={() => onSubmit({
-                assets: units.map(({ item }, index) => ({ itemId: item.id, code: codes[index].trim() })),
+                assets: units.flatMap(({ item }, index) => (codes[index].trim() ? [{ itemId: item.id, code: codes[index].trim() }] : [])),
                 ...(signature ? toSignaturePayload(signature) : {}),
                 ...(photoUrl ? { photoUrl } : {}),
                 ...(trimmedNotes ? { notes: trimmedNotes } : {}),
@@ -126,10 +140,15 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                 </div>
             )}
             {complete && !directHandover && !withoutRequester && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {missing.length > 0 && (
+                <ul className="req-dialog__hint ho-why" role="status" aria-label="Yang masih kurang">
+                    {missing.map((text) => <li key={text}>{text}</li>)}
+                </ul>
+            )}
             <div className="req-dialog__units">
                 {units.map(({ item, index }, position) => (
                     <label key={`${item.id}-${index}`} className="req-dialog__field ho-unit">
-                        <span>{item.name}{item.quantity > 1 ? ` · unit ${index + 1}` : ''}{item.recipient ? ` · ${item.recipient}` : ''}</span>
+                        <span>{item.name}{item.quantity > 1 ? ` · unit ${index + 1}` : ''}{item.recipient ? ` · ${item.recipient}` : ''}{item.assetTracked === false ? ' · kode aset opsional' : ''}</span>
                         <input
                             aria-label={`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}`}
                             value={codes[position]} autoComplete="off"
@@ -165,13 +184,6 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             </label>
             {withoutRequester && <p className="req-dialog__hint">Tanda tangan ICT (opsional)</p>}
             <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />
-            {!canSubmit && (
-                <p className="req-dialog__hint ho-why">
-                    {withoutRequester
-                        ? `Tombol aktif setelah semua kode aset dan keterangan (minimal ${NOTES_MIN} karakter) terisi.`
-                        : 'Tombol aktif setelah semua kode aset, foto, dan tanda tangan terisi.'}
-                </p>
-            )}
             <BarcodeScannerModal open={scanning !== null} onClose={() => setScanning(null)}
                 onCapture={(code) => setCodes((current) => current.map((value, i) => (i === scanning ? code : value)))} />
         </FlowDialog>
