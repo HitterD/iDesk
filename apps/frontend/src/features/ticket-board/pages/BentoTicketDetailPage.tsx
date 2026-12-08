@@ -44,6 +44,7 @@ import { usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useMarkNotificationsRead';
 import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } from '../hooks/useTicketViewport';
 import type { CancelTicketPayload } from '../components/ticket-detail/CancelTicketDialog';
+import { useEscapeBackToList } from '../hooks/useEscapeBackToList';
 import { downloadRequestPdf, useTicketDetailActions } from './useTicketDetailActions';
 
 export const BentoTicketDetailPage: React.FC = () => {
@@ -309,6 +310,8 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     }) => {
         await extendSlaMutation.mutateAsync(data);
     };
+
+    useEscapeBackToList(ticket?.handlingTeam, !lightboxImage);
 
     if (isLoading) {
         return <TicketDetailSkeleton />;

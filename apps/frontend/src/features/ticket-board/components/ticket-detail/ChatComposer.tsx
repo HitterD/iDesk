@@ -154,6 +154,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const [isDragging, setIsDragging] = useState(false);
     const [messageLength, setMessageLength] = useState(0);
     const [plusMenu, setPlusMenu] = useState<PlusMenu>('closed');
+    const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing;
+    /**
+     * Esc ladder, one step per press: cancel edit / quote, then leave a box that still holds a draft
+     * (draft kept). An empty box does nothing here, so Esc reaches the page and goes back to the list.
+     */
+    const handleEscape = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        const step = editing ? onCancelEdit : replyTo ? onCancelReply : null;
+        if (step) step();
+        else if (isEmpty) return;
+        else e.currentTarget.blur();
+        e.preventDefault();
+        e.stopPropagation();
+    };
     const [slashQuery, setSlashQuery] = useState('');
     const [isSlashOpen, setIsSlashOpen] = useState(false);
 
@@ -500,9 +513,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                                 e.preventDefault();
                                 await handleSendMessage();
                             }
-                            if (e.key === 'Escape' && editing) onCancelEdit?.();
-                            else if (e.key === 'Escape' && replyTo) onCancelReply();
+                            if (e.key === 'Escape') handleEscape(e);
                         }}
+                        data-esc-passthrough={isEmpty ? '' : undefined}
                     />
                     {showCannedResponses && (
                         <CannedResponsePicker

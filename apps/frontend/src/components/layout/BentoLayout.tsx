@@ -13,10 +13,12 @@ import { InAppNotificationToast } from '@/components/notifications/InAppNotifica
 import { CriticalNotificationBanner } from '@/components/notifications/CriticalNotificationBanner';
 import { CsiStartupPopup } from '@/features/csi/components/CsiStartupPopup';
 import { useAuth } from '@/stores/useAuth';
+import { recallListScroll, rememberListScroll } from '@/lib/listScrollMemory';
 
 /** One-off entrance right after login; route changes use the CSS `.idesk-page-enter` (token-timed). */
 const LOGIN_FROM = { opacity: 0, y: 16, scale: 0.98 } as const;
 const LOGIN_TO = { opacity: 1, y: 0, scale: 1 } as const;
+const RESTORE_MAX_FRAMES = 30;
 const LOGIN_TRANSITION = { duration: 0.4, ease: [0.16, 1, 0.3, 1], delay: 0.08 } as const;
 
 export const BentoLayout = () => {
@@ -50,9 +52,30 @@ export const BentoLayout = () => {
         if (shellRef.current) shellRef.current.scrollTop = 0;
     }, [location.pathname, location.search]);
 
+    // Lists remember their scroll per URL (recorded as they scroll); coming back via Back / Esc
+    // (`state.restoreScroll`) restores it, any other navigation starts at the top.
+    const restoreRequested = Boolean((location.state as { restoreScroll?: boolean } | null)?.restoreScroll);
     useLayoutEffect(() => {
-        mainRef.current?.scrollTo?.({ top: 0, behavior: 'instant' });
-    }, [location.pathname]);
+        const main = mainRef.current;
+        const { pathname, search } = location;
+        const top = recallListScroll(pathname, search, restoreRequested);
+        main?.scrollTo?.({ top, behavior: 'instant' });
+        // The list may still be filling in (cached rows render a frame later), so retry briefly until it reaches `top`.
+        let frames = 0;
+        let raf = 0;
+        const settle = () => {
+            if (!main || !top || main.scrollTop === top || frames++ >= RESTORE_MAX_FRAMES) return;
+            main.scrollTop = top;
+            raf = requestAnimationFrame(settle);
+        };
+        if (top) raf = requestAnimationFrame(settle);
+        const onScroll = () => rememberListScroll(pathname, search, main?.scrollTop ?? 0);
+        main?.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            cancelAnimationFrame(raf);
+            main?.removeEventListener('scroll', onScroll);
+        };
+    }, [location.pathname, location.search, restoreRequested]);
 
     // Keyed on the path so each page gets the CSS entrance without waiting for the previous one to exit
     // (an exiting wrapper would re-render the *new* Outlet and mount the page twice).

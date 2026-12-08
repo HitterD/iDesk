@@ -10,6 +10,17 @@ interface ShortcutConfig {
     description: string;
 }
 
+/** Fields that opt out of the shell's Esc-to-blur because the page decides what Esc means there (the empty chat composer). */
+const ESCAPE_PASSTHROUGH_ATTR = 'data-esc-passthrough';
+const isEscapePassthrough = (target: EventTarget | null) =>
+    target instanceof HTMLElement && target.hasAttribute(ESCAPE_PASSTHROUGH_ATTR);
+
+/** Esc leaves whatever field has focus. */
+const blurFocusedField = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
+};
+
 export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
     const navigate = useNavigate();
 
@@ -26,12 +37,7 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
                 searchInput.focus();
             }
         }, description: 'Focus Search' },
-        { key: 'Escape', action: () => {
-            const activeElement = document.activeElement as HTMLElement;
-            if (activeElement) {
-                activeElement.blur();
-            }
-        }, description: 'Clear Focus' },
+        { key: 'Escape', action: () => blurFocusedField(), description: 'Clear Focus' },
     ];
 
     const allShortcuts = [...defaultShortcuts, ...(customShortcuts || [])];
@@ -53,6 +59,9 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
             const keyMatch = event.key.toLowerCase() === shortcut.key.toLowerCase();
 
             if (keyMatch && ctrlMatch && shiftMatch && altMatch) {
+                // An Escape a higher layer already used (dialog, picker, composer) is spent.
+                if (event.key === 'Escape' && event.defaultPrevented) return;
+                if (event.key === 'Escape' && isEscapePassthrough(event.target)) return;
                 event.preventDefault();
                 shortcut.action();
                 return;

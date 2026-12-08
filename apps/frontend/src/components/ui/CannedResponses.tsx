@@ -366,6 +366,7 @@ export const CannedResponsePicker: React.FC<CannedResponsePickerProps> = ({
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setIsOpen(false);
     }
   };
