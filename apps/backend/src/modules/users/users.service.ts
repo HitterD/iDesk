@@ -7,6 +7,7 @@ import { UserCrudService } from './user-crud.service';
 import { UserImportService } from './user-import.service';
 import { UserPasswordService } from './user-password.service';
 import { UserEmailService } from './user-email.service';
+import { RequesterLookupService, type SearchRequestersOptions } from './requester-lookup.service';
 
 @Injectable()
 export class UsersService {
@@ -17,6 +18,7 @@ export class UsersService {
         private readonly userImportService: UserImportService,
         private readonly userPasswordService: UserPasswordService,
         private readonly userEmailService: UserEmailService,
+        private readonly requesterLookupService: RequesterLookupService,
     ) { }
 
     async createAgent(dto: CreateAgentDto, createdByUserId?: string): Promise<User> {
@@ -111,8 +113,8 @@ export class UsersService {
         return this.userCrudService.getApprovers(excludeId);
     }
 
-    async searchRequesters(options: { q?: string; limit?: number; siteId?: string | null; crossSite: boolean; ids?: string[] }): Promise<User[]> {
-        return this.userCrudService.searchRequesters(options);
+    async searchRequesters(options: SearchRequestersOptions): Promise<User[]> {
+        return this.requesterLookupService.searchRequesters(options);
     }
 
     async deleteUser(userId: string, adminId: string): Promise<{ success: boolean; message: string }> {

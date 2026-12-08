@@ -4,7 +4,9 @@ import api from '@/lib/api';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAuth } from '@/stores/useAuth';
 import type { Agent } from '../components/AgentSelectList';
-import { UNASSIGNED_ID, type PersonOption } from '../components/person-filter/PersonFilterPopover';
+import { MAX_PERSON_FILTER_SELECTIONS, UNASSIGNED_ID, type PersonOption } from '../components/person-filter/PersonFilterPopover';
+
+export type DevQueueScope = 'oracle' | 'web-dev' | 'mobile-dev';
 
 interface RequesterRow {
     id: string;
@@ -53,22 +55,28 @@ export function usePersonFilters(
     setRequesterIds: (ids: string[]) => void,
     assignedToIds: string[],
     setAssignedToIds: (ids: string[]) => void,
+    options?: { queue?: DevQueueScope },
 ): PersonFilterModel {
     const { user } = useAuth();
     const [query, setQuery] = useState('');
     const debounced = useDebounce(query, 250);
-    const idsKey = requesterIds.join(',');
+    const queue = options?.queue;
+    const idsKey = requesterIds.slice(0, MAX_PERSON_FILTER_SELECTIONS).join(',');
 
     const search = useQuery<RequesterRow[]>({
-        queryKey: ['users', 'requesters', debounced],
-        queryFn: async () => (await api.get('/users/requesters', { params: { q: debounced || undefined, limit: REQUESTER_LIMIT } })).data,
+        queryKey: ['users', 'requesters', queue ?? 'default', debounced],
+        queryFn: async () => (await api.get('/users/requesters', {
+            params: { q: debounced || undefined, limit: REQUESTER_LIMIT, queue },
+        })).data,
         placeholderData: keepPreviousData,
         staleTime: 60_000,
     });
     // Resolves names of selected people (restored from the URL) that the search list does not contain.
     const selectedRows = useQuery<RequesterRow[]>({
-        queryKey: ['users', 'requesters', 'selected', idsKey],
-        queryFn: async () => (await api.get('/users/requesters', { params: { ids: idsKey, limit: 50 } })).data,
+        queryKey: ['users', 'requesters', 'selected', queue ?? 'default', idsKey],
+        queryFn: async () => (await api.get('/users/requesters', {
+            params: { ids: idsKey, limit: MAX_PERSON_FILTER_SELECTIONS, queue },
+        })).data,
         enabled: requesterIds.length > 0,
         staleTime: 5 * 60_000,
     });
@@ -77,7 +85,10 @@ export function usePersonFilters(
         const me: PersonOption | null = user ? { id: user.id, name: user.fullName, avatarUrl: user.avatarUrl } : null;
         const requesterMap = new Map<string, PersonOption>();
         [...(selectedRows.data ?? []), ...(search.data ?? [])].forEach((row) => requesterMap.set(row.id, toOption(row)));
-        const requesterList = Array.from(requesterMap.values());
+        const allKnownRequesters = Array.from(requesterMap.values());
+        const visibleRequesters = debounced.trim()
+            ? (search.data ?? []).map(toOption)
+            : allKnownRequesters;
         const picList = agents.map(agentOption);
         const nameIn = (list: PersonOption[]) => (id: string) => {
             if (id === me?.id) return 'Saya';
@@ -87,10 +98,10 @@ export function usePersonFilters(
         return {
             me,
             requester: {
-                selected: requesterIds, onChange: setRequesterIds, options: requesterList, nameOf: nameIn(requesterList),
+                selected: requesterIds, onChange: setRequesterIds, options: visibleRequesters, nameOf: nameIn(allKnownRequesters),
                 onSearch: setQuery, isLoading: search.isFetching,
             },
             pic: { selected: assignedToIds, onChange: setAssignedToIds, options: picList, nameOf: nameIn(picList) },
         };
-    }, [user, agents, search.data, search.isFetching, selectedRows.data, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds]);
+    }, [user, agents, debounced, search.data, search.isFetching, selectedRows.data, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds]);
 }

@@ -42,6 +42,7 @@ import { MULTER_OPTIONS } from '../../shared/core/config/upload.config';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { toRequesterIds } from '../ticketing/utils/ticket-person-filter.util';
 import { isCrossSiteRole } from '../../shared/core/utils/site-scope.util';
+import { effectiveQueue, isDevQueue } from '../ticketing/services/ticket-dev-queue.helper';
 
 const SIGNATURE_UPLOAD_OPTIONS = {
     storage: memoryStorage(),
@@ -314,25 +315,31 @@ export class UsersController {
         UserRole.AGENT_MOBILE_DEV,
         UserRole.AGENT_ADMIN,
     )
-    @ApiOperation({ summary: 'Search active users for the Pemohon ticket filter (site-scoped for site-locked roles)' })
-    @ApiQuery({ name: 'q', required: false, description: 'Name or email fragment' })
+    @ApiOperation({ summary: 'Search active users for the Pemohon ticket filter (scoped to authorized ticket visibility)' })
+    @ApiQuery({ name: 'q', required: false, description: 'Name, email, or department fragment' })
     @ApiQuery({ name: 'limit', required: false, description: 'Max 50, default 20' })
     @ApiQuery({ name: 'siteId', required: false, description: 'Cross-site roles only' })
     @ApiQuery({ name: 'ids', required: false, description: 'Comma-separated user IDs (resolve names of selected filters)' })
+    @ApiQuery({ name: 'queue', required: false, enum: ['oracle', 'web-dev', 'mobile-dev'], description: 'Dev queue scope (Oracle/Web/Mobile)' })
     async searchRequesters(
         @Req() req: any,
         @Query('q') q?: string,
         @Query('limit') limit?: string,
         @Query('siteId') siteId?: string,
         @Query('ids') ids?: string,
+        @Query('queue') queue?: string,
     ) {
-        const crossSite = isCrossSiteRole(req.user?.role);
+        const role = req.user?.role as UserRole | undefined;
+        const crossSite = isCrossSiteRole(role);
+        const authorizedQueue = role ? effectiveQueue(queue, role) : undefined;
         const parsed = Number.parseInt(limit ?? '', 10);
         return this.usersService.searchRequesters({
             q,
             limit: Number.isNaN(parsed) ? undefined : parsed,
+            role,
             siteId: crossSite ? (siteId ?? null) : (req.user?.siteId ?? null),
             crossSite,
+            queue: isDevQueue(authorizedQueue) ? authorizedQueue : undefined,
             ids: toRequesterIds(ids),
         });
     }

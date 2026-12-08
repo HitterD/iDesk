@@ -56,9 +56,48 @@ describe('Pemohon / PIC multi-select filter', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: /NOERMA/ }));
         expect(screen.getByText('2 dipilih')).toBeInTheDocument();
 
-        fireEvent.change(screen.getByLabelText('Cari Pemohon'), { target: { value: 'noer' } });
-        expect(onSearch).toHaveBeenLastCalledWith('noer');
+        fireEvent.change(screen.getByLabelText('Cari Pemohon'), { target: { value: 'jarwo@corp.id' } });
+        expect(onSearch).toHaveBeenLastCalledWith('jarwo@corp.id');
+        // Server-search results stay visible even when the query matches email/department outside name/subtitle.
+        expect(screen.getByRole('checkbox', { name: /JARWO/ })).toBeInTheDocument();
+    });
+
+    it('filters PIC options client-side when onSearch is omitted', () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'PIC: Semua' }));
+        fireEvent.change(screen.getByLabelText('Cari PIC'), { target: { value: 'noer' } });
         expect(screen.queryByRole('checkbox', { name: /JARWO/ })).not.toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: /NOERMA/ })).toBeInTheDocument();
+    });
+
+    it('caps selections at 50, disables unchecked options, and shows clear limit feedback', () => {
+        const fifty = Array.from({ length: 50 }, (_, i) => `u-${i}`);
+        const manyOptions = Array.from({ length: 51 }, (_, i) => ({ id: `u-${i}`, name: `User ${i}`, sub: 'ICT' }));
+        function LimitHarness() {
+            const [selected, setSelected] = useState<string[]>(fifty);
+            const nameOf = (id: string) => manyOptions.find((o) => o.id === id)?.name ?? 'Pengguna';
+            const model: PersonFilterModel = {
+                me: ME,
+                requester: { selected, onChange: setSelected, options: manyOptions, nameOf, onSearch: vi.fn(), isLoading: false },
+                pic: { selected: [], onChange: vi.fn(), options: [], nameOf },
+            };
+            return <PersonFilterControl field="requester" model={model} variant="pop" />;
+        }
+
+        render(<LimitHarness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pemohon: 50 dipilih' }));
+        expect(screen.getByText('Maksimal 50 pilihan tercapai.')).toBeInTheDocument();
+        expect(screen.getByText('50/50 dipilih')).toBeInTheDocument();
+
+        const extraCheckbox = screen.getByRole('checkbox', { name: /User 50/ });
+        expect(extraCheckbox).toBeDisabled();
+        fireEvent.click(extraCheckbox);
+        expect(screen.getByText('50/50 dipilih')).toBeInTheDocument();
+
+        // Unchecking a selected option remains enabled and clears the limit notice.
+        fireEvent.click(screen.getByRole('checkbox', { name: 'User 0ICT' }));
+        expect(screen.queryByText('Maksimal 50 pilihan tercapai.')).not.toBeInTheDocument();
+        expect(screen.getByText('49 dipilih')).toBeInTheDocument();
     });
 
     it('offers the Saya shortcut for both filters and Belum ada PIC for PIC only', () => {

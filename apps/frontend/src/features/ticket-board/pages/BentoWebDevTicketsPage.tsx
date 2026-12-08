@@ -123,7 +123,7 @@ export const BentoWebDevTicketsPage: React.FC = () => {
         staleTime: 60_000,
     });
 
-    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds);
+    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds, { queue: 'web-dev' });
 
     const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents);
 

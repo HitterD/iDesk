@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import './person-filter.css';
 
 export const UNASSIGNED_ID = 'unassigned';
+export const MAX_PERSON_FILTER_SELECTIONS = 50;
 
 export interface PersonOption {
     id: string;
@@ -29,6 +30,7 @@ interface PersonFilterPopoverProps {
     onSearch?: (query: string) => void;
     isLoading?: boolean;
     searchPlaceholder: string;
+    maxSelections?: number;
     /** The button that opens the popover (toolbar pop or column header filter). */
     children: ReactNode;
 }
@@ -36,10 +38,10 @@ interface PersonFilterPopoverProps {
 const matches = (option: PersonOption, query: string) =>
     !query || option.name.toLowerCase().includes(query) || (option.sub ?? '').toLowerCase().includes(query);
 
-function Row({ option, checked, quick, onToggle }: { option: PersonOption; checked: boolean; quick?: boolean; onToggle: () => void }) {
+function Row({ option, checked, disabled, quick, onToggle }: { option: PersonOption; checked: boolean; disabled?: boolean; quick?: boolean; onToggle: () => void }) {
     const unassigned = option.id === UNASSIGNED_ID;
     return (
-        <button type="button" role="checkbox" aria-checked={checked} className={cn('pf-row', checked && 'is-on', quick && 'is-quick')} onClick={onToggle}>
+        <button type="button" role="checkbox" aria-checked={checked} disabled={disabled} className={cn('pf-row', checked && 'is-on', quick && 'is-quick')} onClick={onToggle}>
             <span className="pf-check" aria-hidden="true">{checked && <Check />}</span>
             {unassigned
                 ? <span className="pf-av pf-av-dashed" aria-hidden="true"><UserRoundPlus /></span>
@@ -50,12 +52,20 @@ function Row({ option, checked, quick, onToggle }: { option: PersonOption; check
 }
 
 /** Multi-select people filter: search, "Saya" / "Belum ada PIC" shortcuts, checkbox list, footer actions. */
-export function PersonFilterPopover({ label, selected, onChange, options, me, allowUnassigned, onSearch, isLoading, searchPlaceholder, children }: PersonFilterPopoverProps) {
+export function PersonFilterPopover({ label, selected, onChange, options, me, allowUnassigned, onSearch, isLoading, searchPlaceholder, maxSelections = MAX_PERSON_FILTER_SELECTIONS, children }: PersonFilterPopoverProps) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const needle = query.trim().toLowerCase();
+    const atLimit = selected.length >= maxSelections;
 
-    const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id]);
+    const toggle = (id: string) => {
+        if (selected.includes(id)) {
+            onChange(selected.filter((v) => v !== id));
+            return;
+        }
+        if (atLimit) return;
+        onChange([...selected, id]);
+    };
     const handleQuery = (value: string) => { setQuery(value); onSearch?.(value.trim()); };
     const handleOpenChange = (next: boolean) => {
         setOpen(next);
@@ -71,7 +81,11 @@ export function PersonFilterPopover({ label, selected, onChange, options, me, al
         me && matches({ ...me, name: 'Saya', sub: me.name }, needle) ? { ...me, name: 'Saya', sub: me.name } : null,
         allowUnassigned && matches(unassignedOption, needle) ? unassignedOption : null,
     ].filter((option): option is PersonOption => option !== null);
-    const list = options.filter((option) => option.id !== me?.id && matches(option, needle));
+    // Server-search mode (Pemohon) displays server results directly without re-filtering by name/subtitle,
+    // so matches on fields omitted from the subtitle (e.g. email) stay visible.
+    const list = onSearch
+        ? options.filter((option) => option.id !== me?.id)
+        : options.filter((option) => option.id !== me?.id && matches(option, needle));
 
     return (
         <Popover open={open} onOpenChange={handleOpenChange}>
@@ -85,13 +99,24 @@ export function PersonFilterPopover({ label, selected, onChange, options, me, al
                 </label>
                 <div className="pf-list">
                     {quick.length > 0 && <div className="pf-group">Pintasan</div>}
-                    {quick.map((option) => <Row key={option.id} option={option} quick checked={selected.includes(option.id)} onToggle={() => toggle(option.id)} />)}
+                    {quick.map((option) => {
+                        const checked = selected.includes(option.id);
+                        return <Row key={option.id} option={option} quick checked={checked} disabled={!checked && atLimit} onToggle={() => toggle(option.id)} />;
+                    })}
                     <div className="pf-group">{label === 'PIC' ? 'Staf ICT' : 'Pemohon'}</div>
-                    {list.map((option) => <Row key={option.id} option={option} checked={selected.includes(option.id)} onToggle={() => toggle(option.id)} />)}
+                    {list.map((option) => {
+                        const checked = selected.includes(option.id);
+                        return <Row key={option.id} option={option} checked={checked} disabled={!checked && atLimit} onToggle={() => toggle(option.id)} />;
+                    })}
                     {list.length === 0 && <p className="pf-empty">{isLoading ? 'Memuat…' : 'Tidak ada nama yang cocok.'}</p>}
                 </div>
+                {atLimit && (
+                    <p className="pf-limit" role="status" aria-live="polite">
+                        Maksimal {maxSelections} pilihan tercapai.
+                    </p>
+                )}
                 <div className="pf-foot">
-                    <span>{selected.length ? `${selected.length} dipilih` : 'Belum ada pilihan'}</span>
+                    <span>{selected.length ? (atLimit ? `${selected.length}/${maxSelections} dipilih` : `${selected.length} dipilih`) : 'Belum ada pilihan'}</span>
                     <button type="button" className="pf-link" disabled={!selected.length} onClick={() => onChange([])}>Hapus pilihan</button>
                     <button type="button" className="idesk-btn is-primary sm" onClick={() => handleOpenChange(false)}>Selesai</button>
                 </div>

@@ -123,7 +123,7 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
         staleTime: 60_000,
     });
 
-    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds);
+    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds, { queue: 'oracle' });
 
     const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents);
 

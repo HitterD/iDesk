@@ -21,6 +21,7 @@ import {
     applyOracleFilter,
     applyRequestKindFilter,
     applyStatusFilter,
+    applyTicketTextSearch,
     canSpanAllTeams,
     computeHasUnreadChat,
     DEV_TICKET_TYPES,
@@ -236,17 +237,7 @@ export class TicketQueryService {
         if (priority) qb.andWhere('ticket.priority = :priority', { priority });
         if (category) qb.andWhere('ticket.category = :category', { category });
 
-        if (search) {
-            const searchTerm = search.trim();
-            if (searchTerm.length <= 3 || /^\d{6}-/.test(searchTerm)) {
-                qb.andWhere('(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search OR user."fullName" ILIKE :search)', { search: `%${searchTerm}%` });
-            } else {
-                qb.andWhere(
-                    `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch OR user."fullName" ILIKE :ticketSearch)`,
-                    { search: searchTerm, ticketSearch: `%${searchTerm}%` },
-                );
-            }
-        }
+        applyTicketTextSearch(qb, search);
 
         if (excludeCategory) {
             qb.andWhere('ticket.category NOT IN (:...excludeCategories)', { excludeCategories: excludeCategory.split(',').map(c => c.trim()) });

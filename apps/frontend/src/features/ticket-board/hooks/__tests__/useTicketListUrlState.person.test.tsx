@@ -28,4 +28,12 @@ describe('useTicketListUrlState Pemohon / PIC filters', () => {
         act(() => { result.current.state.setRequesterIds([]); result.current.state.setAssignedToIds([]); });
         expect(result.current.location.search).toBe('?filter=assigned_to_me');
     });
+
+    it('caps restored req and pic lists at 50 unique entries to match backend limits', () => {
+        const ids = Array.from({ length: 55 }, (_, i) => `id-${i}`).join(',');
+        const { result } = renderHook(useBoth, { wrapper: wrapper(`/tickets/list?req=${ids}&pic=${ids}`) });
+        expect(result.current.state.requesterIds).toHaveLength(50);
+        expect(result.current.state.assignedToIds).toHaveLength(50);
+        expect(result.current.state.requesterIds[49]).toBe('id-49');
+    });
 });

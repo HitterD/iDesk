@@ -13,10 +13,15 @@ import { findNonSlaTicketIds, isNonSlaTicketType, isSlaTicketSql, stripSlaFields
 
 export const AGENT_ROLES_NON_ORACLE = [UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN] as const;
 export const ORACLE_FILTER_PARAMS = { oracleTeam: 'ORACLE_DEV' } as const;
-const DEV_QUEUE_ROLES: readonly UserRole[] = [UserRole.AGENT_ORACLE, UserRole.AGENT_WEB_DEV, UserRole.AGENT_MOBILE_DEV, UserRole.ADMIN];
+export const DEV_ROLES: readonly UserRole[] = [UserRole.AGENT_ORACLE, UserRole.AGENT_WEB_DEV, UserRole.AGENT_MOBILE_DEV];
+const DEV_QUEUE_ROLES: readonly UserRole[] = [...DEV_ROLES, UserRole.ADMIN];
 const DEV_QUEUES = ['oracle', 'web-dev', 'mobile-dev'];
 
 export type DevQueue = 'oracle' | 'web-dev' | 'mobile-dev';
+
+export function isDevQueue(value: string | undefined): value is DevQueue {
+    return Boolean(value && DEV_QUEUES.includes(value));
+}
 /** `all`: every ICT team at once (IT Support + developer queues) — the manager's Ticket Overview. */
 export type QueueKey = 'it-support' | 'all' | DevQueue;
 export const QUEUE_KEYS: readonly QueueKey[] = ['it-support', 'all', 'oracle', 'web-dev', 'mobile-dev'];
@@ -318,6 +323,23 @@ export async function queryQueueStats(
     };
 }
 
+/** Shared free-text search across title, description, ticketNumber, and requester fullName. */
+export function applyTicketTextSearch(qb: SelectQueryBuilder<Ticket>, search?: string): void {
+    const searchTerm = search?.trim();
+    if (!searchTerm) return;
+    if (searchTerm.length <= 3 || /^\d{6}-/.test(searchTerm)) {
+        qb.andWhere(
+            '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search OR user.fullName ILIKE :search)',
+            { search: `%${searchTerm}%` },
+        );
+        return;
+    }
+    qb.andWhere(
+        `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch OR user.fullName ILIKE :ticketSearch)`,
+        { search: searchTerm, ticketSearch: `%${searchTerm}%` },
+    );
+}
+
 export async function queryDevQueuePage(
     ticketRepo: Repository<Ticket>,
     slaSnapshotFor: (tickets: Array<Ticket & { isNonSla?: boolean }>) => Promise<SlaSnapshot | undefined>,
@@ -340,20 +362,7 @@ export async function queryDevQueuePage(
     applyPersonFilters(qb, options);
     if (overdue) qb.andWhere(OVERDUE_SQL);
     if (priority) qb.andWhere('ticket.priority = :priority', { priority });
-    if (search) {
-        const searchTerm = search.trim();
-        if (searchTerm.length <= 3 || /^\d{6}-/.test(searchTerm)) {
-            qb.andWhere(
-                '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search OR user."fullName" ILIKE :search)',
-                { search: `%${searchTerm}%` },
-            );
-        } else {
-            qb.andWhere(
-                `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch OR user."fullName" ILIKE :ticketSearch)`,
-                { search: searchTerm, ticketSearch: `%${searchTerm}%` },
-            );
-        }
-    }
+    applyTicketTextSearch(qb, search);
     if (startDate) qb.andWhere('ticket.createdAt >= :startDate', { startDate });
     if (endDate) qb.andWhere('ticket.createdAt <= :endDate', { endDate });
 

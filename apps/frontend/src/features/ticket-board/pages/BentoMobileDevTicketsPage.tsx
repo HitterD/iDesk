@@ -123,7 +123,7 @@ export const BentoMobileDevTicketsPage: React.FC = () => {
         staleTime: 60_000,
     });
 
-    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds);
+    const personFilter = usePersonFilters(agents, requesterIds, setRequesterIds, assignedToIds, setAssignedToIds, { queue: 'mobile-dev' });
 
     const { assignTicketMutation, updateStatusMutation, updatePriorityMutation } = useTicketListMutations(agents);
 

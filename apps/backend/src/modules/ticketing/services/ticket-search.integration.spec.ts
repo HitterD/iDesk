@@ -1,0 +1,309 @@
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { Ticket, TicketPriority, TicketSource, TicketStatus, TicketType, HandlingTeam } from '../entities/ticket.entity';
+import { TicketMessage } from '../entities/ticket-message.entity';
+import { TicketMessageReaction } from '../entities/ticket-message-reaction.entity';
+import { TicketParticipant } from '../entities/ticket-participant.entity';
+import { SlaAdjustment } from '../entities/sla-adjustment.entity';
+import { User } from '../../users/entities/user.entity';
+import { UserRole } from '../../users/enums/user-role.enum';
+import { Department } from '../../users/entities/department.entity';
+import { Site } from '../../sites/entities/site.entity';
+import { PermissionPreset } from '../../permissions/entities/permission-preset.entity';
+import { RequesterLookupService } from '../../users/requester-lookup.service';
+import { TicketQueryService } from './ticket-query.service';
+
+const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+
+/**
+ * Runs TicketQueryService (IT Support + Dev Queue) and RequesterLookupService against real PostgreSQL.
+ * Catches PostgreSQL-only errors such as unquoted reserved-keyword aliases (user."fullName") and
+ * Indonesian FTS + department/ticket-scope subquery behavior.
+ */
+maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)', () => {
+    const schemaName = `test_ticket_search_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    let ds: DataSource;
+
+    beforeAll(async () => {
+        const adminDs = new DataSource({ type: 'postgres', url: process.env.TEST_DATABASE_URL });
+        await adminDs.initialize();
+        await adminDs.query(`CREATE SCHEMA "${schemaName}"`);
+        await adminDs.destroy();
+
+        ds = new DataSource({
+            type: 'postgres',
+            url: process.env.TEST_DATABASE_URL,
+            schema: schemaName,
+            synchronize: true,
+            entities: [
+                Ticket,
+                User,
+                Department,
+                Site,
+                TicketMessage,
+                TicketMessageReaction,
+                TicketParticipant,
+                SlaAdjustment,
+                PermissionPreset,
+            ],
+        });
+        await ds.initialize();
+
+        await ds.query(`
+            CREATE TABLE "${schemaName}".request_flows (
+                "id" uuid PRIMARY KEY,
+                "ticketId" uuid,
+                "kind" text,
+                "route" text,
+                "returnedReason" text,
+                "managerId" uuid,
+                "gmId" uuid,
+                "hardwareRequestId" uuid,
+                "eformRequestId" uuid,
+                "reviewedAt" timestamptz,
+                "createdAt" timestamptz,
+                "updatedAt" timestamptz
+            );
+            CREATE TABLE "${schemaName}".hardware_requests ("id" uuid PRIMARY KEY, "status" text, "requesterId" uuid, "submittedAt" timestamptz, "approvedAt" timestamptz, "procuredAt" timestamptz, "install_marked_done_at" timestamptz, "completedAt" timestamptz, "updatedAt" timestamptz);
+            CREATE TABLE "${schemaName}".hardware_request_activities ("id" uuid PRIMARY KEY, "requestId" uuid, "action" text, "metadata" jsonb, "createdAt" timestamptz);
+            CREATE TABLE "${schemaName}".eform_requests ("id" uuid PRIMARY KEY, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz);
+            CREATE TABLE "${schemaName}".eform_approvals ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "role" text, "action" text, "actionAt" timestamptz);
+            CREATE TABLE "${schemaName}".eform_signed_uploads ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "status" text, "version" int);
+            CREATE TABLE "${schemaName}".installation_schedules ("id" uuid PRIMARY KEY, "ticketId" uuid, "requestId" uuid, "status" text, "scheduledStart" timestamptz, "scheduledEnd" timestamptz, "startedAt" timestamptz, "createdAt" timestamptz);
+        `);
+    });
+
+    afterAll(async () => {
+        if (ds?.isInitialized) {
+            await ds.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
+            await ds.destroy();
+        }
+    });
+
+    async function withSeeded<T>(
+        fn: (ctx: {
+            ticketQuery: TicketQueryService;
+            requesterLookup: RequesterLookupService;
+            siteSpjId: string;
+            siteKrwId: string;
+            aniId: string;
+            budiId: string;
+            citraId: string;
+        }) => Promise<T>,
+    ): Promise<T> {
+        const runner = ds.createQueryRunner();
+        await runner.connect();
+        await runner.startTransaction();
+        try {
+            await runner.query(`SET LOCAL search_path TO "${schemaName}", public`);
+
+            const siteRepo = runner.manager.getRepository(Site);
+            const deptRepo = runner.manager.getRepository(Department);
+            const userRepo = runner.manager.getRepository(User);
+            const ticketRepo = runner.manager.getRepository(Ticket);
+
+            const spj = await siteRepo.save(siteRepo.create({ code: 'SPJ', name: 'Site SPJ' }));
+            const krw = await siteRepo.save(siteRepo.create({ code: 'KRW', name: 'Site KRW' }));
+
+            const deptFin = await deptRepo.save(deptRepo.create({ code: 'FIN', name: 'Finance Accounting', siteId: spj.id }));
+            const deptOps = await deptRepo.save(deptRepo.create({ code: 'OPS', name: 'Plant Operations', siteId: krw.id }));
+            const deptHr = await deptRepo.save(deptRepo.create({ code: 'HRD', name: 'Human Capital', siteId: krw.id }));
+
+            const ani = await userRepo.save(userRepo.create({
+                email: 'ani@spj.test',
+                fullName: 'Ani Lestari',
+                role: UserRole.USER,
+                siteId: spj.id,
+                departmentId: deptFin.id,
+                isActive: true,
+            }));
+            const budi = await userRepo.save(userRepo.create({
+                email: 'budi.santoso@krw.test',
+                fullName: 'Budi Santoso',
+                role: UserRole.USER,
+                siteId: krw.id,
+                departmentId: deptOps.id,
+                isActive: true,
+            }));
+            const citra = await userRepo.save(userRepo.create({
+                email: 'citra@krw.test',
+                fullName: 'Citra Dewi',
+                role: UserRole.USER,
+                siteId: krw.id,
+                departmentId: deptHr.id,
+                isActive: true,
+            }));
+            const bagas = await userRepo.save(userRepo.create({
+                email: 'bagas.santoso@spj.test',
+                fullName: 'Bagas Santoso',
+                role: UserRole.USER,
+                siteId: spj.id,
+                departmentId: deptFin.id,
+                isActive: true,
+            }));
+
+            await ticketRepo.save([
+                ticketRepo.create({
+                    ticketNumber: '081226-FIN-0001',
+                    title: 'Printer lantai dua macet',
+                    description: 'Kertas tersangkut di tray utama',
+                    category: 'HARDWARE',
+                    status: TicketStatus.TODO,
+                    priority: TicketPriority.MEDIUM,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.SERVICE,
+                    handlingTeam: HandlingTeam.OPS_SUPPORT,
+                    siteId: spj.id,
+                    userId: ani.id,
+                }),
+                ticketRepo.create({
+                    ticketNumber: '081226-FIN-0002',
+                    title: 'Monitor kantor kedip',
+                    description: 'Layar berkedip saat kabel HDMI tersentuh',
+                    category: 'HARDWARE',
+                    status: TicketStatus.TODO,
+                    priority: TicketPriority.LOW,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.SERVICE,
+                    handlingTeam: HandlingTeam.OPS_SUPPORT,
+                    siteId: spj.id,
+                    userId: bagas.id,
+                }),
+                ticketRepo.create({
+                    ticketNumber: '081226-FIN-0003',
+                    title: 'ERP sync timeout',
+                    description: 'Integrasi batch malam terlambat',
+                    category: 'ORACLE_REQUEST',
+                    status: TicketStatus.IN_PROGRESS,
+                    priority: TicketPriority.HIGH,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.ORACLE_REQUEST,
+                    handlingTeam: HandlingTeam.ORACLE_DEV,
+                    siteId: spj.id,
+                    userId: ani.id,
+                }),
+                ticketRepo.create({
+                    ticketNumber: '081226-OPS-0004',
+                    title: 'Oracle approval workflow macet',
+                    description: 'PO tidak bergerak ke tahap GM',
+                    category: 'ORACLE_REQUEST',
+                    status: TicketStatus.TODO,
+                    priority: TicketPriority.CRITICAL,
+                    source: TicketSource.WEB,
+                    ticketType: TicketType.ORACLE_REQUEST,
+                    handlingTeam: HandlingTeam.ORACLE_DEV,
+                    siteId: krw.id,
+                    userId: budi.id,
+                }),
+            ]);
+
+            const ticketQuery = new TicketQueryService(
+                ticketRepo,
+                {} as any,
+                { getOrSet: (_k: string, f: () => unknown) => f() } as any,
+            );
+            const requesterLookup = new RequesterLookupService(userRepo);
+
+            return await fn({
+                ticketQuery,
+                requesterLookup,
+                siteSpjId: spj.id,
+                siteKrwId: krw.id,
+                aniId: ani.id,
+                budiId: budi.id,
+                citraId: citra.id,
+            });
+        } finally {
+            await runner.rollbackTransaction();
+            await runner.release();
+        }
+    }
+
+    it('executes short (<=3) and long (>3) searches on IT Support queue without reserved-keyword errors', async () => {
+        await withSeeded(async ({ ticketQuery, siteSpjId }) => {
+            const shortByRequester = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+                search: 'Ani',
+            });
+            expect(shortByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0001']);
+
+            const longByRequester = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+                search: 'Bagas Santoso',
+            });
+            expect(longByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0002']);
+
+            const longByFts = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+                search: 'Printer macet',
+            });
+            expect(longByFts.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0001']);
+        });
+    });
+
+    it('executes short (<=3) and long (>3) searches on Oracle dev queue across sites', async () => {
+        await withSeeded(async ({ ticketQuery, siteSpjId }) => {
+            const shortByRequester = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+                search: 'Ani',
+            });
+            expect(shortByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0003']);
+
+            const longByCrossSiteRequester = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+                search: 'Budi Santoso',
+            });
+            expect(longByCrossSiteRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-OPS-0004']);
+
+            const longByFts = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+                search: 'approval macet',
+            });
+            expect(longByFts.data.map((t) => t.ticketNumber)).toEqual(['081226-OPS-0004']);
+        });
+    });
+
+    it('matches department/email and restricts dev-queue requester lookup to authorized tickets', async () => {
+        await withSeeded(async ({ requesterLookup, siteSpjId, aniId, budiId, citraId }) => {
+            const byDept = await requesterLookup.searchRequesters({
+                q: 'Finance',
+                role: UserRole.AGENT_OPERATIONAL_SUPPORT,
+                siteId: siteSpjId,
+                crossSite: false,
+            });
+            expect(byDept.map((u) => u.id)).toContain(aniId);
+
+            // Dev role on oracle queue sees cross-site requester Budi (has Oracle ticket),
+            // finds by email, and never sees cross-site user Citra (no Oracle ticket).
+            const devCandidates = await requesterLookup.searchRequesters({
+                role: UserRole.AGENT_ORACLE,
+                siteId: siteSpjId,
+                crossSite: false,
+                queue: 'oracle',
+            });
+            expect(devCandidates.map((u) => u.id).sort()).toEqual([aniId, budiId].sort());
+            expect(devCandidates.map((u) => u.id)).not.toContain(citraId);
+
+            const byEmail = await requesterLookup.searchRequesters({
+                q: 'budi.santoso@krw.test',
+                role: UserRole.AGENT_ORACLE,
+                siteId: siteSpjId,
+                crossSite: false,
+                queue: 'oracle',
+            });
+            expect(byEmail.map((u) => u.id)).toEqual([budiId]);
+
+            const resolvedIds = await requesterLookup.searchRequesters({
+                ids: [budiId, citraId],
+                role: UserRole.AGENT_ORACLE,
+                siteId: siteSpjId,
+                crossSite: false,
+                queue: 'oracle',
+            });
+            expect(resolvedIds.map((u) => u.id)).toEqual([budiId]);
+
+            // Site-locked agent still cannot resolve or see KRW users.
+            const siteLocked = await requesterLookup.searchRequesters({
+                ids: [aniId, budiId],
+                role: UserRole.AGENT,
+                siteId: siteSpjId,
+                crossSite: false,
+            });
+            expect(siteLocked.map((u) => u.id)).toEqual([aniId]);
+        });
+    });
+});

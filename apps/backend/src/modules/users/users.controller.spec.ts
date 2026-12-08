@@ -69,15 +69,45 @@ describe('UsersController.searchRequesters scope', () => {
         return { usersService, controller: new UsersController(usersService as never, {} as never) };
     };
 
-    it('locks site-bound staff to their own site and ignores siteId query', async () => {
+    it('locks site-bound staff to their own site and ignores siteId and dev queue', async () => {
         const { usersService, controller } = make();
-        await controller.searchRequesters({ user: { role: UserRole.AGENT, siteId: 'site-1' } }, 'bud', '10', 'site-2');
-        expect(usersService.searchRequesters).toHaveBeenCalledWith({ q: 'bud', limit: 10, siteId: 'site-1', crossSite: false, ids: undefined });
+        await controller.searchRequesters({ user: { role: UserRole.AGENT, siteId: 'site-1' } }, 'bud', '10', 'site-2', undefined, 'oracle');
+        expect(usersService.searchRequesters).toHaveBeenCalledWith({
+            q: 'bud',
+            limit: 10,
+            role: UserRole.AGENT,
+            siteId: 'site-1',
+            crossSite: false,
+            queue: undefined,
+            ids: undefined,
+        });
     });
 
     it('lets cross-site roles choose a site', async () => {
         const { usersService, controller } = make();
-        await controller.searchRequesters({ user: { role: UserRole.MANAGER, siteId: null } }, undefined, undefined, 'site-2');
-        expect(usersService.searchRequesters).toHaveBeenCalledWith({ q: undefined, limit: undefined, siteId: 'site-2', crossSite: true, ids: undefined });
+        await controller.searchRequesters({ user: { role: UserRole.MANAGER, siteId: null } }, undefined, undefined, 'site-2', undefined, 'oracle');
+        expect(usersService.searchRequesters).toHaveBeenCalledWith({
+            q: undefined,
+            limit: undefined,
+            role: UserRole.MANAGER,
+            siteId: 'site-2',
+            crossSite: true,
+            queue: undefined,
+            ids: undefined,
+        });
+    });
+
+    it('forwards authorized dev queue for dev roles while keeping crossSite false', async () => {
+        const { usersService, controller } = make();
+        await controller.searchRequesters({ user: { role: UserRole.AGENT_ORACLE, siteId: 'site-1' } }, 'krw', '20', 'site-2', undefined, 'oracle');
+        expect(usersService.searchRequesters).toHaveBeenCalledWith({
+            q: 'krw',
+            limit: 20,
+            role: UserRole.AGENT_ORACLE,
+            siteId: 'site-1',
+            crossSite: false,
+            queue: 'oracle',
+            ids: undefined,
+        });
     });
 });

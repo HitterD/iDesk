@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from '../components/request-flow/requestKind';
+import { MAX_PERSON_FILTER_SELECTIONS } from '../components/person-filter/PersonFilterPopover';
 
 /** URL keys of a ticket list view; short so a restored or shared link stays readable. */
 const PARAM = {
@@ -15,7 +16,8 @@ const PARAM = {
     page: 'page',
 } as const;
 
-const parseList = (raw: string | null): string[] => Array.from(new Set((raw ?? '').split(',').map((v) => v.trim()).filter(Boolean)));
+const parseList = (raw: string | null): string[] =>
+    Array.from(new Set((raw ?? '').split(',').map((v) => v.trim()).filter(Boolean))).slice(0, MAX_PERSON_FILTER_SELECTIONS);
 
 const parsePage = (raw: string | null): number => {
     const page = Number.parseInt(raw ?? '', 10);

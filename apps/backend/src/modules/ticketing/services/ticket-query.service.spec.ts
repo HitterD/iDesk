@@ -555,4 +555,34 @@ describe('TicketQueryService queue stats', () => {
         expect(reqView.messages[1].canUnpin).toBe(false);
         expect(reqView.messages[0]).not.toHaveProperty('pinnedById');
     });
+
+    it('uses TypeORM-quoted user.fullName (never user."fullName") for IT and dev queue searches', async () => {
+        const calls: string[] = [];
+        const qb: any = new Proxy({}, {
+            get(_t, prop: string) {
+                if (prop === 'getManyAndCount') return jest.fn().mockResolvedValue([[], 0]);
+                if (prop === 'andWhere') {
+                    return jest.fn((sql: string) => {
+                        calls.push(sql);
+                        return qb;
+                    });
+                }
+                return jest.fn(() => qb);
+            },
+        });
+        const repo = { createQueryBuilder: jest.fn(() => qb), manager: { query: jest.fn().mockResolvedValue([]) } };
+        const q = new TicketQueryService(repo as any, {} as any, {} as any);
+
+        await q.findAllPaginated('u1', UserRole.ADMIN, null, { search: 'Ani' });
+        await q.findAllPaginated('u1', UserRole.ADMIN, null, { search: 'Budi Santoso' });
+        await q.findAllPaginatedOracle('u1', UserRole.AGENT_ORACLE, null, { search: 'Ani' });
+        await q.findAllPaginatedOracle('u1', UserRole.AGENT_ORACLE, null, { search: 'Budi Santoso' });
+
+        const searchPredicates = calls.filter((sql) => sql.includes('fullName'));
+        expect(searchPredicates).toHaveLength(4);
+        for (const sql of searchPredicates) {
+            expect(sql).toContain('user.fullName');
+            expect(sql).not.toContain('user."fullName"');
+        }
+    });
 });
