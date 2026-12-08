@@ -12,9 +12,12 @@ const notes = [
 const base = { search: '', ownership: 'all' as const, sort: 'edited' as const };
 
 describe('filterNotes', () => {
-    it('searches title and preview text case-insensitively', () => {
+    it('searches title and preview text case-insensitively and preserves server full-content matches', () => {
         expect(filterNotes(notes, 'me', { ...base, search: 'ora-121' }).map(n => n.id)).toEqual(['a']);
         expect(filterNotes(notes, 'me', { ...base, search: 'OUTLOOK' }).map(n => n.id)).toEqual(['b']);
+        const serverMatched = [{ ...notes[2], matchedSearch: true }];
+        expect(filterNotes(serverMatched, 'me', { ...base, search: 'beyond-200-chars' }).map(n => n.id)).toEqual(['c']);
+        expect(filterNotes(serverMatched, 'me', { ...base, search: 'beyond-200-chars', ownership: 'mine' })).toEqual([]);
     });
     it('splits notes I created from notes shared with me', () => {
         expect(filterNotes(notes, 'me', { ...base, ownership: 'mine' }).map(n => n.id)).toEqual(['a']);

@@ -60,4 +60,45 @@ describe('TicketNoteQueryService', () => {
         const [card] = await new TicketNoteQueryService(source, new TicketNoteAccessService(source)).list('t', 'a');
         expect(card).toMatchObject({ previewText: 'PC RMW', hasTable: false, createdBy: null });
     });
+
+    it('searches full document text beyond 200 chars and discussion messages while respecting membership', async () => {
+        const longDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${'x'.repeat(260)} jar-rahasia` }] }] };
+        const shortDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Awal catatan' }] }] };
+        const notes = [
+            { id: 'n1', ticketId: 't', createdById: 'a', title: 'Satu', document: longDoc, deletedAt: null },
+            { id: 'n2', ticketId: 't', createdById: 'a', title: 'Dua', document: shortDoc, deletedAt: null },
+            { id: 'secret', ticketId: 't', createdById: 'b', title: 'jar-rahasia', document: longDoc, deletedAt: null },
+        ];
+        const memberships = [
+            { noteId: 'n1', userId: 'a', lastReadSequence: 0 },
+            { noteId: 'n2', userId: 'a', lastReadSequence: 0 },
+        ];
+        const manager: any = {
+            find: async (entity: any, opts: any) => {
+                if (entity === TicketNoteMember) return memberships;
+                if (entity === TicketNote) return notes;
+                if (entity === TicketNoteMessage) {
+                    const noteId = opts?.where?.noteId;
+                    return noteId === 'n2' ? [{ noteId: 'n2', content: 'Temuan lama di diskusi: error-db-99', authorId: 'b', sequence: 1, mentionedUserIds: [] }] : [];
+                }
+                return [];
+            },
+            findOne: async (entity: any, opts: any) => {
+                if (entity === User) return actor;
+                if (entity === TicketNote) return notes.find(n => n.id === opts.where.id) ?? null;
+                if (entity === TicketNoteMember) return memberships.find(m => m.noteId === opts.where.noteId) ?? null;
+                if (entity === TicketNoteMessage) return null;
+                return ticket;
+            },
+        };
+        const service = new TicketNoteQueryService({ manager } as any, new TicketNoteAccessService({ manager } as any));
+        const byDoc = await service.list('t', 'a', 'jar-rahasia');
+        expect(byDoc.map(n => n.id)).toEqual(['n1']);
+        expect(byDoc[0].matchedSearch).toBe(true);
+        expect(byDoc[0]).not.toHaveProperty('document');
+
+        const byChat = await service.list('t', 'a', 'error-db-99');
+        expect(byChat.map(n => n.id)).toEqual(['n2']);
+        expect(byChat[0].matchedSearch).toBe(true);
+    });
 });

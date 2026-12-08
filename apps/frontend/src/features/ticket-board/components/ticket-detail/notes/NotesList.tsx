@@ -23,12 +23,15 @@ function readLayout(): NoteLayout {
 
 interface Props {
     notes: TicketNoteSummary[]; userId: string; loading: boolean; failed: boolean;
+    search?: string; onSearchChange?: (search: string) => void;
     onRetry: () => void; onOpen: (note: TicketNoteSummary) => void;
 }
 
 /** Notes overview (mockup 2 / 4b): search, ownership tabs, sort, Grid/List grouped by recency. */
-export function NotesList({ notes, userId, loading, failed, onRetry, onOpen }: Props) {
-    const [search, setSearch] = useState('');
+export function NotesList({ notes, userId, loading, failed, search: controlledSearch, onSearchChange, onRetry, onOpen }: Props) {
+    const [localSearch, setLocalSearch] = useState('');
+    const search = controlledSearch ?? localSearch;
+    const setSearch = onSearchChange ?? setLocalSearch;
     const [ownership, setOwnership] = useState<NoteOwnership>('all');
     const [sort, setSort] = useState<NoteSort>('edited');
     const [layout, setLayout] = useState<NoteLayout>(readLayout);

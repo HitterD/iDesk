@@ -13,8 +13,15 @@ export interface NoteDocumentSummary { previewText: string; hasTable: boolean }
 export function summarizeNoteDocument(document: NoteDocumentNode | null | undefined): NoteDocumentSummary {
     const parts: string[] = [];
     const state = { hasTable: false, length: 0 };
-    walk(document, parts, state);
+    walk(document, parts, state, NOTE_PREVIEW_MAX_LENGTH);
     return { previewText: clip(parts.join(' ')), hasTable: state.hasTable };
+}
+
+/** Full plain-text extraction of a stored TipTap document (not clipped) for server-side search. */
+export function extractNoteDocumentText(document: NoteDocumentNode | null | undefined): string {
+    const parts: string[] = [];
+    walk(document, parts, { hasTable: false, length: 0 }, Number.POSITIVE_INFINITY);
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /** Plain-text preview of a discussion message: GFM table pipes and divider rows are flattened. */
@@ -24,15 +31,15 @@ export function summarizeNoteMessage(content: string | null | undefined): string
     return clip(lines.filter(Boolean).join(' '));
 }
 
-function walk(node: NoteDocumentNode | null | undefined, parts: string[], state: { hasTable: boolean; length: number }): void {
+function walk(node: NoteDocumentNode | null | undefined, parts: string[], state: { hasTable: boolean; length: number }, maxLength: number): void {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'table') state.hasTable = true;
-    if (node.type === 'text' && typeof node.text === 'string' && state.length <= NOTE_PREVIEW_MAX_LENGTH) {
+    if (node.type === 'text' && typeof node.text === 'string' && state.length <= maxLength) {
         parts.push(node.text);
         state.length += node.text.length;
     }
     for (const child of node.content ?? []) {
-        walk(child, parts, state);
+        walk(child, parts, state, maxLength);
         if (BLOCK_TYPES.has(child.type) || child.type === 'tableCell' || child.type === 'tableHeader') parts.push(' ');
     }
 }

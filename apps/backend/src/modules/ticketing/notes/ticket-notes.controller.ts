@@ -22,8 +22,8 @@ export class TicketNotesController {
         private readonly discussion: TicketNoteDiscussionService, private readonly attachments: TicketNoteAttachmentService,
         private readonly publicShare: TicketNotePublicShareService) {}
 
-    @Get() list(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-        return this.queries.list(id, this.actor(req));
+    @Get() list(@Param('id', ParseUUIDPipe) id: string, @Req() req: any, @Query('search') search?: string) {
+        return this.queries.list(id, this.actor(req), search);
     }
     @Get('candidates') candidates(@Param('id', ParseUUIDPipe) id: string, @Req() req: any, @Query('search') search?: string) {
         return this.queries.candidates(id, this.actor(req), search);

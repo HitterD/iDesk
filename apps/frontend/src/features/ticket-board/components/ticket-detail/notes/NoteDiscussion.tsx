@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Lock, MessageSquareText, Send, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -11,12 +11,16 @@ import { highlightMentions } from '../MentionPicker';
 import { MessageWithTables } from '../sheet/SheetTableView';
 import { hasMessageTable } from '../sheet/gfmTable';
 import { NoteComposer } from './NoteComposer';
+import type { DiscussionDraft } from './noteWorkspaceState';
 
 const POLL_MS = 5_000;
 
-interface Props { note: TicketNote; userId: string; readonly: boolean; refresh: () => unknown }
+interface Props {
+    note: TicketNote; userId: string; readonly: boolean; refresh: () => unknown;
+    draft?: DiscussionDraft; onDraftChange?: Dispatch<SetStateAction<DiscussionDraft>>;
+}
 
-export function NoteDiscussion({ note, userId, readonly, refresh }: Props) {
+export function NoteDiscussion({ note, userId, readonly, refresh, draft, onDraftChange }: Props) {
     const queryClient = useQueryClient();
     const base = notePath(note.ticketId, note.id);
     const [error, setError] = useState('');
@@ -80,7 +84,8 @@ export function NoteDiscussion({ note, userId, readonly, refresh }: Props) {
             {error}<button type="button" aria-label="Tutup pesan" onClick={() => setError('')}><X className="h-3.5 w-3.5" /></button></p>}
         {readonly
             ? <p className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />Tiket sudah ditutup. Diskusi hanya dapat dibaca.</p>
-            : <NoteComposer base={base} userId={userId} members={note.members ?? []} onSent={async () => { await query.refetch(); await refresh(); }} onError={setError} />}
+            : <NoteComposer base={base} userId={userId} members={note.members ?? []} draft={draft} onDraftChange={onDraftChange}
+                onSent={async () => { await query.refetch(); await refresh(); }} onError={setError} />}
         <ConfirmationDialog isOpen={Boolean(sharing)} variant="warning" title="Kirim ke pemohon?"
             description={`Teks ini akan terlihat oleh pemohon sebagai balasan publik. Gambar privat tidak ikut.\n\n"${sharing?.content ?? ''}"`}
             confirmText="Kirim balasan publik" cancelText="Batal" onConfirm={() => void share()} onCancel={() => setSharing(null)} />

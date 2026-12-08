@@ -66,6 +66,14 @@ describe('validateNoteDocument', () => {
             expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'table', content: [{ type: 'paragraph' }] }] }, [])).toThrow();
             expect(() => validateNoteDocument(table([{ type: 'paragraph' }]), [])).toThrow();
         });
+        it('rejects empty tables, empty rows, empty cells, and cells with direct inline children', () => {
+            expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'table' }] }, [])).toThrow();
+            expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'table', content: [] }] }, [])).toThrow();
+            expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [] }] }] }, [])).toThrow();
+            expect(() => validateNoteDocument(table([{ type: 'tableCell', content: [] }]), [])).toThrow();
+            expect(() => validateNoteDocument(table([{ type: 'tableCell', content: [{ type: 'text', text: 'inline' }] }]), [])).toThrow();
+            expect(() => validateNoteDocument(table([{ type: 'tableHeader', content: [{ type: 'hardBreak' }] }]), [])).toThrow();
+        });
         it('rejects table attributes on non-table nodes', () => {
             expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'paragraph', attrs: { colspan: 2 } }] }, [])).toThrow();
         });

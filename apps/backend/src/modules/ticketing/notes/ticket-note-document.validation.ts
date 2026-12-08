@@ -14,9 +14,17 @@ const NODE_ATTRIBUTES: Record<string, string[]> = {
     codeBlock: ['language'], taskList: [], taskItem: ['checked'], image: ['attachmentId'],
     table: [], tableRow: [], tableHeader: CELL_ATTRIBUTES, tableCell: CELL_ATTRIBUTES,
 };
+const TABLE_BLOCK_CHILDREN = [
+    'paragraph', 'heading', 'codeBlock', 'blockquote', 'horizontalRule',
+    'bulletList', 'orderedList', 'taskList', 'image', 'table',
+];
 const TABLE_CHILDREN: Record<string, string[]> = {
-    table: ['tableRow'], tableRow: ['tableHeader', 'tableCell'],
+    table: ['tableRow'],
+    tableRow: ['tableHeader', 'tableCell'],
+    tableHeader: TABLE_BLOCK_CHILDREN,
+    tableCell: TABLE_BLOCK_CHILDREN,
 };
+const REQUIRED_CHILDREN = new Set(['table', 'tableRow', 'tableHeader', 'tableCell']);
 const TABLE_PARTS = new Set(['tableRow', 'tableHeader', 'tableCell']);
 const MARKS = new Set(['bold', 'italic', 'strike', 'code', 'underline']);
 
@@ -41,6 +49,7 @@ function validateNode(value: unknown, depth: number, state: { count: number; att
             if (!mark || !MARKS.has(mark.type) || Object.keys(mark).some(key => key !== 'type')) invalid();
         }
     }
+    if (REQUIRED_CHILDREN.has(node.type) && (!Array.isArray(node.content) || node.content.length === 0)) invalid();
     if (node.content !== undefined) {
         if (!Array.isArray(node.content) || node.type === 'text' || node.type === 'image') invalid();
         for (const child of node.content) {

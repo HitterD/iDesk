@@ -38,24 +38,35 @@ export function useNotePersistence({ ticketId, userId, noteId, onCreated, title,
         return creating.current;
     }, [ticketId, title, setSavedTitle, onCreated, refresh]);
 
+    const savingRef = useRef(false);
     /** Saves title and document; resolves false (with the reason shown) when anything failed. */
     const save = useCallback(async (): Promise<boolean> => {
+        if (savingRef.current) return false;
+        savingRef.current = true;
         setSaving(true);
         try {
             const wasDraft = !idRef.current;
+            const docWasDirty = doc.dirty;
+            const docWasEmpty = doc.isEmpty();
+            const snapshot = doc.getJSON();
+            const expectedVersion = doc.getBaseVersion();
             const base = await ensureNote();
             if (!wasDraft && title.trim() !== savedTitle) {
                 const { data } = await api.patch<{ title: string }>(base, { title });
                 setSavedTitle(data.title);
             }
-            if (doc.dirty && !(wasDraft && doc.isEmpty())) await lease.save(base, doc.getJSON());
-            doc.markSaved();
+            if (docWasDirty && !(wasDraft && docWasEmpty)) {
+                const nextVersion = await lease.save(base, snapshot, expectedVersion);
+                doc.markSaved(snapshot, nextVersion);
+            } else if (wasDraft && docWasEmpty) {
+                doc.markSaved(snapshot, 0);
+            }
             await refresh();
             return true;
         } catch {
             toast.error('Catatan belum tersimpan. Periksa koneksi atau sesi edit, lalu coba lagi.');
             return false;
-        } finally { setSaving(false); }
+        } finally { savingRef.current = false; setSaving(false); }
     }, [ensureNote, title, savedTitle, setSavedTitle, doc, lease, refresh]);
 
     const invite = useCallback(async (userIds: string[]) => {

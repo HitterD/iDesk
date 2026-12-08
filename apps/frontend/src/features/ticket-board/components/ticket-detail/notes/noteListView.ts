@@ -12,12 +12,12 @@ const RECENT_DAYS = 7;
 export const noteDate = (note: TicketNoteSummary, sort: NoteSort): string | undefined =>
     sort === 'edited' ? note.updatedAt ?? note.createdAt : note.createdAt ?? note.updatedAt;
 
-/** Search (title + preview), ownership tab and sort for the notes overlay. */
+/** Search (title + preview or server full-content match), ownership tab and sort for the notes overlay. */
 export function filterNotes(notes: TicketNoteSummary[], userId: string, query: NoteListQuery): TicketNoteSummary[] {
     const term = query.search.trim().toLowerCase();
     return notes
         .filter(note => query.ownership === 'all' || (query.ownership === 'mine') === (note.createdById === userId))
-        .filter(note => !term || `${note.title}\n${note.previewText ?? ''}`.toLowerCase().includes(term))
+        .filter(note => !term || note.matchedSearch || `${note.title}\n${note.previewText ?? ''}`.toLowerCase().includes(term))
         .sort((a, b) => time(noteDate(b, query.sort)) - time(noteDate(a, query.sort)));
 }
 

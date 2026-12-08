@@ -11,6 +11,7 @@ export interface TicketNote {
 /** Card metadata from `GET /tickets/:id/notes` (the list never carries the full document). */
 export interface TicketNoteSummary extends Omit<TicketNote, 'document'> {
     createdBy?: NoteUser | null; memberCount?: number; previewText?: string; hasTable?: boolean;
+    matchedSearch?: boolean;
 }
 export interface NoteMessage {
     id: string; authorId: string; content: string; sequence: number; createdAt: string;

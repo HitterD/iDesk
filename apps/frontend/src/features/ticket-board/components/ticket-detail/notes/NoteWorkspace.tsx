@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, MessageSquareText } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,7 +18,7 @@ import { useNoteDocument } from './useNoteDocument';
 import { useNoteLease } from './useNoteLease';
 import { useNotePersistence } from './useNotePersistence';
 import { formatNoteDate } from './noteListView';
-import { isDraftDirty, type NoteExitTarget } from './noteWorkspaceState';
+import { EMPTY_DISCUSSION_DRAFT, isDiscussionDraftDirty, isDraftDirty, type DiscussionDraft, type NoteExitTarget } from './noteWorkspaceState';
 
 const TABS = [
     { value: 'doc', label: 'Dokumen', icon: FileText },
@@ -42,6 +42,7 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
     const [savedTitle, setSavedTitle] = useState('');
     const [pendingExit, setPendingExit] = useState<NoteExitTarget | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
+    const [discussionDraft, setDiscussionDraft] = useState<DiscussionDraft>(EMPTY_DISCUSSION_DRAFT);
     useNoteRoom(noteId);
     const query = useQuery({ queryKey: ['private-ticket-note', userId, ticketId, noteId], enabled: Boolean(noteId),
         queryFn: async () => (await api.get<TicketNote>(notePath(ticketId, noteId!))).data, refetchInterval: DETAIL_POLL_MS, retry: false, gcTime: 0 });
@@ -54,7 +55,7 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
     const lease = useNoteLease();
     const doc = useNoteDocument({ ticketId, saved: note?.document, savedVersion: note?.contentVersion, readonly, getNoteId,
         ensureBase: () => ensureRef.current(),
-        onStartEditing: async () => Boolean(idRef.current && await lease.acquire(notePath(ticketId, idRef.current))) });
+        onStartEditing: async baseVersion => Boolean(idRef.current && await lease.acquire(notePath(ticketId, idRef.current), baseVersion)) });
     const persist = useNotePersistence({ ticketId, userId, noteId, onCreated: setNoteId, title, savedTitle, setSavedTitle, doc, lease });
     useLayoutEffect(() => { ensureRef.current = () => persist.ensureNote(); });
 
@@ -65,15 +66,25 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
         if (title === savedTitle) { setTitle(note.title); setSavedTitle(note.title); }
     }
 
-    const dirty = noteId ? doc.dirty || title.trim() !== savedTitle.trim() : isDraftDirty(title, doc.isEmpty());
+    const noteDirty = noteId ? doc.dirty || title.trim() !== savedTitle.trim() : isDraftDirty(title, doc.isEmpty());
+    const discussionDirty = isDiscussionDraftDirty(discussionDraft);
+    const dirty = noteDirty || discussionDirty;
     const requestExit = (target: NoteExitTarget) => { if (dirty && !readonly) setPendingExit(target); else onExit(target); };
     useImperativeHandle(ref, () => ({ requestExit }));
 
     const save = async () => { if (await persist.save()) toast.success('Catatan tersimpan.'); };
     const resolveExit = async (action: 'save' | 'discard') => {
         const target = pendingExit!;
-        if (action === 'save' && !await persist.save()) return;
-        if (action === 'discard') { doc.discard(); setTitle(savedTitle); }
+        if (action === 'save') {
+            if (!await persist.save()) return;
+            if (discussionDirty) {
+                setPendingExit(null);
+                setTab('chat');
+                toast.info('Catatan tersimpan. Draf diskusi belum dikirim.');
+                return;
+            }
+        }
+        if (action === 'discard') { doc.discard(); setTitle(savedTitle); setDiscussionDraft(EMPTY_DISCUSSION_DRAFT); }
         setPendingExit(null); onExit(target);
     };
     const remove = async () => {
@@ -86,7 +97,7 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
     const createdById = note?.createdById ?? userId;
     const author = createdById === userId ? 'Anda' : members.find(member => member.id === createdById)?.fullName ?? 'Anggota ICT';
     return <div className="flex min-h-0 flex-1 flex-col">
-        <NoteWorkspaceHeader title={title} onTitleChange={setTitle} readonly={readonly} dirty={dirty} saving={persist.saving}
+        <NoteWorkspaceHeader title={title} onTitleChange={setTitle} readonly={readonly} dirty={noteDirty} saving={persist.saving}
             base={noteId ? notePath(ticketId, noteId) : null} canDelete={Boolean(noteId) && createdById === userId && !readonly}
             onBack={() => requestExit('list')} onSave={() => void save()} onDelete={() => setConfirmDelete(true)} onRestore={doc.restore}
             members={<NoteMembers ticketId={ticketId} userId={userId} readonly={readonly} members={members} createdById={createdById}
@@ -101,9 +112,12 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
                 ? <NoteDocumentEditor doc={doc} readonly={readonly} saving={persist.saving} error={lease.error}
                     onRetry={() => { lease.clearError(); doc.unlock(); }} />
                 : note
-                    ? <NoteDiscussion note={note} userId={userId} readonly={readonly} refresh={persist.refresh} />
-                    : <DraftDiscussion userId={userId} members={members} ensureBase={persist.ensureNote} />}
+                    ? <NoteDiscussion note={note} userId={userId} readonly={readonly} refresh={persist.refresh}
+                        draft={discussionDraft} onDraftChange={setDiscussionDraft} />
+                    : <DraftDiscussion userId={userId} members={members} ensureBase={persist.ensureNote}
+                        draft={discussionDraft} onDraftChange={setDiscussionDraft} />}
         <UnsavedChangesDialog open={Boolean(pendingExit)} title={title} saving={persist.saving}
+            canSave={noteDirty} hasDiscussionDraft={discussionDirty}
             onSave={() => void resolveExit('save')} onDiscard={() => void resolveExit('discard')} onCancel={() => setPendingExit(null)} />
         <ConfirmationDialog isOpen={confirmDelete} variant="destructive" title="Hapus catatan?"
             description="Catatan, dokumen, dan diskusinya tidak bisa dibuka lagi oleh semua anggota."
@@ -112,7 +126,10 @@ export const NoteWorkspace = forwardRef<NoteWorkspaceHandle, Props>(function Not
 });
 
 /** Discussion tab of a not-yet-saved note: the first message creates the note. */
-function DraftDiscussion({ userId, members, ensureBase }: { userId: string; members: NoteUser[]; ensureBase: () => Promise<string> }) {
+function DraftDiscussion({ userId, members, ensureBase, draft, onDraftChange }: {
+    userId: string; members: NoteUser[]; ensureBase: () => Promise<string>;
+    draft: DiscussionDraft; onDraftChange: Dispatch<SetStateAction<DiscussionDraft>>;
+}) {
     return <section className="flex min-h-0 flex-1 flex-col" aria-label="Diskusi ICT">
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 text-center">
             <MessageSquareText className="mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
@@ -120,6 +137,7 @@ function DraftDiscussion({ userId, members, ensureBase }: { userId: string; memb
             <p className="mt-1 max-w-xs text-xs text-muted-foreground">Pesan pertama akan menyimpan catatan ini.</p>
         </div>
         <NoteComposer base="" userId={userId} members={members} ensureBase={ensureBase}
+            draft={draft} onDraftChange={onDraftChange}
             onSent={async () => undefined} onError={message => toast.error(message)} />
     </section>;
 }

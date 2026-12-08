@@ -23,7 +23,7 @@ interface Options {
     /** Creates the note when needed (draft) and returns its API base. */
     ensureBase: () => Promise<string>;
     /** Called once the user starts editing an existing note (claims the edit lease). Resolves false when locked. */
-    onStartEditing: () => Promise<boolean>;
+    onStartEditing: (baseVersion?: number) => Promise<boolean>;
 }
 
 /** TipTap editor for the note document: dirty tracking, Excel/Sheets table paste and private image upload. */
@@ -31,6 +31,7 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
     const [dirty, setDirty] = useState(false);
     const [locked, setLocked] = useState(false);
     const baseline = useRef<JSONContent>(saved ?? EMPTY_NOTE_DOCUMENT);
+    const baseVersion = useRef<number | undefined>(savedVersion);
     const dirtyRef = useRef(false);
     const handlers = useRef<{ upload: (file: File) => Promise<void>; pasteTable: (table: SheetTable) => void; start: () => void } | null>(null);
     const extensions = useMemo(() => noteEditorExtensions(ticketId, getNoteId), [ticketId, getNoteId]);
@@ -58,7 +59,7 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
     useLayoutEffect(() => { handlers.current = {
         start: () => {
             if (readonly || !getNoteId()) return;
-            void onStartEditing().then(ok => { if (!ok) { setLocked(true); setEditable(false); } });
+            void onStartEditing(baseVersion.current).then(ok => { if (!ok) { setLocked(true); setEditable(false); } });
         },
         pasteTable: table => {
             if (!editor) return;
@@ -80,11 +81,13 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
     // Other members' saves arrive through polling (new contentVersion); never overwrite local unsaved work
     // and leave the caret alone when the content did not actually change.
     const savedRef = useRef(saved);
-    useLayoutEffect(() => { savedRef.current = saved; });
+    const savedVersionRef = useRef(savedVersion);
+    useLayoutEffect(() => { savedRef.current = saved; savedVersionRef.current = savedVersion; });
     useEffect(() => {
         const next = savedRef.current;
         if (!editor || !next || dirtyRef.current) return;
         baseline.current = next;
+        baseVersion.current = savedVersionRef.current;
         if (JSON.stringify(editor.getJSON()) !== JSON.stringify(next)) replaceContent(editor, next, false);
     }, [editor, savedVersion]);
     useEffect(() => { setEditable(!readonly && !locked); }, [readonly, locked, setEditable]);
@@ -97,11 +100,21 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
         editor: editor as Editor | null, dirty, locked,
         isEmpty: () => editor?.isEmpty ?? true,
         getJSON: () => editor?.getJSON() ?? EMPTY_NOTE_DOCUMENT,
+        getBaseVersion: () => baseVersion.current,
         upload: (file?: File) => { if (file) void handlers.current?.upload(file); },
         /** Shows an older version as an unsaved change, so restoring is an explicit save. */
         restore: (document: JSONContent) => { if (editor) replaceContent(editor, document, true); },
         discard: () => reset(baseline.current),
-        markSaved: () => { baseline.current = editor?.getJSON() ?? EMPTY_NOTE_DOCUMENT; dirtyRef.current = false; setDirty(false); },
+        markSaved: (snapshot?: JSONContent, nextVersion?: number) => {
+            const savedDoc = snapshot ?? editor?.getJSON() ?? EMPTY_NOTE_DOCUMENT;
+            baseline.current = savedDoc;
+            if (nextVersion !== undefined) baseVersion.current = nextVersion;
+            const current = editor?.getJSON() ?? EMPTY_NOTE_DOCUMENT;
+            const stillDirty = JSON.stringify(current) !== JSON.stringify(savedDoc);
+            dirtyRef.current = stillDirty;
+            setDirty(stillDirty);
+            if (stillDirty) handlers.current?.start();
+        },
         unlock: () => { setLocked(false); handlers.current?.start(); },
     };
 }

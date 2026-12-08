@@ -14,13 +14,14 @@ import './notes.css';
  * so Radix still reports the key to the sheet; while one is open the sheet ignores it. Radix popovers
  * and menus (members, history, sort, "...") are layers and already consume Esc before the sheet.
  */
-const NESTED_OVERLAY = '[role="alertdialog"]';
+const NESTED_OVERLAY = '[role="alertdialog"], [data-mention-picker]';
 
 interface Props { ticketId: string; userId: string; open: boolean; onOpenChange: (open: boolean) => void; initialNoteId?: string }
 type View = { kind: 'list' } | { kind: 'note'; id: string | null; tab: NoteTab };
 
 export function NotesDrawer({ ticketId, userId, open, onOpenChange, initialNoteId }: Props) {
-    const { notes, loading, error, refresh } = useTicketNotes(ticketId, userId, open);
+    const [search, setSearch] = useState('');
+    const { notes, loading, error, refresh } = useTicketNotes(ticketId, userId, open, search);
     // A deep link (notification) usually points at a discussion update.
     const [view, setView] = useState<View>(initialNoteId ? { kind: 'note', id: initialNoteId, tab: 'chat' } : { kind: 'list' });
     const workspace = useRef<NoteWorkspaceHandle>(null);
@@ -54,7 +55,7 @@ export function NotesDrawer({ ticketId, userId, open, onOpenChange, initialNoteI
                         <span className="flex-1" />
                         <Button type="button" onClick={() => setView({ kind: 'note', id: null, tab: 'doc' })}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Buat catatan baru</Button>
                     </header>
-                    <NotesList notes={notes} userId={userId} loading={loading} failed={Boolean(error)} onRetry={() => void refresh()} onOpen={openNote} />
+                    <NotesList notes={notes} userId={userId} loading={loading} failed={Boolean(error)} search={search} onSearchChange={setSearch} onRetry={() => void refresh()} onOpen={openNote} />
                 </>
                 : <>
                     <SheetTitle className="sr-only">Catatan Internal</SheetTitle>

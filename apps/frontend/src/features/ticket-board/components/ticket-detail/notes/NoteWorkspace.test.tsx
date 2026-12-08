@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteWorkspace, type NoteWorkspaceHandle } from './NoteWorkspace';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
@@ -27,6 +27,12 @@ function renderWorkspace(noteId: string | null) {
 }
 
 describe('NoteWorkspace', () => {
+    beforeAll(() => {
+        if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+            Range.prototype.getClientRects = (() => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} })) as unknown as Range['getClientRects'];
+            Range.prototype.getBoundingClientRect = (() => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) })) as unknown as Range['getBoundingClientRect'];
+        }
+    });
     beforeEach(() => {
         vi.clearAllMocks();
         api.get.mockResolvedValue({ data: note });
@@ -79,5 +85,77 @@ describe('NoteWorkspace', () => {
         fireEvent.click(screen.getAllByRole('button', { name: 'Simpan' }).at(-1)!);
         await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/tickets/t/notes/n1', { title: 'Judul baru' }));
         await waitFor(() => expect(onExit).toHaveBeenCalledWith('list'));
+    });
+
+    it('detects a lease version conflict instead of overwriting v2 edits and preserves local draft', async () => {
+        const v2Doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Edit anggota lain v2' }] }] };
+        api.post.mockImplementation(async (url: string) => url.endsWith('/lease')
+            ? { data: { sessionId: 's2', contentVersion: 2, document: v2Doc } }
+            : { data: {} });
+        renderWorkspace('n1');
+        const docBox = await screen.findByRole('textbox', { name: 'Isi dokumen catatan' });
+        await waitFor(() => expect(docBox).toHaveTextContent('Isi'));
+
+        const editorEl = docBox as HTMLElement & { __tiptap?: unknown };
+        expect(editorEl).toBeInTheDocument();
+        // Trigger a real edit via TipTap ProseMirror paste/input transaction by dispatching textInput/beforeinput or paste
+        fireEvent.paste(docBox, { clipboardData: { files: [], getData: (t: string) => (t === 'text/plain' ? 'A\tB\n1\t2' : '') } });
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes/n1/lease/release', { sessionId: 's2' }));
+        expect(screen.getByRole('alert')).toHaveTextContent(/diperbarui anggota lain/i);
+        expect(docBox).toHaveTextContent('A');
+        expect(api.put).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+        await waitFor(() => expect(api.put).not.toHaveBeenCalled());
+        expect(docBox).toHaveTextContent('A');
+    });
+
+    it('keeps edits typed during an in-flight PUT dirty and unsaved until a follow-up save', async () => {
+        let resolvePut!: (value: { data: { contentVersion: number } }) => void;
+        let putCount = 0;
+        let serverVersion = 1;
+        let serverDoc = note.document;
+        api.get.mockImplementation(async () => ({ data: { ...note, contentVersion: serverVersion, document: serverDoc } }));
+        api.post.mockImplementation(async (url: string) => url.endsWith('/lease')
+            ? { data: { sessionId: `s-${serverVersion}`, contentVersion: serverVersion, document: serverDoc } }
+            : { data: {} });
+        api.put.mockImplementation(async (_url: string, body: { document: typeof note.document }) => {
+            putCount += 1;
+            if (putCount === 1) {
+                return new Promise<{ data: { contentVersion: number } }>(resolve => {
+                    resolvePut = value => {
+                        serverVersion = value.data.contentVersion;
+                        serverDoc = body.document;
+                        resolve(value);
+                    };
+                });
+            }
+            serverVersion = 3;
+            serverDoc = body.document;
+            return { data: { contentVersion: 3 } };
+        });
+
+        renderWorkspace('n1');
+        const docBox = await screen.findByRole('textbox', { name: 'Isi dokumen catatan' });
+        await waitFor(() => expect(docBox).toHaveTextContent('Isi'));
+
+        fireEvent.paste(docBox, { clipboardData: { files: [], getData: (t: string) => (t === 'text/plain' ? 'H1\tH2\nV1\tV2' : '') } });
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t/notes/n1/lease'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+        await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+
+        // Type/paste a second table while the first PUT is still pending
+        fireEvent.paste(docBox, { clipboardData: { files: [], getData: (t: string) => (t === 'text/plain' ? 'X1\tX2\nY1\tY2' : '') } });
+        await act(async () => { resolvePut({ data: { contentVersion: 2 } }); });
+
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Belum disimpan'));
+        expect(docBox).toHaveTextContent('X1');
+        expect(screen.getByRole('button', { name: 'Simpan' })).toBeEnabled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+        await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
+        expect(api.put.mock.calls[1][1]).toMatchObject({ expectedVersion: 2 });
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Tersimpan'));
     });
 });

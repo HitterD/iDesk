@@ -25,10 +25,16 @@ describe('readClipboardTable', () => {
         const table = readClipboardTable(clipboard({ 'text/plain': 'PC\tCatatan\r\nRMW-014\t"Cek ""TNS""\nlagi"\r\n' }))!;
         expect(texts(table.rows)).toEqual([['PC', 'Catatan'], ['RMW-014', 'Cek "TNS"\nlagi']]);
     });
-    it('ignores ordinary text and single-line tab text', () => {
+    it('ignores ordinary text and single-line tab text unless single-row TSV is explicitly allowed', () => {
         expect(readClipboardTable(clipboard({ 'text/plain': 'halo\nsemua' }))).toBeNull();
         expect(parseTsv('a\tb')).toBeNull();
         expect(readClipboardTable(clipboard({ 'text/html': '<p>bukan tabel</p>', 'text/plain': 'bukan tabel' }))).toBeNull();
+    });
+    it('parses single-row TSV with 2+ tab-separated cells for explicit table paste', () => {
+        expect(texts(parseTsv('PC\tIP', { allowSingleRow: true })!.rows)).toEqual([['PC', 'IP']]);
+        expect(texts(readClipboardTable(clipboard({ 'text/plain': 'PC\tIP\tStatus' }), { allowSingleRowTsv: true })!.rows))
+            .toEqual([['PC', 'IP', 'Status']]);
+        expect(parseTsv('PC\t', { allowSingleRow: true })).toBeNull();
     });
     it('never executes markup from pasted HTML', () => {
         const table = parseHtmlTable('<table><tr><td><img src=x onerror="window.__pwned=1">A<script>window.__pwned=1</script></td><td>B</td></tr></table>')!;

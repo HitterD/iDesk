@@ -6,17 +6,20 @@ const MAX_COLSPAN = 50;
 /** Excel pads empty cells with non-breaking spaces. */
 const NBSP = new RegExp(String.fromCharCode(0xa0), 'g');
 
+export interface ReadClipboardOptions { allowSingleRowTsv?: boolean }
+
 /**
  * Reads a table copied from Excel / Google Sheets (or any HTML table). HTML `<table>` wins;
- * otherwise multi-line tab-separated text. Styles, fonts and colours are dropped — only
- * rows, columns, line breaks inside cells and bold survive. Returns null for anything that
- * is not at least a 2-cell table, so ordinary text paste keeps its default behaviour.
+ * otherwise tab-separated text (multi-line by default, or single-row >= 2 cells when
+ * `allowSingleRowTsv` is enabled for explicit table paste). Styles, fonts and colours are
+ * dropped — only rows, columns, line breaks inside cells and bold survive. Returns null for
+ * anything that is not at least a 2-cell table, so ordinary text paste keeps its default behaviour.
  */
-export function readClipboardTable(data: Pick<DataTransfer, 'getData'>): SheetTable | null {
+export function readClipboardTable(data: Pick<DataTransfer, 'getData'>, options?: ReadClipboardOptions): SheetTable | null {
     const html = data.getData('text/html');
     const fromHtml = html && /<table[\s>]/i.test(html) ? parseHtmlTable(html) : null;
     if (fromHtml) return fromHtml;
-    return parseTsv(data.getData('text/plain'));
+    return parseTsv(data.getData('text/plain'), { allowSingleRow: options?.allowSingleRowTsv });
 }
 
 export function parseHtmlTable(html: string): SheetTable | null {
@@ -56,7 +59,7 @@ function isBold(element: Element): boolean {
 }
 
 /** Excel/Sheets TSV: tabs split cells, quoted cells may hold tabs, newlines and doubled quotes. */
-export function parseTsv(text: string): SheetTable | null {
+export function parseTsv(text: string, options?: { allowSingleRow?: boolean }): SheetTable | null {
     if (!text || !text.includes('\t')) return null;
     const rows: SheetCell[][] = [[]];
     let cell = '';
@@ -75,7 +78,8 @@ export function parseTsv(text: string): SheetTable | null {
     }
     rows[rows.length - 1].push({ text: cell.trim() });
     const table = normalizeSheet(rows);
-    return table && table.rows.length >= 2 ? atLeastTwoCells(table) : null;
+    if (!table) return null;
+    return table.rows.length >= 2 || options?.allowSingleRow ? atLeastTwoCells(table) : null;
 }
 
 function atLeastTwoCells(table: SheetTable | null): SheetTable | null {
