@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(__dirname, '../../../../../../index.css'), 'utf8');
-const rule = (selector: string): string => css.match(new RegExp(`^${selector.replace('.', '\.')} \{([^}]*)\}`, 'm'))?.[1] ?? '';
+const rule = (selector: string): string => {
+    const start = css.indexOf(`
+${selector} {`);
+    return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
+};
 
 describe('dialog layout on short viewports', () => {
     it('the body scrolls and sizes its rows to content, so the unit list cannot collapse to 0 height', () => {
