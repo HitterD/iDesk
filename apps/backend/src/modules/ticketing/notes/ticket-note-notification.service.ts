@@ -31,6 +31,14 @@ export class TicketNoteNotificationService {
         }
     }
 
+    /** Live refresh for metadata edits (e.g. title) that must not create a notification row. */
+    async refreshMembers(note: TicketNote, actorId: string): Promise<void> {
+        const members = await this.source.manager.find(TicketNoteMember, { where: { noteId: note.id } });
+        for (const member of members) {
+            if (member.userId !== actorId) this.emitNoteRefresh(member.userId, note);
+        }
+    }
+
     @Cron('*/10 * * * * *')
     async flush(): Promise<void> {
         if (this.running || !this.center) return;

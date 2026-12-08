@@ -6,6 +6,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { HandlingTeam, TicketStatus } from '../entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
 import { TicketNoteAccessService } from './ticket-note-access.service';
+import { AuditAction, AuditLog } from '../../audit/entities/audit-log.entity';
 
 // In-memory storage double: policy and command logic are real; only DB I/O is replaced.
 describe('TicketNoteCommandService', () => {
@@ -75,5 +76,32 @@ describe('TicketNoteCommandService', () => {
         await service.softDelete(note.id, 'creator');
         expect(rows.get(TicketNote)![0].deletedAt).toBeInstanceOf(Date);
         expect(rows.get(TicketNote)).toHaveLength(1);
+    });
+    describe('rename', () => {
+        it('lets any member rename with a trimmed title and audits it', async () => {
+            const note = await service.create('ticket', 'creator', { title: 'Lama', memberIds: ['member'] });
+            await expect(service.rename(note.id, 'member', '  Judul baru  ')).resolves.toEqual({ id: note.id, title: 'Judul baru' });
+            expect(rows.get(TicketNote)![0].title).toBe('Judul baru');
+            expect((rows.get(AuditLog) ?? []).map(row => row.action)).toContain(AuditAction.TICKET_NOTE_RENAME);
+        });
+        it('rejects a non-member', async () => {
+            const note = await service.create('ticket', 'creator', { memberIds: [] });
+            await expect(service.rename(note.id, 'other', 'x')).rejects.toBeDefined();
+            expect(rows.get(TicketNote)![0].title).toBe('');
+        });
+        it('rejects renaming on a closed ticket', async () => {
+            const note = await service.create('ticket', 'creator', { memberIds: [] });
+            ticket.status = TicketStatus.CLOSED;
+            try { await expect(service.rename(note.id, 'creator', 'x')).rejects.toBeDefined(); }
+            finally { ticket.status = TicketStatus.IN_PROGRESS; }
+        });
+        it('refreshes other members live after the rename commits', async () => {
+            const refreshMembers = jest.fn();
+            const source = { manager, transaction: async (fn: any) => fn(manager) } as any;
+            const notified = new TicketNoteCommandService(source, new TicketNoteAccessService(source), { refreshMembers, enqueue: jest.fn() } as any);
+            const note = await notified.create('ticket', 'creator', { memberIds: ['member'] });
+            await notified.rename(note.id, 'creator', 'Baru');
+            expect(refreshMembers).toHaveBeenCalledWith(expect.objectContaining({ id: note.id, title: 'Baru' }), 'creator');
+        });
     });
 });

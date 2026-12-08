@@ -29,4 +29,35 @@ describe('TicketNoteQueryService', () => {
         expect(result[0].hasUnread).toBe(true);
         expect(result[0].hasMention).toBe(true);
     });
+    it('returns card metadata without the full document', async () => {
+        const text = (value: string) => ({ type: 'paragraph', content: [{ type: 'text', text: value }] });
+        const document = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [
+            { type: 'tableHeader', content: [text('Hostname')] }] }] }] };
+        const note = { id: 'n', ticketId: 't', createdById: 'a', title: 'Diagnosis', document, deletedAt: null };
+        const member = { noteId: 'n', userId: 'a', lastReadSequence: 0 };
+        const users = [{ ...actor, fullName: 'Andi', avatarUrl: 'x.png' }, { id: 'b', fullName: 'Budi', avatarUrl: '' }];
+        const manager: any = {
+            find: async (entity: any) => entity === TicketNoteMember ? [member, { noteId: 'n', userId: 'b' }]
+                : entity === TicketNote ? [note] : entity === User ? users : [],
+            findOne: async (entity: any) => entity === User ? actor : entity === TicketNote ? note
+                : entity === TicketNoteMember ? member : entity === TicketNoteMessage ? null : ticket,
+        };
+        const source: any = { manager };
+        const [card] = await new TicketNoteQueryService(source, new TicketNoteAccessService(source)).list('t', 'a');
+        expect(card).not.toHaveProperty('document');
+        expect(card).toMatchObject({ title: 'Diagnosis', previewText: 'Hostname', hasTable: true, memberCount: 2,
+            createdBy: { id: 'a', fullName: 'Andi', avatarUrl: 'x.png' } });
+    });
+    it('falls back to the latest discussion message for the preview', async () => {
+        const note = { id: 'n', ticketId: 't', createdById: 'a', title: '', document: { type: 'doc', content: [] }, deletedAt: null };
+        const member = { noteId: 'n', userId: 'a', lastReadSequence: 0 };
+        const manager: any = {
+            find: async (entity: any) => entity === TicketNoteMember ? [member] : entity === TicketNote ? [note] : [],
+            findOne: async (entity: any) => entity === User ? actor : entity === TicketNote ? note
+                : entity === TicketNoteMember ? member : entity === TicketNoteMessage ? { content: '| PC |\n| --- |\n| RMW |' } : ticket,
+        };
+        const source: any = { manager };
+        const [card] = await new TicketNoteQueryService(source, new TicketNoteAccessService(source)).list('t', 'a');
+        expect(card).toMatchObject({ previewText: 'PC RMW', hasTable: false, createdBy: null });
+    });
 });

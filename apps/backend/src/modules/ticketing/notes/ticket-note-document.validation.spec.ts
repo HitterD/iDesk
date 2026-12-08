@@ -39,4 +39,35 @@ describe('validateNoteDocument', () => {
         for (let i = 0; i < 30; i++) node = { type: 'blockquote', content: [node] };
         expect(() => validateNoteDocument({ type: 'doc', content: [node] }, [])).toThrow();
     });
+
+    describe('tables', () => {
+        const cell = (type: string, text: string, attrs?: Record<string, unknown>) => ({ type, ...(attrs ? { attrs } : {}),
+            content: [{ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'bold' }] }] }] });
+        const table = (...rows: unknown[][]) => ({ type: 'doc', content: [{ type: 'table', content: rows.map(cells => ({ type: 'tableRow', content: cells })) }] });
+
+        it('accepts TipTap tables with header row and safe cell attributes', () => {
+            expect(() => validateNoteDocument(table(
+                [cell('tableHeader', 'Hostname', { colspan: 1, rowspan: 1, colwidth: [120], align: null }), cell('tableHeader', 'IP')],
+                [cell('tableCell', 'RMW-PC-014', { colspan: 2, rowspan: 1, colwidth: null, align: 'left' })],
+            ), [])).not.toThrow();
+        });
+        it.each([
+            ['style', 'color:red'], ['class', 'x'], ['onclick', 'alert(1)'],
+        ])('rejects unsafe cell attribute %s', (key, value) => {
+            expect(() => validateNoteDocument(table([cell('tableCell', 'a', { [key]: value })]), [])).toThrow();
+        });
+        it.each([
+            ['colspan', 0], ['rowspan', 999], ['colspan', '2'], ['colwidth', 'wide'], ['colwidth', [-1]], ['align', 'justify; color:red'],
+        ])('rejects invalid %s value', (key, value) => {
+            expect(() => validateNoteDocument(table([cell('tableCell', 'a', { [key]: value })]), [])).toThrow();
+        });
+        it('rejects table parts outside their table structure', () => {
+            expect(() => validateNoteDocument({ type: 'doc', content: [cell('tableCell', 'loose')] }, [])).toThrow();
+            expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'table', content: [{ type: 'paragraph' }] }] }, [])).toThrow();
+            expect(() => validateNoteDocument(table([{ type: 'paragraph' }]), [])).toThrow();
+        });
+        it('rejects table attributes on non-table nodes', () => {
+            expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'paragraph', attrs: { colspan: 2 } }] }, [])).toThrow();
+        });
+    });
 });
