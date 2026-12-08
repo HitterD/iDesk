@@ -44,9 +44,10 @@ export function setQuantity(lines: BasketLine[], index: number, quantity: number
     return lines.map((line, i) => (i === index ? { ...line, quantity: clamp(quantity) } : line));
 }
 
-/** Swaps one line for another catalog item, marking what it replaces so the document can say so. */
+/** Swaps one line for another catalog item, marking what it replaces so the document can say so.
+ *  The units the old line kept stay on the new one: without them the backend treats the swap as brand-new units. */
 export function replaceLine(lines: BasketLine[], index: number, entry: CatalogEntry): BasketLine[] {
-    return lines.map((line, i) => (i === index ? { ...lineOf(entry), quantity: line.quantity, recipient: line.recipient, replacesName: line.replacesName ?? line.name } : line));
+    return lines.map((line, i) => (i === index ? { ...lineOf(entry), quantity: line.quantity, recipient: line.recipient, replacesName: line.replacesName ?? line.name, ...(line.existingItemIds?.length ? { existingItemIds: line.existingItemIds } : {}) } : line));
 }
 
 /** Why the basket cannot be sent yet (empty list = fine). */

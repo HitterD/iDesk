@@ -35,6 +35,29 @@ describe('basket', () => {
         expect(swapped[0].fields).toEqual({});
     });
 
+    it('replacing a kept line carries its existing unit ids, also when replaced again or alongside other lines', () => {
+        const base = basketFromItems([
+            { id: 'u-1', name: 'Soft Case', recipient: 'A', note: null, catalogId: 'c-9', fields: {} },
+            { id: 'u-2', name: 'Soft Case', recipient: 'A', note: null, catalogId: 'c-9', fields: {} },
+            { id: 'u-3', name: 'Mouse', recipient: 'A', note: null, catalogId: 'c-8', fields: {} },
+        ]);
+        const once = replaceLine(base, 0, laptop);
+        expect(once[0]).toMatchObject({ replacesName: 'Soft Case', existingItemIds: ['u-1', 'u-2'], quantity: 2 });
+        const twice = replaceLine(once, 0, software);
+        expect(twice[0]).toMatchObject({ replacesName: 'Soft Case', existingItemIds: ['u-1', 'u-2'] });
+        const both = replaceLine(twice, 1, laptop);
+        expect(toItemLines(both).map((l) => l.existingItemIds)).toEqual([['u-1', 'u-2'], ['u-3']]);
+    });
+
+    it('replacing a new (unsaved) line adds no existingItemIds, and add/remove/quantity keep the ids', () => {
+        const swapped = replaceLine(addCatalog([], software), 0, laptop);
+        expect('existingItemIds' in swapped[0]).toBe(false);
+        const base = [{ ...addCatalog([], laptop)[0], existingItemIds: ['u-1'] }];
+        expect(setQuantity(base, 0, 3)[0].existingItemIds).toEqual(['u-1']);
+        expect(addCatalog(base, laptop)[0].existingItemIds).toEqual(['u-1']);
+        expect(addManual(base, 'Kabel')[0].existingItemIds).toEqual(['u-1']);
+    });
+
     it('a required field that is empty blocks the basket and names the line', () => {
         const lines = addCatalog([], software);
         expect(basketErrors(lines)).toEqual(['Isian "Jumlah seat" wajib untuk Lisensi Software']);
