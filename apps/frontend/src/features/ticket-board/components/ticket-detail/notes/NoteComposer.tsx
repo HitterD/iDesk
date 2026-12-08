@@ -6,7 +6,7 @@ import { MentionPicker, useMentionQuery } from '../MentionPicker';
 import { SheetTablePreview } from '../sheet/SheetTablePreview';
 import { useSheetPaste } from '../sheet/useSheetPaste';
 import { composeTableMessage } from '../sheet/gfmTable';
-import { clearSentDiscussionDraft, createEmptyDiscussionDraft, discussionPayloadKey, type DiscussionDraft } from './noteWorkspaceState';
+import { clearSentDiscussionDraft, createEmptyDiscussionDraft, discussionPayloadKey, getFileToken, isConfirmedNoteMessage, type DiscussionDraft } from './noteWorkspaceState';
 import type { NoteMessage, NoteUser } from './types';
 
 const MAX_FILES = 5;
@@ -57,24 +57,36 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
         const sentContent = content;
         const sentFiles = files;
         const sentTable = sheet.table;
-        const sentMentions = mentions;
-        const sendKey = discussionPayloadKey({ content: sentContent, files: sentFiles, mentions: sentMentions, table: sentTable });
+        const kept = mentions.filter(id => sentContent.includes(`@${members.find(user => user.id === id)?.fullName}`));
+        const sendKey = discussionPayloadKey({ content: sentContent, files: sentFiles, mentions: kept, table: sentTable });
         const reuseRequestId = !currentDraft.requestPayloadKey || currentDraft.requestPayloadKey === sendKey;
         const requestId = reuseRequestId ? (currentDraft.requestId ?? fallbackRequestId.current) : crypto.randomUUID();
         updateDraft(d => ({ ...d, sending: true, requestId, requestPayloadKey: sendKey }));
         try {
             const target = ensureBase ? await ensureBase() : base;
+            const uploadedCache = { ...(currentDraft.uploadedIds ?? {}) };
             const attachmentIds: string[] = [];
-            for (const file of sentFiles) { const form = new FormData(); form.append('file', file); attachmentIds.push((await api.post(`${target}/attachments`, form)).data.id); }
-            const kept = sentMentions.filter(id => sentContent.includes(`@${members.find(user => user.id === id)?.fullName}`));
+            for (const file of sentFiles) {
+                const cacheKey = `${target}::${getFileToken(file)}`;
+                let attachmentId = uploadedCache[cacheKey];
+                if (!attachmentId) {
+                    const form = new FormData();
+                    form.append('file', file);
+                    attachmentId = (await api.post<{ id: string }>(`${target}/attachments`, form)).data.id;
+                    uploadedCache[cacheKey] = attachmentId;
+                    updateDraft(d => ({ ...d, uploadedIds: { ...(d.uploadedIds ?? {}), [cacheKey]: attachmentId } }));
+                }
+                attachmentIds.push(attachmentId);
+            }
             const { data: savedMessage } = await api.post<Partial<NoteMessage> | undefined>(`${target}/messages`,
                 { content: body, mentionedUserIds: kept, attachmentIds, clientRequestId: requestId });
             fallbackRequestId.current = crypto.randomUUID();
-            const confirmedPayload = savedMessage?.content === undefined || savedMessage.content === body;
+            const confirmedPayload = isConfirmedNoteMessage(savedMessage, { content: body, mentionedUserIds: kept, attachmentIds });
             if (confirmedPayload && inputRef.current?.value === sentContent) setCaret(0);
             updateDraft(d => confirmedPayload
                 ? clearSentDiscussionDraft(d, { content: sentContent, files: sentFiles, table: sentTable })
                 : { ...d, sending: false, requestId: crypto.randomUUID(), requestPayloadKey: undefined });
+            if (!confirmedPayload) onError('Pesan sebelumnya sudah tersimpan. Draft terbaru Anda masih siap dikirim.');
             await onSent();
         } catch {
             updateDraft(d => ({ ...d, sending: false }));
@@ -88,7 +100,7 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
     }}>
         {mention.active && <MentionPicker query={mention.query} users={candidates} onPick={pick} onDismiss={mention.dismiss} highlight={mention.index} onHighlight={mention.setIndex} />}
         {sheet.table && <SheetTablePreview table={sheet.table} onRemove={sheet.clear} />}
-        {files.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Gambar dipilih">{files.map((file, i) => <li key={`${file.name}-${i}`}
+        {files.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Gambar dipilih">{files.map((file, i) => <li key={getFileToken(file)}
             className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs">{file.name}
             <button type="button" aria-label={`Hapus ${file.name}`} onClick={() => updateDraft(d => ({ ...d, files: d.files.filter((_, j) => j !== i) }))}><X className="h-3 w-3" /></button></li>)}</ul>}
         <div className="chat-compose-row">

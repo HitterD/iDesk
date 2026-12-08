@@ -1,5 +1,5 @@
 import type { SheetTable } from '../sheet/sheetTable';
-import type { NoteTab, TicketNote } from './types';
+import type { NoteMessage, NoteTab, TicketNote } from './types';
 
 export const NOTE_TITLE_MAX_LENGTH = 200;
 
@@ -14,9 +14,22 @@ export interface DiscussionDraft {
     sending?: boolean;
     requestId?: string;
     requestPayloadKey?: string;
+    uploadedIds?: Record<string, string>;
 }
 
 export const EMPTY_DISCUSSION_DRAFT: DiscussionDraft = { content: '', files: [], mentions: [], table: null };
+
+const FILE_TOKENS = new WeakMap<File, string>();
+
+/** Stable unique token per `File` instance (distinguishes distinct File objects with identical metadata). */
+export function getFileToken(file: File): string {
+    let token = FILE_TOKENS.get(file);
+    if (!token) {
+        token = crypto.randomUUID();
+        FILE_TOKENS.set(file, token);
+    }
+    return token;
+}
 
 export function createEmptyDiscussionDraft(): DiscussionDraft {
     return { ...EMPTY_DISCUSSION_DRAFT, requestId: crypto.randomUUID() };
@@ -27,8 +40,26 @@ export function discussionPayloadKey(draft: Pick<DiscussionDraft, 'content' | 'f
         content: draft.content,
         mentions: draft.mentions,
         table: draft.table,
-        files: draft.files.map(file => [file.name, file.size, file.lastModified]),
+        files: draft.files.map(getFileToken),
     });
+}
+
+export function isConfirmedNoteMessage(
+    saved: Partial<NoteMessage> | undefined,
+    expected: { content: string; mentionedUserIds: string[]; attachmentIds: string[] },
+): boolean {
+    if (!saved) return true;
+    if (saved.content !== undefined && saved.content !== expected.content) return false;
+    if (saved.mentionedUserIds !== undefined) {
+        const expectedMentions = [...new Set(expected.mentionedUserIds)].sort();
+        const actualMentions = [...new Set(saved.mentionedUserIds)].sort();
+        if (actualMentions.length !== expectedMentions.length || actualMentions.some((id, i) => id !== expectedMentions[i])) return false;
+    }
+    if (saved.attachmentIds !== undefined) {
+        if (saved.attachmentIds.length !== expected.attachmentIds.length
+            || saved.attachmentIds.some((id, i) => id !== expected.attachmentIds[i])) return false;
+    }
+    return true;
 }
 
 export function clearSentDiscussionDraft(
@@ -36,14 +67,20 @@ export function clearSentDiscussionDraft(
     sent: { content: string; files: File[]; table: SheetTable | null },
 ): DiscussionDraft {
     const sameContent = current.content === sent.content;
+    const remainingFiles = current.files.filter(file => !sent.files.includes(file));
+    const remainingTokens = new Set(remainingFiles.map(getFileToken));
+    const uploadedIds = current.uploadedIds
+        ? Object.fromEntries(Object.entries(current.uploadedIds).filter(([key]) => remainingTokens.has(key.split('::')[1] ?? '')))
+        : undefined;
     return {
         content: sameContent ? '' : current.content,
-        files: current.files.filter(file => !sent.files.includes(file)),
+        files: remainingFiles,
         mentions: sameContent ? [] : current.mentions,
         table: current.table === sent.table ? null : current.table,
         sending: false,
         requestId: crypto.randomUUID(),
         requestPayloadKey: undefined,
+        uploadedIds,
     };
 }
 

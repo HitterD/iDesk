@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotesDrawer } from './NotesDrawer';
+import { isConfirmedNoteMessage } from './noteWorkspaceState';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: api }));
@@ -229,5 +230,109 @@ describe('NotesDrawer + MentionPicker + Discussion draft regression', () => {
             'Pesan A',
             'Pesan A + revisi\n\n| PC | IP |\n| --- | --- |\n| A | 1 |',
         ]);
+    });
+
+    it('reuses cached attachmentIds on unchanged retry, rotates clientRequestId for same-metadata replacement File, and never drops unconfirmed attachments', async () => {
+        const byRequestId = new Map<string, { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }>();
+        const sentMessages: { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }[] = [];
+        let uploadSeq = 0;
+        let failNextMessage = true;
+        api.get.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes') return { data: [summary] };
+            if (url === '/tickets/t/notes/n1') return { data: { ...detail, hasUnread: false } };
+            if (url === '/tickets/t/notes/n1/messages') return { data: { messages: [...sentMessages], throughSequence: sentMessages.length } };
+            return { data: [] };
+        });
+        api.post.mockImplementation(async (url: string, body: { content?: string; clientRequestId?: string; attachmentIds?: string[]; mentionedUserIds?: string[] }) => {
+            if (url.endsWith('/attachments')) {
+                uploadSeq += 1;
+                return { data: { id: `att-${uploadSeq}` } };
+            }
+            if (!url.endsWith('/messages')) return { data: {} };
+            const reqId = body.clientRequestId!;
+            const existing = byRequestId.get(reqId);
+            if (existing) return { data: existing };
+            const saved = {
+                id: `m-${sentMessages.length + 1}`, authorId: 'me', content: body.content ?? '',
+                sequence: sentMessages.length + 1, createdAt: new Date().toISOString(),
+                mentionedUserIds: body.mentionedUserIds ?? [], attachmentIds: body.attachmentIds ?? [],
+            };
+            byRequestId.set(reqId, saved);
+            sentMessages.push(saved);
+            if (failNextMessage) {
+                failNextMessage = false;
+                throw new Error('lost response');
+            }
+            return { data: saved };
+        });
+
+        renderDrawer();
+        fireEvent.click(await screen.findByText('Catatan Uji'));
+        fireEvent.click(screen.getByRole('button', { name: 'Diskusi' }));
+        const fileInput = await screen.findByLabelText('Gambar diskusi');
+
+        const file1 = new File(['a'], 'foto.png', { type: 'image/png', lastModified: 1000 });
+        fireEvent.change(fileInput, { target: { files: [file1] } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/belum terkirim/i));
+        expect(uploadSeq).toBe(1);
+
+        // Unchanged retry reuses att-1 without re-uploading and keeps the same clientRequestId,
+        // so first verify failing once more with a different File having identical metadata:
+        const file2 = new File(['b'], 'foto.png', { type: 'image/png', lastModified: 1000 });
+        fireEvent.click(screen.getByRole('button', { name: 'Hapus foto.png' }));
+        fireEvent.change(fileInput, { target: { files: [file2] } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+
+        await waitFor(() => expect(sentMessages).toHaveLength(2));
+        const msgCalls = api.post.mock.calls.filter(c => String(c[0]).endsWith('/messages'));
+        expect(msgCalls).toHaveLength(2);
+        expect(msgCalls[0][1].clientRequestId).not.toBe(msgCalls[1][1].clientRequestId);
+        expect(sentMessages.map(m => m.attachmentIds)).toEqual([['att-1'], ['att-2']]);
+        expect(uploadSeq).toBe(2);
+
+        // Also verify confirmation rejects stale server attachmentIds/mentions (never drops replacement).
+        expect(isConfirmedNoteMessage({ content: '', mentionedUserIds: [], attachmentIds: ['att-1'] },
+            { content: '', mentionedUserIds: [], attachmentIds: ['att-2'] })).toBe(false);
+        expect(isConfirmedNoteMessage({ content: 'halo', mentionedUserIds: ['u1'], attachmentIds: [] },
+            { content: 'halo', mentionedUserIds: ['u2'], attachmentIds: [] })).toBe(false);
+    });
+
+    it('reuses uploaded attachmentIds without re-uploading when retrying an unchanged attachment send', async () => {
+        let uploadSeq = 0;
+        let failOnce = true;
+        const sentMessages: { id: string; authorId: string; content: string; sequence: number; createdAt: string; mentionedUserIds: string[]; attachmentIds: string[] }[] = [];
+        api.get.mockImplementation(async (url: string) => {
+            if (url === '/tickets/t/notes') return { data: [summary] };
+            if (url === '/tickets/t/notes/n1') return { data: { ...detail, hasUnread: false } };
+            if (url === '/tickets/t/notes/n1/messages') return { data: { messages: [...sentMessages], throughSequence: sentMessages.length } };
+            return { data: [] };
+        });
+        api.post.mockImplementation(async (url: string, body: { content?: string; clientRequestId?: string; attachmentIds?: string[] }) => {
+            if (url.endsWith('/attachments')) { uploadSeq += 1; return { data: { id: `att-${uploadSeq}` } }; }
+            if (!url.endsWith('/messages')) return { data: {} };
+            if (failOnce) { failOnce = false; throw new Error('timeout'); }
+            const saved = { id: 'm-1', authorId: 'me', content: body.content ?? '', sequence: 1, createdAt: new Date().toISOString(), mentionedUserIds: [], attachmentIds: body.attachmentIds ?? [] };
+            sentMessages.push(saved);
+            return { data: saved };
+        });
+
+        renderDrawer();
+        fireEvent.click(await screen.findByText('Catatan Uji'));
+        fireEvent.click(screen.getByRole('button', { name: 'Diskusi' }));
+        const fileInput = await screen.findByLabelText('Gambar diskusi');
+        const file = new File(['img'], 'bukti.png', { type: 'image/png' });
+        fireEvent.change(fileInput, { target: { files: [file] } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/belum terkirim/i));
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim pesan' }));
+
+        await waitFor(() => expect(sentMessages).toHaveLength(1));
+        expect(uploadSeq).toBe(1);
+        const msgCalls = api.post.mock.calls.filter(c => String(c[0]).endsWith('/messages'));
+        expect(msgCalls).toHaveLength(2);
+        expect(msgCalls[0][1].clientRequestId).toBe(msgCalls[1][1].clientRequestId);
+        expect(msgCalls[1][1].attachmentIds).toEqual(['att-1']);
     });
 });
