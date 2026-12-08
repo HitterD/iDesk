@@ -150,3 +150,25 @@ describe('InstallDoneDialog', () => {
         expect(screen.getByRole('button', { name: 'Selesaikan tanpa respons' })).toBeDisabled();
     });
 });
+
+describe('InstallDoneDialog tanpa kode aset', () => {
+    const other = [{ id: 'o-1', name: 'Soft Case Tab Samsung A7', quantity: 1, recipient: 'Leony', assetTracked: true, codeWaivable: true }];
+    const laptop = [{ id: 'l-1', name: 'Laptop', quantity: 1, recipient: 'Leony', assetTracked: true, codeWaivable: false }];
+
+    it('explains the way out and unlocks submit once the unit is marked as having no code', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={other} onSubmit={onSubmit} />);
+        fireEvent.change(screen.getByRole('textbox', { name: 'Keterangan penyelesaian' }), { target: { value: 'sudah diberikan soft case' } });
+        expect(screen.getByRole('status').textContent).toContain('atau centang "Barang ini tidak berkode aset"');
+        fireEvent.click(screen.getByRole('checkbox', { name: /tidak berkode aset/ }));
+        expect(screen.queryByRole('status')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Selesaikan tanpa respons' }));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ assets: [], noAssetItemIds: ['o-1'] })));
+    });
+
+    it('offers no such choice for a laptop', () => {
+        render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={laptop} onSubmit={vi.fn()} />);
+        expect(screen.queryByRole('checkbox', { name: /tidak berkode aset/ })).toBeNull();
+    });
+});
+

@@ -7,7 +7,7 @@ import { BarcodeScannerModal } from '@/features/hardware-request/components/barc
 import { FlowDialog } from './FlowDialog';
 import '../request-flow-handover.css';
 
-export interface InstallItem { id: string; name: string; quantity: number; recipient: string; /** False for accessories: the asset code is optional. Defaults to true. */ assetTracked?: boolean }
+export interface InstallItem { id: string; name: string; quantity: number; recipient: string; /** False for accessories: the asset code is optional. Defaults to true. */ assetTracked?: boolean; /** True when the unit may be reported as having no asset code. */ codeWaivable?: boolean }
 
 const CODE_MIN = 4;
 const NOTES_MIN = 5;
@@ -37,6 +37,7 @@ interface InstallDoneDialogProps {
     items: InstallItem[];
     onSubmit: (payload: {
         assets: Array<{ itemId: string; code: string }>;
+        noAssetItemIds?: string[];
         signatureData?: string;
         useSavedSignature?: boolean;
         signatureSource?: 'saved' | 'draw' | 'upload';
@@ -53,6 +54,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
         [items],
     );
     const [codes, setCodes] = useState<string[]>(() => units.map(() => ''));
+    const [noCode, setNoCode] = useState<boolean[]>(() => units.map(() => false));
     const [notes, setNotes] = useState('');
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [scanning, setScanning] = useState<number | null>(null);
@@ -78,7 +80,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
     };
     // Only asset-tracked units must have a code; for the rest an empty field is fine (a filled one is still checked).
     const errors = assetCodeErrors(codes).map((error, position) => (
-        error === 'Isi kode aset' && units[position]?.item.assetTracked === false ? null : error
+        error === 'Isi kode aset' && (units[position]?.item.assetTracked === false || noCode[position]) ? null : error
     ));
     const touched = codes.map((code) => code !== '');
     const trimmedNotes = notes.trim();
@@ -90,7 +92,8 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
         ...errors.flatMap((error, position) => {
             if (error === null) return [];
             const { item, index } = units[position];
-            return [`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}: ${error.toLowerCase()}`];
+            const hint = error === 'Isi kode aset' && item.codeWaivable ? ' (atau centang "Barang ini tidak berkode aset")' : '';
+            return [`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}: ${error.toLowerCase()}${hint}`];
         }),
         ...(notesValid ? [] : [`Keterangan penyelesaian minimal ${NOTES_MIN} karakter`]),
         ...(photoReady ? [] : ['Foto serah terima belum diunggah']),
@@ -116,6 +119,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
             submitLabel={submitLabel} canSubmit={canSubmit}
             onSubmit={() => onSubmit({
                 assets: units.flatMap(({ item }, index) => (codes[index].trim() ? [{ itemId: item.id, code: codes[index].trim() }] : [])),
+                ...(noCode.some(Boolean) ? { noAssetItemIds: units.flatMap(({ item }, index) => (noCode[index] && !codes[index].trim() ? [item.id] : [])) } : {}),
                 ...(signature ? toSignaturePayload(signature) : {}),
                 ...(photoUrl ? { photoUrl } : {}),
                 ...(trimmedNotes ? { notes: trimmedNotes } : {}),
@@ -151,10 +155,24 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                         <span>{item.name}{item.quantity > 1 ? ` · unit ${index + 1}` : ''}{item.recipient ? ` · ${item.recipient}` : ''}{item.assetTracked === false ? ' · kode aset opsional' : ''}</span>
                         <input
                             aria-label={`Kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}`}
-                            value={codes[position]} autoComplete="off"
+                            value={codes[position]} autoComplete="off" disabled={noCode[position]}
                             onChange={(event) => setCodes((current) => current.map((code, i) => (i === position ? event.target.value : code)))}
                         />
-                        <button type="button" className="req-btn" aria-label={`Scan kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}`} onClick={() => setScanning(position)}>Scan</button>
+                        {item.codeWaivable && item.assetTracked !== false && (
+                            <span className="ho-nocode">
+                                <input
+                                    type="checkbox" checked={noCode[position]}
+                                    aria-label={`Barang ini tidak berkode aset${item.quantity > 1 ? ` unit ${index + 1}` : ''} ${item.name}`}
+                                    onChange={(event) => {
+                                        const on = event.target.checked;
+                                        setNoCode((current) => current.map((v, i) => (i === position ? on : v)));
+                                        if (on) setCodes((current) => current.map((code, i) => (i === position ? '' : code)));
+                                    }}
+                                />
+                                {' '}Barang ini tidak berkode aset
+                            </span>
+                        )}
+                        <button type="button" className="req-btn" disabled={noCode[position]} aria-label={`Scan kode aset ${item.name}${item.quantity > 1 ? ` unit ${index + 1}` : ''}`} onClick={() => setScanning(position)}>Scan</button>
                         {touched[position] && errors[position] && <small className="req-dialog__hint">{errors[position]}</small>}
                     </label>
                 ))}
