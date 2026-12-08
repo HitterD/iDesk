@@ -8,6 +8,7 @@
 .req-dialog__field.ho-unit > small { grid-column: 1 / -1; }
 .ho-file { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid hsl(var(--border)); border-radius: 10px; font-size: 12.5px; }
 .ho-why { margin-top: 4px; }
+ul.ho-why { margin: 0 0 8px; padding-left: 18px; color: var(--req-danger, #b45309); }
 
 .req-warn { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; background: hsl(39 92% 94%); color: hsl(30 90% 24%); font-size: 13px; }
 .dark .req-warn { background: hsl(39 50% 18%); color: hsl(39 95% 82%); }

@@ -371,6 +371,42 @@ describe('RequestInstallFlowService.installDone direct handover from schedule (I
     });
 });
 
+describe('RequestInstallFlowService.installDone accessories (hotfix resolve dialog)', () => {
+    const accessory = (id: string) => unit(id, { categorySnapshot: { name: 'Soft Case Tab Samsung A7', category: 'ACCESSORY' } as never });
+    const run = (items: HardwareRequestItem[], body: Record<string, unknown>, actor = IT) => {
+        const ctx = context(items, RequestStatus.INSTALLATION, 'IT_STOCK');
+        const { service, assets } = setup(ctx, 0);
+        return { assets, result: service.installDone(actor, TID, { assets: [], withoutRequester: true, notes: 'sudah diberikan casing', ...body } as never) };
+    };
+
+    it('an accessory resolves without any asset code', async () => {
+        const { result, assets } = run([accessory('a')], {});
+        await expect(result).resolves.toMatchObject({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 0 });
+        expect(assets.createAssetsWith).not.toHaveBeenCalled();
+    });
+
+    it('an ordinary asset still needs its code', async () => {
+        const { result } = run([unit('a')], {});
+        await expect(result).rejects.toThrow('Setiap barang yang sudah tiba harus punya satu kode aset');
+    });
+
+    it('a mixed request needs codes only for the asset-tracked unit', async () => {
+        const { result, assets } = run([accessory('a'), unit('b')], { assets: [{ itemId: 'b', code: 'AST-0777' }] });
+        await expect(result).resolves.toMatchObject({ assets: 1 });
+        expect(assets.createAssetsWith).toHaveBeenCalledWith(expect.anything(), 'hr-1', [{ itemId: 'b', barcode: 'AST-0777' }], 'it-1');
+    });
+
+    it('notes under 5 characters are refused even for an accessory', async () => {
+        const { result } = run([accessory('a')], { notes: 'ok' });
+        await expect(result).rejects.toThrow('Keterangan penyelesaian wajib diisi');
+    });
+
+    it('a different site is refused with 403', async () => {
+        const { result } = run([accessory('a')], {}, { ...IT, siteId: 'site-2', role: 'AGENT' } as never);
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+    });
+});
+
 describe('RequestInstallFlowService.installDone withoutRequester mode (BIGIS #42)', () => {
     it.each(['ANNUAL_BUDGET', 'NON_BUDGET', 'IT_STOCK', null] as const)(
         'resolves in schedule phase for hardwareSource=%s without photo/signature, keeps requester confirmation active, cancels schedules, and records chat + audit',

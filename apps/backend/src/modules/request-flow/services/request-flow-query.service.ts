@@ -15,6 +15,7 @@ import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
 import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
+import { isAssetTracked } from '../domain/asset-tracking';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -31,6 +32,8 @@ export interface ItemView {
     recipient: string;
     /** Catalog entry the unit came from (null for a hand-written item) and its extra fields: what the item editor keeps. */
     catalogId: string | null;
+    /** False for accessories and the like: no asset code is required when they are handed over. */
+    assetTracked: boolean;
     fields: Record<string, unknown>;
     deliveryStatus: string;
     procurementDecision: string | null;
@@ -331,6 +334,7 @@ export class RequestFlowQueryService {
                 note: item.notes,
                 recipient: item.recipientName ?? String(item.categorySnapshot.customFields?.recipientName ?? ''),
                 catalogId: item.catalogId ?? null,
+                assetTracked: isAssetTracked(item.categorySnapshot.category),
                 fields: fieldsOf(item.categorySnapshot.customFields),
                 deliveryStatus: item.deliveryStatus,
                 procurementDecision: item.procurementDecision,

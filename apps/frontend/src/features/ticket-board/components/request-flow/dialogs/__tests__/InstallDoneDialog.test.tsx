@@ -128,4 +128,25 @@ describe('InstallDoneDialog', () => {
             notes: 'Pemohon sulit dihubungi, unit dipasang di meja kerja.',
         }));
     });
+
+    it('withoutRequester: an accessory needs only notes, lists what is missing, and sends no asset', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        const accessory = { id: 'i-9', name: 'Soft Case Tab', quantity: 1, recipient: '', assetTracked: false };
+        render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={[accessory]} onSubmit={onSubmit} />);
+        const send = screen.getByRole('button', { name: 'Selesaikan tanpa respons' });
+        expect(send).toBeDisabled();
+        expect(screen.getByRole('status', { name: 'Yang masih kurang' })).toHaveTextContent('Keterangan penyelesaian minimal 5 karakter');
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'sudah diberikan casing' } });
+        fireEvent.click(screen.getByText('Simpan tanda tangan'));
+        expect(send).toBeEnabled();
+        fireEvent.click(send);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ assets: [], notes: 'sudah diberikan casing' })));
+    });
+
+    it('an asset-tracked unit names the missing code and keeps the button off', () => {
+        render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={[items[0]]} onSubmit={vi.fn()} />);
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'sudah dipasang' } });
+        expect(screen.getByRole('status', { name: 'Yang masih kurang' })).toHaveTextContent('Kode aset Laptop unit 1: isi kode aset');
+        expect(screen.getByRole('button', { name: 'Selesaikan tanpa respons' })).toBeDisabled();
+    });
 });
