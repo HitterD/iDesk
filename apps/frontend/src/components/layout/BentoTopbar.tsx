@@ -130,6 +130,9 @@ export const BentoTopbar = () => {
                     setIsOpen(true);
                 }
             } else if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+                // The search box takes this Esc; the page behind must not also act on it.
+                e.preventDefault();
+                e.stopPropagation();
                 setIsOpen(false);
                 inputRef.current?.blur();
             } else if (showDropdown && flatResults.length > 0) {
@@ -149,8 +152,9 @@ export const BentoTopbar = () => {
             }
         };
 
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
+        // Capture phase: an Esc this search box takes must not also reach the page's own Esc handler.
+        window.addEventListener('keydown', handleKeyDown, true);
+        return () => window.removeEventListener('keydown', handleKeyDown, true);
     }, [showDropdown, flatResults.length, selectedIndex]);
 
     const getStatusColor = (status?: string) => {

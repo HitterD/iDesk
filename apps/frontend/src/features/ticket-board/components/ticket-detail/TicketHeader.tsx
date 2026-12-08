@@ -38,6 +38,7 @@ import { formatSlaTime, offHoursLabel, slaCountdown, useSlaClock } from '@/lib/s
 import { ResolveTicketModal } from './ResolveTicketModal';
 import { CancelReasonNote, CancelTicketDialog, formatCancelReason, type CancelTicketPayload } from './CancelTicketDialog';
 import { HeaderPinButton, HeaderPinPopover } from './HeaderPinButton';
+import { RESTORE_LIST_SCROLL_STATE, resolveTicketBackTarget } from '../../utils/ticketBackTarget';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -132,78 +133,12 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({
     }, []);
 
     // Determine target back navigation from history state, query params, or queue fallback
-    const targetInfo = useMemo(() => {
-        // 1. Prioritize location.state?.from (user navigated from list/kanban)
-        const stateFrom = (location.state as { from?: unknown } | null)?.from;
-        if (typeof stateFrom === 'string' && stateFrom.startsWith('/')) {
-            const rawPath = stateFrom.split('?')[0];
-            let label = 'Kembali ke Daftar Tiket';
-            if (rawPath === '/kanban') {
-                label = 'Kembali ke Kanban';
-            } else if (rawPath === '/tickets/oracle-k2') {
-                label = 'Kembali ke Oracle K2';
-            } else if (rawPath === '/tickets/web-developer') {
-                label = 'Kembali ke Web Developer';
-            } else if (rawPath === '/tickets/mobile-developer') {
-                label = 'Kembali ke Mobile Developer';
-            } else if (rawPath.startsWith('/manager/tickets')) {
-                label = 'Kembali ke Tiket Manager';
-            } else if (rawPath.startsWith('/hardware-requests')) {
-                label = 'Kembali ke Hardware Request';
-            } else if (rawPath === '/client/my-tickets') {
-                label = 'Kembali ke Tiket Saya';
-            } else if (rawPath.startsWith('/tickets/queue/')) {
-                label = 'Kembali ke Antrian';
-            } else if (rawPath === '/dashboard' || rawPath === '/manager/dashboard') {
-                label = 'Kembali ke Dashboard';
-            }
-            return { path: stateFrom, label };
-        }
+    const targetInfo = useMemo(
+        () => resolveTicketBackTarget({ state: location.state, search: location.search, handlingTeam: ticket.handlingTeam }),
+        [location.state, location.search, ticket.handlingTeam],
+    );
 
-        // 2. Query param ?from= (if provided in URL)
-        const params = new URLSearchParams(location.search);
-        const from = params.get('from');
-
-        if (from === 'my-tickets') {
-            return { path: '/client/my-tickets', label: 'Kembali ke Tiket Saya' };
-        }
-        if (from === 'kanban') {
-            return { path: '/kanban', label: 'Kembali ke Kanban' };
-        }
-        if (from === 'oracle') {
-            return { path: '/tickets/oracle-k2', label: 'Kembali ke Oracle K2' };
-        }
-        if (from === 'web-dev' || from === 'web-developer') {
-            return { path: '/tickets/web-developer', label: 'Kembali ke Web Developer' };
-        }
-        if (from === 'mobile-dev' || from === 'mobile-developer') {
-            return { path: '/tickets/mobile-developer', label: 'Kembali ke Mobile Developer' };
-        }
-
-        // 3. Fallback based on ticket handling team
-        if (ticket.handlingTeam === 'ORACLE_DEV') {
-            return { path: '/tickets/oracle-k2', label: 'Kembali ke Oracle K2' };
-        }
-        if (ticket.handlingTeam === 'WEB_DEV') {
-            return { path: '/tickets/web-developer', label: 'Kembali ke Web Developer' };
-        }
-        if (ticket.handlingTeam === 'MOBILE_DEV') {
-            return { path: '/tickets/mobile-developer', label: 'Kembali ke Mobile Developer' };
-        }
-
-        // 4. Default fallback: all regular tickets (including Hardware, Software, Network) go to Ticket List
-        return { path: '/tickets/list', label: 'Kembali ke Daftar Tiket' };
-    }, [location.state, location.search, ticket.handlingTeam]);
-
-    const handleBack = () => {
-        if (targetInfo.path) {
-            navigate(targetInfo.path);
-        } else if (window.history.length > 1) {
-            navigate(-1);
-        } else {
-            navigate('/tickets/list');
-        }
-    };
+    const handleBack = () => navigate(targetInfo.path, { state: RESTORE_LIST_SCROLL_STATE });
 
     const handleCopyNumber = () => {
         const textToCopy = ticket.ticketNumber || ticket.id;

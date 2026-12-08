@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowDown, Pin, Wifi } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTimeID, formatRelativeTime } from '@/lib/utils/dateFormat';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { toDisplayName } from './messageThread';
 
 interface HeaderPinButtonProps {
@@ -46,6 +47,7 @@ export const HeaderPinPopover: React.FC<HeaderPinPopoverProps> = ({
     onJumpToRoot,
     onClose,
 }) => {
+    useEscapeLayer(open, onClose);
     if (!open) return null;
     return (
         <div className="ah-pinpop" role="region" aria-label="Laporan awal disematkan" data-testid="header-pin-popover">

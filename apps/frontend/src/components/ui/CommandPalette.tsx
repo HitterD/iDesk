@@ -209,13 +209,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           break;
         case 'Escape':
           e.preventDefault();
+          e.stopPropagation();
           onClose();
           break;
       }
     };
 
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    // Capture phase: the palette is the top layer, so it consumes Escape before shell/page handlers.
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
   }, [isOpen, items, selectedIndex, onClose]);
 
   // Reset on close
@@ -251,7 +253,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       />
       
       {/* Command Panel */}
-      <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-modal-in">
+      <div role="dialog" aria-modal="true" aria-label="Command palette" className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-modal-in">
         {/* Search Input */}
         <div className="flex items-center gap-3 px-4 border-b border-slate-200 dark:border-slate-700">
           <Search className="w-5 h-5 text-slate-400" />

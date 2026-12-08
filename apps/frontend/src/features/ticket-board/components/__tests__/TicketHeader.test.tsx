@@ -58,7 +58,7 @@ describe('TicketHeader Back Navigation', () => {
         expect(screen.queryByText(/Kembali ke Hardware/i)).toBeNull();
 
         fireEvent.click(backBtn);
-        expect(mockNavigate).toHaveBeenCalledWith('/tickets/list');
+        expect(mockNavigate).toHaveBeenCalledWith('/tickets/list', { state: { restoreScroll: true } });
     });
 
     it('renders "Kembali ke Kanban" when navigated from /kanban via location.state', () => {
@@ -75,7 +75,7 @@ describe('TicketHeader Back Navigation', () => {
         expect(backBtn).toBeDefined();
 
         fireEvent.click(backBtn);
-        expect(mockNavigate).toHaveBeenCalledWith('/kanban');
+        expect(mockNavigate).toHaveBeenCalledWith('/kanban', { state: { restoreScroll: true } });
     });
 
     it('renders "Kembali ke Oracle K2" when handlingTeam is ORACLE_DEV and navigates to /tickets/oracle-k2', () => {
@@ -92,7 +92,7 @@ describe('TicketHeader Back Navigation', () => {
         expect(backBtn).toBeDefined();
 
         fireEvent.click(backBtn);
-        expect(mockNavigate).toHaveBeenCalledWith('/tickets/oracle-k2');
+        expect(mockNavigate).toHaveBeenCalledWith('/tickets/oracle-k2', { state: { restoreScroll: true } });
     });
 
     it('renders "Kembali ke Web Developer" and navigates to /tickets/web-developer for WEB_DEV handling team', () => {
@@ -109,7 +109,7 @@ describe('TicketHeader Back Navigation', () => {
         expect(backBtn).toBeDefined();
 
         fireEvent.click(backBtn);
-        expect(mockNavigate).toHaveBeenCalledWith('/tickets/web-developer');
+        expect(mockNavigate).toHaveBeenCalledWith('/tickets/web-developer', { state: { restoreScroll: true } });
     });
 
     it('renders "Kembali ke Mobile Developer" and navigates to /tickets/mobile-developer for MOBILE_DEV handling team', () => {
@@ -126,7 +126,7 @@ describe('TicketHeader Back Navigation', () => {
         expect(backBtn).toBeDefined();
 
         fireEvent.click(backBtn);
-        expect(mockNavigate).toHaveBeenCalledWith('/tickets/mobile-developer');
+        expect(mockNavigate).toHaveBeenCalledWith('/tickets/mobile-developer', { state: { restoreScroll: true } });
     });
 });
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { FileText, Info, KeyRound, ListChecks, Package, User, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RequestKind } from '../request-flow/requestKind';
@@ -89,14 +90,7 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
 }) => {
     const bodyRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [isOpen, onClose]);
+    useEscapeLayer(isOpen, onClose);
 
     useEffect(() => {
         if (!isOpen || !activeSection || !bodyRef.current) return;

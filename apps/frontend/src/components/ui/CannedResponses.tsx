@@ -193,6 +193,8 @@ export const SlashCommandAutocomplete: React.FC<SlashCommandAutocompleteProps> =
 
   return (
     <div
+      role="listbox"
+      aria-label="Balasan cepat"
       className={cn(
         "absolute bottom-full mb-2 left-0 w-[380px] max-w-[calc(100vw-32px)] bg-surface/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-line p-1.5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150 select-none",
         className
@@ -220,6 +222,8 @@ export const SlashCommandAutocomplete: React.FC<SlashCommandAutocompleteProps> =
               key={item.id}
               ref={(el) => { itemRefs.current[idx] = el; }}
               type="button"
+              role="option"
+              aria-selected={isSelected}
               onClick={() => onSelect(item)}
               onMouseEnter={() => setSelectedIndex(idx)}
               className={cn(
@@ -366,6 +370,7 @@ export const CannedResponsePicker: React.FC<CannedResponsePickerProps> = ({
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setIsOpen(false);
     }
   };

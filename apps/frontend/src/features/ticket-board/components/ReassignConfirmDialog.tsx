@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
     ArrowRight,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { cn } from '@/lib/utils';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 
 export interface TargetAgentInfo {
     id: string;
@@ -88,6 +89,10 @@ export const ReassignConfirmDialog: React.FC<ReassignConfirmDialogProps> = ({
         }
     }, [isOpen]);
 
+    // Esc closes only this dialog; while the request is running it is swallowed, like the backdrop click.
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeLayer(isOpen && Boolean(ticket), () => { if (!isLoading) onClose(); }, dialogRef);
+
     if (!isOpen || !ticket) return null;
 
     const isUnassign = !targetAgent || !targetAgent.id;
@@ -140,6 +145,10 @@ export const ReassignConfirmDialog: React.FC<ReassignConfirmDialogProps> = ({
             onKeyDown={(e) => e.stopPropagation()}
         >
             <div
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Konfirmasi pengalihan tiket"
                 className="relative w-full max-w-lg overflow-hidden bg-card text-card-foreground border border-border/80 shadow-2xl rounded-2xl animate-in zoom-in-95 duration-200"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}

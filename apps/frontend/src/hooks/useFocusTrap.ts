@@ -80,6 +80,7 @@ export function useFocusTrap<T extends HTMLElement>(
 
             if (e.key === 'Escape' && escapeDeactivates) {
                 e.preventDefault();
+                e.stopPropagation();
                 onEscapeRef.current?.();
                 return;
             }

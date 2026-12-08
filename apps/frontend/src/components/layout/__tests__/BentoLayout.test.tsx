@@ -1,5 +1,6 @@
-import { render, cleanup } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { clearListScrollMemory } from '@/lib/listScrollMemory';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BentoLayout } from '../BentoLayout';
 
@@ -43,5 +44,59 @@ describe('BentoLayout', () => {
         expect(sheet).toHaveClass('overflow-clip');
         expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
         scrollToSpy.mockRestore();
+    });
+
+    describe('ticket list scroll restoration', () => {
+        const Nav = () => {
+            const navigate = useNavigate();
+            return (
+                <>
+                    <button onClick={() => navigate('/tickets/1', { state: { from: '/tickets/list?status=OPEN' } })}>open</button>
+                    <button onClick={() => navigate('/tickets/list?status=OPEN', { state: { restoreScroll: true } })}>back</button>
+                    <button onClick={() => navigate('/tickets/list?status=OPEN')}>fresh</button>
+                </>
+            );
+        };
+        const setup = () => {
+            const scrollTo = vi.fn();
+            Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scrollTo });
+            const utils = render(
+                <MemoryRouter initialEntries={['/tickets/list?status=OPEN']}>
+                    <Routes>
+                        <Route element={<BentoLayout />}>
+                            <Route path="*" element={<Nav />} />
+                        </Route>
+                    </Routes>
+                </MemoryRouter>,
+            );
+            const main = utils.container.querySelector('main') as HTMLElement;
+            Object.defineProperty(main, 'scrollTop', { configurable: true, writable: true, value: 0 });
+            return { scrollTo, main };
+        };
+
+        afterEach(() => {
+            clearListScrollMemory();
+            delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+        });
+
+        it('restores the remembered position when returning with restoreScroll', () => {
+            const { scrollTo, main } = setup();
+            main.scrollTop = 640;
+            fireEvent.scroll(main);
+            fireEvent.click(screen.getByText('open'));
+            scrollTo.mockClear();
+            fireEvent.click(screen.getByText('back'));
+            expect(scrollTo).toHaveBeenLastCalledWith({ top: 640, behavior: 'instant' });
+        });
+
+        it('starts at the top on an ordinary navigation to the list', () => {
+            const { scrollTo, main } = setup();
+            main.scrollTop = 640;
+            fireEvent.scroll(main);
+            fireEvent.click(screen.getByText('open'));
+            scrollTo.mockClear();
+            fireEvent.click(screen.getByText('fresh'));
+            expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
+        });
     });
 });

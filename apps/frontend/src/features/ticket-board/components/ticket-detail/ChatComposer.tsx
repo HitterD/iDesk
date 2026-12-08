@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useEscapeLayer } from '@/lib/escapeLayers';
 import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, Smile, Upload, X } from 'lucide-react';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { toast } from 'sonner';
@@ -154,6 +155,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const [isDragging, setIsDragging] = useState(false);
     const [messageLength, setMessageLength] = useState(0);
     const [plusMenu, setPlusMenu] = useState<PlusMenu>('closed');
+    const plusMenuRef = useRef<HTMLDivElement>(null);
+    useEscapeLayer(plusMenu !== 'closed', () => setPlusMenu('closed'), plusMenuRef);
+    const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing;
+    /**
+     * Esc ladder, one step per press: cancel edit / quote, then leave a box that still holds a draft
+     * (draft kept). An empty box does nothing here, so Esc reaches the page and goes back to the list.
+     */
+    const handleEscape = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        const step = editing ? onCancelEdit : replyTo ? onCancelReply : null;
+        if (step) step();
+        else if (isEmpty) return;
+        else e.currentTarget.blur();
+        e.preventDefault();
+        e.stopPropagation();
+    };
     const [slashQuery, setSlashQuery] = useState('');
     const [isSlashOpen, setIsSlashOpen] = useState(false);
 
@@ -449,7 +465,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 )}
 
                 <div className="chat-composer-box">
-                    <div className={cn('relative flex-none', editing && 'hidden')} data-plus-menu>
+                    <div ref={plusMenuRef} className={cn('relative flex-none', editing && 'hidden')} data-plus-menu>
                         <button
                             type="button"
                             onClick={() => setPlusMenu(prev => (prev === 'closed' ? 'menu' : 'closed'))}
@@ -500,9 +516,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                                 e.preventDefault();
                                 await handleSendMessage();
                             }
-                            if (e.key === 'Escape' && editing) onCancelEdit?.();
-                            else if (e.key === 'Escape' && replyTo) onCancelReply();
+                            if (e.key === 'Escape') handleEscape(e);
                         }}
+                        data-esc-passthrough={isEmpty ? '' : undefined}
                     />
                     {showCannedResponses && (
                         <CannedResponsePicker
