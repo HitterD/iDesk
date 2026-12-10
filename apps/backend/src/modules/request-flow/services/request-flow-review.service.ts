@@ -130,6 +130,7 @@ export class RequestFlowReviewService {
                 reviewedAt: new Date(),
                 returnedReason: null,
             });
+            await this.snapshotSigners(manager, ctx.flow);
             await manager.save(RequestFlow, ctx.flow);
             if (ctx.eform) {
                 ctx.eform.requiresGm = dto.route === 'MANAGER_GM';
@@ -327,6 +328,15 @@ export class RequestFlowReviewService {
         const name = file?.filename ?? (file?.path ? basename(file.path) : undefined);
         if (!name) return;
         await fs.unlink(join(SCAN_DIR_PATH, basename(name))).catch(() => undefined);
+    }
+
+    /** Keeps the name + job title printed on the document in line with the signers IT picked (typed names are dropped). */
+    private async snapshotSigners(manager: EntityManager, flow: RequestFlow): Promise<void> {
+        const load = async (id: string | null) => (id ? manager.findOne(User, { where: { id }, select: ['id', 'fullName', 'jobTitle'] }) : null);
+        const [mgr, gm] = [await load(flow.managerId), await load(flow.gmId)];
+        if (flow.managerId) Object.assign(flow, { managerName: mgr?.fullName ?? flow.managerName, managerJobTitle: mgr?.jobTitle ?? flow.managerJobTitle });
+        if (flow.gmId) Object.assign(flow, { gmName: gm?.fullName ?? flow.gmName, gmJobTitle: gm?.jobTitle ?? flow.gmJobTitle });
+        if (flow.route !== 'MANAGER_GM' && !flow.gmId) Object.assign(flow, { gmName: null, gmJobTitle: null });
     }
 
     private async validateReview(ctx: FlowContext, dto: ReviewDto): Promise<void> {

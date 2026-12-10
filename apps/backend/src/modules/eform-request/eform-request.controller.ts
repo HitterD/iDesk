@@ -1,3 +1,4 @@
+import { contentDisposition } from './eform-document-file-name';
 import { NotInEformFlowGuard } from './ticket-link/not-in-eform-flow.guard';
 import { Controller, Post, Get, Patch, Body, Param, Request, UseGuards, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -103,10 +104,10 @@ export class EFormRequestController {
   @ApiOperation({ summary: 'Download PDF' })
   async getPdf(@Param('id') id: string, @Request() req: any, @Res() res: Response) {
     const actor: SiteActor = { role: req.user.role, siteId: req.user.siteId ?? null };
-    const buffer = await this.eformRequestService.generatePdf(actor, id, req.user.userId);
+    const { buffer, fileName } = await this.eformRequestService.generatePdfFile(actor, id, req.user.userId);
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename=EForm-VPN-${id}.pdf`,
+      'Content-Disposition': contentDisposition('attachment', fileName),
       'Content-Length': buffer.length.toString(),
     });
     res.end(buffer);

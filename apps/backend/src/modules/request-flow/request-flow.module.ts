@@ -9,6 +9,7 @@ import { User } from '../users/entities/user.entity';
 import { RequestDocumentRevision } from './entities/request-document-revision.entity';
 import { RequestFlow } from './entities/request-flow.entity';
 import { RequestFlowController } from './presentation/request-flow.controller';
+import { ApproverDirectoryService } from './services/approver-directory.service';
 import { EformSignedUploadService } from './services/eform-signed-upload.service';
 import { RequestDocumentService } from './services/request-document.service';
 import { RequestFlowNotifier } from './services/request-flow-notifier';
@@ -43,7 +44,7 @@ import { UsersModule } from '../users/users.module';
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService,
         RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
-        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService,
+        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService,
     ],
 })
 export class RequestFlowModule {}

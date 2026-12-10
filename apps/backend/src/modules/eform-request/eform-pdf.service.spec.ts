@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EFormPdfService } from './eform-pdf.service';
 import { EFormRequest, EFormStatus, EFormType } from './entities';
 
@@ -232,17 +233,43 @@ describe('EFormPdfService', () => {
       expect(text).toContain('DIISI OLEH ICT');
     });
 
-    it('keeps the manager approval block for types that still need one', async () => {
+    it('prints one uniform two-column approver block for types that need one, without the old wording', async () => {
       const text = await extractText(EFormType.VPN);
 
-      expect(text).toContain('KADEP');
+      expect(text).toContain('Atasan Nama: .............................. Jabatan: .............................. Tanggal: .............................. GM');
       expect(text).toContain('DIISI OLEH ICT');
+      for (const legacy of ['KADEP', 'MENGETAHUI', 'Belum', 'Tanda tangan & tanggal']) expect(text).not.toContain(legacy);
+    });
+
+    it('prints the picked names and job titles under the signature lines', async () => {
+      const request = { id: 'r-picked', formType: EFormType.EMAIL, status: EFormStatus.AWAITING_SIGNED_UPLOAD, requesterName: 'Ria', formData: { dariTanggal: '2026-12-01', alasan: 'x' }, signatures: [], createdAt: new Date('2026-12-01T08:00:00Z') };
+      const buffer = await service.generatePdf(request as unknown as EFormRequest, undefined, undefined, {
+        manager: { name: 'Budi Santoso', jobTitle: 'Kepala Departemen QC' },
+        gm: { name: 'Sari Dewi', jobTitle: 'Manajer Umum' },
+      });
+      const text = ((await pdfParse(buffer)).text as string).replace(/\s+/g, ' ');
+      expect(text).toContain('Atasan langsung');
+      expect(text).toContain('Atasan tidak langsung');
+      expect(text).toContain('Nama: Budi Santoso');
+      expect(text).toContain('Jabatan: Kepala Departemen QC');
+      expect(text).toContain('Nama: Sari Dewi');
+    });
+
+    it('prints the signing date for a digital signature and a short note for a paper one', async () => {
+      const request = {
+        id: 'r-signed', formType: EFormType.VPN, status: EFormStatus.PENDING_ICT, requesterName: 'Ria', formData: { dariTanggal: '2026-12-01', alasan: 'x' },
+        signatures: [{ signerRole: 'MANAGER', signerName: 'Budi', how: 'paper', signatureData: null, signedAt: new Date('2026-12-05T08:00:00Z') }],
+        gmApprovedAt: null, createdAt: new Date('2026-12-01T08:00:00Z'),
+      };
+      const text = ((await pdfParse(await service.generatePdf(request as unknown as EFormRequest))).text as string).replace(/\s+/g, ' ');
+      expect(text).toContain('Ditandatangani manual');
+      expect(text).toContain('Tanggal: 05-12-2026');
     });
 
     it('uses proportional fit instead of stretched width/height and logs warnings on corrupt signatures (Bugs 3 & 5)', async () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const sharp = require('sharp');
-      const warnSpy = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const wideBuf: Buffer = await sharp({
         create: { width: 120, height: 30, channels: 4, background: { r: 30, g: 41, b: 59, alpha: 1 } },
       }).png().toBuffer();
@@ -285,9 +312,10 @@ describe('EFormPdfService', () => {
         signatures: [],
         createdAt: new Date('2026-12-01T08:00:00Z'),
       };
-      const vpnBuf = await service.generatePdf(vpnReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1, paperApprovalSlots: true });
+      const vpnBuf = await service.generatePdf(vpnReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1 });
       const vpnText = ((await pdfParseLocal(vpnBuf)).text as string).replace(/\s+/g, ' ');
-      expect(vpnText).toContain('Atasan Nama Jabatan Tanggal GM Nama Jabatan Tanggal');
+      expect(vpnText).toContain('Atasan Nama: ');
+      expect(vpnText).toContain(' GM Nama: ');
       expect(vpnText).toContain('Hostname PC:');
       expect(vpnText).toContain('PC-QC-09');
       expect(vpnText).not.toContain('KADEP');
@@ -298,7 +326,7 @@ describe('EFormPdfService', () => {
         formType: EFormType.WEBSITE,
         requestedWebsites: 'github.com',
       };
-      const webBuf = await service.generatePdf(webReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1, paperApprovalSlots: true });
+      const webBuf = await service.generatePdf(webReq as EFormRequest, undefined, { qrText: 'F/ICT/04/0199/v1', version: 1 });
       const webText = ((await pdfParseLocal(webBuf)).text as string).replace(/\s+/g, ' ');
       expect(webText).toContain('Atasan langsung');
       expect(webText).toContain('Atasan tidak langsung');

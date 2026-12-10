@@ -10,6 +10,9 @@ import { DataSource, Repository } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
+import type { ApproverSnapshot, ApproverSnapshots } from '../../eform-request/eform-approver-pdf';
+import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
+import type { ApproverPickDto } from '../dto/approver-pick.dto';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload, type SignedUploadFileMeta } from '../../eform-request/entities/eform-signed-upload.entity';
@@ -158,13 +161,22 @@ export class EformSignedUploadService {
                 : [],
         } as unknown as EFormRequest;
 
-        const paperApprovalSlots = !dto.useAppApproval && dto.formType !== EFormType.SYNOLOGY_NAS;
-        const buffer = await this.eformPdf.generatePdf(draftRequest, undefined, {
-            qrText: `DRAFT-${dto.formType}/v1`,
-            version: 1,
-            paperApprovalSlots,
-        });
-        return { buffer, fileName: `Preview-EForm-${dto.formType}.pdf` };
+        const approvers = await this.previewApprovers(user, dto);
+        const buffer = await this.eformPdf.generatePdf(draftRequest, undefined, { qrText: `DRAFT-${dto.formType}/v1`, version: 1 }, approvers);
+        const fileName = eformDocumentFileName({ formType: dto.formType, requesterName: draftRequest.requesterName, version: 1 });
+        return { buffer, fileName };
+    }
+
+    /** Draft picks may be half filled: print what is known; a registered pick must be an active user of the requester's site. */
+    private async previewApprovers(requester: User | null, dto: PreviewEformPdfDto): Promise<ApproverSnapshots> {
+        const snapshot = async (pick?: ApproverPickDto): Promise<ApproverSnapshot | null> => {
+            if (!pick) return null;
+            if (!pick.userId) return { name: pick.name, jobTitle: pick.jobTitle };
+            const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
+            if (!person || !requester?.siteId || person.siteId !== requester.siteId) return null;
+            return { name: person.fullName, jobTitle: person.jobTitle };
+        };
+        return { manager: await snapshot(dto.manager), gm: await snapshot(dto.gm) };
     }
 
     /** Uploads 1-3 signed form files as a new version (preserving all prior versions on disk and in DB). */

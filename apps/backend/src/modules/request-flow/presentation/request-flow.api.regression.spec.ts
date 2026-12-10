@@ -23,6 +23,7 @@ import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { DevicesAccessService } from '../services/devices-access.service';
 import { EformSignedUploadService } from '../services/eform-signed-upload.service';
+import { ApproverDirectoryService } from '../services/approver-directory.service';
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDetailsEditService } from '../services/request-details-edit.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
@@ -164,7 +165,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                     RequestFlowService, RequestFlowQueryService, RequestItemsService,
                     RequestProcurementFlowService, RequestConfirmFlowService,
                     RequestDocumentNumberService, DevicesAccessService, RequestFlowLegacyService,
-                    RequestDetailsEditService, EformSignedUploadService,
+                    RequestDetailsEditService, EformSignedUploadService, ApproverDirectoryService,
                 ].map((token) => ({ provide: token, useValue: {} }))),
             ],
         })

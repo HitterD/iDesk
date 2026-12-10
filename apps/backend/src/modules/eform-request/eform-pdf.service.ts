@@ -1,5 +1,4 @@
-import { drawFlowApprovals, drawPaperApprovalSlots } from './eform-flow-approval-pdf';
-import type { ApprovalRoute } from '../request-flow/domain/approval-route';
+import { APPROVER_BLOCK_HEIGHT, drawApproverBlock, needsApproverBlock, type ApproverSnapshots } from './eform-approver-pdf';
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
@@ -30,7 +29,7 @@ const formatDateId = (dateObj?: Date | string | null): string => {
 };
 
 /** The unified request's document identity, printed bottom-right: a QR of `<ticketNumber>/v<N>` and the version. */
-export interface DocumentFooter { qrText: string; version: number; route?: ApprovalRoute | null; paperApprovalSlots?: boolean }
+export interface DocumentFooter { qrText: string; version: number }
 
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
@@ -136,15 +135,17 @@ function termsFor(formType: EFormType): { title: string; agreement: string; poin
 export class EFormPdfService {
   private readonly logger = new Logger(EFormPdfService.name);
 
-  async generatePdf(eformRequest: EFormRequest, credential?: DecryptedCredentialData, footer?: DocumentFooter): Promise<Buffer> {
+  async generatePdf(
+    eformRequest: EFormRequest, credential?: DecryptedCredentialData, footer?: DocumentFooter, approvers?: ApproverSnapshots,
+  ): Promise<Buffer> {
     // Rendered up front: pdfkit is synchronous, the QR encoder is not.
     const qrPng = footer ? await QRCode.toBuffer(footer.qrText, { margin: 0, width: FOOTER_QR_SIZE * 4 }) : null;
-    return this.render(eformRequest, credential, footer, qrPng);
+    return this.render(eformRequest, credential, footer, qrPng, approvers);
   }
 
   private render(
     eformRequest: EFormRequest, credential: DecryptedCredentialData | undefined,
-    footer: DocumentFooter | undefined, qrPng: Buffer | null,
+    footer: DocumentFooter | undefined, qrPng: Buffer | null, approvers: ApproverSnapshots | undefined,
   ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       try {
@@ -153,7 +154,7 @@ export class EFormPdfService {
           margin: 0,
           bufferPages: true,
           info: {
-            Title: `F-ICT-04 Permintaan Akses VPN - ${eformRequest.requesterName}`,
+            Title: `F-ICT-04 ${FORM_TITLES[eformRequest.formType] ?? FORM_TITLES[EFormType.VPN]} - ${eformRequest.requesterName}`,
             Author: 'PT Santos Jaya Abadi - iDesk ICT System',
           },
         });
@@ -441,74 +442,12 @@ export class EFormPdfService {
         doc.text(eformRequest.requesterName, startX + sigColW, sigLineY - 12, { width: sigColW, align: 'center' });
 
         // ==========================================
-        // 5. DISETUJUI KADEP & KADIV SECTION
+        // 5. APPROVERS (one format for every endpoint and approval mode)
         // ==========================================
-        const skipManagerApproval = eformRequest.formType === EFormType.SYNOLOGY_NAS;
-        const usePaperSlots = Boolean(footer?.paperApprovalSlots ?? eformRequest.approvalMode === 'PAPER_UPLOAD');
-        const approvalNeeded = usePaperSlots && !skipManagerApproval ? 84
-          : footer?.route !== undefined ? 58
-          : !skipManagerApproval ? 64 : 0;
         let approvalLineY = sigLineY + 12;
-
-        if (approvalNeeded > 0) {
-          const approvalY = ensureSpace(sigLineY + 12, approvalNeeded);
-          if (usePaperSlots && !skipManagerApproval) {
-            approvalLineY = drawPaperApprovalSlots(doc, eformRequest.formType, startX, approvalY, pageWidth);
-          } else if (footer?.route !== undefined) {
-            approvalLineY = drawFlowApprovals(doc, eformRequest, footer.route, startX, approvalY, pageWidth);
-          } else if (!skipManagerApproval) {
-            curY = approvalY;
-            doc.font('Helvetica-Bold').fontSize(7.5).text('DISETUJUI KADEP & KADIV, MENGETAHUI (GM/DIRECTOR LEVEL)', startX, curY);
-
-            curY += 10;
-            doc.font('Helvetica').fontSize(7.5);
-            doc.text('Menyetujui,', startX, curY, { width: sigColW, align: 'center' });
-            doc.text('Menyetujui,', startX + sigColW, curY, { width: sigColW, align: 'center' });
-            doc.text('Mengetahui,', startX + sigColW * 2, curY, { width: sigColW, align: 'center' });
-
-            const managerSig = eformRequest.signatures?.find(s => s.signerRole === 'MANAGER' || s.signerRole === 'MANAGER_1');
-            if (managerSig?.signatureData && managerSig.signatureData.startsWith('data:image')) {
-              try {
-                const base64Data = managerSig.signatureData.replace(/^data:image\/\w+;base64,/, '');
-                const imgBuffer = Buffer.from(base64Data, 'base64');
-                doc.image(imgBuffer, startX + (sigColW - 60) / 2, curY + 10, { fit: [60, 26], align: 'center', valign: 'center' });
-              } catch (err) {
-                this.logger.warn(`Failed rendering manager signature in eform ${eformRequest.id}: ${(err as Error).message}`);
-              }
-            }
-
-            const approverName = managerSig?.signerName || eformRequest.currentApprover?.fullName || '-';
-            approvalLineY = curY + 40;
-            doc.text(`Nama    : ${managerSig ? approverName : ''}`, startX + 10, approvalLineY);
-            doc.text(`Jabatan : ${managerSig ? 'Kepala Departemen' : ''}`, startX + 10, approvalLineY + 10);
-            if (managerSig?.how === 'paper' && !managerSig.signatureData) {
-              doc.font('Helvetica-Oblique').fontSize(6.5).fillColor('#334155')
-                .text(`Ditandatangani manual (${formatDateId(managerSig.signedAt)})`, startX + 10, approvalLineY - 16, { width: sigColW - 20 });
-              doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
-            }
-
-            doc.text('Nama    :', startX + sigColW + 10, approvalLineY);
-            doc.text('Jabatan :', startX + sigColW + 10, approvalLineY + 10);
-
-            const gmSig = eformRequest.signatures?.find(s => s.signerRole === 'GM');
-            if (gmSig?.signatureData?.startsWith('data:image')) {
-              try {
-                const gmImage = Buffer.from(gmSig.signatureData.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-                doc.image(gmImage, startX + sigColW * 2 + (sigColW - 60) / 2, curY + 10, { fit: [60, 26], align: 'center', valign: 'center' });
-              } catch (err) {
-                this.logger.warn(`Failed rendering GM signature in eform ${eformRequest.id}: ${(err as Error).message}`);
-              }
-            }
-            doc.text(`Nama    : ${gmSig ? gmSig.signerName : ''}`, startX + sigColW * 2 + 10, approvalLineY);
-            doc.text(`Jabatan : ${gmSig ? 'General Manager' : ''}`, startX + sigColW * 2 + 10, approvalLineY + 10);
-            if ((eformRequest.gmApprovedAt && !gmSig) || (gmSig?.how === 'paper' && !gmSig.signatureData)) {
-              const gmPaperDate = gmSig?.signedAt || eformRequest.gmApprovedAt;
-              doc.font('Helvetica-Oblique').fontSize(6.5).fillColor('#334155')
-                .text(`Ditandatangani manual, berkas terlampir (${formatDateId(gmPaperDate)})`,
-                  startX + sigColW * 2 + 10, approvalLineY - 16, { width: sigColW - 20 });
-              doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
-            }
-          }
+        if (needsApproverBlock(eformRequest.formType)) {
+          const approvalY = ensureSpace(sigLineY + 12, APPROVER_BLOCK_HEIGHT);
+          approvalLineY = drawApproverBlock(doc, eformRequest, approvers, startX, approvalY, pageWidth);
         }
 
         // ==========================================
