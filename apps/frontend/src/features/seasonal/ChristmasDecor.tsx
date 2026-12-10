@@ -75,20 +75,45 @@ export function ChristmasSanta({ variant, startSelector, endSelector }: { varian
 
     useEffect(() => {
         const el = ref.current;
-        if (!on || !el || variant === 'login') return;
+        const bar = el?.parentElement;
+        if (!on || !el || !bar || variant === 'login') return;
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => place()) : null;
+        const observeTargets = () => {
+            if (!ro) return;
+            ro.disconnect();
+            ro.observe(bar);
+            const start = startSelector ? bar.querySelector(startSelector) : null;
+            const end = endSelector ? bar.querySelector(endSelector) : null;
+            if (start) ro.observe(start.parentElement && start.parentElement !== bar ? start.parentElement : start);
+            if (end) ro.observe(end);
+        };
         const place = () => {
             const host = el.getBoundingClientRect();
-            const bar = el.parentElement;
-            const start = startSelector ? bar?.querySelector(startSelector)?.getBoundingClientRect() : undefined;
-            const end = endSelector ? bar?.querySelector(endSelector)?.getBoundingClientRect() : undefined;
+            const start = startSelector ? bar.querySelector(startSelector)?.getBoundingClientRect() : undefined;
+            const end = endSelector ? bar.querySelector(endSelector)?.getBoundingClientRect() : undefined;
             const a = start ? start.right : host.left;
             const b = end ? end.left : host.right;
             el.style.setProperty('--fw', `${Math.round(host.width)}px`);
-            setPark({ x: Math.round((a + b) / 2 - SANTA_STILL_WIDTH / 2 - host.left), fits: b - a >= SANTA_STILL_WIDTH });
+            const x = Math.round((a + b) / 2 - SANTA_STILL_WIDTH / 2 - host.left);
+            const fits = b - a >= SANTA_STILL_WIDTH;
+            setPark((prev) => (prev.x === x && prev.fits === fits ? prev : { x, fits }));
         };
         place();
+        observeTargets();
+        const mo = typeof MutationObserver !== 'undefined'
+            ? new MutationObserver((mutations) => {
+                if (mutations.every((m) => el.contains(m.target))) return;
+                observeTargets();
+                place();
+            })
+            : null;
+        mo?.observe(bar, { childList: true, subtree: true, characterData: true });
         window.addEventListener('resize', place);
-        return () => window.removeEventListener('resize', place);
+        return () => {
+            window.removeEventListener('resize', place);
+            ro?.disconnect();
+            mo?.disconnect();
+        };
     }, [on, variant, startSelector, endSelector]);
 
     if (!on) return null;

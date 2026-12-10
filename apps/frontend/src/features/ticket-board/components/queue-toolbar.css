@@ -8,13 +8,16 @@
 .queue-filters { --queue-ctl-h: 34px; --queue-ctl-r: 10px; gap: 8px; }
 .queue-filters > * { flex: none; }
 .queue-filters > .queue-field {
-  flex: 1 1 220px; min-width: min(200px, 100%); height: var(--queue-ctl-h); border-radius: var(--queue-ctl-r);
+  flex: 1 1 220px; height: var(--queue-ctl-h); border-radius: var(--queue-ctl-r);
   padding-right: 12px;
+}
+@media (min-width: 860.02px) {
+  .queue-filters > .queue-field { min-width: min(200px, 100%); }
 }
 .queue-filters .queue-pop { flex: none; height: var(--queue-ctl-h); min-height: var(--queue-ctl-h); border-radius: var(--queue-ctl-r); white-space: nowrap; }
 .queue-filters .queue-pop-icon { width: var(--queue-ctl-h); min-width: var(--queue-ctl-h); padding: 0; }
 .queue-filters .queue-toggles { flex: none; }
-/* Segments: 3px track padding + 28px buttons = 34px, same radius as the pops. */
-.queue-filters .queue-toggles .portal-seg { box-sizing: border-box; height: var(--queue-ctl-h); border-radius: var(--queue-ctl-r); flex: none; }
+/* Segments: 3px track padding + 28px buttons = 34px, same radius as the pops; disable sub-pixel scroll fade. */
+.queue-filters .queue-toggles .portal-seg { box-sizing: border-box; height: var(--queue-ctl-h); border-radius: var(--queue-ctl-r); flex: none; mask-image: none; animation: none; }
 .queue-filters .queue-toggles .portal-seg-btn { border-radius: 8px; }
 .queue-filters .queue-toggles .seg-thumb { border-radius: 8px; }

@@ -157,7 +157,7 @@ export const BentoLayout = () => {
                         initial={justLoggedIn ? { y: -16, opacity: 0 } : false}
                         animate={{ y: 0, opacity: 1 }}
                         transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.05 }}
-                        className="hidden lg:block print:hidden"
+                        className="relative z-50 hidden lg:block print:hidden"
                     >
                         <BentoTopbar />
                     </motion.div>

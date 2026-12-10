@@ -42,6 +42,7 @@ describe('BentoLayout', () => {
         const sheet = container.querySelector('.idesk-sheet');
         expect(shell).toHaveClass('h-dvh', 'overflow-clip');
         expect(sheet).toHaveClass('overflow-clip');
+        expect(screen.getByTestId('topbar').parentElement).toHaveClass('relative', 'z-50');
         expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
         scrollToSpy.mockRestore();
     });
