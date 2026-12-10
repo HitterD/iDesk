@@ -1,4 +1,5 @@
 import { ChevronRight, Download, FileCheck, FileText, Printer, Upload } from 'lucide-react';
+import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 import type { FlowRevision } from './flowTypes';
 
 const when = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -10,8 +11,8 @@ const latestOf = (revisions: FlowRevision[]): FlowRevision | undefined =>
 
 interface DocumentPaneProps {
     revisions: FlowRevision[];
-    /** Object URL of the latest version's PDF, once loaded; null while loading or when it failed. */
-    previewUrl: string | null;
+    /** The latest version's PDF bytes, once loaded; null while loading or when it failed. */
+    previewData: ArrayBuffer | null;
     previewError?: boolean;
     onDownload: (version: number) => void;
     onPrint?: () => void;
@@ -19,7 +20,7 @@ interface DocumentPaneProps {
 }
 
 /** The "Dokumen" tab (mockup renderDocPane): the PDF itself on the left, the actions and the version history on the right. */
-export function DocumentPane({ revisions, previewUrl, previewError = false, onDownload, onPrint, onImport }: DocumentPaneProps) {
+export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport }: DocumentPaneProps) {
     const ordered = [...revisions].sort((a, b) => b.version - a.version);
     const latest = ordered[0]?.version;
     return (
@@ -27,7 +28,7 @@ export function DocumentPane({ revisions, previewUrl, previewError = false, onDo
             <section className="req-card req-docpane__paper" aria-label="Pratinjau dokumen">
                 {latest === undefined ? <p className="req-muted">Belum ada dokumen.</p>
                     : previewError ? <p role="alert" className="req-dialog__error">Pratinjau gagal dimuat. Unduh dokumennya untuk melihat isinya.</p>
-                        : previewUrl ? <iframe src={`${previewUrl}#navpanes=0&view=FitH`} title={`Pratinjau dokumen v${latest}`} className="req-docpane__frame" />
+                        : previewData ? <div className="req-docpane__frame"><PdfCanvasViewer data={previewData} label={`Pratinjau dokumen v${latest}`} /></div>
                             : <p aria-busy="true" className="req-muted">Memuat pratinjau…</p>}
             </section>
             <div className="req-docpane__side">
@@ -37,7 +38,7 @@ export function DocumentPane({ revisions, previewUrl, previewError = false, onDo
                     {latest !== undefined && (
                         <div className="req-btnrow">
                             <button type="button" className="req-btn req-btn--sm" onClick={() => onDownload(latest)}><Download aria-hidden="true" />Unduh v{latest}</button>
-                            {onPrint && <button type="button" className="req-btn req-btn--sm" onClick={onPrint} disabled={!previewUrl}><Printer aria-hidden="true" />Cetak</button>}
+                            {onPrint && <button type="button" className="req-btn req-btn--sm" onClick={onPrint} disabled={!previewData}><Printer aria-hidden="true" />Cetak</button>}
                             {onImport && <button type="button" className="req-btn req-btn--sm req-btn--navy" onClick={onImport}><Upload aria-hidden="true" />Impor bertanda tangan</button>}
                         </div>
                     )}

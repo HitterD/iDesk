@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-    addNasFolder, durationDays, efMissing, emailLocalPart, emptyEform, periodPresets, presetDates, toEformPayload, toPreviewPdfPayload, type EformForm,
+    addNasFolder, approverProblem, durationDays, emptyApprover, efMissing, emailLocalPart, emptyEform, periodPresets, presetDates, toEformPayload, toPreviewPdfPayload, type EformForm,
 } from '../eformRules';
 
-const form = (over: Partial<EformForm> = {}): EformForm => ({ ...emptyEform('VPN', '2026-11-23'), need: 'NETWORK', reason: 'WFH', terms: true, signature: 'data:image/png;base64,AAAA', ...over });
+const BOSS = { userId: 'u-boss', name: 'Budi Santoso', jobTitle: 'Kepala QC', manual: false };
+const GM = { userId: 'u-gm', name: 'Sari Dewi', jobTitle: 'GM', manual: false };
+const form = (over: Partial<EformForm> = {}): EformForm => ({ ...emptyEform('VPN', '2026-11-23'), need: 'NETWORK', reason: 'WFH', terms: true, signature: 'data:image/png;base64,AAAA', manager: BOSS, gm: GM, ...over });
 
 describe('emailLocalPart', () => {
     it('forces lowercase letters, digits, dot, dash and underscore', () => {
@@ -43,6 +45,7 @@ describe('efMissing', () => {
         [{ kind: 'NETWORK', net: '' }, 'Isi tujuan jaringan'],
         [{ kind: 'FLASHDISK', host: '' }, 'Isi hostname PC'],
         [{ kind: 'EMAIL', email: '' }, 'Isi usulan alamat email'],
+        [{ manager: emptyApprover() }, 'Pilih atasan (atau isi nama dan jabatannya)'],
         [{ kind: 'SYNOLOGY_NAS', folders: [], shotUrls: [] }, 'Tambahkan minimal satu folder atau screenshot'],
         [{ kind: 'SYNOLOGY_NAS', acct: 'EXISTING', acctName: '', folders: [{ srv: 'NAS1', path: '/QC', rw: 'RO' }] }, 'Isi nama akun Synology'],
     ] as const)('names what is missing: %j', (over, message) => {
@@ -69,6 +72,27 @@ describe('efMissing', () => {
     });
 });
 
+describe('approverProblem', () => {
+    const base = { kind: 'VPN' as const, manager: BOSS, gm: GM };
+    it('passes with two different registered or typed signers', () => {
+        expect(approverProblem(base, 'Leony', 'u-me')).toBe('');
+        expect(approverProblem({ ...base, gm: { name: 'Pak Hendra', jobTitle: 'Direktur', manual: true } }, 'Leony', 'u-me')).toBe('');
+    });
+    it('needs both slots, with a name and a job title when typed', () => {
+        expect(approverProblem({ ...base, manager: emptyApprover() }, 'Leony')).toMatch(/^Pilih atasan/);
+        expect(approverProblem({ ...base, gm: { name: 'Pak Hendra', jobTitle: '', manual: true } }, 'Leony')).toMatch(/^Pilih gm/);
+        expect(approverProblem({ kind: 'EMAIL', manager: BOSS, gm: emptyApprover() }, 'Leony')).toMatch(/^Pilih atasan tidak langsung/);
+    });
+    it('refuses the requester (by id or typed name) and the same person twice', () => {
+        expect(approverProblem(base, 'Leony', 'u-boss')).toBe('Atasan tidak boleh diri sendiri');
+        expect(approverProblem({ ...base, gm: { name: ' leony ', jobTitle: 'X', manual: true } }, 'Leony', 'u-me')).toBe('GM tidak boleh diri sendiri');
+        expect(approverProblem({ ...base, gm: BOSS }, 'Leony', 'u-me')).toBe('Atasan dan gm harus orang yang berbeda');
+    });
+    it('Synology NAS needs no signers', () => {
+        expect(approverProblem({ kind: 'SYNOLOGY_NAS', manager: emptyApprover(), gm: emptyApprover() }, 'Leony')).toBe('');
+    });
+});
+
 describe('addNasFolder', () => {
     it('adds a folder, rejects an empty path and a path already on the same server', () => {
         const first = addNasFolder([], { srv: 'NAS1', path: '/QC/Laporan', rw: 'RO' });
@@ -87,12 +111,15 @@ describe('toEformPayload', () => {
             requesterName: 'Leony', requesterDepartment: 'QC',
         });
         expect(simple.managerId).toBeUndefined();
+        expect(simple.manager).toEqual({ userId: 'u-boss' });
+        expect(simple.gm).toEqual({ userId: 'u-gm' });
         expect(simple.signatureData).toBeUndefined();
         expect(simple.formData).toMatchObject({ alasan: 'WFH' });
 
-        const legacy = toEformPayload(form({ to: '2027-01-01', dept: 'QC', managerId: 'm-1', useAppApproval: true }), 'Leony');
+        const legacy = toEformPayload(form({ to: '2027-01-01', dept: 'QC', useAppApproval: true, gm: { name: ' Pak Hendra ', jobTitle: ' Direktur ', manual: true } }), 'Leony');
         expect(legacy).toMatchObject({
-            formType: 'VPN', useAppApproval: true, managerId: 'm-1', signatureData: 'data:image/png;base64,AAAA',
+            formType: 'VPN', useAppApproval: true, manager: { userId: 'u-boss' }, gm: { name: 'Pak Hendra', jobTitle: 'Direktur' },
+            signatureData: 'data:image/png;base64,AAAA',
         });
     });
 

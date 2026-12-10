@@ -2426,5 +2426,8 @@ button.da-kpi { cursor: pointer; }
 .req-docpane__side { display: grid; gap: 14px; }
 .req-docpane__paper { padding: 8px; min-height: 420px; display: grid; }
 .req-docpane__paper > p { place-self: center; }
-.req-docpane__frame { width: 100%; height: min(78vh, 900px); border: 0; border-radius: 12px; background: #fff; }
-@media (max-width: 1100px) { .req-docpane { grid-template-columns: minmax(0, 1fr); } .req-docpane__frame { height: 70vh; } }
+/* PdfCanvasViewer (shared by the form preview and the Dokumen tab): every page is a canvas. */
+.pv-pages { display: grid; gap: 10px; justify-items: center; width: 100%; }
+.pv-canvas { max-width: 100%; height: auto; background: #fff; border-radius: 6px; box-shadow: 0 6px 24px -12px rgb(0 0 0 / .45); }
+.req-docpane__frame { width: 100%; max-height: min(78vh, 900px); overflow: auto; border-radius: 12px; background: hsl(var(--muted) / .5); padding: 8px; }
+@media (max-width: 1100px) { .req-docpane { grid-template-columns: minmax(0, 1fr); } .req-docpane__frame { max-height: 70vh; } }

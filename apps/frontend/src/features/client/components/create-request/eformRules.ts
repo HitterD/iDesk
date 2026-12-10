@@ -14,6 +14,10 @@ const DAY_MS = 86_400_000;
 export const VPN_HOSTNAME_MAX = 253;
 const EMAIL_DOMAIN = '@kapalapi.co.id';
 
+/** One signer slot: a registered employee (`userId`, name and job title copied from the account) or a typed person. */
+export interface ApproverPick { userId?: string; name: string; jobTitle: string; manual: boolean }
+export const emptyApprover = (): ApproverPick => ({ name: '', jobTitle: '', manual: false });
+
 export interface EformForm {
     kind: EformKind;
     from: string;
@@ -23,6 +27,9 @@ export interface EformForm {
     division: string;
     jobTitle: string;
     managerId: string;
+    /** Slot 1 and slot 2 of the signers (VPN: Atasan + GM; others: Atasan langsung + Atasan tidak langsung). */
+    manager?: ApproverPick;
+    gm?: ApproverPick;
     terms: boolean;
     signature: string | null;
     signatureSelection?: SignatureSelection | null;
@@ -46,8 +53,32 @@ export interface EformForm {
 export const isLegacyEform = (form: Pick<EformForm, 'kind' | 'useAppApproval'>): boolean =>
     form.kind === 'SYNOLOGY_NAS' || Boolean(form.useAppApproval);
 
+/** Every kind but Synology NAS names two signers up front. */
+export const needsApprovers = (kind: EformKind): boolean => kind !== 'SYNOLOGY_NAS';
+export const approverSlotLabels = (kind: EformKind): [string, string] =>
+    (kind === 'VPN' ? ['Atasan', 'GM'] : ['Atasan langsung', 'Atasan tidak langsung']);
+
+const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+const pickReady = (pick?: ApproverPick): pick is ApproverPick => Boolean(pick && (pick.userId || (pick.name.trim() && pick.jobTitle.trim())));
+
+/** What is wrong with the two signers, in the words the form shows; empty when they are fine. */
+export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = ''): string {
+    if (!needsApprovers(form.kind)) return '';
+    const [first, second] = approverSlotLabels(form.kind);
+    const { manager, gm } = form;
+    if (!pickReady(manager)) return `Pilih ${first.toLowerCase()} (atau isi nama dan jabatannya)`;
+    if (!pickReady(gm)) return `Pilih ${second.toLowerCase()} (atau isi nama dan jabatannya)`;
+    for (const [pick, label] of [[manager, first], [gm, second]] as const) {
+        if ((pick.userId && pick.userId === requesterId) || (requesterName && sameText(pick.name, requesterName))) return `${label} tidak boleh diri sendiri`;
+    }
+    if ((manager.userId && manager.userId === gm.userId) || sameText(manager.name, gm.name)) return `${first} dan ${second.toLowerCase()} harus orang yang berbeda`;
+    return '';
+}
+
+const approverPayload = (pick: ApproverPick) => (pick.userId ? { userId: pick.userId } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() });
+
 export const emptyEform = (kind: EformKind, from: string): EformForm => ({
-    kind, from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '', terms: false, signature: null, need: '', websites: '', net: '', host: '',
+    kind, from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '', manager: emptyApprover(), gm: emptyApprover(), terms: false, signature: null, need: '', websites: '', net: '', host: '',
     usb: 'RO', fdInfo: '', email: '', emailType: 'PERSONAL', acct: 'NEW', acctName: '', servers: [], folders: [], shotUrls: [],
     useAppApproval: false, useSavedSignatureOpt: false,
 });
@@ -78,7 +109,7 @@ export function presetDates(from: string, code: string): string | null {
 }
 
 /** The first thing still missing or wrong, in the words the form shows; empty when it can be sent. */
-export function efMissing(form: EformForm, editing = false): string {
+export function efMissing(form: EformForm, editing = false, requesterName = '', requesterId = ''): string {
     const { kind } = form;
     if (kind === 'VPN' && !form.need) return 'Pilih kebutuhan VPN';
     if (kind === 'WEBSITE' && !form.websites.trim()) return 'Isi website yang diminta';
@@ -92,6 +123,8 @@ export function efMissing(form: EformForm, editing = false): string {
     if (form.to && MAX12_KINDS.includes(kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
     if (!form.reason.trim()) return 'Isi keperluan';
     if (!editing && !form.terms) return 'Setujui syarat penggunaan';
+    const approvers = editing ? '' : approverProblem(form, requesterName, requesterId);
+    if (approvers) return approvers;
     if (!editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return '';
 }
@@ -142,6 +175,8 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
             selectedNasServers: form.servers,
         } : {}),
         useAppApproval: Boolean(form.useAppApproval),
+        ...(needsApprovers(form.kind) && form.manager && pickReady(form.manager) ? { manager: approverPayload(form.manager) } : {}),
+        ...(needsApprovers(form.kind) && form.gm && pickReady(form.gm) ? { gm: approverPayload(form.gm) } : {}),
         ...(!legacy && form.useSavedSignatureOpt ? { useSavedSignature: true } : {}),
     };
 }
@@ -178,7 +213,9 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
         } : {}),
         termsAccepted: form.terms,
         ...(!editing ? { useAppApproval: Boolean(form.useAppApproval) } : {}),
-        ...(legacy && form.managerId ? { managerId: form.managerId } : {}),
+        ...(!needsApprovers(form.kind) && legacy && form.managerId ? { managerId: form.managerId } : {}),
+        ...(!editing && needsApprovers(form.kind) && pickReady(form.manager) ? { manager: approverPayload(form.manager) } : {}),
+        ...(!editing && needsApprovers(form.kind) && pickReady(form.gm) ? { gm: approverPayload(form.gm) } : {}),
         ...sigPayload,
     };
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Eye, ImageOff } from 'lucide-react';
 import { getAttachmentUrl, isImageUrl } from './utils';
+import { readableFileName } from '@/lib/pdf/downloadFile';
 import { attachmentKind, extensionOf, type AttachmentInfo } from './attachmentKind';
 import { formatFileSize, isVideoName } from '@/lib/file-validation';
 import { cn } from '@/lib/utils';
@@ -17,7 +18,9 @@ interface MessageAttachmentsProps {
 /** Last path segment, query stripped. */
 const fileNameOf = (url: string, fallback: string): string => {
     const path = url.split(/[?#]/)[0];
-    return decodeURIComponent(path.substring(path.lastIndexOf('/') + 1)) || fallback;
+    const stored = decodeURIComponent(path.substring(path.lastIndexOf('/') + 1));
+    // Only PDFs are renamed: a stored random name says nothing, a document deserves a readable one.
+    return (stored.toLowerCase().endsWith('.pdf') ? readableFileName(stored, 'Lampiran', Number(fallback.replace(/\D/g, '') || 1) - 1) : stored) || fallback;
 };
 
 /**
@@ -154,7 +157,7 @@ const FileAttachment: React.FC<{
         );
     }
     return (
-        <a href={fullUrl} download={name} target="_blank" rel="noopener noreferrer" className={cardClass} aria-label={`Download ${name}`}>
+        <a href={fullUrl} download={name} rel="noopener noreferrer" className={cardClass} aria-label={`Download ${name}`}>
             {body}
         </a>
     );

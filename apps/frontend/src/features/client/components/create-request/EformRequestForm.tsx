@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
 import './eform-create.css';
-import { ManagerSelector } from '@/features/request-center/components/eform/ManagerSelector';
+import { ApproverPicker } from './ApproverPicker';
 import { SignaturePicker } from '@/components/ui/SignaturePicker';
 import { notifySavedSignatureChanged } from '@/features/settings/api/signature.api';
 import { useSavedSignature } from '@/features/settings/hooks/useSavedSignature';
@@ -13,7 +13,7 @@ import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { efMissing, emptyEform, isLegacyEform, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
+import { approverSlotLabels, efMissing, emptyApprover, emptyEform, isLegacyEform, needsApprovers, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
     { group: 'Konektivitas & perangkat', kinds: [{ kind: 'VPN', label: 'VPN' }, { kind: 'WEBSITE', label: 'Website' }, { kind: 'NETWORK', label: 'Network' }, { kind: 'FLASHDISK', label: 'Flashdisk' }] },
@@ -66,10 +66,10 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
 
     const chooseKind = (kind: EformKind) => {
         setSignedFiles([]);
-        patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId });
+        patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId, manager: form.manager, gm: form.gm });
     };
     const submit = async () => {
-        const missing = efMissing(form, Boolean(edit));
+        const missing = efMissing(form, Boolean(edit), userName, userId);
         if (missing) { setError(missing); return; }
         setBusy(true);
         try {
@@ -122,17 +122,20 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                 <textarea aria-label="Keperluan" placeholder="Jelaskan singkat" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
                 <div className="req-period__dates">
                     <EformIdentityFields dept={form.dept} division={form.division} jobTitle={form.jobTitle} onChange={patch} hint={!edit} />
-                    {!edit && !isLegacyFlow && <small className="sp-hint"><b>Pilihan atasan dihapus</b>: atasan menandatangani di form kertas.</small>}
-                    {!edit && isLegacyFlow && (
-                        <div>
-                            <ManagerSelector idPrefix="eform-manager" label="Atasan Anda" currentUserId={userId} selectedId={form.managerId} required={false} onSelect={(managerId) => patch({ managerId })} />
-                            <small>Hanya diminta tanda tangan bila IT memerlukannya.</small>
-                        </div>
-                    )}
                 </div>
             </section>
 
-            {!edit && <section className="req-fsec"><h3><span>5</span>Syarat & tanda tangan</h3>
+            {!edit && needsApprovers(form.kind) && (
+                <section className="req-fsec"><h3><span>5</span>Persetujuan Tanda Tangan</h3>
+                    <small>Pilih dua penandatangan form. Nama dan jabatan terisi otomatis; bila tidak ada di daftar, isi manual.</small>
+                    <div className="apk-grid">
+                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
+                        <ApproverPicker label={approverSlotLabels(form.kind)[1]} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
+                    </div>
+                </section>
+            )}
+
+            {!edit && <section className="req-fsec"><h3><span>{needsApprovers(form.kind) ? 6 : 5}</span>Syarat & tanda tangan</h3>
                 <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
 
                 {form.kind !== 'SYNOLOGY_NAS' && (
@@ -194,11 +197,11 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
             {!edit && !isLegacyFlow && (
                 <>
                     <section className="req-fsec">
-                        <h3><span>6</span>Form terisi (pratinjau)</h3>
+                        <h3><span>7</span>Form terisi (pratinjau)</h3>
                         <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
                     </section>
                     <section className="req-fsec">
-                        <h3><span>7</span>Form ber-TTD (boleh menyusul)</h3>
+                        <h3><span>8</span>Form ber-TTD (boleh menyusul)</h3>
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
                     </section>
                 </>

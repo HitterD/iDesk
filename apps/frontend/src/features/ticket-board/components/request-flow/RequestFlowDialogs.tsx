@@ -81,6 +81,10 @@ export function RequestFlowDialogs({
                     signedManager={Boolean(view.approvals?.find((a) => a.role === 'MANAGER')?.signed)}
                     signedGm={Boolean(view.approvals?.find((a) => a.role === 'GM')?.signed)}
                     requesterId={requesterId}
+                    requesterPicks={{
+                        manager: view.managerId ? undefined : view.approvals?.find((a) => a.role === 'MANAGER')?.name,
+                        gm: view.gmId ? undefined : view.approvals?.find((a) => a.role === 'GM')?.name,
+                    }}
                     onSubmit={(payload) => send(flowCalls.review(ticketId, payload))} />
             )}
             {dialog === 'approve' && (

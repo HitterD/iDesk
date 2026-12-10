@@ -104,7 +104,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
         api.get(fetchUrl, { responseType: 'blob' })
             .then((response) => {
                 if (cancelled) return;
-                const blob = new Blob([response.data], { type: 'application/pdf' });
+                const blob = new Blob([response.data as BlobPart], { type: 'application/pdf' });
                 createdUrl = window.URL.createObjectURL(blob);
                 setPdfBlobUrl(createdUrl);
                 setLoading(false);
@@ -143,7 +143,12 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
 
     const handleOpenInNewTab = () => {
         if (pdfBlobUrl) {
-            window.open(pdfBlobUrl, '_blank');
+            const link = document.createElement('a');
+            link.href = pdfBlobUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
         }
     };
 
