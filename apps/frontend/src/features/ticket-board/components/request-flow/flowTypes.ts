@@ -65,7 +65,7 @@ export interface RequestFlowView {
     installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
-    approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
+    approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; jobTitle?: string | null; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;

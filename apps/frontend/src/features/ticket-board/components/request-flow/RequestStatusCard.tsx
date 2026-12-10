@@ -12,7 +12,7 @@ export function RequestStatusCard({ view, onDocument }: { view: RequestFlowView;
         </div><button type="button" className="req-btn" onClick={onDocument}><FileText aria-hidden="true" />Lihat dokumen v{view.documentVersion}</button></div>
         {Boolean(view.approvals?.length) && <ul className="req-appr">{view.approvals?.map((row) => <li key={row.role}>
             {row.signed ? <Check aria-hidden="true" /> : <Clock aria-hidden="true" />}
-            <div><b>{row.name || row.label}</b><small>{row.name ? row.label : ''}</small></div>
+            <div><b>{row.name || row.label}</b><small>{row.name ? [row.label, row.jobTitle?.trim()].filter(Boolean).join(' · ') : ''}</small></div>
             <span>{row.signed ? `Sudah tanda tangan${row.signedAt ? ` · ${dateLabel.format(new Date(row.signedAt))}` : ''}` : 'Belum tanda tangan'}</span>
         </li>)}</ul>}
         {isAdministrativeClosure(view) && view.administrativeClosureReason && (

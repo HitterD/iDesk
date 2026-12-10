@@ -40,7 +40,7 @@ function context(kind: 'HARDWARE' | 'EFORM', over: Partial<FlowContext> = {}, fl
 function setup(ctx: FlowContext, rows: { schedules?: unknown[]; credentials?: number } = {}) {
     const find = jest.fn(async (entity: unknown) => {
         if (entity === RequestDocumentRevision) return [{ version: 1, kind: 'GEN', label: 'Dibuat', actorId: 'req-1', createdAt: new Date('2026-11-22T01:00:00Z') }];
-        if (entity === User) return [{ id: 'req-1', fullName: 'Leony' }, { id: 'tech-1', fullName: 'Teknisi A' }];
+        if (entity === User) return [{ id: 'req-1', fullName: 'Leony' }, { id: 'tech-1', fullName: 'Teknisi A' }, { id: 'mgr-1', fullName: 'Pak Mgr', jobTitle: 'Kepala Akun' }, { id: 'gm-1', fullName: 'Bu GM', jobTitle: 'GM Akun' }];
         if (entity === InstallationSchedule) return rows.schedules ?? [];
         if (entity === HardwareAsset) return [{ barcode: 'AST-1', itemId: 'it-1', signature: SIGNATURE }];
         return [];
@@ -59,6 +59,21 @@ describe('RequestFlowQueryService.view', () => {
         const { service } = setup(ctx);
         const view = await service.view(viewer('req-1'), TID);
         expect(view.hardware!.items.map((i) => i.recipient)).toEqual(['Budi', 'Citra']);
+    });
+
+    it('approvals carry the job title: the snapshot on the flow wins, the account title fills in for an older ticket', async () => {
+        const snap = context('EFORM', { signed: { manager: false, gm: false } }, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-1', managerJobTitle: 'Manager Snapshot', gmJobTitle: null });
+        const view = await setup(snap).service.view(viewer('req-1'), TID);
+        expect(view.approvals).toEqual([
+            expect.objectContaining({ role: 'MANAGER', name: 'Pak Mgr', jobTitle: 'Manager Snapshot' }),
+            expect.objectContaining({ role: 'GM', name: 'Bu GM', jobTitle: 'GM Akun' }),
+        ]);
+    });
+
+    it('a signer typed by hand has a name from the flow and a null title when none was saved', async () => {
+        const ctx = context('EFORM', {}, { route: 'MANAGER', managerId: null, managerName: 'Tanpa Akun', managerJobTitle: null });
+        const view = await setup(ctx).service.view(viewer('req-1'), TID);
+        expect(view.approvals).toEqual([expect.objectContaining({ name: 'Tanpa Akun', jobTitle: null })]);
     });
 
     it('exposes what the item editor needs to keep a line as it was: catalog id and the extra fields, without the recipient', async () => {

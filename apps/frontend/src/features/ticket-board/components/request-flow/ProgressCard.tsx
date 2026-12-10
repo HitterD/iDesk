@@ -4,8 +4,13 @@ import { stageInfo, type Stage } from './progress';
 
 function StageBody({ stage }: { stage: Stage }) {
     if (stage.skipped) return <small>Dilewati</small>;
+    const people = stage.subs.flatMap((sub) => sub.people ?? []);
+    const signers = people.length > 0 && (
+        <ul className="req-signers" aria-label="Penandatangan">{people.map((line) => <li key={line}><small>{line}</small></li>)}</ul>
+    );
     if (stage.state === 'cur' || stage.state === 'no') {
         return (
+            <>
             <ul className="req-subs">
                 {stage.subs.map((sub) => (
                     <li key={sub.k} className={`req-sub req-sub--${sub.state}`}>
@@ -14,11 +19,13 @@ function StageBody({ stage }: { stage: Stage }) {
                     </li>
                 ))}
             </ul>
+            {signers}
+            </>
         );
     }
     const live = stage.subs.filter((sub) => sub.state !== 'skip');
-    if (stage.state === 'done') return <small>{live.map((sub) => sub.who || sub.label).slice(-1)[0] ?? ''}</small>;
-    return <small>{live.map((sub) => sub.label).join(' · ')}</small>;
+    if (stage.state === 'done') return <><small>{live.map((sub) => sub.who || sub.label).slice(-1)[0] ?? ''}</small>{signers}</>;
+    return <><small>{live.map((sub) => sub.label).join(' · ')}</small>{signers}</>;
 }
 
 /** The step-by-step progress of a request ticket: big numbered stages, sub-steps only inside the one being worked on. */
