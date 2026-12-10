@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Eye, FileCheck } from 'lucide-react';
+import { Download, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { saveResponse } from '@/lib/pdf/downloadFile';
@@ -29,11 +29,10 @@ export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string;
         };
     }, [ticketId, uploadId, file.id, isImage]);
 
-    const openOrDownload = async (download: boolean) => {
+    /** Saves the file under its own name: no new tab and no dependency on a browser PDF plugin. */
+    const download = async () => {
         try {
             const res = await api.get(`/request-flow/${ticketId}/signed-form/${uploadId}/files/${file.id}`, { responseType: 'blob' });
-            // Both buttons save the file under its own name: no new tab and no dependency on a browser PDF plugin.
-            void download;
             saveResponse(res, file.fileName, file.mimeType || 'application/octet-stream');
         } catch (err) {
             toast.error(getApiErrorMessage(err, 'Gagal membuka file form ber-TTD'));
@@ -48,11 +47,8 @@ export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string;
                     <b>{file.fileName}</b> · {fmtSize(file.sizeBytes)}
                 </span>
                 <div>
-                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Unduh ${file.fileName}`} onClick={() => void openOrDownload(true)}>
+                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Unduh ${file.fileName}`} onClick={() => void download()}>
                         <Download size={14} aria-hidden="true" />
-                    </button>
-                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Lihat ${file.fileName}`} onClick={() => void openOrDownload(false)}>
-                        <Eye size={14} aria-hidden="true" />
                     </button>
                 </div>
             </div>

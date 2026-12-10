@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { emptyApprover, type ApproverPick } from './eformRules';
@@ -20,6 +20,15 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
     const [open, setOpen] = useState(false);
     const [term, setTerm] = useState('');
     const [query, setQuery] = useState('');
+    const boxRef = useRef<HTMLDivElement>(null);
+    // The list closes on an outside click or tap, on Escape, and when focus moves out of the picker.
+    useEffect(() => {
+        if (!open) return undefined;
+        const outside = (event: Event) => { if (!boxRef.current?.contains(event.target as Node)) setOpen(false); };
+        document.addEventListener('pointerdown', outside);
+        document.addEventListener('mousedown', outside);
+        return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('mousedown', outside); };
+    }, [open]);
     useEffect(() => {
         const timer = window.setTimeout(() => setQuery(term.trim()), SEARCH_DELAY_MS);
         return () => window.clearTimeout(timer);
@@ -40,7 +49,11 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
     const clear = () => onChange(emptyApprover());
 
     return (
-        <div className="apk" data-testid={`approver-${label}`}>
+        <div
+            ref={boxRef} className="apk" data-testid={`approver-${label}`}
+            onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); } }}
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}
+        >
             <span className="apk__label" id={`${id}-label`}>{label} *</span>
             {value.manual ? (
                 <div className="apk__manual">

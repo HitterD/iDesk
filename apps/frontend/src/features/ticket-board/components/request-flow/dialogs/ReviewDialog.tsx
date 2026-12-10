@@ -52,6 +52,8 @@ interface ReviewDialogProps {
     signedManager?: boolean;
     signedGm?: boolean;
     requesterId?: string;
+    /** The ticket under review: approvers are listed from its own site only. */
+    ticketId?: string;
     onEditItems?: () => void;
     labels?: { manager: string; gm: string };
     /** Names the requester typed by hand (no account yet): IT must pick a registered approver, this only reminds who was meant. */
@@ -62,7 +64,7 @@ interface ReviewDialogProps {
 /** IT's review: where the items come from (hardware), who must approve, and a message for them. */
 export function ReviewDialog({
     open, onClose, isHardware, proposedManagerId, initialRoute, initialGmId, initialHardwareSource,
-    signedManager = false, signedGm = false, requesterId, onSubmit, onEditItems, labels, requesterPicks,
+    signedManager = false, signedGm = false, requesterId, ticketId, onSubmit, onEditItems, labels, requesterPicks,
 }: ReviewDialogProps) {
     const [choice, setChoice] = useState<ReviewChoice>({
         route: initialRoute ?? (proposedManagerId ? 'MANAGER' : 'NONE'),
@@ -81,6 +83,7 @@ export function ReviewDialog({
         hint: entry.value === 'MANAGER' ? `${labels.manager} menandatangani, lalu IT memproses.` : `${labels.manager} lalu ${labels.gm} menandatangani berurutan.`,
     }) : ROUTES;
     const route = routes.find((r) => r.value === choice.route)!;
+    const optionsUrl = ticketId ? `/request-flow/${ticketId}/approver-options` : undefined;
 
     return (
         <FlowDialog
@@ -124,7 +127,7 @@ export function ReviewDialog({
                             <p className="req-dialog__hint">Pemohon menyebut {labels?.manager ?? 'Atasan'}: <b>{requesterPicks.manager}</b> (belum punya akun). Pilih penyetuju terdaftar.</p>
                         )}
                         <ManagerSelector
-                            idPrefix="review-manager" label={labels?.manager ?? "Atasan"} currentUserId={requesterId} selectedId={choice.managerId}
+                            idPrefix="review-manager" label={labels?.manager ?? "Atasan"} currentUserId={requesterId} selectedId={choice.managerId} optionsUrl={optionsUrl}
                             onSelect={(id) => setChoice((c) => ({ ...c, managerId: id }))}
                         />
                     </>
@@ -139,7 +142,7 @@ export function ReviewDialog({
                             <p className="req-dialog__hint">Pemohon menyebut {labels?.gm ?? 'GM'}: <b>{requesterPicks.gm}</b> (belum punya akun). Pilih penyetuju terdaftar.</p>
                         )}
                         <ManagerSelector
-                            idPrefix="review-gm" label={labels?.gm ?? "GM"} currentUserId={requesterId} selectedId={choice.gmId}
+                            idPrefix="review-gm" label={labels?.gm ?? "GM"} currentUserId={requesterId} selectedId={choice.gmId} optionsUrl={optionsUrl}
                             onSelect={(id) => setChoice((c) => ({ ...c, gmId: id }))}
                         />
                         {signedManager && (

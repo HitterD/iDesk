@@ -68,9 +68,10 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
         setSignedFiles([]);
         patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId, manager: form.manager, gm: form.gm });
     };
+    // The button stays locked while anything is missing; the reason is printed next to it.
+    const blocker = efMissing(form, Boolean(edit), userName, userId);
     const submit = async () => {
-        const missing = efMissing(form, Boolean(edit), userName, userId);
-        if (missing) { setError(missing); return; }
+        if (blocker) return;
         setBusy(true);
         try {
             const payload = toEformPayload(form, userName, Boolean(edit));
@@ -211,10 +212,11 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                 <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>
             )}
             {error && <p role="alert" className="req-dialog__error">{error}</p>}
+            {blocker && <p role="status" className="req-note req-ffoot__why">Belum bisa dikirim: {blocker}.</p>}
             <div className="req-ffoot">
                 <span>{edit ? "Perubahan belum dikirim" : "Isian tersimpan otomatis"}</span>
                 <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
-                <button type="button" className="req-btn req-btn--primary req-btn--efb" disabled={busy} onClick={() => void submit()}>
+                <button type="button" className="req-btn req-btn--primary req-btn--efb" disabled={busy || Boolean(blocker)} onClick={() => void submit()}>
                     {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : (!isLegacyFlow && signedFiles.length === 0 ? 'Kirim tanpa upload (menyusul)' : 'Kirim permintaan')}
                 </button>
             </div>

@@ -546,7 +546,7 @@ export class EFormRequestService {
   async generatePdfFile(actor: SiteActor, id: string, userId?: string): Promise<{ buffer: Buffer; fileName: string }> {
     const request = await this.eformRequestRepository.findOne({
       where: { id },
-      relations: ['signatures', 'approvals', 'requester', 'currentApprover'],
+      relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
     });
     if (!request) throw new NotFoundException('Request not found');
 

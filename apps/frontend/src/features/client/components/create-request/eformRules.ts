@@ -59,15 +59,28 @@ export const approverSlotLabels = (kind: EformKind): [string, string] =>
     (kind === 'VPN' ? ['Atasan', 'GM'] : ['Atasan langsung', 'Atasan tidak langsung']);
 
 const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
-const pickReady = (pick?: ApproverPick): pick is ApproverPick => Boolean(pick && (pick.userId || (pick.name.trim() && pick.jobTitle.trim())));
+/** Same minimum as the server (`@MinLength(2)` on a typed signer). */
+export const APPROVER_TEXT_MIN = 2;
+const longEnough = (text: string): boolean => text.trim().length >= APPROVER_TEXT_MIN;
+const pickReady = (pick?: ApproverPick): boolean => Boolean(pick && (pick.userId || (longEnough(pick.name) && longEnough(pick.jobTitle))));
+
+/** Why one signer slot is not usable yet; empty when it is. */
+function pickProblem(pick: ApproverPick | undefined, label: string): string {
+    if (pickReady(pick)) return '';
+    if (pick?.manual) {
+        if (!longEnough(pick.name)) return `${label}: nama lengkap minimal ${APPROVER_TEXT_MIN} huruf`;
+        return `${label}: jabatan minimal ${APPROVER_TEXT_MIN} huruf`;
+    }
+    return `Pilih ${label.toLowerCase()} (atau isi nama dan jabatannya)`;
+}
 
 /** What is wrong with the two signers, in the words the form shows; empty when they are fine. */
 export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = ''): string {
     if (!needsApprovers(form.kind)) return '';
     const [first, second] = approverSlotLabels(form.kind);
     const { manager, gm } = form;
-    if (!pickReady(manager)) return `Pilih ${first.toLowerCase()} (atau isi nama dan jabatannya)`;
-    if (!pickReady(gm)) return `Pilih ${second.toLowerCase()} (atau isi nama dan jabatannya)`;
+    const missing = pickProblem(manager, first) || pickProblem(gm, second);
+    if (missing || !manager || !gm) return missing;
     for (const [pick, label] of [[manager, first], [gm, second]] as const) {
         if ((pick.userId && pick.userId === requesterId) || (requesterName && sameText(pick.name, requesterName))) return `${label} tidak boleh diri sendiri`;
     }
@@ -75,7 +88,14 @@ export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>
     return '';
 }
 
-const approverPayload = (pick: ApproverPick) => (pick.userId ? { userId: pick.userId } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() });
+/** `{ manager?, gm? }` of a request body: only slots that are ready, a registered user by id, a typed one by name + job title. */
+function approversPayload(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>): Record<string, unknown> {
+    if (!needsApprovers(form.kind)) return {};
+    const one = (pick?: ApproverPick) => (pick && pickReady(pick) ? (pick.userId ? { userId: pick.userId } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() }) : undefined);
+    const manager = one(form.manager);
+    const gm = one(form.gm);
+    return { ...(manager ? { manager } : {}), ...(gm ? { gm } : {}) };
+}
 
 export const emptyEform = (kind: EformKind, from: string): EformForm => ({
     kind, from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '', manager: emptyApprover(), gm: emptyApprover(), terms: false, signature: null, need: '', websites: '', net: '', host: '',
@@ -175,8 +195,7 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
             selectedNasServers: form.servers,
         } : {}),
         useAppApproval: Boolean(form.useAppApproval),
-        ...(needsApprovers(form.kind) && form.manager && pickReady(form.manager) ? { manager: approverPayload(form.manager) } : {}),
-        ...(needsApprovers(form.kind) && form.gm && pickReady(form.gm) ? { gm: approverPayload(form.gm) } : {}),
+        ...approversPayload(form),
         ...(!legacy && form.useSavedSignatureOpt ? { useSavedSignature: true } : {}),
     };
 }
@@ -214,8 +233,7 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
         termsAccepted: form.terms,
         ...(!editing ? { useAppApproval: Boolean(form.useAppApproval) } : {}),
         ...(!needsApprovers(form.kind) && legacy && form.managerId ? { managerId: form.managerId } : {}),
-        ...(!editing && needsApprovers(form.kind) && pickReady(form.manager) ? { manager: approverPayload(form.manager) } : {}),
-        ...(!editing && needsApprovers(form.kind) && pickReady(form.gm) ? { gm: approverPayload(form.gm) } : {}),
+        ...(editing ? {} : approversPayload(form)),
         ...sigPayload,
     };
 }

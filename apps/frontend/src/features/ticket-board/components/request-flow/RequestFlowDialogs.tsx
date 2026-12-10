@@ -80,7 +80,7 @@ export function RequestFlowDialogs({
                     initialHardwareSource={view.hardwareSource}
                     signedManager={Boolean(view.approvals?.find((a) => a.role === 'MANAGER')?.signed)}
                     signedGm={Boolean(view.approvals?.find((a) => a.role === 'GM')?.signed)}
-                    requesterId={requesterId}
+                    requesterId={requesterId} ticketId={ticketId}
                     requesterPicks={{
                         manager: view.managerId ? undefined : view.approvals?.find((a) => a.role === 'MANAGER')?.name,
                         gm: view.gmId ? undefined : view.approvals?.find((a) => a.role === 'GM')?.name,

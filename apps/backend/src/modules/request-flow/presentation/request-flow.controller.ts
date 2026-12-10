@@ -203,6 +203,14 @@ export class RequestFlowController {
         return this.center.revoke(actorOf(req), eformId);
     }
 
+    @Get(':ticketId/approver-options')
+    @Throttle({ default: { limit: 60, ttl: 60_000 } })
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'Approvers IT may pick when reviewing this ticket: only users of the ticket site, never the requester' })
+    ticketApproverOptions(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Query('q') q?: string) {
+        return this.approverDirectory.searchForTicket({ role: req.user.role, siteId: req.user.siteId ?? null }, ticketId, q?.slice(0, 80));
+    }
+
     @Get(':ticketId')
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'Where a request ticket stands: phase, route, revisions and the hardware / e-form summary' })

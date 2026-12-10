@@ -80,12 +80,15 @@ describe('approverProblem', () => {
     });
     it('needs both slots, with a name and a job title when typed', () => {
         expect(approverProblem({ ...base, manager: emptyApprover() }, 'Leony')).toMatch(/^Pilih atasan/);
-        expect(approverProblem({ ...base, gm: { name: 'Pak Hendra', jobTitle: '', manual: true } }, 'Leony')).toMatch(/^Pilih gm/);
+        expect(approverProblem({ ...base, gm: { name: 'Pak Hendra', jobTitle: '', manual: true } }, 'Leony')).toBe('GM: jabatan minimal 2 huruf');
+        expect(approverProblem({ ...base, gm: { name: 'P', jobTitle: 'Direktur', manual: true } }, 'Leony')).toBe('GM: nama lengkap minimal 2 huruf');
+        expect(approverProblem({ ...base, gm: { name: 'Pak Hendra', jobTitle: ' X ', manual: true } }, 'Leony')).toBe('GM: jabatan minimal 2 huruf');
+        expect(approverProblem({ ...base, gm: emptyApprover() }, 'Leony')).toMatch(/^Pilih gm/);
         expect(approverProblem({ kind: 'EMAIL', manager: BOSS, gm: emptyApprover() }, 'Leony')).toMatch(/^Pilih atasan tidak langsung/);
     });
     it('refuses the requester (by id or typed name) and the same person twice', () => {
         expect(approverProblem(base, 'Leony', 'u-boss')).toBe('Atasan tidak boleh diri sendiri');
-        expect(approverProblem({ ...base, gm: { name: ' leony ', jobTitle: 'X', manual: true } }, 'Leony', 'u-me')).toBe('GM tidak boleh diri sendiri');
+        expect(approverProblem({ ...base, gm: { name: ' leony ', jobTitle: 'Staf QC', manual: true } }, 'Leony', 'u-me')).toBe('GM tidak boleh diri sendiri');
         expect(approverProblem({ ...base, gm: BOSS }, 'Leony', 'u-me')).toBe('Atasan dan gm harus orang yang berbeda');
     });
     it('Synology NAS needs no signers', () => {

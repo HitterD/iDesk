@@ -123,7 +123,7 @@ export class RequestFlowReviewService {
             if (ctx.hardware && ctx.hardware.status === 'SUBMITTED') await this.hardware.reviewWith(manager, actor.userId, ctx.hardware.id);
             Object.assign(ctx.flow, {
                 route: dto.route,
-                managerId: dto.route === 'NONE' ? ctx.flow.managerId : dto.managerId ?? null,
+                managerId: dto.route === 'NONE' ? null : dto.managerId ?? null,
                 gmId: dto.route === 'MANAGER_GM' ? dto.gmId ?? null : null,
                 hardwareSource: ctx.hardware ? dto.hardwareSource ?? null : null,
                 reviewedById: actor.userId,
@@ -334,8 +334,18 @@ export class RequestFlowReviewService {
     private async snapshotSigners(manager: EntityManager, flow: RequestFlow): Promise<void> {
         const load = async (id: string | null) => (id ? manager.findOne(User, { where: { id }, select: ['id', 'fullName', 'jobTitle'] }) : null);
         const [mgr, gm] = [await load(flow.managerId), await load(flow.gmId)];
-        if (flow.managerId) Object.assign(flow, { managerName: mgr?.fullName ?? flow.managerName, managerJobTitle: mgr?.jobTitle ?? flow.managerJobTitle });
-        if (flow.gmId) Object.assign(flow, { gmName: gm?.fullName ?? flow.gmName, gmJobTitle: gm?.jobTitle ?? flow.gmJobTitle });
+        // A registered user replaces the typed snapshot as a whole: a null job title must not keep an old typed one.
+        if (flow.managerId) {
+            Object.assign(flow, mgr
+                ? { managerName: mgr.fullName, managerJobTitle: mgr.jobTitle ?? null }
+                : { managerName: flow.managerName, managerJobTitle: flow.managerJobTitle });
+        }
+        if (flow.gmId) {
+            Object.assign(flow, gm
+                ? { gmName: gm.fullName, gmJobTitle: gm.jobTitle ?? null }
+                : { gmName: flow.gmName, gmJobTitle: flow.gmJobTitle });
+        }
+        if (!flow.managerId) Object.assign(flow, flow.route === 'NONE' ? { managerName: null, managerJobTitle: null } : {});
         if (flow.route !== 'MANAGER_GM' && !flow.gmId) Object.assign(flow, { gmName: null, gmJobTitle: null });
     }
 
@@ -359,8 +369,11 @@ export class RequestFlowReviewService {
             if (dto.gmId === dto.managerId) throw new BadRequestException(MESSAGES.sameSigner);
             if (!ctx.signed.gm) ids.push(dto.gmId);
         }
+        const siteId = ctx.ticket.siteId ?? null;
         for (const id of ids) {
             if (!(await this.userRepo.exists({ where: { id, isActive: true } }))) throw new BadRequestException(MESSAGES.inactive);
+            // An approver must belong to the ticket's own site: never sign off a request of another site.
+            if (siteId && !(await this.userRepo.exists({ where: { id, isActive: true, siteId } }))) throw new BadRequestException(MESSAGES.otherSite);
         }
     }
 

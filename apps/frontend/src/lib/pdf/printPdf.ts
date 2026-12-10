@@ -10,16 +10,20 @@ export async function printPdfData(data: ArrayBuffer): Promise<void> {
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
     const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
     const images: string[] = [];
-    for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
-        const page = await doc.getPage(pageNo);
-        const viewport = page.getViewport({ scale: PRINT_SCALE });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(viewport.width);
-        canvas.height = Math.round(viewport.height);
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Canvas tidak tersedia');
-        await page.render({ canvasContext: context, viewport }).promise;
-        images.push(canvas.toDataURL('image/png'));
+    try {
+        for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+            const page = await doc.getPage(pageNo);
+            const viewport = page.getViewport({ scale: PRINT_SCALE });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Canvas tidak tersedia');
+            await page.render({ canvasContext: context, viewport }).promise;
+            images.push(canvas.toDataURL('image/png'));
+        }
+    } finally {
+        await doc.destroy();
     }
     const frame = document.createElement('iframe');
     frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';

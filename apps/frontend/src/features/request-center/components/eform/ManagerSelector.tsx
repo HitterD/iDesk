@@ -32,6 +32,11 @@ interface ManagerSelectorProps {
   clearLabel?: string;
   /** Unique when the selector appears twice on a page. */
   idPrefix?: string;
+  /**
+   * Site-scoped list to read instead of the global `/users/approvers` (which spans every site).
+   * Rows are `{ id, fullName, jobTitle, department: string }`.
+   */
+  optionsUrl?: string;
 }
 
 export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
@@ -43,14 +48,20 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
   required = true,
   clearLabel,
   idPrefix = 'manager-selector',
+  optionsUrl,
 }) => {
   const labelId = `${idPrefix}-label`;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
 
   const { data: managers = [], isLoading } = useQuery<Manager[]>({
-    queryKey: ['users', 'approvers', currentUserId],
+    queryKey: ['users', 'approvers', optionsUrl ?? currentUserId],
     queryFn: async () => {
+      if (optionsUrl) {
+        const { data } = await api.get(optionsUrl);
+        const rows = Array.isArray(data) ? (data as Array<{ id: string; fullName: string; jobTitle: string; department?: string }>) : [];
+        return rows.map((row) => ({ ...row, department: row.department ? { name: row.department } : undefined }));
+      }
       const url = currentUserId
         ? `/users/approvers?exclude=${currentUserId}`
         : '/users/approvers';
