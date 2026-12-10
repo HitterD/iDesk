@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ClientLayout } from '../ClientLayout';
 
 const authState = vi.hoisted(() => ({
@@ -237,5 +237,37 @@ describe('ClientLayout requester shell', () => {
         expect(screen.queryByRole('navigation', { name: 'Navigasi bawah' })).not.toBeInTheDocument();
         expect(screen.getByText('Detail page')).toBeInTheDocument();
         expect(container.querySelector('#main-content')).toHaveClass('overflow-hidden');
+    });
+});
+
+describe('Christmas theme (1–31 Dec)', () => {
+    const stubCanvas = () => {
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    };
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+    it('decorates the requester topbar in December: sprig by the logo, ornaments, Santa, snow, sheet cap', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 10, 8, 12));
+        stubCanvas();
+        const { container } = renderPortal();
+        const topbar = container.querySelector('.portal-topbar')!;
+        expect(topbar.querySelector('.portal-brand-link .xm-sprig')).not.toBeNull();
+        expect(topbar.querySelector('.xm-hang-wrap.is-client')).not.toBeNull();
+        expect(within(topbar as HTMLElement).getByTestId('xmas-santa')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByTestId('xmas-snow')).toBeInTheDocument();
+        expect(container.querySelector('.xm-sheet-cap')).not.toBeNull();
+        // Tabs and the create action stay where they were.
+        expect(screen.getByRole('navigation', { name: 'Navigasi portal' })).toBeInTheDocument();
+        expect(within(topbar as HTMLElement).getByRole('link', { name: /buat tiket baru/i })).toBeInTheDocument();
+    });
+
+    it('shows the ordinary requester topbar on 1 January', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0));
+        const { container } = renderPortal();
+        expect(container.querySelector('.xm-sprig, .xm-hang-wrap, .xm-santa, .xm-sheet-cap, .xm-snow')).toBeNull();
     });
 });

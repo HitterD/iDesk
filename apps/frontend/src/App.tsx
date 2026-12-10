@@ -7,6 +7,8 @@ import { LazyMotion, MotionConfig } from 'framer-motion';
 import { queryClient } from './lib/queryClient';
 import AppRoutes from './routes/AppRoutes';
 import { useReloadOnAppUpdate } from './hooks/useReloadOnAppUpdate';
+import { ChristmasSeason } from './features/seasonal/ChristmasDecor';
+import './features/seasonal/christmas.css';
 
 function AppUpdateWatcher() {
     useReloadOnAppUpdate();
@@ -25,6 +27,7 @@ function App() {
                     <MotionConfig reducedMotion="user">
                     <Router>
                         <AppUpdateWatcher />
+                        <ChristmasSeason />
                         <ErrorBoundary>
                             <Toaster />
                             <AppRoutes />

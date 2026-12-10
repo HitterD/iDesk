@@ -1,0 +1,149 @@
+/*
+ * Christmas theme (BIGIS #44, approved mockup v5). Every rule is scoped to `html.theme-xmas`, which
+ * `useChristmasSeason` sets only from 1 to 31 December (local time). Art comes from custom properties
+ * injected by christmasAssets.ts. Decoration never takes clicks (pointer-events: none) and never sits
+ * above overlays: snow is z-index 45, under drawers/backdrops (z-40 content, z-50+ overlays, dialogs z-100).
+ * Status/priority badges, Zoom booking colours and the "now" line are untouched on purpose.
+ */
+
+/* ---------- snow canvas ---------- */
+.xm-snow { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 45; }
+@media print { .xm-snow, .xm-hang-wrap, .xm-sprig, .xm-santa, .xm-drift { display: none !important; } }
+
+/* ---------- snow cap: 24px wavy lump on a top edge, thinning into the rounded corners ---------- */
+html.theme-xmas :is(.queue-stat, .portal-stat, .chat-composer, .portal-table, .zm-cal-panel) { position: relative; }
+html.theme-xmas :is(.queue-stat, .portal-stat, .portal-table, .zm-cal-panel, .auth-card)::before,
+html.theme-xmas .chat-composer::before,
+.xm-sheet-cap::before {
+  content: ""; position: absolute; left: 4px; right: 4px; top: -13px; height: 24px; z-index: 3; pointer-events: none;
+  background: var(--xm-cap) repeat-x 0 0 / 240px 24px;
+  filter: drop-shadow(0 1.5px 1.5px rgb(40 70 120 / .22));
+  -webkit-mask: var(--xm-tl) left top / 48px 100% no-repeat, var(--xm-tr) right top / 48px 100% no-repeat, linear-gradient(#000, #000) center / calc(100% - 94px) 100% no-repeat;
+          mask: var(--xm-tl) left top / 48px 100% no-repeat, var(--xm-tr) right top / 48px 100% no-repeat, linear-gradient(#000, #000) center / calc(100% - 94px) 100% no-repeat;
+}
+html.theme-xmas.dark :is(.queue-stat, .portal-stat, .portal-table, .zm-cal-panel, .auth-card, .chat-composer)::before,
+html.theme-xmas.dark .xm-sheet-cap::before {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / .6)) brightness(.86) saturate(.9);
+}
+/* Alternate tile so neighbouring cards never repeat the same lumps. */
+html.theme-xmas :is(.queue-stat, .portal-stat):nth-child(even)::before { background-image: var(--xm-cap2); background-position: -70px 0; }
+/* Stat cards: slimmer cap sitting on the card edge. */
+html.theme-xmas :is(.queue-stat, .portal-stat) { overflow: visible; }
+html.theme-xmas :is(.queue-stat, .portal-stat)::before {
+  left: 3px; right: 3px; top: -9px; height: 17px; background-size: 170px 17px;
+  -webkit-mask-size: 34px 100%, 34px 100%, calc(100% - 66px) 100%; mask-size: 34px 100%, 34px 100%, calc(100% - 66px) 100%;
+}
+/* Sheet edge under the topbar (ICT + requester): a zero-height strip before the sheet, so the sheet keeps its clipping. */
+.xm-sheet-cap { position: relative; height: 0; flex: none; z-index: 5; pointer-events: none; }
+.xm-sheet-cap::before { top: -12px; left: 4px; right: 4px; }
+html.theme-xmas .chat-composer::before { top: -12px; left: 2px; right: 2px; }
+html.theme-xmas .portal-table { overflow: visible; }
+html.theme-xmas .portal-table > :first-child { border-radius: 18px 18px 0 0; }
+html.theme-xmas .portal-table > :last-child { border-radius: 0 0 18px 18px; overflow: hidden; }
+html.theme-xmas .zm-cal-panel::before { left: 8px; right: 8px; z-index: 4; }
+html.theme-xmas .zm-cal-panel { overflow: visible; }
+html.theme-xmas .zm-cal-panel > * { border-radius: inherit; overflow: hidden; }
+html.theme-xmas .auth-card { overflow: visible; }
+html.theme-xmas .auth-card::before { left: 6px; right: 6px; top: -12px; }
+
+/* ---------- frost: 3-tier ice flowers fading out, no visible box edge ---------- */
+html.theme-xmas .auth-card {
+  background-image: var(--xm-frost-card), var(--xm-frost-card-bl);
+  background-repeat: no-repeat; background-position: right top, left bottom; background-size: 260px 150px, 200px 130px;
+}
+html.theme-xmas .chat-composer-box { background-image: var(--xm-frost-composer); background-repeat: no-repeat; background-position: right top; background-size: 260px 90px; }
+html.theme-xmas :is(.queue-stat, .portal-stat).is-active { background-image: var(--xm-frost-stat); background-repeat: no-repeat; background-position: right top; background-size: 150px 60px; }
+html.theme-xmas .auth-input { background-image: var(--xm-frost-field); background-repeat: no-repeat; background-position: right top; background-size: 170px 60px; }
+/* Search boxes: small, thin frost in the right-most 64px only; the text stops 44px earlier. */
+html.theme-xmas :is(.queue-field, .portal-search) { background-image: var(--xm-frost-search); background-repeat: no-repeat; background-position: right top; background-size: 96px 34px; }
+html.theme-xmas .queue-field input { margin-right: 44px; text-overflow: ellipsis; }
+html.theme-xmas .portal-search input { padding-right: 52px; text-overflow: ellipsis; }
+
+/* ---------- chat background: Christmas doodle replaces the office doodle, same ink and opacity ---------- */
+html.theme-xmas .chat-stream { background: var(--xm-doodle) 0 0 / 320px 340px repeat local, hsl(var(--idesk-surface-raised)); }
+
+/* ---------- pine sprig ---------- */
+.xm-sprig { display: inline-flex; flex: none; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .25)); }
+.xm-sprig svg { width: 63px; height: 36px; display: block; }
+.xm-sprig.in-topbar { margin-left: 10px; align-self: center; transform: translateY(2px); }
+.xm-sprig.in-brand { margin-left: 2px; align-self: center; }
+.xm-sprig.is-big svg { width: 119px; height: 68px; }
+.xm-sprig.on-card { position: absolute; right: 6px; top: -34px; z-index: 4; }
+
+/* ---------- hanging ornaments ---------- */
+.xm-hang-wrap { display: block; pointer-events: none; line-height: 0; }
+.xm-hang { display: block; overflow: visible; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .28)); }
+.xm-sway { transform-box: view-box; animation: xm-sway 5.5s ease-in-out infinite; animation-delay: calc(var(--d) * -1); }
+@keyframes xm-sway { 0%, 100% { transform: rotate(calc(var(--a) * -1)); } 50% { transform: rotate(var(--a)); } }
+/* ICT topbar: hangs from the top edge on the way to "+ Buat Tiket Baru", just left of the search box
+   (the live topbar keeps a search box between them, which the mockup left out). Hidden below 1280px,
+   where the title column has no room for it. */
+html.theme-xmas .idesk-topbar-agent > .idesk-topbar-search-slot { align-self: stretch; display: grid; align-content: center; }
+.xm-hang-wrap.is-agent { position: absolute; top: 0; right: calc(100% + 12px); }
+@media (max-width: 1279.98px) { .xm-hang-wrap.is-agent { display: none; } }
+.xm-hang-wrap.is-agent .xm-hang { transform: scale(1.12); transform-origin: 100% 0; }
+/* Requester topbar: only from 1360px, so it never covers the tabs at 1280px. */
+html.theme-xmas .portal-topbar > .idesk-topbar-actions { align-self: stretch; }
+.xm-hang-wrap.is-client { position: absolute; top: 0; right: calc(100% + 4px); }
+.xm-hang-wrap.is-client .xm-hang { width: 92px; height: 47px; }
+@media (max-width: 1359.98px) { .xm-hang-wrap.is-client { display: none; } }
+/* Login: two top corners. */
+.xm-hang-wrap.is-loginLeft, .xm-hang-wrap.is-loginRight { position: absolute; top: 0; z-index: 2; }
+.xm-hang-wrap.is-loginLeft { left: 28px; }
+.xm-hang-wrap.is-loginRight { right: 150px; }
+@media (max-height: 760px) { .xm-hang-wrap.is-loginLeft .xm-hang, .xm-hang-wrap.is-loginRight .xm-hang { transform: scale(.78); transform-origin: 50% 0; } }
+@media (max-width: 767.98px) { .xm-hang-wrap.is-loginLeft, .xm-hang-wrap.is-loginRight { display: none; } }
+
+/* ---------- Santa's sleigh: crosses the topbar band BEHIND its content, once every ~70 s ---------- */
+.xm-santa { position: absolute; left: 0; right: 0; top: 0; height: 56px; overflow: hidden; pointer-events: none; z-index: 0; }
+html.theme-xmas :is(.idesk-topbar-agent, .portal-topbar) { position: relative; isolation: isolate; }
+html.theme-xmas :is(.idesk-topbar-agent, .portal-topbar) > :not(.xm-santa) { position: relative; z-index: 1; }
+.xm-santa-fly { position: absolute; top: 13px; left: 0; display: flex; align-items: center; transform: translateX(-220px); animation: xm-fly 70s linear infinite; animation-delay: -6s; }
+.xm-santa-art { display: block; line-height: 0; }
+.xm-santa-svg { display: block; width: 118px; height: 30px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .35)); }
+.xm-trail { display: block; order: -1; width: 90px; height: 2px; margin-right: -4px; border-radius: 2px; background: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / .75)); opacity: .8; }
+@keyframes xm-fly {
+  0% { transform: translateX(-220px) translateY(4px); }
+  14% { transform: translateX(calc(var(--fw, 1400px) * .5)) translateY(-3px); }
+  28% { transform: translateX(calc(var(--fw, 1400px) + 40px)) translateY(4px); }
+  28.01%, 100% { transform: translateX(calc(var(--fw, 1400px) + 60px)) translateY(4px); }
+}
+.xm-gallop { animation: xm-bob .5s ease-in-out infinite alternate; }
+.xm-gallop.is-b { animation-delay: -.25s; }
+@keyframes xm-bob { to { transform: translateY(-1.2px); } }
+/* Login: crosses the sky below the hanging ornaments, above the card. */
+.xm-santa.is-login { position: fixed; top: 196px; height: 60px; z-index: 2; --fw: 100vw; }
+.xm-santa.is-login .xm-santa-fly { top: 6px; }
+.xm-santa.is-login .xm-santa-svg { width: 160px; height: 41px; }
+.xm-santa.is-login .xm-trail { width: 130px; }
+@media (max-height: 760px) { .xm-santa.is-login { top: 150px; } }
+
+/* ---------- login extras ---------- */
+.xm-drift { position: fixed; left: 0; right: 0; bottom: 0; height: 90px; z-index: 3; pointer-events: none; background: var(--xm-drift) no-repeat bottom / 100% 100%; }
+html.dark .xm-drift { filter: brightness(.62) saturate(.8); }
+.xm-wish { margin-top: 12px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: hsl(var(--idesk-text)); }
+html.theme-xmas .xm-wish + p { margin-top: 2px; }
+/* Short screens (1280×720, zoomed): tighten the login card so it fits whole. */
+@media (max-height: 760px) and (min-width: 640px) {
+  html.theme-xmas .auth-stage-header { padding-top: 10px; padding-bottom: 10px; }
+  html.theme-xmas .auth-stage-main { padding-top: 8px; padding-bottom: 8px; }
+  html.theme-xmas .auth-stage-footer { padding-bottom: 10px; }
+  html.theme-xmas .auth-card { padding: 20px 28px; max-width: 400px; }
+  html.theme-xmas .auth-brand-pill { padding-top: 6px; padding-bottom: 6px; margin-bottom: 12px; }
+  html.theme-xmas .auth-brand-pill img { height: 34px; }
+  html.theme-xmas .auth-logo-plate { padding: 7px 14px; }
+  html.theme-xmas .auth-logo-plate img { width: 84px; }
+  html.theme-xmas .auth-logo-block { margin-bottom: 12px; }
+  html.theme-xmas .auth-input { height: 40px; }
+}
+
+/* ---------- reduced motion: everything holds still ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .xm-sway, .xm-gallop { animation: none !important; }
+  .xm-santa-fly { animation: none !important; transform: none !important; left: var(--santa-x, 42%); top: 17px; }
+  .xm-santa.is-topbar .xm-santa-svg { width: 96px; height: 24px; }
+  .xm-santa.is-login .xm-santa-fly { left: 3%; }
+  .xm-trail { display: none; }
+  .xm-santa.no-gap { display: none; }
+  .xm-snow { opacity: .75; }
+}

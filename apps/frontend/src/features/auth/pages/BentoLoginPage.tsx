@@ -15,6 +15,7 @@ import { getRoleHome } from '@/lib/roleHome';
 import { MustChangePasswordDialog } from '../components/MustChangePasswordDialog';
 import { ForgotPasswordDialog } from '../components/ForgotPasswordDialog';
 import '../auth.css';
+import { ChristmasDrift, ChristmasGreeting, ChristmasOrnaments, ChristmasSanta, ChristmasSnow, ChristmasSprig } from '@/features/seasonal/ChristmasDecor';
 
 const ATTEMPT_WARNING_THRESHOLD = 3;
 const CLOCK_TICK_MS = 1_000;
@@ -393,6 +394,11 @@ export const BentoLoginPage = () => {
                 <div className="absolute inset-0 z-[2] bg-gradient-to-b from-background/30 via-transparent to-background/50 dark:from-background/50 dark:via-transparent dark:to-background/70" />
             </motion.div>
 
+            {/* December only: snow, sky sleigh and snow drift behind the card; never clickable */}
+            <ChristmasSnow allChrome />
+            <ChristmasSanta variant="login" />
+            <ChristmasDrift />
+
             {/* Topbar */}
             <motion.header
                 animate={{
@@ -400,8 +406,10 @@ export const BentoLoginPage = () => {
                     y: isSuccessTransition ? -12 : 0
                 }}
                 transition={{ duration: 0.25 }}
-                className="flex items-center justify-between px-6 sm:px-9 py-5 shrink-0 relative z-10"
+                className="auth-stage-header flex items-center justify-between px-6 sm:px-9 py-5 shrink-0 relative z-10"
             >
+                <ChristmasOrnaments set="loginLeft" />
+                <ChristmasOrnaments set="loginRight" />
                 <div className="w-8" aria-hidden />
                 <div className="auth-chip">
                     <span className="font-mono tabular-nums" ref={clockRef} aria-hidden="true">--:--:-- WIB</span>
@@ -429,7 +437,7 @@ export const BentoLoginPage = () => {
             </motion.header>
 
             {/* Stage (centered card) */}
-            <main className="flex-1 grid place-items-center px-4 py-6 relative z-10">
+            <main className="auth-stage-main flex-1 grid place-items-center px-4 py-6 relative z-10">
                 <motion.div
                     initial={{ opacity: 0, y: 16, scale: 0.98 }}
                     animate={{
@@ -444,8 +452,9 @@ export const BentoLoginPage = () => {
                     }}
                     className="auth-card w-full max-w-[420px] rounded-[24px] p-7 sm:p-8 relative overflow-hidden text-[hsl(var(--idesk-text))]"
                 >
+                    <ChristmasSprig big className="on-card" />
                     {/* Corporate Umbrella Branding Pill (Kapal Api Group | PT Santos Jaya Abadi) */}
-                    <div className="bg-white rounded-2xl border border-black/5 py-3 px-5 sm:px-6 shadow-sm mb-5 flex items-center justify-between sm:justify-around gap-4 sm:gap-6 select-none">
+                    <div className="auth-brand-pill bg-white rounded-2xl border border-black/5 py-3 px-5 sm:px-6 shadow-sm mb-5 flex items-center justify-between sm:justify-around gap-4 sm:gap-6 select-none">
                         <img
                             src="/logos/kapal-api-group.webp"
                             alt="Kapal Api Group"
@@ -459,10 +468,11 @@ export const BentoLoginPage = () => {
                         />
                     </div>
 
-                    <div className="flex flex-col items-center justify-center mb-6 text-center">
+                    <div className="auth-logo-block flex flex-col items-center justify-center mb-6 text-center">
                         <span className="auth-logo-plate">
                             <img src="/idesk-logo.webp" alt="iDesk" className="w-24 sm:w-28 h-auto object-contain" />
                         </span>
+                        <ChristmasGreeting />
                         <p className="mt-3 text-[13px] text-[hsl(var(--idesk-text-secondary))]">Masuk untuk melanjutkan ke IT Helpdesk</p>
                     </div>
 
@@ -614,7 +624,7 @@ export const BentoLoginPage = () => {
                     y: isSuccessTransition ? 12 : 0
                 }}
                 transition={{ duration: 0.25 }}
-                className="px-6 sm:px-9 pb-6 shrink-0 relative z-10 flex justify-center"
+                className="auth-stage-footer px-6 sm:px-9 pb-6 shrink-0 relative z-10 flex justify-center"
             >
                 <div className="auth-chip font-mono opacity-80">
                     <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--ticket-green))]" />

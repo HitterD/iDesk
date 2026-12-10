@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
+import './queue-toolbar.css';
 
 /** Mockup copy (`queue.js` frame): one search field for every queue. */
 export const QUEUE_SEARCH_PLACEHOLDER = 'Cari judul, nomor tiket, atau pemohon';
