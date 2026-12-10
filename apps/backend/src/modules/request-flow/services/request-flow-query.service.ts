@@ -69,7 +69,7 @@ export interface RequestFlowView {
     installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     managerId: string | null;
-    approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedAt: string | null }[];
+    approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; jobTitle: string | null; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;
@@ -152,7 +152,7 @@ export class RequestFlowQueryService {
         const rawGmApproverId = ctx.kind === 'EFORM'
             ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
             : ctx.flow.gmId;
-        const { names: people, inactive } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, rawGmApproverId]);
+        const { names: people, inactive, titles } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, rawGmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const waitingOnGm = (ctx.kind === 'EFORM' && status === EFormStatus.PENDING_GM)
@@ -208,7 +208,7 @@ export class RequestFlowQueryService {
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
             managerId: flow.managerId,
-            approvals: this.approvals(ctx, people, gmApproverId),
+            approvals: this.approvals(ctx, people, titles, gmApproverId),
             gmId: gmApproverId,
             hardwareSource: flow.hardwareSource,
             returnedReason: flow.returnedReason,
@@ -247,7 +247,7 @@ export class RequestFlowQueryService {
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);
     }
 
-    private approvals(ctx: FlowContext, people: Map<string, string>, activeGmId: string | null): RequestFlowView['approvals'] {
+    private approvals(ctx: FlowContext, people: Map<string, string>, titles: Map<string, string>, activeGmId: string | null): RequestFlowView['approvals'] {
         const { route, managerId } = ctx.flow;
         const gmId = activeGmId ?? (ctx.signed.gm ? ctx.flow.gmId : null);
         const labels = labelsOfFlow(ctx).step;
@@ -255,8 +255,11 @@ export class RequestFlowQueryService {
         // A signer typed by hand has no account (no id): the name saved on the flow stands in for it.
         const managerName = managerId ? people.get(managerId) ?? '' : ctx.flow.managerName ?? '';
         const gmName = gmId ? people.get(gmId) ?? '' : (!ctx.flow.gmId ? ctx.flow.gmName ?? '' : '');
-        if ((managerId || managerName) && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: managerName, signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
-        if ((gmId || gmName) && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: gmName, signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
+        // The title saved with the flow wins (it is what the printed form says); an older ticket falls back to the account's current title.
+        const managerTitle = ctx.flow.managerJobTitle?.trim() || (managerId ? titles.get(managerId) : undefined) || null;
+        const gmTitle = ctx.flow.gmJobTitle?.trim() || (gmId ? titles.get(gmId) : undefined) || null;
+        if ((managerId || managerName) && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: managerName, jobTitle: managerTitle, signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
+        if ((gmId || gmName) && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: gmName, jobTitle: gmTitle, signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
         return rows;
     }
 
@@ -298,17 +301,19 @@ export class RequestFlowQueryService {
         };
     }
 
-    private async loadPeople(ids: (string | null | undefined)[]): Promise<{ names: Map<string, string>; inactive: Set<string> }> {
+    private async loadPeople(ids: (string | null | undefined)[]): Promise<{ names: Map<string, string>; inactive: Set<string>; titles: Map<string, string> }> {
         const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-        if (wanted.length === 0) return { names: new Map(), inactive: new Set() };
-        const users = await this.dataSource.manager.find(User, { where: { id: In(wanted) }, select: ['id', 'fullName', 'isActive'] });
+        if (wanted.length === 0) return { names: new Map(), inactive: new Set(), titles: new Map() };
+        const users = await this.dataSource.manager.find(User, { where: { id: In(wanted) }, select: ['id', 'fullName', 'isActive', 'jobTitle'] });
         const names = new Map<string, string>();
+        const titles = new Map<string, string>();
         const inactive = new Set<string>();
         for (const u of users) {
             names.set(u.id, u.fullName);
+            if (u.jobTitle?.trim()) titles.set(u.id, u.jobTitle.trim());
             if (u.isActive === false) inactive.add(u.id);
         }
-        return { names, inactive };
+        return { names, inactive, titles };
     }
 
     private async names(ids: (string | null | undefined)[]): Promise<Map<string, string>> {

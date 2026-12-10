@@ -65,6 +65,22 @@ describe('stageInfo', () => {
         expect(closedPhase.stages.flatMap((s) => s.subs).map((s) => s.label)).not.toContain('Akses aktif');
     });
 
+    it('PAPER_UPLOAD lists the signers with their titles under Form ber-TTD', () => {
+        const eform = { formType: 'VPN', documentNumber: 'F/1', startDate: '2026-12-01', endDate: null, approvalMode: 'PAPER_UPLOAD' as const, fields: {}, hasCredentials: false, requiresGm: true };
+        const approvals = [
+            { role: 'MANAGER' as const, label: 'Atasan', name: 'Budi', jobTitle: 'Kepala QC', signed: false, signedAt: null },
+            { role: 'GM' as const, label: 'GM', name: 'Sari', jobTitle: null, signed: false, signedAt: null },
+        ];
+        const { stages } = stageInfo(v({ kind: 'EFORM', phase: 'upload', hardware: undefined, eform, approvals }));
+        expect(stages[1].subs[0].people).toEqual(['Atasan: Budi · Kepala QC', 'GM: Sari']);
+    });
+
+    it('IN_APP names the signer and title on the signing step', () => {
+        const approvals = [{ role: 'MANAGER' as const, label: 'Atasan', name: 'Budi', jobTitle: 'Kepala QC', signed: false, signedAt: null }];
+        const { stages } = stageInfo(v({ kind: 'EFORM', phase: 'appr_mgr', route: 'MANAGER', hardware: undefined, eform: { formType: 'VPN', documentNumber: 'F/1', startDate: '', endDate: null, approvalMode: 'IN_APP', fields: {}, hasCredentials: false, requiresGm: false }, approvals }));
+        expect(stages.flatMap((s) => s.subs).find((s) => s.k === 'appr_mgr')?.who).toBe('Budi · Kepala QC');
+    });
+
     it('direct handover marks Pemasangan done with "Diserahkan langsung (tanpa jadwal)" (#5)', () => {
         const { stages } = stageInfo(v({
             phase: 'confirm',

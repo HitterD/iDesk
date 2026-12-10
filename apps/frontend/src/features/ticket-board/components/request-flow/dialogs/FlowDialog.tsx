@@ -31,7 +31,7 @@ export function FlowDialog({ open, onClose, title, intro, children, submitLabel,
             await onSubmit();
             if (closeOnSuccess) onClose();
         } catch (err) {
-            setError(err instanceof Error && err.message ? err.message : getApiErrorMessage(err, 'Gagal menyimpan. Coba lagi.'));
+            setError(getApiErrorMessage(err, err instanceof Error && err.message ? err.message : 'Gagal menyimpan. Coba lagi.'));
         } finally {
             setBusy(false);
         }

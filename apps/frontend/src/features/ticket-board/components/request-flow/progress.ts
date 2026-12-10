@@ -2,13 +2,21 @@ import { flowApprovalLabels } from './approvalLabels';
 import { isAdministrativeClosure, type FlowPhase, type RequestFlowView } from './flowTypes';
 
 export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
-export interface SubStage { k: string; label: string; who: string; state: SubState }
+export interface SubStage { k: string; label: string; who: string; state: SubState; /** Signers ("Atasan: Nama · Jabatan") listed under the step. */ people?: string[] }
 export interface Stage { name: string; subs: SubStage[]; state: 'done' | 'cur' | 'future' | 'no'; skipped: boolean }
 
 /** The order phases happen in; a sub-step is done once the request is past it. */
 const PHASE_ORDER: readonly FlowPhase[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
 
-interface Blueprint { k: string; label: string; who: string; skip?: boolean; forceDone?: boolean }
+interface Blueprint { k: string; label: string; who: string; skip?: boolean; forceDone?: boolean; people?: string[] }
+
+type Approval = NonNullable<RequestFlowView['approvals']>[number];
+
+/** "Nama · Jabatan": the title is left out when the ticket has none. */
+export const signerText = (row: Approval): string => [row.name, row.jobTitle?.trim()].filter(Boolean).join(' · ');
+
+const signerLines = (view: RequestFlowView): string[] =>
+    (view.approvals ?? []).filter((row) => row.name).map((row) => `${row.label}: ${signerText(row)}`);
 interface StageBlueprint { name: string; subs: Blueprint[] }
 
 function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
@@ -26,6 +34,7 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
                     ? 'Form ber-TTD belum diterima'
                     : hasRevision ? 'Perlu diunggah ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
                 who: 'Pemohon',
+                people: signerLines(view),
             }],
         },
         { name: 'Konfirmasi ICT', subs: [{ k: 'fulfill', label: adminClosed ? 'Penutupan administratif tanpa pemberian akses' : 'ICT memeriksa form dan memberi akses', who: 'Tim IT' }] },
@@ -40,6 +49,12 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
     ];
 }
 
+/** The signer's name and title once the ticket knows them, else just the role label. */
+function approverWho(view: RequestFlowView, role: Approval['role'], fallback: string): string {
+    const row = view.approvals?.find((r) => r.role === role);
+    return row?.name ? signerText(row) : fallback;
+}
+
 function blueprint(view: RequestFlowView): StageBlueprint[] {
     if (view.kind === 'EFORM' && view.eform?.approvalMode === 'PAPER_UPLOAD') {
         return simpleUploadBlueprint(view);
@@ -52,8 +67,8 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
             name: 'Review & persetujuan',
             subs: [
                 { k: 'review', label: 'Review IT', who: 'IT meninjau & memilih alur persetujuan' },
-                { k: 'appr_mgr', label: `Tanda tangan ${labels.manager}`, who: labels.manager, skip: decided && view.route === 'NONE' },
-                { k: 'appr_gm', label: `Tanda tangan ${labels.gm}`, who: labels.gm, skip: decided && view.route !== 'MANAGER_GM' },
+                { k: 'appr_mgr', label: `Tanda tangan ${labels.manager}`, who: approverWho(view, 'MANAGER', labels.manager), skip: decided && view.route === 'NONE' },
+                { k: 'appr_gm', label: `Tanda tangan ${labels.gm}`, who: approverWho(view, 'GM', labels.gm), skip: decided && view.route !== 'MANAGER_GM' },
             ],
         },
     ];
@@ -100,7 +115,7 @@ function subState(view: RequestFlowView, sub: Blueprint): SubState {
 /** The big numbered stages of the progress card, each with its sub-steps; `curIdx` is the stage being worked on. */
 export function stageInfo(view: RequestFlowView): { stages: Stage[]; curIdx: number } {
     const stages = blueprint(view).map((bp): Stage => {
-        const subs = bp.subs.map((s) => ({ k: s.k, label: s.label, who: s.who, state: subState(view, s) }));
+        const subs = bp.subs.map((s) => ({ k: s.k, label: s.label, who: s.who, state: subState(view, s), ...(s.people?.length ? { people: s.people } : {}) }));
         const live = subs.filter((s) => s.state !== 'skip');
         let state: Stage['state'] = 'future';
         if (live.some((s) => s.state === 'no')) state = 'no';

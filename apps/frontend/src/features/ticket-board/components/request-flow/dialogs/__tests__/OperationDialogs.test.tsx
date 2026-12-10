@@ -157,4 +157,13 @@ describe('DocNumberDialog', () => {
         render(<DocNumberDialog open onClose={vi.fn()} current="F/1" onSubmit={vi.fn()} />);
         expect(screen.getByText(/versi baru/i)).toBeInTheDocument();
     });
+
+    it('shows the backend message when the server refuses, not the generic axios one', async () => {
+        const message = 'Nomor terlalu jauh dari urutan terakhir (F/ICT/04/0001); maksimal lompat 20';
+        const refusal = Object.assign(new Error('Request failed with status code 400'), { response: { data: { message } } });
+        render(<DocNumberDialog open onClose={vi.fn()} current="F/1" onSubmit={vi.fn(async () => { throw refusal; })} />);
+        fireEvent.change(screen.getByLabelText('Nomor dokumen'), { target: { value: 'F/ICT/04/9999' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan nomor' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    });
 });
