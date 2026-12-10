@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { STATUS_TONE_CLASSES } from '@/lib/constants/ticket.constants';
 import { CREATE_TICKET_LABEL, getCreateTicketPath } from './createTicketAction';
 import { TopbarGreeting } from './TopbarStatus';
+import { ChristmasOrnaments, ChristmasSanta } from '@/features/seasonal/ChristmasDecor';
 
 interface UnifiedSearchResult {
     tickets: Array<{
@@ -186,8 +187,10 @@ export const BentoTopbar = () => {
         // Three columns: equal flexible sides keep the search centred; the actions column never
         // shrinks below its content, so on narrow desktops the search shifts left instead of overlapping.
         <header className="idesk-topbar idesk-topbar-agent h-14 pl-3 pr-3.5 bg-transparent">
+            <ChristmasSanta variant="topbar" startSelector=".topbar-greeting > :last-child" endSelector=".xm-hang-wrap.is-agent" />
             <TopbarGreeting />
             <div className="idesk-topbar-search-slot" ref={searchRef} data-testid="topbar-search-slot">
+                <ChristmasOrnaments set="agent" />
                 <div className="relative group">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[hsl(var(--idesk-chrome-muted))] group-focus-within:text-white transition-colors z-10" aria-hidden="true" />
                     <input

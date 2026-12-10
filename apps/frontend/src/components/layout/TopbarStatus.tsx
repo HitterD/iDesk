@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/stores/useAuth';
 import { usePageTitleStore, type PageTitle } from '@/stores/usePageTitle';
 import { firstName, wibGreeting } from '@/features/dashboard/agent/agentDashboard.format';
+import { ChristmasSprig } from '@/features/seasonal/ChristmasDecor';
 
 const MINUTE_MS = 60_000;
 const WIB_DAY = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'short' });
@@ -47,5 +48,6 @@ const TopbarPageTitle: React.FC<PageTitle> = ({ title, description, icon: Icon, 
             <h1>{title}</h1>
             <span>{description}</span>
         </div>
+        <ChristmasSprig className="in-topbar" />
     </div>
 );

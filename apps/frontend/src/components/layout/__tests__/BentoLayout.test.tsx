@@ -100,3 +100,35 @@ describe('BentoLayout', () => {
         });
     });
 });
+
+describe('Christmas theme (1–31 Dec)', () => {
+    const stubCanvas = () => {
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    };
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+    const renderShell = () => render(
+        <MemoryRouter initialEntries={['/tickets/list']}>
+            <Routes><Route element={<BentoLayout />}><Route path="*" element={<div>List</div>} /></Route></Routes>
+        </MemoryRouter>,
+    );
+
+    it('snows over the ICT shell and caps the sheet in December, without taking clicks', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 10, 8, 12));
+        stubCanvas();
+        const { container } = renderShell();
+        expect(screen.getByTestId('xmas-snow')).toHaveAttribute('aria-hidden', 'true');
+        expect(container.querySelector('.xm-sheet-cap')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('renders no decoration on 1 January', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0));
+        const { container } = renderShell();
+        expect(screen.queryByTestId('xmas-snow')).not.toBeInTheDocument();
+        expect(container.querySelector('.xm-sheet-cap')).toBeNull();
+    });
+});

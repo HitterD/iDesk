@@ -14,6 +14,7 @@ import { CriticalNotificationBanner } from '@/components/notifications/CriticalN
 import { CsiStartupPopup } from '@/features/csi/components/CsiStartupPopup';
 import { useAuth } from '@/stores/useAuth';
 import { recallListScroll, rememberListScroll } from '@/lib/listScrollMemory';
+import { ChristmasSheetCap, ChristmasSnow } from '@/features/seasonal/ChristmasDecor';
 
 /** One-off entrance right after login; route changes use the CSS `.idesk-page-enter` (token-timed). */
 const LOGIN_FROM = { opacity: 0, y: 16, scale: 0.98 } as const;
@@ -162,6 +163,7 @@ export const BentoLayout = () => {
                     </motion.div>
 
                     {/* Main content area on the rounded sheet - conditionally remove padding and scroll for full-screen pages */}
+                    <ChristmasSheetCap />
                     <div className="idesk-sheet flex-1 flex flex-col min-h-0 overflow-clip print:block print:overflow-visible">
                     {(() => {
                         const isKanban = location.pathname === '/kanban';
@@ -235,6 +237,9 @@ export const BentoLayout = () => {
 
                 {/* Initial CSI Survey prompt while an active survey is still unfilled */}
                 <CsiStartupPopup />
+
+                {/* December only: falling snow, under every overlay and never clickable */}
+                <ChristmasSnow />
             </div>
         </>
     );

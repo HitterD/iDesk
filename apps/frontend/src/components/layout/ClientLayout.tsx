@@ -10,6 +10,7 @@ import { useApprovals } from '@/features/client/pages/ApprovalsPage';
 import { ClientTopbar, type ClientNavItem } from './ClientTopbar';
 import { ClientBottomNav } from './ClientBottomNav';
 import { CLIENT_ROUTES } from '@/config/routes';
+import { ChristmasSheetCap, ChristmasSnow } from '@/features/seasonal/ChristmasDecor';
 import { InAppNotificationToast } from '@/components/notifications/InAppNotificationToast';
 import { CsiStartupPopup } from '@/features/csi/components/CsiStartupPopup';
 import { useCsiActive, useCsiMyResults } from '@/features/csi/hooks/useCsi';
@@ -156,6 +157,9 @@ export const ClientLayout: React.FC = () => {
                     onLogout={handleLogout}
                 />
             </motion.div>
+
+            <ChristmasSheetCap />
+            <ChristmasSnow />
 
             {/* Content on the rounded sheet */}
             <div className="idesk-sheet portal-sheet flex-1 min-h-0 flex flex-col overflow-clip print:block print:overflow-visible">

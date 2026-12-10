@@ -4,6 +4,7 @@ import { ChevronDown, LogOut, Plus, UserRound } from 'lucide-react';
 import { NotificationPopover } from '../notifications/NotificationPopover';
 import { ActionCommandCenter } from '../notifications/ActionCommandCenter';
 import { ThemeToggle } from '../ui/ThemeToggle';
+import { ChristmasOrnaments, ChristmasSanta, ChristmasSprig } from '@/features/seasonal/ChristmasDecor';
 import { UserAvatar } from '../ui/UserAvatar';
 import {
     DropdownMenu,
@@ -65,8 +66,10 @@ export const ClientTopbar: React.FC<ClientTopbarProps> = ({
 
     return (
         <header className="idesk-topbar portal-topbar h-14 flex items-center gap-3 px-3 sm:px-4 lg:px-5">
-            <Link to={homePath} className="shrink-0 rounded-xl" aria-label="iDesk, Tiket Saya">
+            <ChristmasSanta variant="topbar" startSelector=".portal-brand-link" endSelector=".portal-tabs" />
+            <Link to={homePath} className="portal-brand-link shrink-0 rounded-xl flex items-center" aria-label="iDesk, Tiket Saya">
                 <ShellBrand />
+                <ChristmasSprig className="in-brand" />
             </Link>
 
             <nav aria-label="Navigasi portal" className="portal-tabs hidden lg:flex mx-auto min-w-0">
@@ -95,6 +98,7 @@ export const ClientTopbar: React.FC<ClientTopbarProps> = ({
             </nav>
 
             <div className="idesk-topbar-actions ml-auto lg:ml-0 flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <ChristmasOrnaments set="client" />
                 {/* Below lg the bottom navigation carries the create action. */}
                 <Link to={createPath} className="idesk-cta hidden lg:inline-flex mr-1.5">
                     <Plus aria-hidden="true" />
