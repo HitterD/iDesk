@@ -34,6 +34,24 @@ describe('ApproverDirectoryService', () => {
         expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('ILIKE'), { term: '%50\\%\\_x%' });
     });
 
+    it('applies the name/job filter together with the site scope before the page limit, so a large site stays searchable', async () => {
+        const { service, qb } = setup({ id: 'me', siteId: 'site-a' });
+        await service.search('me', ' zaki ');
+        const order = [...qb.andWhere.mock.invocationCallOrder, ...qb.limit.mock.invocationCallOrder];
+        expect(qb.andWhere).toHaveBeenCalledWith('u."siteId" = :siteId', { siteId: 'site-a' });
+        expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('ILIKE'), { term: '%zaki%' });
+        expect(Math.max(...qb.andWhere.mock.invocationCallOrder)).toBeLessThan(Math.min(...qb.limit.mock.invocationCallOrder));
+        expect(order.length).toBeGreaterThan(3);
+        expect(qb.limit).toHaveBeenCalledWith(30);
+    });
+
+    it('a blank query adds no text filter (first page only) but keeps the site scope', async () => {
+        const { service, qb } = setup({ id: 'me', siteId: 'site-a' });
+        await service.search('me', '   ');
+        expect(qb.andWhere).not.toHaveBeenCalledWith(expect.stringContaining('ILIKE'), expect.anything());
+        expect(qb.andWhere).toHaveBeenCalledWith('u."siteId" = :siteId', { siteId: 'site-a' });
+    });
+
     describe('searchForTicket (IT review)', () => {
         const ctx = { ticket: { siteId: 'site-a' }, requesterId: 'req-1' };
         const IT = { role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-a' };
@@ -43,6 +61,13 @@ describe('ApproverDirectoryService', () => {
             await service.searchForTicket(IT, 't-1');
             expect(qb.andWhere).toHaveBeenCalledWith('u."siteId" = :siteId', { siteId: 'site-a' });
             expect(qb.andWhere).toHaveBeenCalledWith('u.id != :actorId', { actorId: 'req-1' });
+        });
+
+        it('keeps the ticket site when IT types a search', async () => {
+            const { service, qb } = setup({ id: 'req-1', departmentId: 'dep-9' }, [], ctx);
+            await service.searchForTicket(IT, 't-1', 'sari');
+            expect(qb.andWhere).toHaveBeenCalledWith('u."siteId" = :siteId', { siteId: 'site-a' });
+            expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('ILIKE'), { term: '%sari%' });
         });
 
         it('refuses IT of another site before querying', async () => {

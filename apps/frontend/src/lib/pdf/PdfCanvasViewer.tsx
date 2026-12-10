@@ -30,8 +30,9 @@ export function PdfCanvasViewer({ data, label, maxWidth = 720 }: PdfCanvasViewer
                 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
                 // pdfjs transfers the buffer to its worker: hand it a copy so the caller can still save the original bytes.
                 const loaded = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
+                // Unmounted (or a new version arrived) while the document was loading: free it right away, it was never kept.
+                if (cancelled) { void loaded.destroy(); return; }
                 doc = loaded;
-                if (cancelled) return;
                 host.innerHTML = '';
                 const width = Math.min(maxWidth, Math.max(MIN_WIDTH, host.clientWidth - SIDE_GUTTER || DEFAULT_WIDTH));
                 for (let pageNo = 1; pageNo <= loaded.numPages; pageNo++) {
