@@ -26,7 +26,7 @@ const PopButton = forwardRef<HTMLButtonElement, TriggerProps & { names: string[]
     ({ field, names, count, ...props }, ref) => {
         const { label, icon: Icon } = FIELD[field];
         return (
-            <button ref={ref} type="button" {...props} className={cn('queue-pop', count > 0 && 'is-set')}
+            <button ref={ref} type="button" {...props} className={cn('ticket-pill ticket-tone-neutral queue-pop', count > 0 && 'is-set')}
                 aria-label={`${label}: ${count ? `${count} dipilih` : 'Semua'}`}>
                 <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                 <span className="queue-pop-k">{label}</span><span className="queue-pop-v">{summarize(names)}</span>
