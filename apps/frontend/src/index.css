@@ -1177,14 +1177,15 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .queue-field-clear svg { width: 14px; height: 14px; }
 .queue-filters-spacer { display: none; }
 .ticket-pill.queue-pop, .queue-pop {
-  height: 30px; min-height: 30px; padding: 0 8px 0 10px; gap: 7px; border: 0; border-radius: 10px;
+  display: inline-flex; align-items: center; height: 30px; min-height: 30px; padding: 0 8px 0 10px; gap: 7px; border: 0; border-radius: 10px;
   background: hsl(var(--idesk-surface)); color: hsl(var(--idesk-text)); box-shadow: var(--queue-card-shadow);
   font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color var(--dur-1) var(--ease-out);
 }
 .queue-pop:hover { background: hsl(var(--idesk-surface-raised)); }
 .queue-pop:focus-visible { outline: 0; box-shadow: 0 0 0 3px hsl(var(--idesk-sapphire) / .38); }
-.queue-pop-k { color: hsl(var(--idesk-text-secondary)); }
+.queue-pop > svg { flex: none; }
+.queue-pop-k { flex: none; color: hsl(var(--idesk-text-secondary)); }
 .queue-pop-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .queue-pop > svg:last-child { width: 13px; height: 13px; margin-left: auto; color: hsl(var(--idesk-text-secondary)); opacity: 1; }
 .queue-pop-icon { width: 30px; padding: 0; justify-content: center; display: inline-grid; place-items: center; }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -44,6 +45,22 @@ describe('summarize', () => {
         expect(summarize(['Saya'])).toBe('Saya');
         expect(summarize(['JARWO JIWO'])).toBe('JARWO');
         expect(summarize(['JARWO JIWO', 'Saya', 'X'])).toBe('JARWO +2');
+    });
+});
+
+describe('toolbar pop layout', () => {
+    it('shares the ticket-pill flex layout with Status / Prioritas and keeps label and value in separate spans', () => {
+        render(<Harness />);
+        const btn = screen.getByRole('button', { name: 'Pemohon: Semua' });
+        expect(btn).toHaveClass('ticket-pill', 'queue-pop');
+        expect(btn.querySelector('.queue-pop-k')).toHaveTextContent('Pemohon');
+        expect(btn.querySelector('.queue-pop-v')).toHaveTextContent('Semua');
+    });
+
+    it('queue-pop css is an inline flex row', () => {
+        const css = readFileSync('src/index.css', 'utf8');
+        const rule = css.slice(css.indexOf('.ticket-pill.queue-pop, .queue-pop {'));
+        expect(rule.slice(0, rule.indexOf('}'))).toMatch(/display:\s*inline-flex;\s*align-items:\s*center/);
     });
 });
 
