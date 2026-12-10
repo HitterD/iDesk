@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReviewDialog, reviewPayload, reviewReady } from '../ReviewDialog';
 
 // The real picker loads users over the network; the dialog only needs "pick a person".
+const selectorProps: Array<{ label?: string; optionsUrl?: string }> = [];
 vi.mock('@/features/request-center/components/eform/ManagerSelector', () => ({
-    ManagerSelector: ({ label, onSelect, selectedId }: { label?: string; onSelect: (id: string) => void; selectedId?: string }) => (
-        <button type="button" onClick={() => onSelect(selectedId ? '' : `${label}-id`)}>{label}: {selectedId || 'belum dipilih'}</button>
-    ),
+    ManagerSelector: ({ label, onSelect, selectedId, optionsUrl }: { label?: string; onSelect: (id: string) => void; selectedId?: string; optionsUrl?: string }) => {
+        selectorProps.push({ label, optionsUrl });
+        return <button type="button" onClick={() => onSelect(selectedId ? '' : `${label}-id`)}>{label}: {selectedId || 'belum dipilih'}</button>;
+    },
 }));
 
 afterEach(cleanup);
@@ -150,5 +152,21 @@ describe('ReviewDialog', () => {
             gmId: 'GM-id',
             hardwareSource: 'NON_BUDGET',
         }));
+    });
+});
+
+describe('ReviewDialog approver list (site isolation)', () => {
+    it('lists approvers from the site-scoped endpoint of the ticket, for both Atasan and GM', () => {
+        selectorProps.length = 0;
+        render(<ReviewDialog open onClose={vi.fn()} isHardware={false} initialRoute="MANAGER_GM" proposedManagerId="m-1" ticketId="t-1" onSubmit={vi.fn()} />);
+        expect(selectorProps.length).toBeGreaterThanOrEqual(2);
+        expect(selectorProps.every((props) => props.optionsUrl === '/request-flow/t-1/approver-options')).toBe(true);
+    });
+
+    it('shows who the requester meant when that person has no account yet', () => {
+        render(<ReviewDialog open onClose={vi.fn()} isHardware={false} initialRoute="MANAGER_GM" ticketId="t-1"
+            requesterPicks={{ manager: 'Pak Hendra', gm: 'Bu Sari' }} labels={{ manager: 'Atasan langsung', gm: 'Atasan tidak langsung' }} onSubmit={vi.fn()} />);
+        expect(screen.getByText('Pak Hendra')).toBeInTheDocument();
+        expect(screen.getByText('Bu Sari')).toBeInTheDocument();
     });
 });

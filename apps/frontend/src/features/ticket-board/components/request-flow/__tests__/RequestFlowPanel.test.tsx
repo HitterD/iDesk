@@ -5,6 +5,9 @@ import api from '@/lib/api';
 import type { FlowPhase, RequestFlowView, ViewerRoleInFlow } from '../flowTypes';
 import { RequestFlowPanel } from '../RequestFlowPanel';
 
+vi.mock('@/lib/pdf/PdfCanvasViewer', () => ({
+    PdfCanvasViewer: ({ data, label }: { data: ArrayBuffer | null; label: string }) => <div role="img" aria-label={label} data-bytes={data?.byteLength ?? 0} />,
+}));
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() } }));
 vi.mock('@/stores/useAuth', () => ({ useAuth: () => ({ user: { id: 'it-1', role: 'AGENT_OPERATIONAL_SUPPORT', fullName: 'RM Bagastyo' } }) }));
 vi.mock('@/components/ui/SignaturePad', () => ({
@@ -148,13 +151,31 @@ describe('RequestFlowPanel', () => {
 describe('RequestFlowPanel document', () => {
     beforeEach(() => { vi.mocked(api.get).mockReset(); Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:doc'), revokeObjectURL: vi.fn() }); });
 
-    it('the Dokumen tab previews the latest PDF in the page, without downloading first', async () => {
-        vi.mocked(api.get).mockImplementation(async (url: string) => ({ data: url.endsWith('/document.pdf') ? new Blob(['%PDF']) : view('appr_gm', 'ICT') }));
+    it('the Dokumen tab draws the latest PDF on a canvas viewer, without an iframe or a download first', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({ data: url.endsWith('/document.pdf') ? new Blob(['%PDF-1.4']) : view('appr_gm', 'ICT') }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const { container } = render(<QueryClientProvider client={client}><RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" slot="document" /></QueryClientProvider>);
+        const viewer = await screen.findByRole('img', { name: 'Pratinjau dokumen v2' });
+        expect(Number(viewer.getAttribute('data-bytes'))).toBeGreaterThan(0);
+        expect(container.querySelector('iframe')).toBeNull();
+        expect(api.get).toHaveBeenCalledWith(`/request-flow/${TID}/document.pdf`, { params: { v: 2 }, responseType: 'blob' });
+    });
+
+    it('Unduh saves the PDF as a download under the server file name (no new tab)', async () => {
+        const headers = { 'content-disposition': 'attachment; filename="F-ICT-04_VPN_X_v2.pdf"; filename*=UTF-8\'\'F-ICT-04_VPN_X_v2.pdf' };
+        vi.mocked(api.get).mockImplementation(async (url: string) => (url.endsWith('/document.pdf')
+            ? { data: new Blob(['%PDF-1.4']), headers }
+            : { data: view('appr_gm', 'ICT') }));
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        const names: string[] = [];
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(<QueryClientProvider client={client}><RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" slot="document" /></QueryClientProvider>);
-        const frame = await screen.findByTitle('Pratinjau dokumen v2');
-        expect(frame.getAttribute('src')).toMatch(/^blob:doc#navpanes=0/);
-        expect(api.get).toHaveBeenCalledWith(`/request-flow/${TID}/document.pdf`, { params: { v: 2 }, responseType: 'blob' });
+        fireEvent.click(await screen.findByRole('button', { name: /Unduh v2/ }));
+        await waitFor(() => expect(names).toEqual(['F-ICT-04_VPN_X_v2.pdf']));
+        expect(open).not.toHaveBeenCalled();
+        open.mockRestore();
+        click.mockRestore();
     });
 
     it('the rail shows the document as one compact row that opens the Dokumen tab', async () => {

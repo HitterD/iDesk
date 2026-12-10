@@ -5,6 +5,8 @@ import { readFinalPdf, storeFinalPdf } from '../pdf/final-pdf-store';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
+import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
+import { approversOfFlow } from '../../eform-request/eform-approver-pdf';
 import { EFormRequest } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { assertSiteAccess, type SiteActor } from '../../../shared/core/utils/site-scope.util';
@@ -71,11 +73,23 @@ export class RequestDocumentService {
         const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, { where: { flowId: ctx.flow.id, version: n } });
         if (revision?.finalPdfName) {
             const buffer = await readFinalPdf(revision.finalPdfName);
-            return { buffer, fileName: `${ctx.ticket.ticketNumber}_v${n}.pdf` };
+            return { buffer, fileName: this.fileNameOf(ctx, n, true) };
         }
         if (n < latest) throw new ConflictException(`Versi v${n} sudah digantikan; unduh versi terbaru (v${latest})`);
         const buffer = await this.renderCurrent(ctx, n);
-        return { buffer, fileName: `${ctx.ticket.ticketNumber}_v${n}.pdf` };
+        return { buffer, fileName: this.fileNameOf(ctx, n, false) };
+    }
+
+    /** E-form: `F-ICT-04_<JENIS>_<NOMOR>_<PEMOHON>_v<N>[_TTD].pdf`; hardware keeps `<ticket>_v<N>.pdf`. */
+    private fileNameOf(ctx: FlowContext, version: number, signed: boolean): string {
+        if (!ctx.eform) return `${ctx.ticket.ticketNumber}_v${version}.pdf`;
+        return eformDocumentFileName({
+            formType: ctx.eform.formType,
+            number: ctx.eform.documentNumber || ctx.ticket.ticketNumber,
+            requesterName: ctx.requesterName,
+            version,
+            signed,
+        });
     }
 
     private renderCurrent(ctx: FlowContext, version: number, manager?: EntityManager): Promise<Buffer> {
@@ -99,9 +113,7 @@ export class RequestDocumentService {
         return this.eformPdf.generatePdf(request, undefined, {
             qrText: documentQrText(ctx.ticket.ticketNumber, version),
             version,
-            route: ctx.flow.route,
-            ...(request.approvalMode === 'PAPER_UPLOAD' ? { paperApprovalSlots: true } : {}),
-        });
+        }, approversOfFlow(ctx.flow));
     }
 
     private async hardwarePdf(ctx: FlowContext, version: number, manager: EntityManager): Promise<Buffer> {

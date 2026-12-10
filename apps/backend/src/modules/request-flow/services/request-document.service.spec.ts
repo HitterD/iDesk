@@ -84,7 +84,7 @@ describe('RequestDocumentService.renderPdf', () => {
         Object.assign(ctx, { hardware: null, eform: { id: 'ef-1' } });
         (service as never as { eformRepo: unknown }).eformRepo = { findOne: jest.fn(async () => ({ id: 'ef-1' })) };
         await service.renderPdf(viewer, 't-1', 3);
-        expect(eformPdf.generatePdf).toHaveBeenCalledWith({ id: 'ef-1' }, undefined, { qrText: '221126-QC-0035/v3', version: 3, route: 'MANAGER' });
+        expect(eformPdf.generatePdf).toHaveBeenCalledWith({ id: 'ef-1' }, undefined, { qrText: '221126-QC-0035/v3', version: 3 }, expect.anything());
     });
 });
 

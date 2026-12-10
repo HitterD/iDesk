@@ -67,5 +67,6 @@ export function approverMessages(labels: ApproverLabels) {
         gmSelf: `${gm} tidak boleh pemohon sendiri`,
         sameSigner: `${mgr} dan ${gm} harus orang yang berbeda`,
         inactive: `${mgr} atau ${gm} yang dipilih tidak ditemukan atau tidak aktif`,
+        otherSite: `${mgr} dan ${gm} harus pegawai di site yang sama dengan tiket`,
     };
 }

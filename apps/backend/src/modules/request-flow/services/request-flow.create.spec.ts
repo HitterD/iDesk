@@ -13,6 +13,12 @@ import { RequestFlowService } from './request-flow.service';
 
 const SIGNATURE = 'data:image/png;base64,iVBORw0KGgo=';
 const MANAGER_ID = '6f0c1a8e-2b3d-4c5e-8f90-1a2b3c4d5e6f';
+const GM_ID = '7a1d2b9f-3c4e-4d5f-9a01-2b3c4d5e6f70';
+const PEOPLE: Record<string, object> = {
+    [MANAGER_ID]: { id: MANAGER_ID, fullName: 'Budi Santoso', jobTitle: 'Kepala QC', siteId: 'site-1' },
+    [GM_ID]: { id: GM_ID, fullName: 'Sari Dewi', jobTitle: 'GM Operasional', siteId: 'site-1' },
+    'u-1': { id: 'u-1', fullName: 'Leony Rustandy', siteId: 'site-1' },
+};
 const CATALOG_ID = '0b6d3c4e-1111-4222-8333-444455556666';
 const actor = { userId: 'u-1', username: 'leony', role: UserRole.USER, fullName: 'Leony Rustandy', siteId: 'site-1' };
 
@@ -36,6 +42,8 @@ const eformBody = (over: Partial<CreateEformTicketDto> = {}): CreateEformTicketD
     signatureData: SIGNATURE,
     startDate: '2026-12-01',
     endDate: '2027-02-28',
+    manager: { userId: MANAGER_ID },
+    gm: { userId: GM_ID },
     ...over,
 } as CreateEformTicketDto);
 
@@ -63,7 +71,7 @@ function setup() {
         submitWith: jest.fn(async () => ({ id: 'hr-1', status: 'SUBMITTED' })),
     };
     const eform = { createForTicket: jest.fn(async () => ({ id: 'ef-1', documentNumber: 'F/ICT/04/0120' })) };
-    const userRepo = { exists: jest.fn(async () => true) };
+    const userRepo = { exists: jest.fn(async () => true), findOne: jest.fn(async ({ where }: any) => PEOPLE[where.id] ?? null) };
     const service = new RequestFlowService(ticketCreate as any, hardware as any, eform as any, userRepo as any);
     return { service, manager, ticketCreate, hardware, eform, userRepo, saved };
 }
@@ -177,7 +185,7 @@ describe('CreateHardwareTicketDto', () => {
 });
 
 describe('RequestFlowService.createEform', () => {
-    it('defaults non-NAS requests to simple paper-upload flow without manager and sets E-Form/<jenis> category', async () => {
+    it('defaults non-NAS requests to simple paper-upload flow with both signers and sets E-Form/<jenis> category', async () => {
         const { service, ticketCreate, eform, saved } = setup();
 
         await expect(service.createEform(actor, eformBody({ signatureData: undefined })))
@@ -193,13 +201,16 @@ describe('RequestFlowService.createEform', () => {
         const [mgr, userId, name, dto, ticketId] = eform.createForTicket.mock.calls[0] as any[];
         expect([mgr, userId, name, ticketId]).toEqual([expect.anything(), 'u-1', 'Leony Rustandy', 't-1']);
         expect(dto.approvalMode).toBe('PAPER_UPLOAD');
-        expect(dto.managerId).toBeUndefined();
+        expect(dto.managerId).toBe(MANAGER_ID);
+        expect(dto.manager).toBeUndefined();
+        expect((eform.createForTicket.mock.calls[0] as any[])[5]).toBe(GM_ID);
         expect(dto.signatureData).toBeUndefined();
         expect(dto.formData).toEqual({
             alasan: 'Kerja remote saat dinas', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-01', sampaiTanggal: '2027-02-28',
         });
         expect(saved.flows).toEqual([expect.objectContaining({
-            kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: 'MANAGER_GM', managerId: null,
+            kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID,
+            managerName: 'Budi Santoso', managerJobTitle: 'Kepala QC', gmName: 'Sari Dewi', gmJobTitle: 'GM Operasional',
         })]);
         expect(saved.revisions).toEqual([expect.objectContaining({
             version: 1, kind: 'GEN', label: 'Dibuat dari pengajuan · menunggu TTD basah',
@@ -215,13 +226,13 @@ describe('RequestFlowService.createEform', () => {
     it('uses legacy IN_APP approval flow when useAppApproval is true', async () => {
         const { service, eform, saved } = setup();
 
-        await service.createEform(actor, eformBody({ managerId: MANAGER_ID, useAppApproval: true }));
+        await service.createEform(actor, eformBody({ useAppApproval: true }));
 
         const dto = (eform.createForTicket.mock.calls[0] as any[])[3];
         expect(dto.approvalMode).toBe('IN_APP');
         expect(dto.managerId).toBe(MANAGER_ID);
         expect(dto.signatureData).toBe(SIGNATURE);
-        expect(saved.flows[0]).toEqual(expect.objectContaining({ route: null, managerId: MANAGER_ID }));
+        expect(saved.flows[0]).toEqual(expect.objectContaining({ route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID }));
         expect(saved.revisions[0].label).toBe('Dibuat dari pengajuan · TTD pemohon');
     });
 
@@ -233,7 +244,25 @@ describe('RequestFlowService.createEform', () => {
         expect((ticketCreate.createTicketWithin.mock.calls[0] as any[])[1].category).toBe('E-Form/Synology NAS');
         const dto = (eform.createForTicket.mock.calls[0] as any[])[3];
         expect(dto.approvalMode).toBe('IN_APP');
-        expect(saved.flows[0].managerId).toBe(MANAGER_ID);
+        expect(saved.flows[0]).toEqual(expect.objectContaining({ managerId: MANAGER_ID, route: 'NONE', gmId: null }));
+    });
+
+    it('saves a signer typed by hand (no account) with name and job title, on both slots', async () => {
+        const { service, eform, saved } = setup();
+        await service.createEform(actor, eformBody({ formType: EFormType.EMAIL, endDate: undefined, manager: { name: 'Pak Hendra', jobTitle: 'Direktur' }, gm: { userId: GM_ID } }));
+        expect(saved.flows[0]).toEqual(expect.objectContaining({ route: 'MANAGER_GM', managerId: null, managerName: 'Pak Hendra', managerJobTitle: 'Direktur', gmId: GM_ID }));
+        expect((eform.createForTicket.mock.calls[0] as any[])[3].managerId).toBeUndefined();
+    });
+
+    it.each([
+        ['without signers', { manager: undefined, gm: undefined }],
+        ['with only slot 1', { gm: undefined }],
+        ['naming the requester', { manager: { userId: 'u-1' } }],
+        ['naming the same person twice', { gm: { userId: MANAGER_ID } }],
+    ])('rejects a non-NAS request %s before creating anything', async (_label, over) => {
+        const { service, ticketCreate } = setup();
+        await expect(service.createEform(actor, eformBody(over as never))).rejects.toBeInstanceOf(BadRequestException);
+        expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
     });
 
     it('rejects VPN longer than 366 days', async () => {
@@ -283,8 +312,12 @@ describe('RequestFlowService.createEform', () => {
 });
 
 describe('CreateEformTicketDto', () => {
-    it('accepts an e-form body without manager', async () => {
+    it('accepts an e-form body with both signers picked', async () => {
         expect(await dtoErrors(CreateEformTicketDto, eformBody())).toEqual([]);
+    });
+
+    it('requires name and job title for a signer typed by hand', async () => {
+        expect(await dtoErrors(CreateEformTicketDto, eformBody({ manager: { name: 'Pak Hendra' } }))).toEqual(expect.arrayContaining(['manager', 'jobTitle']));
     });
 
     it.each(['2026-13-01', '01-12-2026', '2026-02-30'])('rejects start date %s', async (startDate) => {
@@ -323,7 +356,7 @@ describe('CreateEformTicketDto signature', () => {
         const svc = new RequestFlowService(ticketCreate as any, hardware as any, eform as any, userRepo as any, userSignatures as any);
         await svc.createEform(actor, eformBody({ signatureData: undefined, useSavedSignature: true, signatureSource: 'saved' }));
 
-        expect(eform.createForTicket).toHaveBeenCalledWith(expect.anything(), 'u-1', 'Leony Rustandy', expect.objectContaining({ signatureData: SIGNATURE }), 't-1');
+        expect(eform.createForTicket).toHaveBeenCalledWith(expect.anything(), 'u-1', 'Leony Rustandy', expect.objectContaining({ signatureData: SIGNATURE }), 't-1', GM_ID);
         expect(saved.messages[0].systemEvent).toMatchObject({ signatureSource: 'saved' });
     });
 });

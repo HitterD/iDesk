@@ -44,6 +44,7 @@ describe('EFormRequestService site isolation (P0 credential protection)', () => 
     eformRepo = {
       find: jest.fn(),
       findOne: jest.fn(),
+      manager: { findOne: jest.fn(async () => null) },
     };
     credRepo = {
       findOne: jest.fn(),

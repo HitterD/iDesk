@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { saveResponse } from '@/lib/pdf/downloadFile';
+import { eformFileName } from '@/lib/pdf/eformFileName';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { handleFinalStepConflict } from '../components/request-flow/requestFinalStep';
 import { isTerminalStatus } from '../components/ticket-detail/constants';
@@ -11,13 +13,16 @@ import type { TicketDetail } from '../components/ticket-detail/types';
 import type { ForwardTargetTeam } from '../components/TicketForwardDialog';
 import { isHandledByTakeoverDialog, useStatusTakeover, type TakeoverOptions } from '../hooks/useStatusTakeover';
 
-/** Opens the latest document PDF of a request ticket in a new tab. */
-export async function downloadRequestPdf(ticketId: string, version: number): Promise<void> {
+/** Saves the document PDF of a request ticket under its tidy name (the server's, else built from `naming`). */
+export async function downloadRequestPdf(
+    ticketId: string, version: number, naming?: { ticketNumber: string; formType?: string | null; number?: string | null; requesterName?: string | null },
+): Promise<void> {
     try {
         const response = await api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: version }, responseType: 'blob' });
-        const url = URL.createObjectURL(response.data as Blob);
-        window.open(url, '_blank', 'noopener');
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        const fallback = naming?.formType
+            ? eformFileName({ formType: naming.formType, number: naming.number || naming.ticketNumber, requesterName: naming.requesterName, version })
+            : `${naming?.ticketNumber ?? ticketId}_v${version}.pdf`;
+        saveResponse(response, fallback);
     } catch {
         toast.error('Gagal mengunduh dokumen');
     }

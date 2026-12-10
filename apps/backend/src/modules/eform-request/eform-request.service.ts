@@ -6,6 +6,9 @@ import { EFormRequest, EFormStatus, EFormType, EFormApproval, EFormSignature, EF
 import { EFormCredentialService } from './eform-credential.service';
 import { CreateEFormRequestDto, ApproveManagerDto, SubmitCredentialDto, FulfillRequestDto } from './dto';
 import { EFormPdfService } from './eform-pdf.service';
+import { eformDocumentFileName } from './eform-document-file-name';
+import { RequestFlow } from '../request-flow/entities/request-flow.entity';
+import { approversOfFlow } from './eform-approver-pdf';
 import { nextDocumentNumber } from './eform-document-number';
 import { SettingsService } from '../settings/settings.service';
 import { AuditService } from '../audit/audit.service';
@@ -173,6 +176,7 @@ export class EFormRequestService {
     userFullName: string,
     dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP' },
     sourceTicketId: string,
+    gmApproverId: string | null = null,
   ): Promise<EFormRequest> {
     const requester = await this.userRepo.findOne({ where: { id: userId } as any, relations: ['department'] });
     const requesterName = dto.requesterName?.trim() || userFullName;
@@ -191,8 +195,8 @@ export class EFormRequestService {
       networkPurpose: dto.networkPurpose,
       termsAccepted: dto.termsAccepted,
       currentApproverId: null,
-      requiresGm: isPaperUpload ? dto.formType === EFormType.VPN : false,
-      gmApproverId: null,
+      requiresGm: dto.formType !== EFormType.SYNOLOGY_NAS,
+      gmApproverId,
       siteId: await this.handlingSites.handlingSiteId(requester?.siteId ?? null),
       sourceTicketId,
       submittedAt: new Date(),
@@ -534,10 +538,15 @@ export class EFormRequestService {
     return savedRequest;
   }
 
-  async generatePdf(actor: SiteActor, id: string, userId?: string) {
+  async generatePdf(actor: SiteActor, id: string, userId?: string): Promise<Buffer> {
+    return (await this.generatePdfFile(actor, id, userId)).buffer;
+  }
+
+  /** The PDF and its tidy download name (`F-ICT-04_<JENIS>_<NOMOR>_<PEMOHON>_v<N>[_TTD].pdf`). */
+  async generatePdfFile(actor: SiteActor, id: string, userId?: string): Promise<{ buffer: Buffer; fileName: string }> {
     const request = await this.eformRequestRepository.findOne({
       where: { id },
-      relations: ['signatures', 'approvals', 'requester', 'currentApprover'],
+      relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
     });
     if (!request) throw new NotFoundException('Request not found');
 
@@ -599,7 +608,16 @@ export class EFormRequestService {
       }
     }
 
-    return this.pdfService.generatePdf(request, credentialData);
+    const flow = await this.eformRequestRepository.manager.findOne(RequestFlow, { where: { eformRequestId: id } });
+    const buffer = await this.pdfService.generatePdf(request, credentialData, undefined, flow ? approversOfFlow(flow) : undefined);
+    const fileName = eformDocumentFileName({
+      formType: request.formType,
+      number: request.documentNumber || id,
+      requesterName: request.requesterName,
+      version: flow?.documentVersion ?? 1,
+      signed: request.status === EFormStatus.CONFIRMED,
+    });
+    return { buffer, fileName };
   }
 }
 

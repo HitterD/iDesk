@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { saveResponse } from '@/lib/pdf/downloadFile';
+import { eformFileName } from '@/lib/pdf/eformFileName';
 
 const API_BASE = '/eform-request';
 
@@ -225,20 +227,17 @@ export const useRejectRequest = () => {
   });
 };
 
-const saveBlob = async (path: string, fileName: string) => {
+const saveBlob = async (path: string, fallbackName: string) => {
   const response = await api.get(path, { responseType: 'blob' });
-  const url = window.URL.createObjectURL(new Blob([response.data as any]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', fileName);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
+  saveResponse(response, fallbackName);
 };
 
-export const downloadEformPdf = (id: string, fileName?: string) =>
-  saveBlob(`${API_BASE}/${id}/pdf`, fileName || `EForm-VPN-${id}.pdf`);
+/**
+ * The server names the file (`F-ICT-04_<JENIS>_<NOMOR>_<PEMOHON>_v<N>[_TTD].pdf`) in Content-Disposition; the fallback is
+ * built from the real form type, never a fixed `VPN`.
+ */
+export const downloadEformPdf = (id: string, naming?: { fileName?: string; formType?: string; number?: string | null; requesterName?: string | null }) =>
+  saveBlob(`${API_BASE}/${id}/pdf`, naming?.fileName || eformFileName({ formType: naming?.formType ?? '', number: naming?.number || id, requesterName: naming?.requesterName }));
 
 /** The form as the GM signed it (uploaded by ICT). */
 export const downloadGmApproval = (id: string, fileName?: string | null) =>
@@ -279,9 +278,9 @@ export const useSetGmStep = () => {
   });
 };
 
-export const useGetEformPdf = (id: string) => {
+export const useGetEformPdf = (id: string, naming?: { formType?: string; number?: string | null; requesterName?: string | null }) => {
   return async () => {
-    await downloadEformPdf(id);
+    await downloadEformPdf(id, naming);
   };
 };
 

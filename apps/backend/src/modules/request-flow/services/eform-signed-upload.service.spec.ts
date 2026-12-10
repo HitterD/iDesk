@@ -91,7 +91,7 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
 }
 
 describe('EformSignedUploadService.previewDraftPdf', () => {
-    it('passes paperApprovalSlots=true for non-NAS simple flow and auto-fills department from profile', async () => {
+    it('renders the draft with the uniform approver block, tidy file name, and auto-fills department from profile', async () => {
         const { service, eformPdf } = setup(makeCtx());
         const res = await service.previewDraftPdf(REQUESTER as any, {
             formType: EFormType.VPN,
@@ -101,7 +101,7 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
             useSavedSignature: true,
         });
 
-        expect(res.fileName).toBe('Preview-EForm-VPN.pdf');
+        expect(res.fileName).toMatch(/^F-ICT-04_VPN_DRAFT_[A-Z-]+_v1\.pdf$/);
         expect(res.buffer.toString()).toBe('%PDF-1.4-draft');
         expect(eformPdf.generatePdf).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -110,11 +110,12 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
                 signatures: [expect.objectContaining({ signerRole: 'REQUESTER' })],
             }),
             undefined,
-            expect.objectContaining({ paperApprovalSlots: true }),
+            expect.objectContaining({ qrText: 'DRAFT-VPN/v1', version: 1 }),
+            expect.anything(),
         );
     });
 
-    it('keeps paperApprovalSlots=false for SYNOLOGY_NAS or useAppApproval=true', async () => {
+    it('keeps IN_APP mode for SYNOLOGY_NAS or useAppApproval=true', async () => {
         const { service, eformPdf } = setup(makeCtx());
         await service.previewDraftPdf(REQUESTER as any, {
             formType: EFormType.SYNOLOGY_NAS,
@@ -123,7 +124,8 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         expect(eformPdf.generatePdf).toHaveBeenLastCalledWith(
             expect.objectContaining({ approvalMode: 'IN_APP' }),
             undefined,
-            expect.objectContaining({ paperApprovalSlots: false }),
+            expect.objectContaining({ version: 1 }),
+            expect.anything(),
         );
 
         await service.previewDraftPdf(REQUESTER as any, {
@@ -134,7 +136,8 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         expect(eformPdf.generatePdf).toHaveBeenLastCalledWith(
             expect.objectContaining({ approvalMode: 'IN_APP' }),
             undefined,
-            expect.objectContaining({ paperApprovalSlots: false }),
+            expect.objectContaining({ version: 1 }),
+            expect.anything(),
         );
     });
 

@@ -1,5 +1,7 @@
 import { OmitType } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ApproverPickDto } from './approver-pick.dto';
 import { CreateEFormRequestDto } from '../../eform-request/dto/create-eform-request.dto';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
@@ -16,6 +18,14 @@ export class CreateEformTicketDto extends OmitType(CreateEFormRequestDto, ['gmAp
     @Matches(ISO_DAY, { message: DATE_MESSAGE })
     @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
     startDate: string;
+
+    /** Slot 1 (VPN: Atasan; others: Atasan langsung). Required for every type except Synology NAS (checked in the service). */
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    manager?: ApproverPickDto;
+
+    /** Slot 2 (VPN: GM; others: Atasan tidak langsung). */
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    gm?: ApproverPickDto;
 
     /** Legacy toggle: true = in-app manager/GM approval; false/omitted = simple paper-upload flow (except NAS). */
     @IsOptional()

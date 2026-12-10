@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,14 @@ interface ManagerSelectorProps {
   clearLabel?: string;
   /** Unique when the selector appears twice on a page. */
   idPrefix?: string;
+  /**
+   * Site-scoped list to read instead of the global `/users/approvers` (which spans every site).
+   * Rows are `{ id, fullName, jobTitle, department: string }`.
+   */
+  optionsUrl?: string;
 }
+
+const SEARCH_DELAY_MS = 250;
 
 export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
   onSelect,
@@ -43,14 +50,28 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
   required = true,
   clearLabel,
   idPrefix = 'manager-selector',
+  optionsUrl,
 }) => {
   const labelId = `${idPrefix}-label`;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  // A site can have hundreds of people but the server returns a short page: with `optionsUrl` the typed text is sent as
+  // `?q=` (debounced), so everyone of the site stays findable; the global list is small enough to filter here.
+  const [serverQuery, setServerQuery] = useState('');
+  useEffect(() => {
+    if (!optionsUrl) return undefined;
+    const timer = window.setTimeout(() => setServerQuery(search.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, optionsUrl]);
 
   const { data: managers = [], isLoading } = useQuery<Manager[]>({
-    queryKey: ['users', 'approvers', currentUserId],
+    queryKey: ['users', 'approvers', optionsUrl ?? currentUserId, optionsUrl ? serverQuery : ''],
     queryFn: async () => {
+      if (optionsUrl) {
+        const { data } = await api.get(optionsUrl, { params: { q: serverQuery || undefined } });
+        const rows = Array.isArray(data) ? (data as Array<{ id: string; fullName: string; jobTitle: string; department?: string }>) : [];
+        return rows.map((row) => ({ ...row, department: row.department ? { name: row.department } : undefined }));
+      }
       const url = currentUserId
         ? `/users/approvers?exclude=${currentUserId}`
         : '/users/approvers';
@@ -60,16 +81,22 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
   });
 
   const filtered = useMemo(
-    () =>
-      managers.filter(m =>
+    () => (optionsUrl
+      ? managers
+      : managers.filter(m =>
         `${m.fullName} ${m.jobTitle ?? ''}`
           .toLowerCase()
           .includes(search.toLowerCase()),
-      ),
-    [managers, search],
+      )),
+    [managers, search, optionsUrl],
   );
 
-  const selectedManager = managers.find(m => m.id === selectedId);
+  // The pick is remembered on its own: a later search that no longer lists this person must not blank the field.
+  const pickedRef = useRef<Manager | undefined>(undefined);
+  const listed = managers.find(m => m.id === selectedId);
+  if (listed) pickedRef.current = listed;
+  if (!selectedId) pickedRef.current = undefined;
+  const selectedManager = listed ?? (pickedRef.current?.id === selectedId ? pickedRef.current : undefined);
 
   return (
     <div className="space-y-2">

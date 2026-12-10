@@ -14,7 +14,10 @@ import { ProgressCard } from './ProgressCard';
 import { RequestFlowDialogs, type RequestPanelDialog } from './RequestFlowDialogs';
 import { isWithoutRequesterFlow } from './requestFinalStep';
 import { RequestItemsCard } from './RequestItemsCard';
-import { printPreview, useDocumentPreview } from './useDocumentPreview';
+import { useDocumentPreview } from './useDocumentPreview';
+import { saveResponse } from '@/lib/pdf/downloadFile';
+import { printPdfData } from '@/lib/pdf/printPdf';
+import { eformFileName } from '@/lib/pdf/eformFileName';
 import { flowCalls, useRequestFlow, useRequestFlowAction, type FlowCall } from './useRequestFlow';
 import { type Credentials } from './dialogs/CredentialDialog';
 import { RequestEditDialog } from './dialogs/RequestEditDialog';
@@ -111,10 +114,13 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const openPdf = async (version: number) => {
         try {
             const response = await api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: version }, responseType: 'blob' });
-            const url = URL.createObjectURL(response.data as Blob);
-            window.open(url, '_blank', 'noopener');
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            saveResponse(response, view.kind === 'EFORM'
+                ? eformFileName({ formType: view.eform?.formType ?? '', number: view.eform?.documentNumber || ticketNumber, requesterName, version })
+                : `${ticketNumber}_v${version}.pdf`);
         } catch (err) { toast.error(getApiErrorMessage(err, 'Gagal mengunduh dokumen')); }
+    };
+    const printDocument = () => {
+        if (preview.data) void printPdfData(preview.data).catch(() => toast.error('Gagal mencetak dokumen'));
     };
 
     const onAct = (act: string) => {
@@ -180,7 +186,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                 </div>
             )}
             {slot === 'document' && (
-                <DocumentPane revisions={view.revisions} previewUrl={preview.url} previewError={preview.error} onPrint={printPreview} onDownload={(v) => void openPdf(v)}
+                <DocumentPane revisions={view.revisions} previewData={preview.data} previewError={preview.error} onPrint={printDocument} onDownload={(v) => void openPdf(v)}
                     onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => setDialog('paper') : undefined} />
             )}
             <RequestFlowDialogs

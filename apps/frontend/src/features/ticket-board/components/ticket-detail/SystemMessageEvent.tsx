@@ -29,6 +29,8 @@ import { formatRelativeTime, formatDateTimeID } from '@/lib/utils/dateFormat';
 import { formatMessageTime, toDisplayName } from './messageThread';
 import { ForwardEventCard, parseForwardEvent } from './ForwardEventCard';
 import { getAttachmentUrl, isImageUrl } from './utils';
+import { readableFileName, saveUrlAs } from '@/lib/pdf/downloadFile';
+import { toast } from 'sonner';
 import { SIGNATURE_SOURCE_LABEL, type TicketSignatureSource } from './ActivityEvent';
 
 interface SystemMessageEventProps {
@@ -191,7 +193,7 @@ export const SystemMessageEvent: React.FC<SystemMessageEventProps> = ({
                                         const fullUrl = getAttachmentUrl(url);
                                         if (!fullUrl) return null;
                                         const cleanPath = url.split(/[?#]/)[0];
-                                        const fileName = decodeURIComponent(cleanPath.substring(cleanPath.lastIndexOf('/') + 1)) || `Lampiran #${idx + 1}`;
+                                        const fileName = readableFileName(decodeURIComponent(cleanPath.substring(cleanPath.lastIndexOf('/') + 1)), 'Lampiran', idx);
                                         const isPdf = cleanPath.toLowerCase().endsWith('.pdf');
                                         const isImg = isImageUrl(url);
 
@@ -200,7 +202,7 @@ export const SystemMessageEvent: React.FC<SystemMessageEventProps> = ({
                                                 <button
                                                     key={idx}
                                                     type="button"
-                                                    onClick={() => (onPdfClick ? onPdfClick(fullUrl, fileName) : window.open(fullUrl, '_blank', 'noopener,noreferrer'))}
+                                                    onClick={() => (onPdfClick ? onPdfClick(fullUrl, fileName) : void saveUrlAs(fullUrl, fileName).catch(() => toast.error('Gagal mengunduh lampiran')))}
                                                     title={fileName}
                                                     className="group relative rounded-xl overflow-hidden bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 cursor-pointer transition-all h-24 w-full flex flex-col items-center justify-center p-2 text-emerald-600 dark:text-emerald-400"
                                                 >

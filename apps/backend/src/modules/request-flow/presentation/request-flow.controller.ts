@@ -23,6 +23,8 @@ import { EditItemsDto } from '../dto/edit-items.dto';
 import { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { InstallDoneDto } from '../dto/install-done.dto';
 import { PaperSignDto } from '../dto/paper-sign.dto';
+import { ApproverDirectoryService } from '../services/approver-directory.service';
+import { contentDisposition } from '../../eform-request/eform-document-file-name';
 import { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { ProcureDto } from '../dto/procure.dto';
 import { RejectDto } from '../dto/reject.dto';
@@ -89,6 +91,7 @@ export class RequestFlowController {
         private readonly legacy: RequestFlowLegacyService,
         private readonly details: RequestDetailsEditService,
         private readonly signedUploads: EformSignedUploadService,
+        private readonly approverDirectory: ApproverDirectoryService,
     ) {}
 
     @Post('hardware')
@@ -105,6 +108,14 @@ export class RequestFlowController {
         return this.flows.createEform(req.user, dto, req);
     }
 
+    @Get('eform/approver-options')
+    @Throttle({ default: { limit: 60, ttl: 60_000 } })
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Employees of my own site I may name as signer on an E-Form (never other sites, never me)' })
+    approverOptions(@Request() req: { user: AuthenticatedUser }, @Query('q') q?: string) {
+        return this.approverDirectory.search(req.user.userId, q?.slice(0, 80));
+    }
+
     @Post('eform/preview-pdf')
     @HttpCode(200)
     @Throttle({ default: { limit: 30, ttl: 60_000 } })
@@ -114,7 +125,7 @@ export class RequestFlowController {
         const { buffer, fileName } = await this.signedUploads.previewDraftPdf(req.user, dto);
         res.set({
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `inline; filename="${fileName.replace(/[^\w.-]/g, '_')}"`,
+            'Content-Disposition': contentDisposition('inline', fileName),
             'Content-Length': buffer.length.toString(),
             'Cache-Control': 'private, no-store',
         });
@@ -190,6 +201,14 @@ export class RequestFlowController {
     @ApiOperation({ summary: 'File an IT Support ticket to revoke an expired access' })
     centerRevoke(@Request() req: { user: AuthenticatedUser }, @Param('eformId', ParseUUIDPipe) eformId: string) {
         return this.center.revoke(actorOf(req), eformId);
+    }
+
+    @Get(':ticketId/approver-options')
+    @Throttle({ default: { limit: 60, ttl: 60_000 } })
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'Approvers IT may pick when reviewing this ticket: only users of the ticket site, never the requester' })
+    ticketApproverOptions(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Query('q') q?: string) {
+        return this.approverDirectory.searchForTicket({ role: req.user.role, siteId: req.user.siteId ?? null }, ticketId, q?.slice(0, 80));
     }
 
     @Get(':ticketId')
@@ -332,7 +351,7 @@ export class RequestFlowController {
         const { buffer, fileName } = await this.documents.renderPdf(viewer, ticketId, version);
         res.set({
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${fileName.replace(/[^\w.-]/g, '_')}"`,
+            'Content-Disposition': contentDisposition('attachment', fileName),
             'Content-Length': buffer.length.toString(),
             'Cache-Control': 'private, no-cache',
         });

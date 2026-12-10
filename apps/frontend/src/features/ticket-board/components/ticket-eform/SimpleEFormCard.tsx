@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronUp, Eye, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { saveResponse } from '@/lib/pdf/downloadFile';
 import { cn } from '@/lib/utils';
 import { TicketPill, type TicketPillTone } from '@/components/ui/ticket-pill';
 import { useAuth } from '@/stores/useAuth';
@@ -82,11 +83,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
         if (!first) return;
         try {
             const res = await api.get(`/request-flow/${ticketId}/signed-form/${up.id}/files/${first.id}`, { responseType: 'blob' });
-            const url = URL.createObjectURL(res.data as Blob);
-            window.open(url, '_blank', 'noopener');
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            saveResponse(res, first.fileName, first.mimeType || 'application/octet-stream');
         } catch (err) {
-            toast.error(getApiErrorMessage(err, 'Gagal membuka versi form'));
+            toast.error(getApiErrorMessage(err, 'Gagal mengunduh versi form'));
         }
     };
 

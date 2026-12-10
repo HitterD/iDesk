@@ -658,3 +658,43 @@ describe('RequestFlowReviewService.decide missing GM guard (#10)', () => {
             .rejects.toThrow(BadRequestException);
     });
 });
+
+describe('review signers: site isolation and snapshot', () => {
+    const eformCtx = (flow: Record<string, unknown> = {}) => context({ flow: { route: null, ...flow } }, 'EFORM');
+    type Where = { where: { id: string; siteId?: string } };
+    const existsBy = (repo: { exists: jest.Mock }, rule: (where: Where['where']) => boolean) => {
+        (repo.exists as jest.Mock<Promise<boolean>, [Where]>).mockImplementation(async ({ where }) => rule(where));
+    };
+    const sameSiteOnly = (repo: { exists: jest.Mock }) => existsBy(repo, (where) => !where.siteId || where.siteId === 'site-1');
+
+    it('refuses a manager or GM that is not of the ticket site, with a clear message', async () => {
+        const { service, userRepo, manager } = setup(eformCtx());
+        existsBy(userRepo, (where) => !(where.id === 'gm-other' && where.siteId === 'site-1'));
+        await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-other' }))
+            .rejects.toThrow(/site yang sama dengan tiket/);
+        expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('accepts approvers of the ticket site', async () => {
+        const { service, userRepo } = setup(eformCtx());
+        sameSiteOnly(userRepo);
+        await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-1' })).resolves.toEqual({ version: 2 });
+        expect(userRepo.exists).toHaveBeenCalledWith({ where: { id: 'gm-1', isActive: true, siteId: 'site-1' } });
+    });
+
+    it('a registered signer with no job title clears the typed snapshot instead of keeping the old title', async () => {
+        const { service, manager, userRepo } = setup(eformCtx({ managerName: 'Pak Hendra', managerJobTitle: 'Direktur Tamu' }));
+        sameSiteOnly(userRepo);
+        (manager.findOne as jest.Mock).mockImplementation((async (_e: unknown, opts: { where: { id: string } }) => ({ id: opts.where.id, fullName: 'Budi Santoso', jobTitle: null })) as never);
+        await service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-1' });
+        const saved = manager.save.mock.calls.find(([, v]) => (v as { managerName?: string }).managerName !== undefined)?.[1] as Record<string, unknown>;
+        expect(saved).toMatchObject({ managerId: 'mgr-1', managerName: 'Budi Santoso', managerJobTitle: null });
+    });
+
+    it('route NONE clears the manager id and the typed manager snapshot', async () => {
+        const { service, manager } = setup(eformCtx({ route: null, managerId: 'mgr-1', managerName: 'Pak Hendra', managerJobTitle: 'Direktur Tamu' }));
+        await service.review(IT, TID, { route: 'NONE' });
+        const saved = manager.save.mock.calls.find(([, v]) => (v as { route?: string }).route === 'NONE')?.[1] as Record<string, unknown>;
+        expect(saved).toMatchObject({ route: 'NONE', managerId: null, managerName: null, managerJobTitle: null, gmId: null, gmName: null });
+    });
+});

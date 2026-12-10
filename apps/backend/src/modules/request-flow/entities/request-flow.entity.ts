@@ -32,6 +32,11 @@ export class RequestFlow {
     @Column({ type: 'varchar', length: 16, nullable: true }) route: ApprovalRoute | null;
     @Column({ type: 'uuid', nullable: true }) managerId: string | null;
     @Column({ type: 'uuid', nullable: true }) gmId: string | null;
+    /** Signer snapshot picked on the form: filled for registered users and for names typed by hand (no id). */
+    @Column({ type: 'varchar', length: 120, nullable: true }) managerName: string | null;
+    @Column({ type: 'varchar', length: 120, nullable: true }) managerJobTitle: string | null;
+    @Column({ type: 'varchar', length: 120, nullable: true }) gmName: string | null;
+    @Column({ type: 'varchar', length: 120, nullable: true }) gmJobTitle: string | null;
     @Column({ type: 'varchar', length: 16, nullable: true }) hardwareSource: HardwareSource | null;
     @Column({ type: 'uuid', nullable: true }) reviewedById: string | null;
     @Column({ type: 'timestamptz', nullable: true }) reviewedAt: Date | null;

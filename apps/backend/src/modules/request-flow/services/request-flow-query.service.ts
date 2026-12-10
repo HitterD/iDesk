@@ -252,8 +252,11 @@ export class RequestFlowQueryService {
         const gmId = activeGmId ?? (ctx.signed.gm ? ctx.flow.gmId : null);
         const labels = labelsOfFlow(ctx).step;
         const rows = [];
-        if (managerId && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: people.get(managerId) ?? '', signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
-        if (gmId && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: people.get(gmId) ?? '', signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
+        // A signer typed by hand has no account (no id): the name saved on the flow stands in for it.
+        const managerName = managerId ? people.get(managerId) ?? '' : ctx.flow.managerName ?? '';
+        const gmName = gmId ? people.get(gmId) ?? '' : (!ctx.flow.gmId ? ctx.flow.gmName ?? '' : '');
+        if ((managerId || managerName) && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: managerName, signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
+        if ((gmId || gmName) && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: gmName, signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
         return rows;
     }
 

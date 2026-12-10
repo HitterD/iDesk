@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Download, Loader2, FileText, ExternalLink, PenLine } from 'lucide-react';
+import { X, Download, Loader2, FileText, PenLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { toast } from 'sonner';
@@ -104,7 +104,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
         api.get(fetchUrl, { responseType: 'blob' })
             .then((response) => {
                 if (cancelled) return;
-                const blob = new Blob([response.data], { type: 'application/pdf' });
+                const blob = new Blob([response.data as BlobPart], { type: 'application/pdf' });
                 createdUrl = window.URL.createObjectURL(blob);
                 setPdfBlobUrl(createdUrl);
                 setLoading(false);
@@ -138,12 +138,6 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
             link.remove();
             toast.success('PDF downloaded!', { description: filename });
             onClose();
-        }
-    };
-
-    const handleOpenInNewTab = () => {
-        if (pdfBlobUrl) {
-            window.open(pdfBlobUrl, '_blank');
         }
     };
 
@@ -183,14 +177,6 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
                                 Tanda tangan
                             </button>
                         )}
-                        <button
-                            onClick={handleOpenInNewTab}
-                            disabled={!pdfBlobUrl}
-                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                        >
-                            <ExternalLink className="w-4 h-4" />
-                            Open in New Tab
-                        </button>
                         <button
                             onClick={handleDownload}
                             disabled={!pdfBlobUrl}

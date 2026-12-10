@@ -66,7 +66,7 @@ describe('RequestFlowController roles', () => {
         const ctrl = new RequestFlowController(
             null as never, null as never, null as never, null as never, null as never,
             null as never, null as never, null as never, null as never, null as never,
-            null as never, null as never, null as never, { getFile } as never,
+            null as never, null as never, null as never, { getFile } as never, null as never,
         );
         const res = { set: jest.fn(), sendFile: jest.fn(), headersSent: false };
         const req = { user: { userId: 'u-1', role: UserRole.USER, siteId: 's-1' } as any };

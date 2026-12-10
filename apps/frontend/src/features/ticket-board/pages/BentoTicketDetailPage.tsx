@@ -423,7 +423,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     installScheduledAt: requestFlow.installScheduledAt,
                     installScheduleMissed: requestFlow.installScheduleMissed,
                 } : undefined}
-                onDownloadPdf={requestFlow ? () => void downloadRequestPdf(ticket.id, requestFlow.documentVersion) : undefined}
+                onDownloadPdf={requestFlow ? () => void downloadRequestPdf(ticket.id, requestFlow.documentVersion, { ticketNumber: ticket.ticketNumber ?? ticket.id, formType: requestFlow.eform?.formType, number: requestFlow.eform?.documentNumber, requesterName: ticket.user?.fullName }) : undefined}
                 resolveOpen={resolveOpen}
                 onResolveOpenChange={setResolveOpen}
                 tabs={(

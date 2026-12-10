@@ -1,10 +1,12 @@
+import { Type } from 'class-transformer';
 import {
-    IsArray, IsBoolean, IsEnum, IsIn, IsISO8601, IsObject, IsOptional, IsString, Matches, MaxLength, Validate,
+    ValidateNested, IsArray, IsBoolean, IsEnum, IsIn, IsISO8601, IsObject, IsOptional, IsString, Matches, MaxLength, Validate,
     type ValidatorConstraintInterface, ValidatorConstraint,
 } from 'class-validator';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { SynologyAccountStatus } from '../../eform-request/eform-roles.constants';
 import { NAS_SERVER_IDS, type NasServerId } from '../../eform-request/dto/create-eform-request.dto';
+import { ApproverPickDto } from './approver-pick.dto';
 import { HARDWARE_TICKET_LIMITS } from './create-hardware-ticket.dto';
 
 export const PREVIEW_FORM_DATA_MAX_BYTES = 32_768;
@@ -76,4 +78,11 @@ export class PreviewEformPdfDto {
 
     @IsOptional() @IsBoolean()
     useAppApproval?: boolean;
+
+    /** The signers picked so far; either may be missing while the form is being filled. */
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    manager?: ApproverPickDto;
+
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    gm?: ApproverPickDto;
 }
