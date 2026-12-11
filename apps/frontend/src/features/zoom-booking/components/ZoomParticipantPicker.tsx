@@ -144,7 +144,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                     isOpen
                         ? "border-blue-500 ring-2 ring-blue-500/20 bg-card"
                         : "border-border bg-card hover:border-slate-300 dark:hover:border-slate-600",
-                    disabled && "opacity-50 cursor-not-allowed bg-muted/50"
+                    disabled && "opacity-50 cursor-not-allowed bg-fill"
                 )}
             >
                 {/* Render Selected Participant Badges */}
@@ -156,7 +156,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                             <div
                                 key={email}
                                 data-testid={`participant-chip-${email}`}
-                                className="group inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-muted border border-border text-xs font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200/70 dark:hover:bg-slate-700/80"
+                                className="group inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-fill border border-border text-xs font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200/70 dark:hover:bg-slate-700/80"
                             >
                                 <UserAvatar
                                     user={{
@@ -290,7 +290,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                                         "w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between gap-2.5 text-xs transition-colors group cursor-pointer",
                                         isSelected
                                             ? "bg-blue-50/70 dark:bg-blue-950/30 text-blue-950 dark:text-blue-200"
-                                            : "hover:bg-muted/80 text-slate-800 dark:text-slate-200"
+                                            : "hover:bg-fill text-slate-800 dark:text-slate-200"
                                     )}
                                 >
                                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -317,7 +317,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                                                     <>
                                                         <span className="shrink-0 text-slate-300 dark:text-slate-600 font-bold">•</span>
                                                         <span
-                                                            className="truncate text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-normal"
+                                                            className="truncate text-[10px] bg-fill text-muted-foreground px-1.5 py-0.5 rounded font-normal"
                                                             title={user.department.name}
                                                         >
                                                             {user.department.name}

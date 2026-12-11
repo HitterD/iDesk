@@ -127,7 +127,7 @@ export function ZoomTimeSelect({
                 data-testid={testId}
                 aria-haspopup="listbox"
                 aria-expanded={open}
-                className="w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-muted/70 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors"
+                className="w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-fill focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors"
             >
                 <span className={cn('truncate', !value && 'text-slate-400 font-normal')}>
                     {isLoading ? 'Memuat ketersediaan jam...' : (value || placeholder)}
@@ -187,12 +187,12 @@ export function ZoomTimeSelect({
                                     className={cn(
                                         'px-2.5 py-2 text-xs flex items-center justify-between gap-2 transition-colors rounded-lg',
                                         isPast
-                                            ? 'bg-muted/40 text-slate-400 dark:text-slate-500 cursor-not-allowed select-none'
+                                            ? 'bg-fill text-slate-400 dark:text-slate-500 cursor-not-allowed select-none'
                                             : unavailable
                                                 ? 'bg-rose-500/5 text-muted-foreground cursor-not-allowed select-none'
-                                                : 'cursor-pointer hover:bg-muted text-foreground',
+                                                : 'cursor-pointer hover:bg-fill text-foreground',
                                         value === opt.time && !unavailable && 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold',
-                                        value === opt.time && unavailable && 'bg-muted font-bold',
+                                        value === opt.time && unavailable && 'bg-fill font-bold',
                                     )}
                                 >
                                     <div className="flex items-center gap-2 min-w-0">
@@ -223,7 +223,7 @@ export function ZoomTimeSelect({
                                             <span className={cn(
                                                 "text-[10px] px-2 py-0.5 rounded-full border shadow-2xs",
                                                 isPast
-                                                    ? "font-medium bg-muted text-muted-foreground border-border"
+                                                    ? "font-medium bg-fill text-muted-foreground border-border"
                                                     : opt.exceedsOperatingHours
                                                         ? "font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
                                                         : "font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
@@ -300,7 +300,7 @@ export function ZoomTimeSelect({
                                     type="button"
                                     onClick={() => copyJoinUrl(selected.joinUrl!)}
                                     data-testid={`${testId}-copy`}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-muted"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-fill"
                                 >
                                     {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
                                     {copied ? 'Tersalin' : 'Copy'}
@@ -319,7 +319,7 @@ export function ZoomTimeSelect({
                                         type="button"
                                         onClick={() => onViewBookedTime(selected)}
                                         data-testid={`${testId}-view`}
-                                        className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-muted"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-fill"
                                     >
                                         Lihat detail
                                     </button>

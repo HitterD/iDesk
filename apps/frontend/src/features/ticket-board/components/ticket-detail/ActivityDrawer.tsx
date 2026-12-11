@@ -54,7 +54,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                     </h3>
                     <button
                         onClick={onClose}
-                        className="p-2 hover:bg-muted rounded-lg transition-colors"
+                        className="p-2 hover:bg-fill rounded-lg transition-colors"
                     >
                         <X className="w-5 h-5 text-slate-500" />
                     </button>
@@ -65,11 +65,11 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                     <div className="space-y-4 relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-b before:from-primary/50 before:to-slate-200 dark:before:to-slate-700">
                         {systemMessages.map((message, index) => (
                             <div key={message.id} className="relative pl-8 animate-fade-in" style={{ animationDelay: `${index * 50}ms` }}>
-                                <div className={`absolute left-0 top-1 w-6 h-6 rounded-full border-4 border-card flex items-center justify-center shadow-sm ${index === 0 ? 'bg-gradient-to-br from-primary to-primary/80' : 'bg-muted'
+                                <div className={`absolute left-0 top-1 w-6 h-6 rounded-full border-4 border-card flex items-center justify-center shadow-sm ${index === 0 ? 'bg-gradient-to-br from-primary to-primary/80' : 'bg-fill'
                                     }`}>
                                     <div className={`w-2 h-2 rounded-full ${index === 0 ? 'bg-white' : 'bg-slate-400'}`}></div>
                                 </div>
-                                <div className="bg-muted/50 rounded-xl p-3 border border-border">
+                                <div className="bg-fill rounded-xl p-3 border border-border">
                                     <p className="text-card-foreground text-sm">
                                         {message.content.replace('System: ', '')}
                                     </p>
@@ -81,7 +81,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                         ))}
                         {systemMessages.length === 0 && (
                             <div className="text-center py-8">
-                                <div className="w-12 h-12 rounded-full bg-muted mx-auto mb-3 flex items-center justify-center">
+                                <div className="w-12 h-12 rounded-full bg-fill mx-auto mb-3 flex items-center justify-center">
                                     <History className="w-6 h-6 text-slate-400" />
                                 </div>
                                 <p className="text-muted-foreground text-sm">No activity recorded</p>

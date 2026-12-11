@@ -340,7 +340,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                             )}
                                         </div>
                                     </div>
-                                    <span className="text-xs text-slate-400 bg-muted px-2 py-1 rounded">
+                                    <span className="text-xs text-slate-400 bg-fill px-2 py-1 rounded">
                                         {selectedFile?.name}
                                     </span>
                                 </div>
@@ -349,7 +349,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                             {/* Preview Table */}
                             <div className="flex-1 overflow-auto px-6 py-4">
                                 <table className="w-full text-sm">
-                                    <thead className="bg-muted sticky top-0">
+                                    <thead className="bg-fill sticky top-0">
                                         <tr>
                                             <th className="px-3 py-2 text-left text-xs font-bold text-slate-500 uppercase">#</th>
                                             <th className="px-3 py-2 text-left text-xs font-bold text-slate-500 uppercase">Status</th>

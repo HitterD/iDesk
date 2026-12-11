@@ -72,7 +72,7 @@ const QuickSettingsPanel = ({ onClose }: { onClose: () => void }) => {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.15 }}
-            className="overflow-hidden border-b border-border bg-muted/50"
+            className="overflow-hidden border-b border-border bg-fill"
         >
             <div className="p-3.5 space-y-3">
                 {/* Title & Close */}
@@ -83,7 +83,7 @@ const QuickSettingsPanel = ({ onClose }: { onClose: () => void }) => {
                     </div>
                     <button
                         onClick={onClose}
-                        className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted transition-colors"
+                        className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
                         aria-label="Tutup pengaturan"
                     >
                         <X className="w-3.5 h-3.5" />
@@ -135,7 +135,7 @@ const QuickSettingsPanel = ({ onClose }: { onClose: () => void }) => {
                                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
                                         active
                                             ? 'bg-card text-card-foreground border-slate-300 dark:border-slate-600 shadow-2xs'
-                                            : 'bg-muted text-slate-400 dark:text-slate-500 border-transparent'
+                                            : 'bg-fill text-slate-400 dark:text-slate-500 border-transparent'
                                     }`}
                                 >
                                     <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`} />
@@ -266,7 +266,7 @@ export const ActionCommandCenter: React.FC = () => {
     };
 
     const renderCategoryTabs = () => (
-        <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border overflow-x-auto no-scrollbar bg-muted/50 shrink-0">
+        <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border overflow-x-auto no-scrollbar bg-fill shrink-0">
             {tabs.map(tab => {
                 const count = tab.key === 'ALL'
                     ? items.length
@@ -283,7 +283,7 @@ export const ActionCommandCenter: React.FC = () => {
                         className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs transition-colors whitespace-nowrap ${
                             isSelected
                                 ? 'bg-card text-card-foreground font-medium shadow-2xs border border-border'
-                                : 'text-muted-foreground hover:text-slate-800 dark:hover:text-slate-200 hover:bg-muted'
+                                : 'text-muted-foreground hover:text-slate-800 dark:hover:text-slate-200 hover:bg-fill'
                         }`}
                     >
                         <span>{tab.label}</span>
@@ -297,7 +297,7 @@ export const ActionCommandCenter: React.FC = () => {
     );
 
     const renderFooter = (isMobileView = false) => (
-        <div className={`px-4 py-2.5 border-t border-border bg-muted/50 flex items-center justify-between shrink-0 ${
+        <div className={`px-4 py-2.5 border-t border-border bg-fill flex items-center justify-between shrink-0 ${
             isMobileView ? 'pb-[max(1rem,env(safe-area-inset-bottom))]' : ''
         }`}>
             <p className="text-[11px] text-slate-400 dark:text-slate-500">
@@ -318,7 +318,7 @@ export const ActionCommandCenter: React.FC = () => {
             {/* Header Trigger Icon */}
             <button
                 onClick={() => { setIsOpen(!isOpen); setShowSettings(false); }}
-                className="relative p-2 rounded-xl hover:bg-muted transition-colors group"
+                className="relative p-2 rounded-xl hover:bg-fill transition-colors group"
                 aria-label="Action Command Center"
             >
                 <ListChecks className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
@@ -376,14 +376,14 @@ export const ActionCommandCenter: React.FC = () => {
                                 >
                                     {/* Mobile Drag Handle Bar */}
                                     <div
-                                        className="pt-3 pb-1.5 flex justify-center w-full shrink-0 cursor-grab active:cursor-grabbing touch-none bg-muted/50"
+                                        className="pt-3 pb-1.5 flex justify-center w-full shrink-0 cursor-grab active:cursor-grabbing touch-none bg-fill"
                                         onPointerDown={(e) => dragControls.start(e)}
                                     >
                                         <div className="w-12 h-1.5 rounded-full bg-border" />
                                     </div>
 
                                     {/* Panel Header */}
-                                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/50 shrink-0">
+                                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-fill shrink-0">
                                         <div className="flex items-center gap-2">
                                             <ListChecks className="w-4 h-4 text-muted-foreground" />
                                             <span className="text-sm font-semibold text-card-foreground">
@@ -411,7 +411,7 @@ export const ActionCommandCenter: React.FC = () => {
                                             <button
                                                 onClick={handleRefresh}
                                                 disabled={isRefreshing}
-                                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted transition-colors"
+                                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
                                                 title="Perbarui daftar"
                                                 aria-label="Perbarui daftar"
                                             >
@@ -421,8 +421,8 @@ export const ActionCommandCenter: React.FC = () => {
                                                 onClick={() => setShowSettings(v => !v)}
                                                 className={`p-1.5 rounded-md transition-colors ${
                                                     showSettings
-                                                        ? 'bg-muted text-card-foreground'
-                                                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted'
+                                                        ? 'bg-fill text-card-foreground'
+                                                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill'
                                                 }`}
                                                 title="Pengaturan cepat"
                                                 aria-label="Pengaturan cepat"
@@ -431,7 +431,7 @@ export const ActionCommandCenter: React.FC = () => {
                                             </button>
                                             <button
                                                 onClick={() => setIsOpen(false)}
-                                                className="p-1.5 ml-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted transition-colors"
+                                                className="p-1.5 ml-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
                                                 aria-label="Tutup"
                                             >
                                                 <X className="w-4 h-4" />
@@ -510,7 +510,7 @@ export const ActionCommandCenter: React.FC = () => {
                                         <button
                                             onClick={handleRefresh}
                                             disabled={isRefreshing}
-                                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted transition-colors"
+                                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
                                             title="Perbarui daftar"
                                             aria-label="Perbarui daftar"
                                         >
@@ -520,8 +520,8 @@ export const ActionCommandCenter: React.FC = () => {
                                             onClick={() => setShowSettings(v => !v)}
                                             className={`p-1.5 rounded-md transition-colors ${
                                                 showSettings
-                                                    ? 'bg-muted text-card-foreground'
-                                                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-muted'
+                                                    ? 'bg-fill text-card-foreground'
+                                                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill'
                                             }`}
                                             title="Pengaturan cepat"
                                             aria-label="Pengaturan cepat"

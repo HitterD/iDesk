@@ -236,7 +236,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                     </div>
 
                     {/* Preview Info */}
-                    <div className="flex items-center gap-3 p-4 bg-muted/50 rounded-xl mb-4">
+                    <div className="flex items-center gap-3 p-4 bg-fill rounded-xl mb-4">
                         <Users className="w-8 h-8 text-blue-500" />
                         <div>
                             <p className="text-lg font-bold text-card-foreground">{totalUsers} agents</p>
@@ -251,7 +251,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <span>Export Options</span>
                         </div>
 
-                        <label className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includeStats}
@@ -261,7 +261,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <span className="text-sm text-card-foreground">Include Stats Summary</span>
                         </label>
 
-                        <label className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includePerformance}
@@ -271,7 +271,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <span className="text-sm text-card-foreground">Include Performance Metrics</span>
                         </label>
 
-                        <label className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includeInactive}
@@ -285,7 +285,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <select
                                 value={options.pageSize}
                                 onChange={(e) => setOptions({ ...options, pageSize: e.target.value as 'A4' | 'Letter' })}
-                                className="flex-1 px-3 py-2 bg-muted/50 border border-border rounded-lg text-sm"
+                                className="flex-1 px-3 py-2 bg-fill border border-border rounded-lg text-sm"
                             >
                                 <option value="A4">A4</option>
                                 <option value="Letter">Letter</option>
@@ -293,7 +293,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <select
                                 value={options.orientation}
                                 onChange={(e) => setOptions({ ...options, orientation: e.target.value as 'portrait' | 'landscape' })}
-                                className="flex-1 px-3 py-2 bg-muted/50 border border-border rounded-lg text-sm"
+                                className="flex-1 px-3 py-2 bg-fill border border-border rounded-lg text-sm"
                             >
                                 <option value="landscape">Landscape</option>
                                 <option value="portrait">Portrait</option>

@@ -149,8 +149,8 @@ export const RoleDropdown: React.FC<RoleDropdownProps> = ({
                                         className={cn(
                                             "w-full min-h-[44px] flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-colors text-left",
                                             isSelected
-                                                ? "bg-muted font-bold"
-                                                : "hover:bg-muted/50"
+                                                ? "bg-fill font-bold"
+                                                : "hover:bg-fill"
                                         )}
                                     >
                                         <div className="flex items-center gap-2 min-w-0">
@@ -161,7 +161,7 @@ export const RoleDropdown: React.FC<RoleDropdownProps> = ({
                                                 <div className="font-semibold text-card-foreground leading-tight flex items-center gap-1.5">
                                                     {conf.label}
                                                     {scope && (
-                                                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-muted text-muted-foreground">
+                                                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-fill text-muted-foreground">
                                                             {scope}
                                                         </span>
                                                     )}

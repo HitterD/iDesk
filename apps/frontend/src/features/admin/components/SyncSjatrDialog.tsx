@@ -54,7 +54,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                             <button
                                 type="button"
                                 onClick={handleClose}
-                                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-muted transition-colors"
+                                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-fill transition-colors"
                             >
                                 <X className="w-5 h-5" />
                             </button>
@@ -96,7 +96,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                 </div>
 
                                 <div className="grid grid-cols-3 gap-3">
-                                    <div className="p-4 rounded-xl bg-muted/50 border border-border text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                                             {summary.created}
                                         </div>
@@ -104,7 +104,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                             User Baru
                                         </div>
                                     </div>
-                                    <div className="p-4 rounded-xl bg-muted/50 border border-border text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
                                             {summary.skipped}
                                         </div>
@@ -112,7 +112,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                             Dilewati (Tetap)
                                         </div>
                                     </div>
-                                    <div className="p-4 rounded-xl bg-muted/50 border border-border text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className={cn("text-2xl font-bold", summary.errors.length > 0 ? "text-amber-600" : "text-slate-400")}>
                                             {summary.errors.length}
                                         </div>
@@ -145,7 +145,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     Fitur ini akan mengambil data seluruh karyawan dari server SJATR HRIS (10.10.6.51:27080) dan mendaftarkan user baru yang belum ada di iDesk.
                                 </p>
 
-                                <div className="space-y-2.5 p-4 rounded-xl bg-muted/50 border border-border">
+                                <div className="space-y-2.5 p-4 rounded-xl bg-fill border border-border">
                                     <div className="flex items-start gap-2.5 text-xs text-card-foreground">
                                         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                                         <span>
@@ -185,7 +185,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     type="button"
                                     onClick={handleClose}
                                     disabled={isLoading}
-                                    className="px-4 py-2.5 bg-card border border-border text-card-foreground font-medium rounded-xl hover:bg-muted transition-colors text-sm disabled:opacity-50"
+                                    className="px-4 py-2.5 bg-card border border-border text-card-foreground font-medium rounded-xl hover:bg-fill transition-colors text-sm disabled:opacity-50"
                                 >
                                     Batal
                                 </button>

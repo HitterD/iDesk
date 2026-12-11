@@ -109,7 +109,7 @@ export function ZoomEndTimeSelect({
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 className={cn(
-                    "w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-muted/70 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors",
+                    "w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-fill focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors",
                     disabled && "cursor-not-allowed opacity-50 hover:bg-card"
                 )}
             >
@@ -169,9 +169,9 @@ export function ZoomEndTimeSelect({
                                         'px-2.5 py-2 text-xs flex items-center justify-between gap-2 transition-colors rounded-lg',
                                         unavailable
                                             ? 'bg-rose-500/5 text-muted-foreground cursor-not-allowed select-none'
-                                            : 'cursor-pointer hover:bg-muted text-foreground',
+                                            : 'cursor-pointer hover:bg-fill text-foreground',
                                         value === opt.value && !unavailable && 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold',
-                                        value === opt.value && unavailable && 'bg-muted font-bold',
+                                        value === opt.value && unavailable && 'bg-fill font-bold',
                                     )}
                                 >
                                     <div className="flex items-center gap-1.5 min-w-0">

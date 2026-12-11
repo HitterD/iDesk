@@ -70,7 +70,7 @@ const ComparisonBar: React.FC<{
             <div className="space-y-1.5">
                 {values.map((value, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                        <div className="flex-1 h-6 bg-muted rounded-lg overflow-hidden">
+                        <div className="flex-1 h-6 bg-fill rounded-lg overflow-hidden">
                             <div
                                 className={cn("h-full rounded-lg transition-[opacity,transform,colors] duration-200 ease-out", colors[idx])}
                                 style={{ width: `${(value / normalizedMax) * 100}%` }}
@@ -148,7 +148,7 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
                                     "p-4 rounded-xl border-2 transition-[opacity,transform,colors] duration-200 ease-out",
                                     isWinner
                                         ? "border-amber-400 bg-amber-50 dark:bg-amber-900/10"
-                                        : "border-border bg-muted/50"
+                                        : "border-border bg-fill"
                                 )}>
                                     <div className="flex items-center gap-3">
                                         <div className={cn(
@@ -212,7 +212,7 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
                     <div className="px-6 py-4 border-t border-border bg-slate-50 dark:bg-white/5">
                         <button
                             onClick={onClose}
-                            className="w-full py-2 bg-muted text-card-foreground font-medium rounded-xl hover:bg-muted transition-colors"
+                            className="w-full py-2 bg-fill text-card-foreground font-medium rounded-xl hover:bg-fill-2 transition-colors"
                         >
                             Close
                         </button>

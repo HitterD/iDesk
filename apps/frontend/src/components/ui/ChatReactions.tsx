@@ -208,7 +208,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
                                         onCopy();
                                         setShowMore(false);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted transition-colors"
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill transition-colors"
                                 >
                                     <Copy className="w-4 h-4" />
                                     Copy text
@@ -221,7 +221,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
                                         onEdit();
                                         setShowMore(false);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted transition-colors"
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill transition-colors"
                                 >
                                     <Edit2 className="w-4 h-4" />
                                     Edit

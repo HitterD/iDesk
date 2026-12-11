@@ -255,7 +255,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 </div>
 
                 {/* Footer */}
-                <div className="px-4 py-3 bg-muted/50 flex items-center justify-between">
+                <div className="px-4 py-3 bg-fill flex items-center justify-between">
                     <button
                         onClick={handleSkip}
                         className="text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
@@ -266,7 +266,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                         {!isFirstStep && (
                             <button
                                 onClick={handlePrev}
-                                className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+                                className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-fill rounded-lg transition-colors"
                             >
                                 <ChevronLeft className="w-4 h-4" />
                                 Back

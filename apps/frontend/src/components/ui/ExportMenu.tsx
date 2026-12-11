@@ -132,7 +132,7 @@ export function ExportMenu<T extends ExportableData>({
                 onClick={exportToCSV}
                 disabled={isExporting !== null}
                 role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted rounded-lg transition-colors disabled:opacity-50"
+                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-fill rounded-lg transition-colors disabled:opacity-50"
               >
                 {isExporting === 'csv' ? (
                   <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -149,7 +149,7 @@ export function ExportMenu<T extends ExportableData>({
                 onClick={exportToJSON}
                 disabled={isExporting !== null}
                 role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted rounded-lg transition-colors disabled:opacity-50"
+                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-fill rounded-lg transition-colors disabled:opacity-50"
               >
                 {isExporting === 'json' ? (
                   <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -163,7 +163,7 @@ export function ExportMenu<T extends ExportableData>({
               </button>
             </div>
 
-            <div className="px-3 py-2 border-t border-border bg-muted/50">
+            <div className="px-3 py-2 border-t border-border bg-fill">
               <p className="text-xs text-muted-foreground">
                 {data.length} {data.length === 1 ? 'item' : 'items'} will be exported
               </p>

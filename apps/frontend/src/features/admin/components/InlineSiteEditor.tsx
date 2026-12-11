@@ -73,7 +73,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
         }
     }, [isOpen]);
 
-    const colorClass = currentSite ? SITE_COLORS[currentSite.code] : 'bg-muted text-muted-foreground';
+    const colorClass = currentSite ? SITE_COLORS[currentSite.code] : 'bg-fill text-muted-foreground';
 
     return (
         <div className="relative" ref={dropdownRef}>
@@ -111,7 +111,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
                             "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors",
                             !currentSite
                                 ? "bg-primary/10 text-primary"
-                                : "hover:bg-muted text-card-foreground"
+                                : "hover:bg-fill text-card-foreground"
                         )}
                     >
                         <MapPin className="w-4 h-4 text-slate-400" />
@@ -138,7 +138,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
                                     "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors",
                                     isSelected
                                         ? "bg-primary/10 text-primary"
-                                        : "hover:bg-muted text-card-foreground"
+                                        : "hover:bg-fill text-card-foreground"
                                 )}
                             >
                                 <div className={cn("w-4 h-4 rounded flex items-center justify-center text-xs font-bold", colors)}>

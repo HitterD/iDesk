@@ -122,7 +122,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                                 "flex items-center justify-between px-3 py-2 cursor-pointer transition-colors",
                                                 currentFilter?.id === filter.id
                                                     ? "bg-primary/10"
-                                                    : "hover:bg-muted"
+                                                    : "hover:bg-fill"
                                             )}
                                         >
                                             <div className="flex items-center gap-2 min-w-0">
@@ -169,7 +169,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                 {currentFilter && (
                                     <button
                                         onClick={handleClearFilter}
-                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill rounded-lg transition-colors"
                                     >
                                         <X className="w-4 h-4" />
                                         Clear current filter
@@ -235,7 +235,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                     <div className="flex justify-end gap-2 mt-6">
                         <button
                             onClick={() => setShowSaveDialog(false)}
-                            className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+                            className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-fill rounded-lg transition-colors"
                         >
                             Cancel
                         </button>

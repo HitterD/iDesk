@@ -216,7 +216,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left",
                                                 selectedIndex === index
                                                     ? "bg-primary/10 text-primary"
-                                                    : "hover:bg-muted"
+                                                    : "hover:bg-fill"
                                             )}
                                         >
                                             <BookOpen className="w-4 h-4 text-slate-400 shrink-0" />
@@ -257,7 +257,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left",
                                                 selectedIndex === (results?.length || 0) + index
                                                     ? "bg-primary/10 text-primary"
-                                                    : "hover:bg-muted"
+                                                    : "hover:bg-fill"
                                             )}
                                         >
                                             <Folder className="w-4 h-4 text-slate-400" />
@@ -282,7 +282,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 setQuery(search);
                                                 setIsOpen(true);
                                             }}
-                                            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-muted transition-colors text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-fill transition-colors text-left"
                                         >
                                             <Clock className="w-4 h-4 text-slate-400" />
                                             <span className="text-sm text-muted-foreground">
@@ -295,7 +295,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                         </div>
 
                         {/* Footer */}
-                        <div className="flex items-center justify-between px-4 py-2 bg-muted/50 border-t border-border text-xs text-slate-500">
+                        <div className="flex items-center justify-between px-4 py-2 bg-fill border-t border-border text-xs text-slate-500">
                             <div className="flex items-center gap-3">
                                 <span>↑↓ Navigate</span>
                                 <span>↵ Select</span>

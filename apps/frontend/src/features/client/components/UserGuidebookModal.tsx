@@ -93,7 +93,7 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                 <div className="p-6 w-full min-w-0">
                     {/* Header: Clean & Professional */}
                     <div className="flex items-start gap-3.5 mb-4">
-                        <div className="w-10 h-10 rounded-xl bg-muted text-card-foreground flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700/60">
+                        <div className="w-10 h-10 rounded-xl bg-fill text-card-foreground flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700/60">
                             <BookOpen className="w-5 h-5" />
                         </div>
                         <div className="min-w-0 flex-1 pr-6">
@@ -110,7 +110,7 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                     <button
                         type="button"
                         onClick={handleOpenArticle}
-                        className="w-full my-2 p-3.5 rounded-xl border border-border bg-muted/50 hover:bg-muted hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-full my-2 p-3.5 rounded-xl border border-border bg-fill hover:bg-fill-2 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <FileText className="w-4 h-4 text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-300 shrink-0 transition-colors" />
@@ -132,7 +132,7 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                         <button
                             type="button"
                             onClick={handleDismiss}
-                            className="px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-muted transition-colors cursor-pointer"
+                            className="px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-fill transition-colors cursor-pointer"
                         >
                             Nanti Saja
                         </button>
