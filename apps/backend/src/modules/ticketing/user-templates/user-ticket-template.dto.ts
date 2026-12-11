@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType, OmitType } from '@nestjs
 import { Transform } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Sanitize } from '../../../shared/core/validators/input-sanitizer';
+import { IsSafeSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
 import { TicketPriority } from '../entities/ticket.entity';
 import {
     USER_TEMPLATE_LABEL_MAX, USER_TEMPLATE_LABEL_MIN, USER_TEMPLATE_PRIORITIES, USER_TEMPLATE_TICKET_TYPES, UserTemplateTicketType,
@@ -30,12 +31,14 @@ export class CreateUserTicketTemplateDto {
     @MaxLength(200)
     title: string;
 
-    @ApiProperty({ maxLength: 5000 })
+    // 10 000: typed text plus a pasted Excel table, same storage limit and format check as CreateTicketDto.
+    @ApiProperty({ maxLength: 10000 })
     @IsString()
     @IsNotEmpty()
     @Sanitize()
     @MinLength(3, { message: 'Detail minimal 3 karakter' })
-    @MaxLength(5000)
+    @MaxLength(10000)
+    @IsSafeSheetFormat()
     description: string;
 
     @ApiProperty({ enum: USER_TEMPLATE_PRIORITIES })

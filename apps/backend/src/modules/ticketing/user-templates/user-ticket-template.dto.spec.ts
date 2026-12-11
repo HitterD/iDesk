@@ -29,4 +29,25 @@ describe('user ticket template DTOs', () => {
             { whitelist: true, forbidNonWhitelisted: true });
         expect(errors.map((e) => e.property)).toEqual(['ticketType']);
     });
+
+    describe('description with a pasted Excel table', () => {
+        const TABLE = '| a | b |\n| --- | --- |\n| c | d |';
+        const formatLine = (json: string) => `<!--idesk-sheet ${json}-->`;
+
+        it('accepts the same 10 000-character limit and format line as CreateTicketDto', async () => {
+            const line = formatLine('{"v":1,"s":[{"b":1,"f":"#FFC7CE"}],"r":["1,0","1"],"m":[]}');
+            const description = `${TABLE}\n${line}`;
+            expect(description.length).toBeLessThanOrEqual(10_000);
+            expect(await errorsOf(CreateUserTicketTemplateDto, { ...base, description })).toEqual([]);
+        });
+
+        it('rejects a description longer than the ticket form stores', async () => {
+            expect(await errorsOf(CreateUserTicketTemplateDto, { ...base, description: 'x'.repeat(10_001) })).toContain('description');
+        });
+
+        it('rejects an unsafe format line, as it would never be stored on the ticket either', async () => {
+            const description = `${TABLE}\n${formatLine('{"v":1,"s":[{"f":"url(x)"}],"r":[""],"m":[]}')}`;
+            expect(await errorsOf(CreateUserTicketTemplateDto, { ...base, description })).toContain('description');
+        });
+    });
 });

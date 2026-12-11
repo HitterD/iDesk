@@ -62,7 +62,7 @@ interface ChatComposerProps {
 }
 
 export const MAX_MESSAGE_LENGTH = 5000;
-/** Typed text plus a pasted table, quote included (server ReplyMessageDto limit). */
+/** Typed text plus a pasted table, quote included (server reply limit, ticket-messaging.service.ts). */
 const MAX_SENT_LENGTH = 10_000;
 /** Counter turns amber / red at these fractions of the limit (same thresholds as before the redesign). */
 const COUNTER_WARN_RATIO = 0.7;

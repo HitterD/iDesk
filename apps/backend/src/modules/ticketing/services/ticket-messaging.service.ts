@@ -18,6 +18,7 @@ import { presentInThread, presentThread, PresentedThreadMessage, ThreadMessage, 
 import { loadMentionNames } from '../utils/mention-names.util';
 import { TicketMentionService } from './ticket-mention.service';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
+import { hasOnlyValidSheetFormats, SHEET_FORMAT_INVALID_MESSAGE } from '../../../shared/core/validators/sheet-format.validator';
 
 @Injectable()
 export class TicketMessagingService {
@@ -179,6 +180,12 @@ export class TicketMessagingService {
         authorizePrivateShare?: (manager: import('typeorm').EntityManager) => Promise<void>,
         options: { replyToId?: string } = {},
     ) {
+        // Every reply path (web, s2s, iPop, sharing a note) lands here, so the format line is
+        // re-checked before anything is stored: those controllers bind @Body fields, not a DTO.
+        if (!hasOnlyValidSheetFormats(content)) {
+            throw new BadRequestException(SHEET_FORMAT_INVALID_MESSAGE);
+        }
+
         // Only people the sender may mention on this ticket are stored and notified (never trust the client list).
         mentionedUserIds = await this.allowedMentions(ticketId, userId, mentionedUserIds, isInternal);
 

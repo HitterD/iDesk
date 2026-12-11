@@ -216,6 +216,21 @@ describe('TicketsController', () => {
             await new Promise((r) => setTimeout(r, 20));
             expect(existsSync(file.path)).toBe(false);
         });
+
+        // The reply route binds @Body('content') for attachments, so no DTO enforces the sheet
+        // format line: the controller must pass the text through and the service refuses it.
+        it('passes the sheet format line through to the service that stores or refuses it', async () => {
+            const table = '| a | b |\n| --- | --- |\n| c | d |';
+            const format = '<!--idesk-sheet {"v":1,"s":[{"b":1}],"r":["1,1"],"m":[]}-->';
+            mockTicketMessagingService.replyToTicket.mockResolvedValueOnce({ id: 'msg-1' });
+
+            await controller.replyToTicket(ticketId, req, `${table}\n${format}`, '[]', 'false', []);
+
+            expect(mockTicketMessagingService.replyToTicket).toHaveBeenCalledWith(
+                ticketId, 'agent-1', `${table}\n${format}`, [], [], false, [], undefined, undefined,
+                { replyToId: undefined },
+            );
+        });
     });
 
     describe('markRead', () => {

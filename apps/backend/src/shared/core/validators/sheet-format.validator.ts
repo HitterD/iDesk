@@ -78,6 +78,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
 
+/** One message for both the DTO decorator and the reply services that re-check the stored text. */
+export const SHEET_FORMAT_INVALID_MESSAGE = 'Format tabel tidak valid.';
+
 /** Every line that starts like a format line must be a valid one (a half-valid line is refused, not stored). */
 export function hasOnlyValidSheetFormats(content: string): boolean {
     return content.split('\n').every(line => !line.trim().startsWith(PREFIX) || isValidSheetFormatLine(line));
@@ -95,7 +98,7 @@ export function IsSafeSheetFormat(validationOptions?: ValidationOptions) {
             name: 'isSafeSheetFormat',
             target: object.constructor,
             propertyName,
-            options: { message: 'Format tabel tidak valid.', ...validationOptions },
+            options: { message: SHEET_FORMAT_INVALID_MESSAGE, ...validationOptions },
             validator: { validate: (value: unknown) => typeof value !== 'string' || hasOnlyValidSheetFormats(value) },
         });
     };

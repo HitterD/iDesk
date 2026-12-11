@@ -1,6 +1,3 @@
-import { plainToInstance } from 'class-transformer';
-import { validate } from 'class-validator';
-import { ReplyMessageDto } from '../../../modules/ticketing/dto/reply-message.dto';
 import { hasOnlyValidSheetFormats, isValidBorder, isValidSheetFormatLine, stripSheetFormat } from './sheet-format.validator';
 import { validateNoteDocument } from '../../../modules/ticketing/notes/ticket-note-document.validation';
 
@@ -61,13 +58,6 @@ describe('sheet format line validator', () => {
         expect(hasOnlyValidSheetFormats('halo <!-- bukan format -->')).toBe(true);
         expect(stripSheetFormat(`${TABLE}\n${VALID}`)).toBe(TABLE);
         expect(isValidBorder('left-thick right-medium')).toBe(true);
-    });
-
-    it('is enforced on chat replies', async () => {
-        const dto = (content: string) => plainToInstance(ReplyMessageDto, { ticketId: '7d1e1b0e-3c1f-4b5d-9a7e-2f4b8c9d0e1f', content });
-        expect(await validate(dto(`${TABLE}\n${VALID}`))).toHaveLength(0);
-        const errors = await validate(dto(`${TABLE}\n${line('{"v":1,"s":[{"f":"url(x)"}],"r":[""],"m":[]}')}`));
-        expect(errors.map(error => error.property)).toEqual(['content']);
     });
 });
 
