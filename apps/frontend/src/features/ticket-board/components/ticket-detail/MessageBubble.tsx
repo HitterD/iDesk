@@ -12,6 +12,7 @@ import { DELETED_QUOTE, formatMessageTime, parseQuote, PHOTO_ONLY_PATTERN, toDis
 import type { TicketDetail } from './types';
 import { MessageWithTables } from './sheet/SheetTableView';
 import { hasMessageTable } from './sheet/gfmTable';
+import { stripSheetFormat } from './sheet/sheetFormat';
 
 type ChatMessage = NonNullable<TicketDetail['messages']>[number];
 
@@ -205,8 +206,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                 />
                             )}
                             {showText && !hasTable && (
+                                // A format line whose table did not parse stays markup, never text.
                                 <p className="whitespace-pre-wrap">
-                                    {highlightMentions(text, message.mentions ?? [], (name, key) => (
+                                    {highlightMentions(stripSheetFormat(text), message.mentions ?? [], (name, key) => (
                                         <span key={key} className="chat-mention">{name}</span>
                                     ))}
                                     {/* WhatsApp-style: time and ticks share the last line when it has room. */}

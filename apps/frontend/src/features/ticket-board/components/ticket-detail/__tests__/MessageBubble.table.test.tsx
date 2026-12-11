@@ -32,6 +32,13 @@ describe('MessageBubble tables', () => {
         expect(screen.getByText('pilih A | B')).toBeInTheDocument();
     });
 
+    it('renders a format line whose table is malformed as plain text, not as raw markup', () => {
+        // Table + format line pasted before a table edit broke the divider: the line is still markup.
+        renderBubble('| A | B |\n| --- |\n| 1 | 2 |\n<!--idesk-sheet {"v":1,"s":[{"b":1}],"r":["1,0",""],"m":[]}-->');
+        expect(screen.queryByRole('table')).not.toBeInTheDocument();
+        expect(document.querySelector('.chat-bubble')!.textContent).not.toContain('idesk-sheet');
+    });
+
     it('never interprets table cells as HTML', () => {
         renderBubble('| A |\n| --- |\n| <img src=x onerror=alert(1)> |');
         expect(document.querySelector('img[src="x"]')).toBeNull();
