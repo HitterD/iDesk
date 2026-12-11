@@ -38,7 +38,12 @@ function exportCell(cell: SheetCell, spans?: SheetCell): string {
     return `<td${attrs}>${cell.text.split('\n').map(escapeHtml).join(CELL_BREAK)}</td>`;
 }
 
-/** TSV like Excel writes it: cells with tabs, newlines or quotes are quoted with doubled quotes. */
+/**
+ * TSV like Excel writes it: cells with tabs, newlines or quotes are quoted with doubled quotes.
+ * A cell hidden under a merge stays in as an empty placeholder, so every row keeps the table's
+ * column width — Excel has no merge syntax in plain text, and skipping the covered cells would
+ * shift the following columns of that row to the left.
+ */
 export function sheetToTsv(table: SheetTable, pick?: CellPick): string {
     return table.rows.map((row, r) => row.flatMap((cell, c) => (pick && !pick(r, c) ? [] : [tsvCell(cell.text)])))
         .filter(row => row.length).map(row => row.join('\t')).join('\n');

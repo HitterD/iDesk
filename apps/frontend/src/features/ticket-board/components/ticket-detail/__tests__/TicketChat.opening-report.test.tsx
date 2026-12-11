@@ -54,4 +54,13 @@ describe('TicketChat opening report', () => {
         expect(reportCard().innerHTML).toContain('report-photo');
         expect(reportCard().innerHTML).not.toContain('agent-screenshot');
     });
+
+    it('leaves a stray format line out of the plain-text opening report', () => {
+        // A format line whose table no longer parses (half-valid divider) must not leak as raw text.
+        const stray = '[QA] Tiket tanpa tabel\n<!--idesk-sheet {"v":1,"s":[],"r":[],"m":[]}-->';
+        renderChat({ ...ticket([]), description: stray } as unknown as TicketDetail);
+
+        expect(reportCard().textContent).toContain('[QA] Tiket tanpa tabel');
+        expect(reportCard().textContent).not.toContain('idesk-sheet');
+    });
 });

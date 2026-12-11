@@ -1,9 +1,12 @@
 import { useState, type ClipboardEvent } from 'react';
 import { toast } from 'sonner';
 import { readClipboardTable } from './sheetClipboard';
+import { exceedsSheetStyleLimit, MAX_SHEET_STYLES } from './sheetFormat';
 import { isSheetTooLarge, MAX_SHEET_CELLS, MAX_SHEET_COLUMNS, type SheetTable } from './sheetTable';
 
 export const TABLE_TOO_LARGE_MESSAGE = `Tabel terlalu besar (maks. ${MAX_SHEET_COLUMNS} kolom / ${MAX_SHEET_CELLS} sel). Tempel sebagian saja.`;
+/** Tables beyond the format-line cap still paste: the first MAX_SHEET_STYLES styles travel, the rest render plain. */
+export const TABLE_TOO_MANY_STYLES_MESSAGE = `Tabel punya lebih dari ${MAX_SHEET_STYLES} kombinasi format.\nSel pertama yang memakai format ke-${MAX_SHEET_STYLES + 1} dan seterusnya tampil tanpa warna/garis. Pecah tabel jadi beberapa pesan bila semua format harus ikut.`;
 const NO_TABLE_MESSAGE = 'Salin tabel dari Excel atau Google Sheets, lalu tempel di kotak pesan (Ctrl+V).';
 
 /**
@@ -17,7 +20,10 @@ export function useSheetPaste(options?: { table?: SheetTable | null; onTableChan
     const accept = (next: SheetTable | null): boolean => {
         if (!next) return false;
         if (isSheetTooLarge(next)) toast.error(TABLE_TOO_LARGE_MESSAGE);
-        else setTable(next);
+        else {
+            setTable(next);
+            if (exceedsSheetStyleLimit(next)) toast.warning(TABLE_TOO_MANY_STYLES_MESSAGE);
+        }
         return true;
     };
     const onPaste = (event: ClipboardEvent): boolean => {

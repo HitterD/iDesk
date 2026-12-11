@@ -16,6 +16,7 @@ const RUN_TOKEN = /^(\d{1,3})(?:\*(\d{1,2}))?$/;
 const STYLE_KEYS = new Set(['b', 'i', 'f', 'c', 'a', 'd']);
 const TOP_KEYS = new Set(['v', 's', 'r', 'm']);
 const FORMAT_VERSION = 1;
+/** Shared cap with the frontend encoder (`MAX_SHEET_STYLES` in sheet/sheetFormat.ts), which clamps to it. */
 const MAX_STYLES = 256;
 const MAX_ROWS = 2_000;
 const MAX_MERGES = 2_000;

@@ -38,6 +38,7 @@ import { TicketHardwareMessage } from '../ticket-hardware';
 import { TicketEFormMessage } from '../ticket-eform';
 import { hasMessageTable } from './sheet/gfmTable';
 import { MessageWithTables } from './sheet/SheetTableView';
+import { stripSheetFormat } from './sheet/sheetFormat';
 
 interface TicketChatProps {
     ticket: TicketDetail;
@@ -422,7 +423,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                             {ticket.description && hasMessageTable(ticket.description)
                                 ? <MessageWithTables content={ticket.description} renderText={(text, key) => <p key={key} className="sheet-text whitespace-pre-wrap">{text}</p>} />
                                 : <p className="whitespace-pre-wrap">
-                                    {ticket.description || <span className="italic opacity-70">Tidak ada deskripsi tambahan.</span>}
+                                    {stripSheetFormat(ticket.description ?? '') || <span className="italic opacity-70">Tidak ada deskripsi tambahan.</span>}
                                 </p>}
                             {initialAttachments.length > 0 && (
                                 <div className="mt-2">

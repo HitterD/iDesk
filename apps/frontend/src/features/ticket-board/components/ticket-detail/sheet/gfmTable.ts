@@ -85,7 +85,7 @@ export function splitIntroAndTable(content: string): { text: string; table: Shee
     return { text: segments.length === 2 && segments[0].kind === 'text' ? segments[0].text : '', table: last.table };
 }
 
-export const hasMessageTable =(content: string | null | undefined): boolean =>
+export const hasMessageTable = (content: string | null | undefined): boolean =>
     Boolean(content?.includes('|')) && splitMessageTables(content ?? '').some(segment => segment.kind === 'table');
 
 function formatCell(cell?: SheetCell): string {

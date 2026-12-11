@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseHtmlTable } from './sheetClipboard';
 import { sheetToGfm, splitMessageTables, composeTableMessage } from './gfmTable';
-import { applySheetFormat, encodeSheetFormat, sanitizeBorder, stripSheetFormat } from './sheetFormat';
+import { applySheetFormat, encodeSheetFormat, exceedsSheetStyleLimit, MAX_SHEET_STYLES, sanitizeBorder, stripSheetFormat } from './sheetFormat';
 import { brightenForDark, contrastRatio, DARK_SURFACE, normalizeColor } from './sheetColor';
 import { sheetCellStyle } from './sheetCellStyle';
 import { sheetToHtml, sheetToTsv } from './sheetExport';
@@ -103,6 +103,28 @@ describe('format validation (hostile input)', () => {
         const ok = { rows: [[{ text: 'a', fill: '#00FF00' }, { text: 'b', fill: '#00FF00' }, { text: 'c' }]], styled: true };
         expect(encodeSheetFormat(ok)).toBe('<!--idesk-sheet {"v":1,"s":[{"f":"#00FF00"}],"r":["1*2,0"],"m":[]}-->');
     });
+    it('clamps a table past the style cap to MAX_SHEET_STYLES distinct styles, still a valid line', () => {
+        // 300 cells, each a different fill: more styles than one format line may carry.
+        const fillOf = (index: number) => `#${index.toString(16).padStart(6, '0').toUpperCase()}`;
+        const rows = [Array.from({ length: 300 }, (_, i) => ({ text: `${i + 1}`, fill: fillOf(i + 1) }))];
+        const table = { rows, styled: true };
+        expect(exceedsSheetStyleLimit(table)).toBe(true);
+        expect(exceedsSheetStyleLimit({ rows: [rows[0].slice(0, MAX_SHEET_STYLES)], styled: true })).toBe(false);
+        const line = encodeSheetFormat(table);
+        const json = JSON.parse(/^<!--idesk-sheet (\{.*\})-->$/.exec(line)![1]);
+        expect(json.s).toHaveLength(MAX_SHEET_STYLES);
+        // The excess cells lose only their own look; the table text and the kept styles still apply.
+        const parsed = applySheetFormat({ rows: rows.map(row => row.map(({ text }) => ({ text }))) }, line)!;
+        expect(parsed).not.toBeNull();
+        expect(parsed.rows[0][0].fill).toBe(fillOf(1));
+        expect(parsed.rows[0][MAX_SHEET_STYLES - 1].fill).toBe(fillOf(MAX_SHEET_STYLES));
+        expect(parsed.rows[0][MAX_SHEET_STYLES].fill).toBeUndefined();
+    });
+    it('keeps merge-only tables under the cap without a single style', () => {
+        const table = { rows: [[{ text: 'A', colspan: 2 }, { text: '' }]], styled: true };
+        expect(exceedsSheetStyleLimit(table)).toBe(false);
+        expect(encodeSheetFormat(table)).toBe('<!--idesk-sheet {"v":1,"s":[],"r":[""],"m":[[0,0,2,1]]}-->');
+    });
     it('normalises border tokens and colours', () => {
         expect(sanitizeBorder('bottom-thick top-medium')).toBe('top-medium bottom-thick');
         expect(sanitizeBorder('top-thin')).toBeNull();
@@ -132,5 +154,14 @@ describe('render and copy', () => {
         const xss = sheetToHtml({ rows: [[{ text: '<img src=x onerror=alert(1)>' }, { text: 'a\nb' }]] });
         expect(xss).toContain('&lt;img src=x onerror=alert(1)&gt;');
         expect(sheetToTsv({ rows: [[{ text: 'a\tb' }, { text: 'say "hi"' }]] })).toBe('"a\tb"\t"say ""hi"""');
+    });
+    it('keeps the full column width in TSV by exporting covered merge cells as empty placeholders', () => {
+        // Grids are always padded by normalizeSheet: the cell covered by the colspan stays as ''.
+        const table: SheetTable = { styled: true, rows: [
+            [{ text: 'Rekap', colspan: 2, bold: true }, { text: '' }, { text: '' }],
+            [{ text: 'PC-014' }, { text: 'Gagal' }, { text: 'OK' }],
+        ] };
+        // Excel has no merge in plain text: dropping the covered cells would shift 'OK' into column 2.
+        expect(sheetToTsv(table)).toBe('Rekap\t\t\nPC-014\tGagal\tOK');
     });
 });

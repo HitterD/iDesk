@@ -14,6 +14,11 @@ export const SHEET_FORMAT_PREFIX = '<!--idesk-sheet ';
 const SHEET_FORMAT_SUFFIX = '-->';
 export const SHEET_FORMAT_LINE = /^<!--idesk-sheet (\{[^<>]*\})-->$/;
 const FORMAT_VERSION = 1;
+/**
+ * Styles one table may carry. The server validator has the same cap (`MAX_STYLES` in
+ * apps/backend/src/shared/core/validators/sheet-format.validator.ts): a longer line is refused
+ * there, so the encoder clamps to it as well and the caller warns the user about lost formats.
+ */
 export const MAX_SHEET_STYLES = 256;
 const ALIGNS: readonly SheetAlign[] = ['left', 'center', 'right'];
 const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -64,13 +69,18 @@ function toStyleJson(format: SheetCellFormat): StyleJson | null {
 /** The format line for a table, or '' when nothing beyond plain text and bold needs to travel. */
 export function encodeSheetFormat(table: SheetTable): string {
     const styles: string[] = [];
+    const styleIndex = new Map<string, number>();
     const rows = table.rows.map(row => runLength(row.map(cell => {
         const style = toStyleJson(cleanCellFormat(cell));
         if (!style) return 0;
         const key = JSON.stringify(style);
-        const found = styles.indexOf(key);
-        if (found >= 0) return found + 1;
+        const found = styleIndex.get(key);
+        if (found !== undefined) return found;
+        // Past the cap the cell keeps its text (and merge) but loses its look: the server would
+        // refuse the whole line, losing every format of the table instead of just the extra styles.
+        if (styles.length >= MAX_SHEET_STYLES) return 0;
         styles.push(key);
+        styleIndex.set(key, styles.length);
         return styles.length;
     })));
     const merges = table.rows.flatMap((row, r) => row.flatMap((cell, c) =>
@@ -78,6 +88,20 @@ export function encodeSheetFormat(table: SheetTable): string {
     if (!styles.length && !merges.length) return '';
     const json = `{"v":${FORMAT_VERSION},"s":[${styles.join(',')}],"r":${JSON.stringify(rows)},"m":${JSON.stringify(merges)}}`;
     return `${SHEET_FORMAT_PREFIX}${json}${SHEET_FORMAT_SUFFIX}`;
+}
+
+/** Whether the table carries more distinct cell styles than one format line may hold (they are clamped). */
+export function exceedsSheetStyleLimit(table: SheetTable): boolean {
+    const keys = new Set<string>();
+    for (const row of table.rows) {
+        for (const cell of row) {
+            const style = toStyleJson(cleanCellFormat(cell));
+            if (!style) continue;
+            keys.add(JSON.stringify(style));
+            if (keys.size > MAX_SHEET_STYLES) return true;
+        }
+    }
+    return false;
 }
 
 function runLength(indexes: number[]): string {

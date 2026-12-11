@@ -25,6 +25,7 @@ import { formatDateTimeID } from '@/lib/utils/dateFormat';
 import { formatSlaTime, offHoursLabel, slaCountdown, useSlaClock } from '@/lib/slaCountdown';
 import { formatSlaTarget } from '@/lib/utils/slaDuration';
 import { describeNonSlaStage, isNonSlaTicket } from '@/features/ticket-board/utils/nonSlaTicket';
+import { stripSheetFormat } from '@/features/ticket-board/components/ticket-detail/sheet/sheetFormat';
 import './ticket-quick-preview.css';
 
 export interface TicketPreviewData {
@@ -132,7 +133,7 @@ export const TicketQuickPreview: React.FC<TicketQuickPreviewProps> = ({
 
     const cleanDescription = useMemo(() => {
         if (!ticket.description) return '';
-        return ticket.description
+        return stripSheetFormat(ticket.description)
             .replace(/<[^>]*>?/gm, '')
             .replace(/&nbsp;/g, ' ')
             .trim();
