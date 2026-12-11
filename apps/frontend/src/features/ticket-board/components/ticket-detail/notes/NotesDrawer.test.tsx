@@ -62,10 +62,13 @@ describe('NotesDrawer', () => {
         expect(screen.getByText('Workspace draft doc')).toBeInTheDocument();
     });
 
-    it('opens unread notes on the discussion tab and others on the document tab', () => {
+    it('opens every existing note on the discussion tab, read or unread', () => {
         renderDrawer();
         fireEvent.click(screen.getByText('Log dari pengguna'));
         expect(screen.getByText('Workspace n2 chat')).toBeInTheDocument();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        fireEvent.click(screen.getByText('Diagnosis Oracle'));
+        expect(screen.getByText('Workspace n1 chat')).toBeInTheDocument();
     });
 
     it('Esc in the workspace returns to the list through the unsaved-changes guard', () => {

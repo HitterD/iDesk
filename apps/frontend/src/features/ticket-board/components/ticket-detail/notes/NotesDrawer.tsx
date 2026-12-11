@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useTicketNotes } from './useTicketNotes';
 import { NoteWorkspace, type NoteWorkspaceHandle } from './NoteWorkspace';
 import { NotesList } from './NotesList';
-import { resolveInitialTab, type NoteExitTarget } from './noteWorkspaceState';
+import type { NoteExitTarget } from './noteWorkspaceState';
 import type { NoteTab, TicketNoteSummary } from './types';
 import './notes.css';
 
@@ -35,7 +35,7 @@ export function NotesDrawer({ ticketId, userId, open, onOpenChange, initialNoteI
         if (view.kind === 'note' && workspace.current) workspace.current.requestExit(target);
         else if (target === 'close') onOpenChange(false);
     };
-    const openNote = (note: TicketNoteSummary) => setView({ kind: 'note', id: note.id, tab: resolveInitialTab(note) });
+    const openNote = (note: TicketNoteSummary) => setView({ kind: 'note', id: note.id, tab: 'chat' });
     return <Sheet open={open} onOpenChange={next => { if (!next) leave('close'); }}>
         <SheetContent side="right" aria-describedby="notes-overlay-desc"
             className="w-full max-w-none gap-0 overflow-hidden bg-[hsl(var(--idesk-surface))] p-0 text-foreground sm:w-[min(92vw,1360px)] sm:max-w-none sm:rounded-l-[20px]"
