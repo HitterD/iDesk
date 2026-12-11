@@ -40,21 +40,21 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
             {/* Drawer */}
             <div
                 className={cn(
-                    "fixed right-0 top-0 h-full w-80 max-w-[85vw] bg-white dark:bg-slate-800 shadow-2xl z-50 transition-transform duration-300 ease-out xl:hidden",
+                    "fixed right-0 top-0 h-full w-80 max-w-[85vw] bg-card shadow-2xl z-50 transition-transform duration-300 ease-out xl:hidden",
                     isOpen ? "translate-x-0" : "translate-x-full"
                 )}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-4 py-4 border-b border-slate-200 dark:border-slate-700">
-                    <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                <div className="flex items-center justify-between px-4 py-4 border-b border-border">
+                    <h3 className="font-bold text-card-foreground flex items-center gap-2">
                         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-700 dark:to-slate-600 flex items-center justify-center">
-                            <History className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                            <History className="w-4 h-4 text-muted-foreground" />
                         </div>
                         Activity History
                     </h3>
                     <button
                         onClick={onClose}
-                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                        className="p-2 hover:bg-muted rounded-lg transition-colors"
                     >
                         <X className="w-5 h-5 text-slate-500" />
                     </button>
@@ -65,12 +65,12 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                     <div className="space-y-4 relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-b before:from-primary/50 before:to-slate-200 dark:before:to-slate-700">
                         {systemMessages.map((message, index) => (
                             <div key={message.id} className="relative pl-8 animate-fade-in" style={{ animationDelay: `${index * 50}ms` }}>
-                                <div className={`absolute left-0 top-1 w-6 h-6 rounded-full border-4 border-white dark:border-slate-800 flex items-center justify-center shadow-sm ${index === 0 ? 'bg-gradient-to-br from-primary to-primary/80' : 'bg-slate-100 dark:bg-slate-700'
+                                <div className={`absolute left-0 top-1 w-6 h-6 rounded-full border-4 border-card flex items-center justify-center shadow-sm ${index === 0 ? 'bg-gradient-to-br from-primary to-primary/80' : 'bg-muted'
                                     }`}>
                                     <div className={`w-2 h-2 rounded-full ${index === 0 ? 'bg-white' : 'bg-slate-400'}`}></div>
                                 </div>
-                                <div className="bg-slate-50 dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
-                                    <p className="text-slate-700 dark:text-slate-300 text-sm">
+                                <div className="bg-muted/50 rounded-xl p-3 border border-border">
+                                    <p className="text-card-foreground text-sm">
                                         {message.content.replace('System: ', '')}
                                     </p>
                                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 font-mono">
@@ -81,10 +81,10 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                         ))}
                         {systemMessages.length === 0 && (
                             <div className="text-center py-8">
-                                <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-700 mx-auto mb-3 flex items-center justify-center">
+                                <div className="w-12 h-12 rounded-full bg-muted mx-auto mb-3 flex items-center justify-center">
                                     <History className="w-6 h-6 text-slate-400" />
                                 </div>
-                                <p className="text-slate-500 dark:text-slate-400 text-sm">No activity recorded</p>
+                                <p className="text-muted-foreground text-sm">No activity recorded</p>
                             </div>
                         )}
                     </div>
@@ -120,7 +120,7 @@ export const ActivityDrawerTrigger: React.FC<ActivityDrawerTriggerProps> = ({
                     {activityCount > 9 ? '9+' : activityCount}
                 </span>
             )}
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:inline">
+            <span className="text-xs font-medium text-muted-foreground hidden sm:inline">
                 History
             </span>
             <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-primary transition-colors" />

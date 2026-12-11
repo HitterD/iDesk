@@ -116,7 +116,7 @@ export const RoleDropdown: React.FC<RoleDropdownProps> = ({
                     <div className="fixed inset-0 z-[9998]" onMouseDown={() => setOpen(false)} />
                     <div
                         ref={dropdownRef}
-                        className="absolute z-[9999] min-w-[220px] max-w-[280px] overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 text-slate-900 dark:text-white animate-in fade-in zoom-in-95 duration-150"
+                        className="absolute z-[9999] min-w-[220px] max-w-[280px] overflow-hidden rounded-2xl bg-card border border-border shadow-2xl p-1.5 text-card-foreground animate-in fade-in zoom-in-95 duration-150"
                         style={{
                             top: `${pos.top}px`,
                             left: `${pos.left}px`,
@@ -149,8 +149,8 @@ export const RoleDropdown: React.FC<RoleDropdownProps> = ({
                                         className={cn(
                                             "w-full min-h-[44px] flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-colors text-left",
                                             isSelected
-                                                ? "bg-slate-100 dark:bg-slate-800/80 font-bold"
-                                                : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                                                ? "bg-muted font-bold"
+                                                : "hover:bg-muted/50"
                                         )}
                                     >
                                         <div className="flex items-center gap-2 min-w-0">
@@ -158,10 +158,10 @@ export const RoleDropdown: React.FC<RoleDropdownProps> = ({
                                                 <IconComp className="w-3.5 h-3.5" aria-hidden="true" />
                                             </div>
                                             <div className="min-w-0">
-                                                <div className="font-semibold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
+                                                <div className="font-semibold text-card-foreground leading-tight flex items-center gap-1.5">
                                                     {conf.label}
                                                     {scope && (
-                                                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-muted text-muted-foreground">
                                                             {scope}
                                                         </span>
                                                     )}

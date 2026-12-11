@@ -89,18 +89,18 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                 }
             }}
         >
-            <DialogContent className="w-[92vw] max-w-[480px] p-0 gap-0 border border-slate-200 dark:border-slate-800 shadow-2xl rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
+            <DialogContent className="w-[92vw] max-w-[480px] p-0 gap-0 border border-border shadow-2xl rounded-2xl bg-card overflow-hidden">
                 <div className="p-6 w-full min-w-0">
                     {/* Header: Clean & Professional */}
                     <div className="flex items-start gap-3.5 mb-4">
-                        <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700/60">
+                        <div className="w-10 h-10 rounded-xl bg-muted text-card-foreground flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700/60">
                             <BookOpen className="w-5 h-5" />
                         </div>
                         <div className="min-w-0 flex-1 pr-6">
-                            <DialogTitle className="text-base font-bold text-slate-900 dark:text-white leading-snug">
+                            <DialogTitle className="text-base font-bold text-card-foreground leading-snug">
                                 Panduan Penggunaan Portal
                             </DialogTitle>
-                            <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                            <DialogDescription className="text-xs text-muted-foreground mt-1 leading-relaxed">
                                 Panduan resmi penggunaan sistem iDesk untuk pengajuan tiket IT, permintaan Oracle/K2, reservasi Zoom, serta perizinan E-Form.
                             </DialogDescription>
                         </div>
@@ -110,7 +110,7 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                     <button
                         type="button"
                         onClick={handleOpenArticle}
-                        className="w-full my-2 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-full my-2 p-3.5 rounded-xl border border-border bg-muted/50 hover:bg-muted hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <FileText className="w-4 h-4 text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-300 shrink-0 transition-colors" />
@@ -128,11 +128,11 @@ export const UserGuidebookModal: React.FC<UserGuidebookModalProps> = ({
                     </button>
 
                     {/* Footer: Clean 2-Button Action Bar */}
-                    <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
+                    <div className="mt-5 pt-4 border-t border-border flex items-center justify-end gap-2.5">
                         <button
                             type="button"
                             onClick={handleDismiss}
-                            className="px-4 py-2 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                            className="px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-muted transition-colors cursor-pointer"
                         >
                             Nanti Saja
                         </button>

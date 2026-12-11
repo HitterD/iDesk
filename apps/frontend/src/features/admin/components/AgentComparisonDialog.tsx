@@ -63,20 +63,20 @@ const ComparisonBar: React.FC<{
 
     return (
         <div className="space-y-2">
-            <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Icon className="w-4 h-4" />
                 <span>{label}</span>
             </div>
             <div className="space-y-1.5">
                 {values.map((value, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                        <div className="flex-1 h-6 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-hidden">
+                        <div className="flex-1 h-6 bg-muted rounded-lg overflow-hidden">
                             <div
                                 className={cn("h-full rounded-lg transition-[opacity,transform,colors] duration-200 ease-out", colors[idx])}
                                 style={{ width: `${(value / normalizedMax) * 100}%` }}
                             />
                         </div>
-                        <span className="w-10 text-sm font-bold text-slate-700 dark:text-slate-300 text-right">{value}</span>
+                        <span className="w-10 text-sm font-bold text-card-foreground text-right">{value}</span>
                     </div>
                 ))}
             </div>
@@ -124,10 +124,10 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
         <Dialog.Root open={isOpen} onOpenChange={onClose}>
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50" />
-                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-2xl bg-card border border-border rounded-2xl shadow-2xl z-50 overflow-hidden">
                     {/* Header */}
-                    <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
-                        <Dialog.Title className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                    <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+                        <Dialog.Title className="text-xl font-bold text-card-foreground flex items-center gap-2">
                             <BarChart3 className="w-5 h-5 text-primary" />
                             Agent Comparison
                         </Dialog.Title>
@@ -148,7 +148,7 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
                                     "p-4 rounded-xl border-2 transition-[opacity,transform,colors] duration-200 ease-out",
                                     isWinner
                                         ? "border-amber-400 bg-amber-50 dark:bg-amber-900/10"
-                                        : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50"
+                                        : "border-border bg-muted/50"
                                 )}>
                                     <div className="flex items-center gap-3">
                                         <div className={cn(
@@ -163,7 +163,7 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
                                             )}
                                         </div>
                                         <div>
-                                            <p className="font-bold text-slate-800 dark:text-white">{agent.fullName}</p>
+                                            <p className="font-bold text-card-foreground">{agent.fullName}</p>
                                             <div className="flex items-center gap-2 mt-0.5">
                                                 {agent.site && (
                                                     <span className={cn("px-1.5 py-0.5 rounded text-xs font-bold", SITE_COLORS[agent.site.code])}>
@@ -209,10 +209,10 @@ export const AgentComparisonDialog: React.FC<AgentComparisonDialogProps> = ({
                     </div>
 
                     {/* Footer */}
-                    <div className="px-6 py-4 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5">
+                    <div className="px-6 py-4 border-t border-border bg-slate-50 dark:bg-white/5">
                         <button
                             onClick={onClose}
-                            className="w-full py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                            className="w-full py-2 bg-muted text-card-foreground font-medium rounded-xl hover:bg-muted transition-colors"
                         >
                             Close
                         </button>

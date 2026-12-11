@@ -178,13 +178,13 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50" />
                 <Dialog.Content className={cn(
-                    "fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-50",
+                    "fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] bg-card border border-border rounded-2xl shadow-2xl z-50",
                     step === 'preview' ? "w-full max-w-4xl max-h-[85vh] overflow-hidden" : "w-full max-w-md p-6"
                 )}>
                     {/* Header */}
                     <div className={cn(
                         "flex justify-between items-center",
-                        step === 'preview' ? "px-6 py-4 border-b border-slate-200 dark:border-white/10" : "mb-6"
+                        step === 'preview' ? "px-6 py-4 border-b border-border" : "mb-6"
                     )}>
                         <div className="flex items-center gap-3">
                             {step === 'preview' && (
@@ -195,7 +195,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                     <ChevronLeft className="w-5 h-5 text-slate-500" />
                                 </button>
                             )}
-                            <Dialog.Title className="text-xl font-bold text-slate-800 dark:text-white">
+                            <Dialog.Title className="text-xl font-bold text-card-foreground">
                                 {step === 'upload' && 'Import Users'}
                                 {step === 'preview' && 'Preview Import'}
                                 {step === 'result' && 'Import Complete'}
@@ -212,9 +212,9 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                     {/* Step 1: Upload */}
                     {step === 'upload' && (
                         <div className="space-y-6">
-                            <div className="p-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl space-y-3">
+                            <div className="p-4 bg-slate-50 dark:bg-white/5 border border-border rounded-xl space-y-3">
                                 <div className="flex items-center justify-between">
-                                    <h3 className="text-sm font-medium text-slate-800 dark:text-white">1. Download Template</h3>
+                                    <h3 className="text-sm font-medium text-card-foreground">1. Download Template</h3>
                                     <button
                                         onClick={downloadTemplate}
                                         className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
@@ -223,7 +223,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                         Download Template
                                     </button>
                                 </div>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                <p className="text-xs text-muted-foreground">
                                     Use this template to ensure your data is formatted correctly.<br />
                                     <span className="text-slate-400 dark:text-slate-500">Columns:</span> email, fullName, role, siteCode, departmentCode, employeeId, jobTitle, phoneNumber, isActive<br />
                                     <span className="text-slate-400 dark:text-slate-500">Roles:</span> USER, AGENT, MANAGER, ADMIN<br />
@@ -232,13 +232,13 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                             </div>
 
                             <div className="space-y-2">
-                                <h3 className="text-sm font-medium text-slate-800 dark:text-white">2. Upload Excel/CSV File</h3>
+                                <h3 className="text-sm font-medium text-card-foreground">2. Upload Excel/CSV File</h3>
                                 <div
                                     className={cn(
                                         "border-2 border-dashed rounded-xl p-8 text-center transition-colors duration-150 cursor-pointer",
                                         parseError
                                             ? "border-red-300 bg-red-50 dark:border-red-500/30 dark:bg-red-900/10"
-                                            : "border-slate-200 dark:border-white/10 hover:border-blue-400 dark:hover:border-blue-500/50 hover:bg-blue-50/50 dark:hover:bg-blue-900/10"
+                                            : "border-border hover:border-blue-400 dark:hover:border-blue-500/50 hover:bg-blue-50/50 dark:hover:bg-blue-900/10"
                                     )}
                                     onClick={() => fileInputRef.current?.click()}
                                     onDrop={handleDrop}
@@ -265,7 +265,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                     ) : (
                                         <>
                                             <FileSpreadsheet className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-                                            <p className="text-sm text-slate-500 dark:text-slate-400">
+                                            <p className="text-sm text-muted-foreground">
                                                 Click to select or drag and drop Excel/CSV file
                                             </p>
                                             <p className="text-xs text-slate-400 mt-1">Maximum file size: 5MB</p>
@@ -300,7 +300,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                             <div className="flex justify-end gap-3 pt-4">
                                 <button
                                     onClick={handleClose}
-                                    className="px-4 py-2 text-slate-500 hover:text-slate-700 dark:text-slate-300 dark:hover:text-white transition-colors"
+                                    className="px-4 py-2 text-slate-500 hover:text-card-foreground dark:hover:text-white transition-colors"
                                 >
                                     Cancel
                                 </button>
@@ -312,13 +312,13 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                     {step === 'preview' && (
                         <div className="flex flex-col max-h-[calc(85vh-80px)]">
                             {/* Summary Stats */}
-                            <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5">
+                            <div className="px-6 py-4 border-b border-border bg-slate-50 dark:bg-white/5">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-4">
                                         <div className="flex items-center gap-2">
                                             <Eye className="w-4 h-4 text-slate-500" />
-                                            <span className="text-sm text-slate-600 dark:text-slate-400">
-                                                Previewing <span className="font-bold text-slate-800 dark:text-white">{totalRows}</span> rows
+                                            <span className="text-sm text-muted-foreground">
+                                                Previewing <span className="font-bold text-card-foreground">{totalRows}</span> rows
                                             </span>
                                         </div>
                                         <div className="flex items-center gap-3">
@@ -340,7 +340,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                             )}
                                         </div>
                                     </div>
-                                    <span className="text-xs text-slate-400 bg-slate-200 dark:bg-slate-700 px-2 py-1 rounded">
+                                    <span className="text-xs text-slate-400 bg-muted px-2 py-1 rounded">
                                         {selectedFile?.name}
                                     </span>
                                 </div>
@@ -349,7 +349,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                             {/* Preview Table */}
                             <div className="flex-1 overflow-auto px-6 py-4">
                                 <table className="w-full text-sm">
-                                    <thead className="bg-slate-100 dark:bg-slate-800 sticky top-0">
+                                    <thead className="bg-muted sticky top-0">
                                         <tr>
                                             <th className="px-3 py-2 text-left text-xs font-bold text-slate-500 uppercase">#</th>
                                             <th className="px-3 py-2 text-left text-xs font-bold text-slate-500 uppercase">Status</th>
@@ -429,7 +429,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                             </div>
 
                             {/* Actions */}
-                            <div className="px-6 py-4 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 flex items-center justify-between">
+                            <div className="px-6 py-4 border-t border-border bg-slate-50 dark:bg-white/5 flex items-center justify-between">
                                 <p className="text-sm text-slate-500">
                                     {errorCount > 0 ? (
                                         <span className="text-red-600 dark:text-red-400">
@@ -444,7 +444,7 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                 <div className="flex gap-3">
                                     <button
                                         onClick={handleBack}
-                                        className="px-4 py-2 text-slate-500 hover:text-slate-700 dark:text-slate-300 dark:hover:text-white transition-colors"
+                                        className="px-4 py-2 text-slate-500 hover:text-card-foreground dark:hover:text-white transition-colors"
                                     >
                                         Back
                                     </button>
@@ -472,8 +472,8 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                                 <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto">
                                     <CheckCircle className="w-6 h-6 text-green-500" />
                                 </div>
-                                <h3 className="text-lg font-bold text-slate-800 dark:text-white">Import Complete</h3>
-                                <p className="text-slate-500 dark:text-slate-400 text-sm">
+                                <h3 className="text-lg font-bold text-card-foreground">Import Complete</h3>
+                                <p className="text-muted-foreground text-sm">
                                     Here's the summary of your import process.
                                 </p>
                             </div>
