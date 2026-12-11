@@ -48,6 +48,15 @@ describe('sheet format line validator', () => {
         expect(isValidSheetFormatLine(line(`{"v":1,"s":[${styles}],"r":[""],"m":[]}`))).toBe(false);
     });
 
+    it('accepts the 256-style cap exactly and rejects one more (shared with the frontend encoder)', () => {
+        // The encoder clamps to this boundary (sheetFormat.ts MAX_SHEET_STYLES): off by one here would
+        // make every table at the cap lose all of its formats.
+        const atCap = Array.from({ length: 256 }, () => '{"b":1}').join(',');
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${atCap}],"r":["256"],"m":[]}`))).toBe(true);
+        const overCap = Array.from({ length: 257 }, () => '{"b":1}').join(',');
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${overCap}],"r":["256"],"m":[]}`))).toBe(false);
+    });
+
     it('leaves ordinary text alone and strips format lines for previews', () => {
         expect(hasOnlyValidSheetFormats('halo <!-- bukan format -->')).toBe(true);
         expect(stripSheetFormat(`${TABLE}\n${VALID}`)).toBe(TABLE);
