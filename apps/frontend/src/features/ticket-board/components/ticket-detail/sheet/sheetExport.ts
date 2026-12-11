@@ -22,7 +22,8 @@ export function sheetToHtml(table: SheetTable, pick?: CellPick): string {
             if (covered.has(`${r}:${c}`) || (pick && !pick(r, c))) return [];
             return [exportCell(header && r === 0 ? { ...cell, bold: true } : cell, pick ? undefined : cell)];
         });
-        return cells.length ? `<tr>${cells.join('')}</tr>` : '';
+        // A row covered entirely by an earlier rowspan must still occupy its row in Excel.
+        return cells.length || !pick ? `<tr>${cells.join('')}</tr>` : '';
     }).filter(Boolean);
     return rows.length ? `<table style="border-collapse:collapse">${rows.join('')}</table>` : '';
 }

@@ -41,6 +41,7 @@ describe('Excel HTML clipboard → styled sheet', () => {
         const table = parseHtmlTable('<table><tr><td colspan="2" rowspan="2" style="background-color:#FFFFFF;color:#000000"><b>Rekap</b></td></tr><tr></tr></table>')!;
         expect(table.rows[0][0]).toMatchObject({ fill: '#FFFFFF', color: '#000000', colspan: 2, rowspan: 2, bold: true });
         expect(splitMessageTables(sheetToGfm(table))).toEqual([{ kind: 'table', table }]);
+        expect(parseHtmlTable(sheetToHtml(table))).toEqual(table);
     });
 
     it('stores formats as one comment line after the plain GFM table', () => {
