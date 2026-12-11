@@ -14,6 +14,26 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { splitMessageTables } from './sheet/gfmTable';
+import { messageToClipboard } from './sheet/sheetExport';
+
+/** Plain text normally; a message with a table also gets Excel-ready HTML (cell formats, no theme colours). */
+async function copyMessage(content: string): Promise<void> {
+    const segments = splitMessageTables(content);
+    if (!segments.some(segment => segment.kind === 'table')) {
+        await navigator.clipboard.writeText(content);
+        return;
+    }
+    const { html, text } = messageToClipboard(segments);
+    if (typeof ClipboardItem === 'undefined') {
+        await navigator.clipboard.writeText(text);
+        return;
+    }
+    await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+    })]);
+}
 
 interface MessageActionMenuProps {
     messageId: string;
@@ -51,7 +71,7 @@ export const MessageActionMenu: React.FC<MessageActionMenuProps> = ({
 
     const handleCopy = async () => {
         try {
-            await navigator.clipboard.writeText(messageContent);
+            await copyMessage(messageContent);
             toast.success('Pesan disalin ke clipboard');
         } catch {
             toast.error('Gagal menyalin pesan');

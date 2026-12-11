@@ -8,8 +8,14 @@
 .sheet-tbl tbody tr:last-child > * { border-bottom: 0; }
 .sheet-tbl tbody tr:nth-child(even) td { background: hsl(var(--muted) / .35); }
 .sheet-tbl .sheet-rn { min-width: 28px; width: 28px; padding: 5px 6px; text-align: center; color: var(--td-text-3); background: hsl(var(--muted)); font-size: 11px; font-weight: 500; }
+/* Excel-formatted tables: every row is data, cells carry their own validated format (inline style). */
+.sheet-tbl.is-styled td { vertical-align: middle; }
+.sheet-tbl.is-styled tbody tr:nth-child(even) td:not(.sheet-rn):not([style*="background"]) { background: none; }
+.sheet-tbl.is-styled tbody tr:first-child > * { border-top: 0; }
+/* Dark theme: Excel text colours too dark for the cell are lifted (value computed in sheetCellStyle.ts). */
+.dark .sheet-tbl.is-styled td.has-fg { color: var(--sheet-fg-dark) !important; }
 .chat-bubble-out .sheet-wrap { box-shadow: 0 0 0 1px rgb(255 255 255 / .35); }
-.chat-msg.has-table { max-width: min(92%, 980px); }
+.chat-msg.has-table { max-width: min(92%, 980px); min-width: 0; }
 .chat-msg.has-table .chat-msg-col, .chat-msg.has-table .chat-bubble-wrap, .chat-msg.has-table .chat-bubble { min-width: 0; max-width: 100%; }
 .chat-bubble .sheet-text + .sheet-wrap, .chat-bubble .sheet-wrap + .sheet-text { margin-top: 6px; }
 
@@ -33,3 +39,14 @@
 .note-doc tr:last-child > * { border-bottom: 0; }
 .note-doc tr:nth-child(even) td { background: hsl(var(--muted) / .35); }
 .note-doc .selectedCell::after { content: ""; position: absolute; inset: 0; background: hsl(var(--idesk-sapphire) / .12); pointer-events: none; }
+.dark .note-doc td.has-fg, .dark .note-doc th.has-fg { color: var(--sheet-fg-dark) !important; }
+
+/* "Baru" tip about Excel paste (composer context-row style, see index.css .chat-compose-ctx). */
+.sheet-tip { margin: 0 0 6px; }
+.sheet-tip .chat-ctx-t { white-space: normal; }
+.sheet-tip-badge { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 99px; font-size: 10.5px; line-height: 16px;
+  background: hsl(var(--idesk-sapphire)); color: #fff !important; font-weight: 650; }
+/* Create-ticket "Detail masalah": pasted table and tip sit between the textarea and the toolbar. */
+.ct-sheet { padding: 0 10px; min-width: 0; }
+.ct-sheet .sheet-preview { margin: 4px 0 8px; }
+.ct-sheet-tip { margin: 2px 10px 8px; }

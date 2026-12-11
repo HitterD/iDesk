@@ -1,9 +1,10 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { Table, TableRow } from '@tiptap/extension-table';
 import StarterKit from '@tiptap/starter-kit';
 import api from '@/lib/api';
 import { notePath } from './types';
+import { SheetTableCell, SheetTableHeader } from '../sheet/sheetTiptapCells';
 
 /**
  * `getNoteId` is read lazily: a draft note gets its id only after it is first saved,
@@ -29,5 +30,5 @@ export function noteEditorExtensions(ticketId: string, getNoteId: () => string |
         },
     });
     return [StarterKit.configure({ link: false, heading: { levels: [1, 2, 3] } }), TaskList, TaskItem.configure({ nested: true }), Image,
-        Table.configure({ resizable: false }), TableRow, TableHeader, TableCell];
+        Table.configure({ resizable: false }), TableRow, SheetTableHeader, SheetTableCell];
 }

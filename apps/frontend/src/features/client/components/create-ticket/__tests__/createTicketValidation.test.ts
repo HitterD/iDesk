@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invalidFields, mapSubmitError, validateTicketForm } from '../createTicketValidation';
+import { descriptionError, invalidFields, mapSubmitError, validateTicketForm } from '../createTicketValidation';
 
 const base = { title: '', description: '', priority: 'MEDIUM', criticalReason: '' };
 
@@ -20,6 +20,22 @@ describe('validateTicketForm', () => {
         expect(validateTicketForm(filled)).toEqual({});
         expect(validateTicketForm({ ...filled, priority: 'CRITICAL' })).toEqual({ criticalReason: 'Jelaskan kenapa tiket ini Blocker' });
         expect(validateTicketForm({ ...filled, priority: 'CRITICAL', criticalReason: 'Produksi berhenti' })).toEqual({});
+    });
+});
+
+describe('description size', () => {
+    it('rejects plain descriptions beyond 5,000 characters', () => {
+        expect(descriptionError('a'.repeat(5001), true)).toBeDefined();
+    });
+
+    it('counts the intro and visible cells, not GFM syntax or format JSON', () => {
+        const table = '| A | B |\n| --- | --- |\n| C | D |\n<!--idesk-sheet {"v":1,"s":[{"f":"#FFFFFF"}],"r":["1,0",""],"m":[]}-->';
+        expect(descriptionError(`${'x'.repeat(4996)}\n\n${table}`, true)).toBeUndefined();
+        expect(descriptionError(`${'x'.repeat(4997)}\n\n${table}`, true)).toBeDefined();
+    });
+
+    it('accepts a short table on its own', () => {
+        expect(descriptionError('| A | B |\n| --- | --- |', true)).toBeUndefined();
     });
 });
 

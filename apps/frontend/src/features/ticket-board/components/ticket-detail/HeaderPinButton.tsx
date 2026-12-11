@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTimeID, formatRelativeTime } from '@/lib/utils/dateFormat';
 import { useEscapeLayer } from '@/lib/escapeLayers';
 import { toDisplayName } from './messageThread';
+import { stripSheetFormat } from './sheet/sheetFormat';
 
 interface HeaderPinButtonProps {
     open: boolean;
@@ -70,7 +71,7 @@ export const HeaderPinPopover: React.FC<HeaderPinPopoverProps> = ({
                     )}
                 </div>
             </div>
-            <p className="whitespace-pre-wrap">{description || 'Tidak ada deskripsi'}</p>
+            <p className="whitespace-pre-wrap">{(description && stripSheetFormat(description)) || 'Tidak ada deskripsi'}</p>
             <div className="ah-pinpop-foot">
                 <small>{formatDateTimeID(createdAt)} ({formatRelativeTime(createdAt)})</small>
                 {onJumpToRoot && (

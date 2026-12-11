@@ -7,6 +7,7 @@ import { User } from '../../users/entities/user.entity';
 import { WebhookOutbox } from '../ipop/entities/webhook-outbox.entity';
 import type { IpopTicketView } from '../ipop/ipop-ticket.service';
 import type { IpopWebhookEvent } from '../ipop/ipop-webhook.service';
+import { stripSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
 
 /** Status-specific events; every other status change goes out as `ticket.status_changed`. */
 const STATUS_EVENT: Partial<Record<string, IpopWebhookEvent>> = {
@@ -210,7 +211,7 @@ function sameVisit(a: IpopTicketView['visit'] | undefined, b: IpopTicketView['vi
 
 /** Plain-text preview of a chat message: markup stripped, cut to CHAT_PREVIEW_LENGTH. */
 export function chatPreview(content: string | null | undefined, attachmentCount: number): string {
-    const text = (content ?? '')
+    const text = stripSheetFormat(content ?? '')
         .replace(/<[^>]*>/g, ' ')
         .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_m, name: string) => HTML_ENTITIES[name])
         .replace(/\s+/g, ' ')

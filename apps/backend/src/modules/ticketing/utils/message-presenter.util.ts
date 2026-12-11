@@ -1,4 +1,5 @@
 import type { AttachmentInfo } from '../entities/ticket-message.entity';
+import { stripSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
 
 /** The fields a chat message needs to be shown (entity rows and socket payloads both fit). */
 export interface PresentableMessage {
@@ -110,7 +111,7 @@ export const DELETED_QUOTE = 'Pesan telah dihapus';
 const SNIPPET_MAX = 80;
 
 const snippetOf = (content: string): string => {
-    const body = content.match(QUOTE_PATTERN)?.[3] ?? content;
+    const body = stripSheetFormat(content.match(QUOTE_PATTERN)?.[3] ?? content);
     const text = body.trim().replace(/\s+/g, ' ');
     return text.length > SNIPPET_MAX ? `${text.slice(0, SNIPPET_MAX - 1)}…` : text;
 };

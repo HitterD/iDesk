@@ -1,9 +1,14 @@
-/** Create-ticket form rules. Limits mirror the backend CreateTicketDto (title 5..200, description ..5000);
- *  the description minimum (10) and the critical reason are stricter client-side rules. */
+import { splitMessageTables } from '@/features/ticket-board/components/ticket-detail/sheet/gfmTable';
+import type { SheetTable } from '@/features/ticket-board/components/ticket-detail/sheet/sheetTable';
+
+/** Create-ticket form rules. The description minimum and critical reason are stricter client-side rules. */
 export const TITLE_MIN = 5;
 export const TITLE_MAX = 200;
 export const DESCRIPTION_MIN = 10;
+/** Counts prose and cell text, not GFM separators or formatting metadata. */
 export const DESCRIPTION_MAX = 5000;
+/** Storage limit for the entire description including GFM and cell formatting; mirrors CreateTicketDto. */
+export const DESCRIPTION_TOTAL_MAX = 10_000;
 
 export type TicketField = 'title' | 'description' | 'criticalReason';
 export type TicketFormErrors = Partial<Record<TicketField, string>>;
@@ -31,10 +36,19 @@ export function titleError(value: string, required: boolean): string | undefined
     return undefined;
 }
 
+export const countTableCharacters = (table: SheetTable): number =>
+    table.rows.flat().reduce((sum, cell) => sum + cell.text.length, 0);
+
 export function descriptionError(value: string, required: boolean): string | undefined {
-    const length = value.trim().length;
-    if (length === 0) return required ? 'Detail masalah wajib diisi' : undefined;
-    if (length < DESCRIPTION_MIN) return `Deskripsi tiket minimal ${DESCRIPTION_MIN} karakter`;
+    if (!value.trim()) return required ? 'Detail masalah wajib diisi' : undefined;
+    if (value.length > DESCRIPTION_TOTAL_MAX) return 'Detail masalah terlalu besar. Tempel sebagian tabel atau lampirkan file Excel-nya.';
+    const segments = splitMessageTables(value);
+    const length = segments.reduce((sum, segment) => sum + (segment.kind === 'text'
+        ? segment.text.trim().length : countTableCharacters(segment.table)), 0);
+    if (length > DESCRIPTION_MAX) return `Detail masalah dan isi tabel maksimal ${DESCRIPTION_MAX} karakter`;
+    if (length < DESCRIPTION_MIN && !segments.some(segment => segment.kind === 'table')) {
+        return `Deskripsi tiket minimal ${DESCRIPTION_MIN} karakter`;
+    }
     return undefined;
 }
 

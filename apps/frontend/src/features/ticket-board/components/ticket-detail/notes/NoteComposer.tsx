@@ -115,7 +115,7 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
                     }} />
                 <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_MESSAGE_LENGTH}
                     aria-label="Tulis pesan diskusi" className="max-h-[140px]"
-                    placeholder={sheet.table ? 'Tambahkan pengantar (opsional)… ketik @ untuk menyebut' : 'Tulis pesan… ketik @ untuk menyebut anggota'}
+                    placeholder={sheet.table ? 'Tambahkan pengantar (opsional)… ketik @ untuk menyebut' : 'Tulis pesan… @ untuk menyebut · Ctrl+V tempel gambar atau tabel Excel'}
                     onChange={e => {
                         const next = e.target.value;
                         const nextCaret = e.target.selectionStart ?? next.length;

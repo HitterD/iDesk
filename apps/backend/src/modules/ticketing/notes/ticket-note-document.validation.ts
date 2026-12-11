@@ -1,12 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { NoteDocumentNode } from './entities/ticket-note.entity';
+import { isValidBorder } from '../../../shared/core/validators/sheet-format.validator';
 
 const MAX_DOCUMENT_BYTES = 500_000;
 const MAX_DOCUMENT_DEPTH = 20;
 const MAX_DOCUMENT_NODES = 10_000;
 const MAX_TABLE_SPAN = 50;
 const MAX_COLUMN_WIDTH = 4_000;
-const CELL_ATTRIBUTES = ['colspan', 'rowspan', 'colwidth', 'align'];
+/** fill / color / border: Excel cell format pasted into a table (frontend sheet/sheetTiptapCells.ts). */
+const CELL_ATTRIBUTES = ['colspan', 'rowspan', 'colwidth', 'align', 'fill', 'color', 'border'];
+const HEX_COLOR = /^#[0-9A-F]{6}$/;
 const CELL_ALIGNMENTS = ['left', 'center', 'right'];
 const NODE_ATTRIBUTES: Record<string, string[]> = {
     doc: [], paragraph: [], text: [], hardBreak: [], horizontalRule: [], blockquote: [],
@@ -86,6 +89,11 @@ function validateCellAttributes(attrs: Record<string, unknown>): void {
     if (widths !== undefined && widths !== null && (!Array.isArray(widths) || widths.length > MAX_TABLE_SPAN
         || widths.some(width => width !== null && (!Number.isSafeInteger(width) || width < 0 || width > MAX_COLUMN_WIDTH)))) invalid();
     if (attrs.align !== undefined && attrs.align !== null && !CELL_ALIGNMENTS.includes(attrs.align as string)) invalid();
+    for (const key of ['fill', 'color']) {
+        const color = attrs[key];
+        if (color !== undefined && color !== null && !(typeof color === 'string' && HEX_COLOR.test(color))) invalid();
+    }
+    if (attrs.border !== undefined && attrs.border !== null && !isValidBorder(attrs.border)) invalid();
 }
 
 function invalid(): never {

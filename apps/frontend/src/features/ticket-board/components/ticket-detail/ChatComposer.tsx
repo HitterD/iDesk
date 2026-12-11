@@ -17,6 +17,10 @@ import { AttachmentTray } from './AttachmentTray';
 import { ATTACHMENT_QUOTE, buildQuotedContent, toDisplayName } from './messageThread';
 import { MentionPicker } from './MentionPicker';
 import { useComposerMentions } from './useComposerMentions';
+import { SheetTablePreview } from './sheet/SheetTablePreview';
+import { SheetPasteTip, useSheetPasteTip } from './sheet/SheetPasteTip';
+import { useSheetPaste } from './sheet/useSheetPaste';
+import { composeTableMessage } from './sheet/gfmTable';
 
 export interface ReplyTarget {
     id: string;
@@ -25,6 +29,7 @@ export interface ReplyTarget {
 }
 
 interface ChatComposerProps {
+    userId?: string;
     inputRef: React.RefObject<HTMLTextAreaElement | null>;
     isStaff: boolean;
     canAddInternalNote: boolean;
@@ -57,6 +62,8 @@ interface ChatComposerProps {
 }
 
 export const MAX_MESSAGE_LENGTH = 5000;
+/** Typed text plus a pasted table, quote included (server ReplyMessageDto limit). */
+const MAX_SENT_LENGTH = 10_000;
 /** Counter turns amber / red at these fractions of the limit (same thresholds as before the redesign). */
 const COUNTER_WARN_RATIO = 0.7;
 const COUNTER_OVER_RATIO = 0.9;
@@ -128,6 +135,7 @@ const PlusMenuPanel: React.FC<{
 };
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
+    userId,
     inputRef,
     isStaff,
     canAddInternalNote,
@@ -149,6 +157,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const dropZoneRef = useRef<HTMLDivElement>(null);
     const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [isInternal, setIsInternal] = useState(false);
+    const sheet = useSheetPaste();
+    const pasteTip = useSheetPasteTip(userId);
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     /** Upload percentage while a message is being sent, null when idle. */
     const [sendProgress, setSendProgress] = useState<number | null>(null);
@@ -157,7 +167,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const [plusMenu, setPlusMenu] = useState<PlusMenu>('closed');
     const plusMenuRef = useRef<HTMLDivElement>(null);
     useEscapeLayer(plusMenu !== 'closed', () => setPlusMenu('closed'), plusMenuRef);
-    const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing;
+    const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing && !sheet.table;
     /**
      * Esc ladder, one step per press: cancel edit / quote, then leave a box that still holds a draft
      * (draft kept). An empty box does nothing here, so Esc reaches the page and goes back to the list.
@@ -254,21 +264,27 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             await handleSaveEdit();
             return;
         }
-        const rawContent = inputRef.current?.value.trim() || '';
+        const typed = inputRef.current?.value.trim() || '';
+        const rawContent = composeTableMessage(typed, sheet.table);
         if (!rawContent && selectedFiles.length === 0) return;
 
         const content = replyTo && rawContent
             ? buildQuotedContent(replyTo.senderName, replyTo.content || ATTACHMENT_QUOTE, rawContent)
             : rawContent;
+        if (content.length > MAX_SENT_LENGTH) {
+            toast.error(`Pesan dengan tabel maksimal ${MAX_SENT_LENGTH.toLocaleString('id-ID')} karakter. Pecah tabel menjadi beberapa pesan.`);
+            return;
+        }
         const fileList = selectedFiles.length > 0 ? createFileList(selectedFiles) : null;
 
         setSendProgress(0);
         try {
-            const mentionedUserIds = mentions.idsIn(rawContent);
+            const mentionedUserIds = mentions.idsIn(typed);
             await onSend(content, fileList, isInternal, setSendProgress, mentionedUserIds.length ? mentionedUserIds : undefined);
             mentions.reset();
             setInputValue('');
             setSelectedFiles([]);
+            sheet.clear();
             onCancelReply();
             onTypingStop?.();
             if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -353,7 +369,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             .filter(item => item.type.startsWith('image/'))
             .map(item => item.getAsFile())
             .filter((f): f is File => f !== null);
-        if (files.length === 0) return;
+        if (files.length === 0) {
+            // Excel / Sheets table (HTML or TSV): becomes a sheet above the box, typed text stays.
+            if (!editing) sheet.onPaste(e);
+            return;
+        }
         e.preventDefault();
         const added = addFiles(files);
         if (added > 0) toast.success(`${added} screenshot ditempel`);
@@ -378,7 +398,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     };
 
     const hasContent = messageLength > 0 && Boolean(inputRef.current?.value.trim());
-    const canSend = !isSending && (hasContent || (!editing && selectedFiles.length > 0));
+    const canSend = !isSending && (hasContent || (!editing && (selectedFiles.length > 0 || Boolean(sheet.table))));
     const sendLabel = isSending
         ? (editing ? 'Menyimpan…' : 'Mengirim…')
         : editing ? 'Simpan perubahan' : isInternal ? 'Kirim catatan internal' : 'Kirim';
@@ -440,6 +460,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     </button>
                 </div>
             )}
+
+            {!editing && sheet.table && <SheetTablePreview table={sheet.table} onRemove={sheet.clear} />}
+            {!editing && pasteTip.visible && <SheetPasteTip onDismiss={pasteTip.dismiss} />}
 
             <AttachmentTray files={selectedFiles} onRemove={i => setSelectedFiles(prev => prev.filter((_, idx) => idx !== i))} progress={sendProgress} />
 
@@ -561,7 +584,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             <div className={cn('chat-compose-foot', messageLength === 0 && 'is-idle')}>
                 {/* Hidden on touch devices (CSS), where these shortcuts do not apply. */}
                 <span className="chat-compose-hint">
-                    <kbd>Enter</kbd> kirim · <kbd>Shift+Enter</kbd> baris baru · <kbd>Ctrl+V</kbd> tempel gambar
+                    <kbd>Enter</kbd> kirim · <kbd>Shift+Enter</kbd> baris baru · <kbd>Ctrl+V</kbd> tempel gambar atau tabel Excel
                 </span>
                 {messageLength > 0 && (
                     <span className={cn(

@@ -1,19 +1,20 @@
-import { normalizeSheet, type SheetCell, type SheetTable } from './sheetTable';
+import { cellDeclarations, formatFromDeclarations, readClassStyles, type ClassStyles } from './sheetHtmlStyle';
+import { hasSheetFormat, MAX_SHEET_CELLS, MAX_SHEET_COLUMNS, MAX_SHEET_SPAN, normalizeSheet, type SheetCell, type SheetTable } from './sheetTable';
 
-const BOLD_STYLE = /font-weight\s*:\s*(bold|[6-9]00)/i;
 const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'TR']);
-const MAX_COLSPAN = 50;
 /** Excel pads empty cells with non-breaking spaces. */
 const NBSP = new RegExp(String.fromCharCode(0xa0), 'g');
+/** Rows read before giving up: the size check later rejects anything bigger anyway. */
+const MAX_READ_ROWS = MAX_SHEET_CELLS + 1;
 
 export interface ReadClipboardOptions { allowSingleRowTsv?: boolean }
 
 /**
  * Reads a table copied from Excel / Google Sheets (or any HTML table). HTML `<table>` wins;
  * otherwise tab-separated text (multi-line by default, or single-row >= 2 cells when
- * `allowSingleRowTsv` is enabled for explicit table paste). Styles, fonts and colours are
- * dropped — only rows, columns, line breaks inside cells and bold survive. Returns null for
- * anything that is not at least a 2-cell table, so ordinary text paste keeps its default behaviour.
+ * `allowSingleRowTsv` is enabled for explicit table paste). From HTML the cell format is kept
+ * as validated values (sheetHtmlStyle.ts); fonts, sizes and any other CSS are dropped.
+ * Returns null for anything that is not at least a 2-cell table, so ordinary text paste keeps its default behaviour.
  */
 export function readClipboardTable(data: Pick<DataTransfer, 'getData'>, options?: ReadClipboardOptions): SheetTable | null {
     const html = data.getData('text/html');
@@ -23,21 +24,58 @@ export function readClipboardTable(data: Pick<DataTransfer, 'getData'>, options?
 }
 
 export function parseHtmlTable(html: string): SheetTable | null {
-    // DOMParser builds an inert document: no scripts run and no resources load.
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const table = doc.querySelector('table');
+    // Template contents are inert and never inserted into the live page.
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const table = template.content.querySelector('table');
     if (!table) return null;
-    const rows = Array.from(table.querySelectorAll('tr'))
-        .filter(row => row.closest('table') === table)
-        .map(row => Array.from(row.children).filter(cell => cell.tagName === 'TD' || cell.tagName === 'TH').flatMap(readCell));
-    return atLeastTwoCells(normalizeSheet(rows));
+    const classes = readClassStyles(template.content);
+    const rows = Array.from(table.querySelectorAll('tr')).filter(row => row.closest('table') === table).slice(0, MAX_READ_ROWS)
+        .map(row => Array.from(row.children).filter(cell => cell.tagName === 'TD' || cell.tagName === 'TH'));
+    const grid = placeCells(rows, classes);
+    const styled = hasSheetFormat({ rows: grid });
+    const normalized = normalizeSheet(grid, { preserveWidth: styled, preserveHeight: styled });
+    if (!normalized) return null;
+    return atLeastTwoCells(styled ? { ...normalized, styled } : normalized);
 }
 
-function readCell(element: Element): SheetCell[] {
-    const cell: SheetCell = { text: cellText(element).replace(NBSP, ' ').replace(/[ \t]+\n/g, '\n').trim() };
-    if (isBold(element)) cell.bold = true;
-    const span = Math.min(MAX_COLSPAN, Math.max(1, Number(element.getAttribute('colspan')) || 1));
-    return [cell, ...Array.from({ length: span - 1 }, () => ({ text: '' }))];
+/**
+ * Puts `<td>`s on a grid the way a browser does: a cell starts at the first free column of its
+ * row, and colspan / rowspan reserve the cells they cover (stored as empty cells under the anchor).
+ */
+function placeCells(rows: Element[][], classes: ClassStyles): SheetCell[][] {
+    const grid: SheetCell[][] = [];
+    const taken = new Set<string>();
+    rows.forEach((cells, r) => {
+        grid[r] = grid[r] ?? [];
+        let c = 0;
+        for (const element of cells) {
+            while (taken.has(`${r}:${c}`)) c += 1;
+            if (c >= MAX_SHEET_COLUMNS * 2) break;
+            const colspan = spanOf(element, 'colspan');
+            const rowspan = Math.min(spanOf(element, 'rowspan'), rows.length - r);
+            grid[r][c] = { ...readCell(element, classes), ...(colspan > 1 ? { colspan } : {}), ...(rowspan > 1 ? { rowspan } : {}) };
+            for (let dr = 0; dr < rowspan; dr += 1) {
+                for (let dc = 0; dc < colspan; dc += 1) {
+                    taken.add(`${r + dr}:${c + dc}`);
+                    if (dr || dc) (grid[r + dr] = grid[r + dr] ?? [])[c + dc] = { text: '' };
+                }
+            }
+            c += colspan;
+        }
+    });
+    return grid.map(row => Array.from({ length: row.length }, (_, i) => row[i] ?? { text: '' }));
+}
+
+const spanOf = (element: Element, name: string): number =>
+    Math.min(MAX_SHEET_SPAN, Math.max(1, Math.floor(Number(element.getAttribute(name))) || 1));
+
+function readCell(element: Element, classes: ClassStyles): SheetCell {
+    const text = cellText(element).replace(NBSP, ' ').replace(/[ \t]+\n/g, '\n').trim();
+    const format = formatFromDeclarations(cellDeclarations(element, classes), element);
+    const bold = format.bold || wrapsWholeCell(element, 'b, strong');
+    const italic = format.italic || wrapsWholeCell(element, 'i, em');
+    return { text, ...format, ...(bold ? { bold: true } : {}), ...(italic ? { italic: true } : {}) };
 }
 
 function cellText(node: Node): string {
@@ -49,13 +87,10 @@ function cellText(node: Node): string {
     return BLOCK_TAGS.has(node.tagName) && node.nextSibling ? `${inner}\n` : inner;
 }
 
-function isBold(element: Element): boolean {
-    if (BOLD_STYLE.test(element.getAttribute('style') ?? '')) return true;
-    const text = element.textContent?.trim() ?? '';
-    if (!text) return false;
-    const strong = Array.from(element.querySelectorAll('b, strong, [style*="font-weight"]'))
-        .filter(node => node.tagName !== 'SPAN' || BOLD_STYLE.test(node.getAttribute('style') ?? ''));
-    return strong.some(node => node.textContent?.trim() === text);
+/** Inline formatting applies to the cell only if it surrounds all its text. */
+function wrapsWholeCell(element: Element, selector: string): boolean {
+    const text = element.textContent?.trim();
+    return Boolean(text) && Array.from(element.querySelectorAll(selector)).some(node => node.textContent?.trim() === text);
 }
 
 /** Excel/Sheets TSV: tabs split cells, quoted cells may hold tabs, newlines and doubled quotes. */

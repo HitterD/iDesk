@@ -13,6 +13,7 @@ import { PushChannelService } from '../../notifications/channels/push-channel.se
 import { NotificationPriority } from '../../notifications/interfaces/notification-channel.interface';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { forEachWithConcurrency } from '../../../shared/core/utils/concurrency.util';
+import { stripSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
 
 /** Longest message excerpt shown in the toast body. */
 const PREVIEW_LENGTH = 140;
@@ -20,7 +21,7 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = { nbsp: ' ', amp: '&', l
 
 /** Toast body: the message as plain text, or a note when it only carries files. */
 export function chatPushBody(content: string | null | undefined, attachmentCount: number): string {
-    const text = (content ?? '')
+    const text = stripSheetFormat(content ?? '')
         .replace(/<[^>]*>/g, ' ')
         .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_m, name: string) => HTML_ENTITIES[name])
         .replace(/\s+/g, ' ')

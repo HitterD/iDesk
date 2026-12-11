@@ -14,6 +14,7 @@ import { NotificationPushService } from './notification-push.service';
 import { NotificationPreferenceGate } from './notification-preference-gate.service';
 import { PRIORITY_LABEL, TicketPeople, describeTicketChanges, picOf, withWho } from './utils/notification-copy.util';
 import { NOTIFICATIONS_READ_EVENT } from './notification-events';
+import { stripSheetFormat } from '../../shared/core/validators/sheet-format.validator';
 
 export { NOTIFICATIONS_READ_EVENT };
 
@@ -495,8 +496,9 @@ export class NotificationService {
         /** The chat message, so its snippet can be taken back if the message is deleted. */
         messageId?: string,
     ) {
-        const cleanSnippet = contentSnippet
-            ? (contentSnippet.length > 140 ? contentSnippet.slice(0, 137) + '...' : contentSnippet)
+        const plainSnippet = contentSnippet ? stripSheetFormat(contentSnippet).trim() : '';
+        const cleanSnippet = plainSnippet
+            ? (plainSnippet.length > 140 ? plainSnippet.slice(0, 137) + '...' : plainSnippet)
             : '';
         const message = cleanSnippet
             ? `${senderName}: "${cleanSnippet}"`
