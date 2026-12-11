@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Download, FileSpreadsheet, FileText, Loader2, ChevronDown } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, Loader2, ChevronRight } from 'lucide-react';
+import {
+  DropdownMenuItem, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -12,7 +15,6 @@ interface ExportMenuProps<T extends ExportableData> {
   data: T[];
   filename?: string;
   columns?: { key: keyof T; label: string }[];
-  className?: string;
 }
 
 // Download helper
@@ -46,10 +48,7 @@ export function ExportMenu<T extends ExportableData>({
   data,
   filename = 'export',
   columns,
-  className
 }: ExportMenuProps<T>) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isExporting, setIsExporting] = useState<string | null>(null);
 
   // Default columns from first data item
   const exportColumns = columns || (data.length > 0
@@ -59,8 +58,7 @@ export function ExportMenu<T extends ExportableData>({
     : []
   );
 
-  const exportToCSV = async () => {
-    setIsExporting('csv');
+  const exportToCSV = () => {
     try {
       // Headers
       const headers = exportColumns.map(col => formatCsvValue(col.label)).join(',');
@@ -75,103 +73,53 @@ export function ExportMenu<T extends ExportableData>({
       toast.success('CSV exported successfully');
     } catch (error) {
       toast.error('Failed to export CSV');
-    } finally {
-      setIsExporting(null);
-      setIsOpen(false);
     }
   };
 
-  const exportToJSON = async () => {
-    setIsExporting('json');
+  const exportToJSON = () => {
     try {
       const json = JSON.stringify(data, null, 2);
       downloadFile(json, `${filename}.json`, 'application/json');
       toast.success('JSON exported successfully');
     } catch (error) {
       toast.error('Failed to export JSON');
-    } finally {
-      setIsExporting(null);
-      setIsOpen(false);
     }
   };
 
-  if (data.length === 0) {
-    return null;
-  }
+  if (data.length === 0) return null;
 
   return (
-    <div className={cn("relative", className)}>
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        aria-label="Export data"
-        aria-expanded={isOpen}
-        aria-haspopup="menu"
-        className="idesk-btn"
-      >
-        <Download className="w-4 h-4" aria-hidden="true" />
-        Export
-        <ChevronDown className={cn("w-4 h-4 transition-transform", isOpen && "rotate-180")} aria-hidden="true" />
-      </button>
-
-      {isOpen && (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setIsOpen(false)}
-          />
-
-          {/* Dropdown */}
-          <div
-            role="menu"
-            aria-label="Export options"
-            className="absolute right-0 top-full mt-2 w-48 bg-card rounded-xl shadow-xl border border-border overflow-hidden z-50 animate-scale-in"
-          >
-            <div className="p-1">
-              <button
-                onClick={exportToCSV}
-                disabled={isExporting !== null}
-                role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-fill rounded-lg transition-colors disabled:opacity-50"
-              >
-                {isExporting === 'csv' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                ) : (
-                  <FileSpreadsheet className="w-4 h-4 text-green-600" />
-                )}
-                <div>
-                  <p className="text-sm font-medium text-card-foreground">Export as CSV</p>
-                  <p className="text-xs text-muted-foreground">Comma-separated values</p>
-                </div>
-              </button>
-
-              <button
-                onClick={exportToJSON}
-                disabled={isExporting !== null}
-                role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-fill rounded-lg transition-colors disabled:opacity-50"
-              >
-                {isExporting === 'json' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                ) : (
-                  <FileText className="w-4 h-4 text-blue-600" />
-                )}
-                <div>
-                  <p className="text-sm font-medium text-card-foreground">Export as JSON</p>
-                  <p className="text-xs text-muted-foreground">JavaScript object notation</p>
-                </div>
-              </button>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger asChild className="cursor-pointer gap-2 rounded-xl border border-border bg-card px-4 py-2 text-base font-medium hover:bg-fill">
+        <button type="button" aria-label="Export data">
+          <Download aria-hidden="true" />
+          Export
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent sideOffset={8} collisionPadding={8}
+          className="w-48 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-xl">
+          <DropdownMenuItem onSelect={exportToCSV}>
+            <FileSpreadsheet className="!text-ok-ink" aria-hidden="true" />
+            <div>
+              <p>Export as CSV</p>
+              <p className="text-xs text-muted-foreground">Comma-separated values</p>
             </div>
-
-            <div className="px-3 py-2 border-t border-border bg-fill">
-              <p className="text-xs text-muted-foreground">
-                {data.length} {data.length === 1 ? 'item' : 'items'} will be exported
-              </p>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={exportToJSON}>
+            <FileText className="!text-primary" aria-hidden="true" />
+            <div>
+              <p>Export as JSON</p>
+              <p className="text-xs text-muted-foreground">JavaScript object notation</p>
             </div>
-          </div>
-        </>
-      )}
-    </div>
+          </DropdownMenuItem>
+          <p className="mt-1 border-t border-border bg-fill px-3 py-2 text-xs text-muted-foreground">
+            {data.length} {data.length === 1 ? 'item' : 'items'} will be exported
+          </p>
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
   );
 }
 

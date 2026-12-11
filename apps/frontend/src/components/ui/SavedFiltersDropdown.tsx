@@ -1,256 +1,89 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-    Bookmark, 
-    ChevronDown, 
-    Plus, 
-    Star, 
-    Trash2, 
-    Check,
-    X
-} from 'lucide-react';
+import { Bookmark, Check, ChevronRight, Plus, Star, Trash2, X } from 'lucide-react';
+import {
+    DropdownMenuItem, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub,
+    DropdownMenuSubContent, DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { SavedFilter, useSavedFilters } from '@/hooks/useSavedFilters';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import type { SavedFilter, useSavedFilters } from '@/hooks/useSavedFilters';
 
 interface SavedFiltersDropdownProps {
-    currentFilters: SavedFilter['filters'];
+    views: ReturnType<typeof useSavedFilters>;
     onApplyFilter: (filters: SavedFilter['filters'] | null) => void;
-    className?: string;
+    onSaveCurrentView: () => void;
 }
 
-export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
-    currentFilters,
-    onApplyFilter,
-    className,
-}) => {
-    const [isOpen, setIsOpen] = useState(false);
-    const [showSaveDialog, setShowSaveDialog] = useState(false);
-    const [newFilterName, setNewFilterName] = useState('');
-    const [makeDefault, setMakeDefault] = useState(false);
-
-    const {
-        savedFilters,
-        currentFilter,
-        createFilter,
-        deleteFilter,
-        applyFilter,
-        clearFilter,
-        setDefault,
-        canAddMore,
-    } = useSavedFilters();
-
-    const handleSaveFilter = () => {
-        if (!newFilterName.trim()) return;
-        
-        const filter = createFilter(newFilterName.trim(), currentFilters, makeDefault);
-        if (filter) {
-            setNewFilterName('');
-            setMakeDefault(false);
-            setShowSaveDialog(false);
-        }
-    };
-
-    const handleApplyFilter = (filter: SavedFilter) => {
-        applyFilter(filter);
-        onApplyFilter(filter.filters);
-        setIsOpen(false);
-    };
-
-    const handleClearFilter = () => {
-        clearFilter();
-        onApplyFilter(null);
-        setIsOpen(false);
-    };
-
-    const handleDeleteFilter = (e: React.MouseEvent, filterId: string) => {
-        e.stopPropagation();
-        deleteFilter(filterId);
-    };
-
-    const handleSetDefault = (e: React.MouseEvent, filterId: string) => {
-        e.stopPropagation();
-        setDefault(filterId);
-    };
-
+function SavedViewRow({ filter, active, views, onApplyFilter }: {
+    filter: SavedFilter;
+    active: boolean;
+    views: SavedFiltersDropdownProps['views'];
+    onApplyFilter: SavedFiltersDropdownProps['onApplyFilter'];
+}) {
     return (
-        <div className={cn("relative", className)}>
-            {/* Trigger Button */}
-            <button
-                onClick={() => setIsOpen(!isOpen)}
-                className={cn(
-                    "idesk-btn",
-                    currentFilter && "bg-primary/10 text-primary"
-                )}
-            >
-                <Bookmark className={cn("w-4 h-4", currentFilter && "fill-primary")} />
-                <span className="hidden sm:inline">
-                    {currentFilter ? currentFilter.name : 'Saved Views'}
-                </span>
-                <ChevronDown className={cn(
-                    "w-4 h-4 transition-transform",
-                    isOpen && "rotate-180"
-                )} />
-            </button>
-
-            {/* Dropdown */}
-            <AnimatePresence>
-                {isOpen && (
-                    <>
-                        {/* Backdrop */}
-                        <div 
-                            className="fixed inset-0 z-40" 
-                            onClick={() => setIsOpen(false)}
-                        />
-                        
-                        {/* Menu */}
-                        <motion.div
-                            initial={{ opacity: 0, y: -8, scale: 0.95 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: -8, scale: 0.95 }}
-                            transition={{ duration: 0.15 }}
-                            className="absolute right-0 mt-2 w-64 z-50 bg-card rounded-xl shadow-xl border border-border overflow-hidden"
-                        >
-                            {/* Saved Filters List */}
-                            {savedFilters.length > 0 ? (
-                                <div className="max-h-64 overflow-y-auto py-1">
-                                    {savedFilters.map((filter) => (
-                                        <div
-                                            key={filter.id}
-                                            onClick={() => handleApplyFilter(filter)}
-                                            className={cn(
-                                                "flex items-center justify-between px-3 py-2 cursor-pointer transition-colors",
-                                                currentFilter?.id === filter.id
-                                                    ? "bg-primary/10"
-                                                    : "hover:bg-fill"
-                                            )}
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                {currentFilter?.id === filter.id && (
-                                                    <Check className="w-4 h-4 text-primary shrink-0" />
-                                                )}
-                                                <span className="text-sm text-card-foreground truncate">
-                                                    {filter.name}
-                                                </span>
-                                                {filter.isDefault && (
-                                                    <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
-                                                )}
-                                            </div>
-                                            
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                {!filter.isDefault && (
-                                                    <button
-                                                        onClick={(e) => handleSetDefault(e, filter.id)}
-                                                        className="p-1 text-muted-foreground hover:text-amber-500 rounded"
-                                                        title="Set as default"
-                                                    >
-                                                        <Star className="w-3.5 h-3.5" />
-                                                    </button>
-                                                )}
-                                                <button
-                                                    onClick={(e) => handleDeleteFilter(e, filter.id)}
-                                                    className="p-1 text-muted-foreground hover:text-red-500 rounded"
-                                                    title="Delete filter"
-                                                >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                                    No saved filters yet
-                                </div>
-                            )}
-
-                            {/* Actions */}
-                            <div className="border-t border-border p-2 space-y-1">
-                                {currentFilter && (
-                                    <button
-                                        onClick={handleClearFilter}
-                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill rounded-lg transition-colors"
-                                    >
-                                        <X className="w-4 h-4" />
-                                        Clear current filter
-                                    </button>
-                                )}
-                                
-                                {canAddMore && (
-                                    <button
-                                        onClick={() => {
-                                            setShowSaveDialog(true);
-                                            setIsOpen(false);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary hover:bg-primary/5 rounded-lg transition-colors"
-                                    >
-                                        <Plus className="w-4 h-4" />
-                                        Save current view
-                                    </button>
-                                )}
-                            </div>
-                        </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
-
-            {/* Save Dialog: a portalled Radix dialog, so the "Lainnya" menu's transform cannot trap it. */}
-            <Dialog open={showSaveDialog} onOpenChange={setShowSaveDialog}>
-                <DialogContent size="sm" className="gap-0 shadow-xl" aria-describedby={undefined}>
-                    <DialogTitle className="text-lg font-semibold text-card-foreground mb-4">
-                        Save Current View
-                    </DialogTitle>
-
-                    <div className="space-y-4">
-                        <div>
-                            <label className="block text-sm font-medium text-card-foreground mb-1">
-                                Filter Name
-                            </label>
-                            <input
-                                type="text"
-                                value={newFilterName}
-                                onChange={(e) => setNewFilterName(e.target.value)}
-                                placeholder="e.g., My Open Tickets"
-                                className="w-full px-3 py-2 rounded-lg border border-border bg-card text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                                autoFocus
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') handleSaveFilter();
-                                }}
-                            />
-                        </div>
-
-                        <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={makeDefault}
-                                onChange={(e) => setMakeDefault(e.target.checked)}
-                                className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
-                            />
-                            <span className="text-sm text-muted-foreground">
-                                Set as default view
-                            </span>
-                        </label>
-                    </div>
-
-                    <div className="flex justify-end gap-2 mt-6">
-                        <button
-                            onClick={() => setShowSaveDialog(false)}
-                            className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-fill rounded-lg transition-colors"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={handleSaveFilter}
-                            disabled={!newFilterName.trim()}
-                            className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Save Filter
-                        </button>
-                    </div>
-                </DialogContent>
-            </Dialog>
+        <div className={cn('flex items-center gap-1 rounded-lg', active && 'bg-primary/10')}>
+            <DropdownMenuItem asChild className="min-w-0 flex-1 gap-2 py-2" onSelect={() => {
+                views.applyFilter(filter);
+                onApplyFilter(filter.filters);
+            }}>
+                <button type="button">
+                    {active && <Check className="!text-primary" />}
+                    <span className="truncate">{filter.name}</span>
+                    {filter.isDefault && <Star className="!size-3 fill-amber-400 !text-amber-400" />}
+                </button>
+            </DropdownMenuItem>
+            {!filter.isDefault && (
+                <DropdownMenuItem className="p-1" aria-label={`Set ${filter.name} as default`} onSelect={(event) => {
+                    event.preventDefault();
+                    views.setDefault(filter.id);
+                }}>
+                    <Star />
+                </DropdownMenuItem>
+            )}
+            <DropdownMenuItem variant="destructive" className="p-1" aria-label={`Delete ${filter.name}`} onSelect={(event) => {
+                event.preventDefault();
+                views.deleteFilter(filter.id);
+            }}>
+                <Trash2 />
+            </DropdownMenuItem>
         </div>
     );
-};
+}
 
-export default SavedFiltersDropdown;
+export function SavedFiltersDropdown({ views, onApplyFilter, onSaveCurrentView }: SavedFiltersDropdownProps) {
+    const { savedFilters, currentFilter, canAddMore } = views;
+    return (
+        <DropdownMenuSub>
+            <DropdownMenuSubTrigger asChild className={cn(
+                'max-w-full cursor-pointer gap-2 rounded-xl border px-3 py-2 text-sm font-medium',
+                currentFilter
+                    ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 focus:bg-primary/20 data-[state=open]:bg-primary/20'
+                    : 'border-border bg-card text-card-foreground hover:bg-fill',
+            )}>
+                <button type="button">
+                    <Bookmark className={cn(currentFilter && 'fill-current')} aria-hidden="true" />
+                    <span className="truncate">{currentFilter?.name ?? 'Saved Views'}</span>
+                    <ChevronRight aria-hidden="true" />
+                </button>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+                <DropdownMenuSubContent sideOffset={8} collisionPadding={8}
+                    className="w-64 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-xl">
+                    {savedFilters.length ? savedFilters.map((filter) => (
+                        <SavedViewRow key={filter.id} filter={filter} active={currentFilter?.id === filter.id}
+                            views={views} onApplyFilter={onApplyFilter} />
+                    )) : <div className="px-4 py-6 text-center text-sm text-muted-foreground">No saved filters yet</div>}
+                    {(currentFilter || canAddMore) && <DropdownMenuSeparator />}
+                    {currentFilter && (
+                        <DropdownMenuItem onSelect={() => { views.clearFilter(); onApplyFilter(null); }}>
+                            <X /> Clear current filter
+                        </DropdownMenuItem>
+                    )}
+                    {canAddMore && (
+                        <DropdownMenuItem asChild className="text-primary" onSelect={onSaveCurrentView}>
+                            <button type="button" className="w-full"><Plus /> Save current view</button>
+                        </DropdownMenuItem>
+                    )}
+                </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+        </DropdownMenuSub>
+    );
+}
