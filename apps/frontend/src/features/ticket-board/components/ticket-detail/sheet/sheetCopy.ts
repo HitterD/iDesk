@@ -32,7 +32,7 @@ export function handleCopy(event: ClipboardEvent): void {
     if (!ranges.some(touchesSheet)) return;
     const parts = ranges.map(range => serialize(range.cloneContents()));
     const html = parts.map(part => part.html).join('');
-    const text = parts.map(part => part.text).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const text = parts.map(part => part.text).join('\n').replace(/^\n+|\n+$/g, '');
     if (!html && !text) return;
     event.clipboardData.setData('text/html', htmlDocument(html));
     event.clipboardData.setData('text/plain', text);

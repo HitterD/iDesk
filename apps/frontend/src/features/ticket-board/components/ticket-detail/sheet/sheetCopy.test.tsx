@@ -39,6 +39,16 @@ describe('copy out of a rendered sheet', () => {
         expect(data['text/html']).toContain('<td style="background:#FFC7CE;color:#9C0006">Gagal</td>');
         expect(data['text/html']).not.toMatch(/09\.20|sheet-rn|hsl\(|var\(/);
     });
+    it('preserves an empty final column in the copied TSV', () => {
+        const { container } = render(<MessageWithTables content={'| A | B |\n| --- | --- |\n| C |  |'} renderText={() => null} />);
+        const range = document.createRange();
+        range.selectNode(container.querySelector('table')!);
+        document.getSelection()!.addRange(range);
+        const { event, data } = copyEvent();
+        handleCopy(event);
+        expect(data['text/plain']).toBe('A\tB\nC\t');
+    });
+
     it('leaves copies outside sheets to the browser', () => {
         const { container } = render(<p>teks biasa</p>);
         const range = document.createRange();
