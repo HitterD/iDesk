@@ -48,6 +48,7 @@ import { QueueFilterBar, PRIORITY_FILTER_OPTIONS } from './QueueFilterBar';
 import { CustomDropdown } from './TicketDropdowns';
 import { EnhancedKanbanCard, KanbanBoardColumn, type KanbanTicket } from './KanbanBoardParts';
 import { useKanbanStatusActions } from '../hooks/useKanbanStatusActions';
+import { stripSheetFormat } from './ticket-detail/sheet/sheetFormat';
 
 import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
@@ -295,12 +296,12 @@ const TicketPreviewPanel: React.FC<{
                     )}
                 </div>
 
-                {/* Description */}
+                {/* Description (format line of an Excel table stays out of the preview) */}
                 {ticket.description && (
                     <div className="space-y-1">
                         <p className="text-xs font-bold text-muted-foreground">Deskripsi</p>
                         <div className="p-3 bg-muted/30 rounded-xl border border-border text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                            {ticket.description}
+                            {stripSheetFormat(ticket.description)}
                         </div>
                     </div>
                 )}

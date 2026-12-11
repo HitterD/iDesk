@@ -708,7 +708,7 @@ export const BentoCreateTicketPage: React.FC = () => {
                             updateField('title', val);
                             setErrors(prev => ({ ...prev, title: titleError(val, required) }));
                         }} />
-                    <DescriptionComposer id={config.descriptionId} textareaRef={descriptionRef} fileInputRef={fileInputRef}
+                    <DescriptionComposer id={config.descriptionId} userId={user?.id} textareaRef={descriptionRef} fileInputRef={fileInputRef}
                         value={formData.description} error={errors.description} attempt={nudgeOf('description')} placeholder={config.descriptionPlaceholder}
                         files={files} previews={filePreviewMap}
                         onChange={(val) => {

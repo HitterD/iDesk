@@ -5,6 +5,7 @@ import api from '@/lib/api';
 import { readClipboardTable } from '../sheet/sheetClipboard';
 import { bodyRowCount, columnCount, isSheetTooLarge, type SheetTable } from '../sheet/sheetTable';
 import { sheetToTiptap } from '../sheet/sheetTiptap';
+import { copyNoteTables, noteClipboardText } from '../sheet/sheetTiptapClipboard';
 import { TABLE_TOO_LARGE_MESSAGE } from '../sheet/useSheetPaste';
 import { noteEditorExtensions } from './noteEditorExtensions';
 import { EMPTY_NOTE_DOCUMENT } from './types';
@@ -39,6 +40,9 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
         extensions, content: saved ?? EMPTY_NOTE_DOCUMENT, editable: !readonly,
         editorProps: {
             attributes: { class: 'prose prose-sm dark:prose-invert max-w-none', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Isi dokumen catatan' },
+            // Tables copy to Excel as TSV rows instead of one blank-line-separated column.
+            clipboardTextSerializer: slice => noteClipboardText(slice),
+            handleDOMEvents: { copy: copyNoteTables },
             handlePaste: (_view, event) => {
                 const data = event.clipboardData;
                 if (!data) return false;

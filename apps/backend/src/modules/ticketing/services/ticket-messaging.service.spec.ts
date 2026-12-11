@@ -1,5 +1,5 @@
 import { TicketMessage } from '../entities/ticket-message.entity';
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { TicketMessagingService } from './ticket-messaging.service';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { TicketStatus, TicketType } from '../entities/ticket.entity';
@@ -547,6 +547,57 @@ describe('TicketMessagingService Oracle scope', () => {
                 sender: expect.objectContaining({ avatarUrl: '/uploads/a.png' }),
             }));
             expect(saved.sender?.avatarUrl).toBe('/uploads/a.png');
+        });
+    });
+
+    // The production reply paths (POST /tickets/:id/reply, the s2s reply, iPop, note sharing) all
+    // call replyToTicket; none of them binds a DTO, so the format line is checked here.
+    describe('sheet format line on replies', () => {
+        const line = (json: string) => `<!--idesk-sheet ${json}-->`;
+        const TABLE = '| a | b | c |\n| --- | --- | --- |\n| d | e | f |';
+        const VALID = line('{"v":1,"s":[{"b":1,"f":"#FFC7CE"}],"r":["0,0","0"],"m":[[0,0,2,1]]}');
+        const build = () => {
+            const ticket = {
+                id: 't-1', siteId: 'site-1', userId: 'u-1', status: TicketStatus.IN_PROGRESS, handlingTeam: 'OPS_SUPPORT',
+                ticketType: TicketType.SERVICE, category: 'GENERAL', participants: [], user: { id: 'u-1' }, firstResponseAt: new Date(),
+                slaStartedAt: new Date(),
+            };
+            const created: any[] = [];
+            const manager = {
+                findOne: jest.fn(async (entity: any) => (entity.name === 'User'
+                    ? { id: 'ag-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Agen' }
+                    : ticket)),
+                create: jest.fn((_entity, data) => { created.push(data); return data; }),
+                save: jest.fn((_entity, data) => Promise.resolve({ id: 'new', createdAt: new Date(), ...data })),
+            };
+            const service = new TicketMessagingService(
+                {} as never, {} as never, {} as never, {} as never,
+                { transaction: jest.fn((cb) => cb(manager)) } as never,
+                { notifyNewMessage: jest.fn(), emitToTicketAudience: jest.fn(), notifyReadState: jest.fn(), notifyStatusChange: jest.fn(),
+                    notifyTicketUpdate: jest.fn(), server: { to: jest.fn(() => ({ emit: jest.fn() })) } } as never,
+                { emit: jest.fn() } as never, createTestSlaClock(),
+            );
+            return { service, created, manager };
+        };
+
+        it('stores a reply with a well-formed table and format line', async () => {
+            const { service, created } = build();
+            await service.replyToTicket('t-1', 'ag-1', `${TABLE}\n${VALID}`);
+
+            expect(created.find((c) => c.content === `${TABLE}\n${VALID}`)).toBeDefined();
+        });
+
+        it.each([
+            ['free CSS in a fill', line('{"v":1,"s":[{"f":"url(x)"}],"r":[""],"m":[]}')],
+            ['markup after the comment', `${line('{"v":1,"s":[],"r":[],"m":[]}')}<img src=x onerror=alert(1)>`],
+            ['a version the reader does not know', line('{"v":9,"s":[],"r":[""],"m":[]}')],
+        ])('refuses a reply carrying %s before anything is stored', async (_label, format) => {
+            const { service, created, manager } = build();
+
+            await expect(service.replyToTicket('t-1', 'ag-1', `${TABLE}\n${format}`))
+                .rejects.toBeInstanceOf(BadRequestException);
+            expect(created).toHaveLength(0);
+            expect(manager.save).not.toHaveBeenCalled();
         });
     });
 });

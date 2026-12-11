@@ -3,7 +3,11 @@ import { FileArchive, FileSpreadsheet, File as FileIcon, Image as ImageIcon, Max
 import { cn } from '@/lib/utils';
 import { ATTACHMENT_ACCEPT, FILE_SIZE_LIMITS, MAX_ATTACHMENTS_PER_TICKET, formatFileSize } from '@/lib/file-validation';
 import { CharCounter, FieldError, TicketFormRow, nudgeAttr } from './TicketFormSection';
-import { DESCRIPTION_MAX, DESCRIPTION_MIN } from './createTicketValidation';
+import { countTableCharacters, DESCRIPTION_MAX, DESCRIPTION_MIN } from './createTicketValidation';
+import { SheetTablePreview } from '@/features/ticket-board/components/ticket-detail/sheet/SheetTablePreview';
+import { SheetPasteTip, useSheetPasteTip } from '@/features/ticket-board/components/ticket-detail/sheet/SheetPasteTip';
+import { useSheetPaste } from '@/features/ticket-board/components/ticket-detail/sheet/useSheetPaste';
+import { sheetToGfm, splitIntroAndTable } from '@/features/ticket-board/components/ticket-detail/sheet/gfmTable';
 const MIN_TEXTAREA_HEIGHT = 120;
 
 export interface PreviewItem { url: string; name: string; size: number; index: number }
@@ -18,8 +22,10 @@ function FileTypeIcon({ name }: { name: string }) {
 
 export interface DescriptionComposerProps {
     id: string;
+    userId?: string;
     textareaRef: Ref<HTMLTextAreaElement>;
     fileInputRef: RefObject<HTMLInputElement | null>;
+    /** Stored description: the typed text plus, after a blank line, a pasted table as GFM (+ format line). */
     value: string;
     error?: string;
     /** Rejected-submit counter; replays the field nudge while `error` is set. */
@@ -35,25 +41,40 @@ export interface DescriptionComposerProps {
     onPreview: (item: PreviewItem) => void;
 }
 
-/** Details textarea with the attachment tray and toolbar; file rules stay with the caller. */
+/**
+ * Details textarea with the attachment tray and toolbar; file rules stay with the caller.
+ * An Excel / Sheets table pasted here shows as a sheet under the text and is kept in `value`
+ * (same storage as chat), so the ticket detail renders it as a table.
+ */
 export function DescriptionComposer(props: DescriptionComposerProps) {
     const { id, textareaRef, fileInputRef, value, error, attempt = 0, placeholder, files, previews } = props;
     const [dragging, setDragging] = useState(false);
+    const { text, table } = splitIntroAndTable(value);
+    const update = (intro: string, grid: typeof table) => props.onChange(grid ? `${intro}\n\n${sheetToGfm(grid)}` : intro);
+    const sheet = useSheetPaste({ table, onTableChange: next => update(text, next) });
+    const tip = useSheetPasteTip(props.userId);
+    const cellCharacters = table ? countTableCharacters(table) : 0;
     return (
-        <TicketFormRow label="Detail masalah" htmlFor={id} required meta={<CharCounter value={value} min={DESCRIPTION_MIN} max={DESCRIPTION_MAX} />}>
+        <TicketFormRow label="Detail masalah" htmlFor={id} required meta={<CharCounter value={text} extra={cellCharacters} min={table ? 0 : DESCRIPTION_MIN} max={DESCRIPTION_MAX} />}>
             <div
                 className={cn('ct-ta', dragging && 'is-dragging', error && 'is-invalid')} data-nudge={nudgeAttr(error, attempt)}
                 onDragOver={e => { e.preventDefault(); setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={e => { e.preventDefault(); setDragging(false); props.onDropFiles(Array.from(e.dataTransfer.files || [])); }}
             >
-                <textarea id={id} ref={textareaRef} required maxLength={DESCRIPTION_MAX} value={value} placeholder={placeholder}
-                    aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} onPaste={props.onPaste}
+                <textarea id={id} ref={textareaRef} required={!table} maxLength={DESCRIPTION_MAX} value={text} placeholder={placeholder}
+                    aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
+                    onPaste={e => {
+                        if (e.clipboardData.files.length === 0 && sheet.onPaste(e)) return;
+                        props.onPaste(e);
+                    }}
                     onChange={e => {
-                        props.onChange(e.target.value);
+                        update(e.target.value, table);
                         e.target.style.height = 'auto';
                         e.target.style.height = Math.max(MIN_TEXTAREA_HEIGHT, e.target.scrollHeight) + 'px';
                     }} />
+                {table && <div className="ct-sheet"><SheetTablePreview table={table} onRemove={sheet.clear} /></div>}
+                {tip.visible && <SheetPasteTip className="ct-sheet-tip" onDismiss={tip.dismiss} />}
                 {files.length > 0 && <AttachmentTray files={files} previews={previews} onRemove={props.onRemoveFile} onPreview={props.onPreview} />}
                 <div className="ct-tbar">
                     <input type="file" multiple ref={fileInputRef} className="hidden" onChange={props.onFileInput} accept={ATTACHMENT_ACCEPT} />
@@ -61,7 +82,7 @@ export function DescriptionComposer(props: DescriptionComposerProps) {
                         <Paperclip aria-hidden="true" />Lampirkan
                         {files.length > 0 && <span className="ct-attach-count">{files.length}</span>}
                     </button>
-                    <span className="ct-tbar-hint">Tempel gambar (Ctrl+V) atau seret file ke sini</span>
+                    <span className="ct-tbar-hint">Tempel gambar atau tabel Excel (Ctrl+V), atau seret file ke sini</span>
                     <span className="ct-spacer" />
                     <span className="ct-tbar-limit">
                         Maks. {MAX_ATTACHMENTS_PER_TICKET} file · {formatFileSize(FILE_SIZE_LIMITS.ATTACHMENT)}/file, video {formatFileSize(FILE_SIZE_LIMITS.VIDEO)}

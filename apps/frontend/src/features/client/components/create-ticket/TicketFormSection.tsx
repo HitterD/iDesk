@@ -81,12 +81,12 @@ export function TemplateChips({ templates, selected, onPick }: {
 }
 
 /** Live counter for a min/max text field; mirrors the previous wording for short input. */
-export function CharCounter({ value, min, max }: { value: string; min: number; max: number }) {
+export function CharCounter({ value, min, max, extra = 0 }: { value: string; min: number; max: number; extra?: number }) {
     const trimmed = value.trim().length;
     const short = trimmed > 0 && trimmed < min;
     return (
         <small className={cn('ct-counter', short && 'is-short')} aria-live="polite">
-            {short ? `Kurang ${min - trimmed} karakter (min. ${min})` : `${value.length} / ${max}`}
+            {short ? `Kurang ${min - trimmed} karakter (min. ${min})` : `${value.length + extra} / ${max}`}
         </small>
     );
 }

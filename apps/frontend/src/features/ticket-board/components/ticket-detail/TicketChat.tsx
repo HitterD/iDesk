@@ -36,6 +36,9 @@ import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PD
 import { isToastHandledByApi } from '@/features/client/components/resolution/resolutionApi';
 import { TicketHardwareMessage } from '../ticket-hardware';
 import { TicketEFormMessage } from '../ticket-eform';
+import { hasMessageTable } from './sheet/gfmTable';
+import { MessageWithTables } from './sheet/SheetTableView';
+import { stripSheetFormat } from './sheet/sheetFormat';
 
 interface TicketChatProps {
     ticket: TicketDetail;
@@ -397,7 +400,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                 {topSlot && <div ref={topSlotRef}>{topSlot}</div>}
                 <div className={topSlot ? 'as-msgs px-3 py-4 sm:px-5 sm:py-[18px]' : undefined}>
                 {/* Root issue (genesis report), drawn as the requester's first bubble */}
-                <div ref={rootIssueRef} data-root-issue className={cn('chat-msg', rootIsOutgoing && 'is-out')}>
+                <div ref={rootIssueRef} data-root-issue className={cn('chat-msg', rootIsOutgoing && 'is-out', hasMessageTable(ticket.description) && 'has-table')}>
                     <div className="chat-msg-av">
                         <UserAvatar user={ticket.user} size="xs" className="h-7 w-7 rounded-full text-[10.5px]" />
                     </div>
@@ -417,9 +420,11 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                         </div>
                         <div className={cn('chat-bubble', rootIsOutgoing ? 'chat-bubble-out' : 'chat-bubble-in')}>
                             <p><b>{ticket.title}</b></p>
-                            <p className="whitespace-pre-wrap">
-                                {ticket.description || <span className="italic opacity-70">Tidak ada deskripsi tambahan.</span>}
-                            </p>
+                            {ticket.description && hasMessageTable(ticket.description)
+                                ? <MessageWithTables content={ticket.description} renderText={(text, key) => <p key={key} className="sheet-text whitespace-pre-wrap">{text}</p>} />
+                                : <p className="whitespace-pre-wrap">
+                                    {stripSheetFormat(ticket.description ?? '') || <span className="italic opacity-70">Tidak ada deskripsi tambahan.</span>}
+                                </p>}
                             {initialAttachments.length > 0 && (
                                 <div className="mt-2">
                                     <MessageAttachments
@@ -538,6 +543,8 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                         messageInputRef.current?.focus();
                                     }}
                                     onEdit={canEditMessage(message, user?.id, isTicketClosed) && !STICKERS.includes(message.content?.trim() || '')
+                                        // A table cannot be edited in the plain text box; delete and resend instead.
+                                        && !hasMessageTable(message.content)
                                         ? () => startEdit(message) : undefined}
                                     onDelete={canDeleteMessage(message, user, isTicketClosed) ? () => setDeletingId(message.id) : undefined}
                                     onPin={canPinMessage(message, isTicketClosed) && !message.isPinned ? () => void pinActions.pin(message.id).catch((err) => showFallbackErrorToast(err, 'Gagal menyematkan pesan')) : undefined}
@@ -603,6 +610,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                 </div>
             ) : (
                 <ChatComposer
+                    userId={user?.id}
                     inputRef={messageInputRef}
                     isStaff={isStaff}
                     canAddInternalNote={false}

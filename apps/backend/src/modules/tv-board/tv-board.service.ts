@@ -8,6 +8,7 @@ import { SlaConfig } from '../ticketing/entities/sla-config.entity';
 import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { buildSlaClockInfo, SlaClockInfo } from '../sla-config/sla-clock-info';
 import { findNonSlaTicketIds } from '../ticketing/utils/non-sla-ticket.util';
+import { stripSheetFormat } from '../../shared/core/validators/sheet-format.validator';
 
 export interface TvBoardCard {
     id: string;
@@ -126,7 +127,7 @@ export class TvBoardService {
                 id: t.id,
                 ticketNumber: t.ticketNumber || t.id.slice(0, 8),
                 title: t.title || t.description || 'No Title',
-                description: t.description,
+                description: stripSheetFormat(t.description ?? ''),
                 requesterName: t.user?.fullName ?? 'Unknown',
                 requesterDepartment:
                     t.user?.department?.code || t.user?.department?.name || null,

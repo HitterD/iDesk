@@ -10,6 +10,7 @@ import { notePath, type NoteMessage, type NoteUser, type TicketNote } from './ty
 import { highlightMentions } from '../MentionPicker';
 import { MessageWithTables } from '../sheet/SheetTableView';
 import { hasMessageTable } from '../sheet/gfmTable';
+import { stripSheetFormat } from '../sheet/sheetFormat';
 import { NoteComposer } from './NoteComposer';
 import type { DiscussionDraft } from './noteWorkspaceState';
 
@@ -87,7 +88,7 @@ export function NoteDiscussion({ note, userId, readonly, refresh, draft, onDraft
             : <NoteComposer base={base} userId={userId} members={note.members ?? []} draft={draft} onDraftChange={onDraftChange}
                 onSent={async () => { await query.refetch(); await refresh(); }} onError={setError} />}
         <ConfirmationDialog isOpen={Boolean(sharing)} variant="warning" title="Kirim ke pemohon?"
-            description={`Teks ini akan terlihat oleh pemohon sebagai balasan publik. Gambar privat tidak ikut.\n\n"${sharing?.content ?? ''}"`}
+            description={`Teks ini akan terlihat oleh pemohon sebagai balasan publik. Gambar privat tidak ikut.\n\n"${stripSheetFormat(sharing?.content ?? '')}"`}
             confirmText="Kirim balasan publik" cancelText="Batal" onConfirm={() => void share()} onCancel={() => setSharing(null)} />
     </section>;
 }

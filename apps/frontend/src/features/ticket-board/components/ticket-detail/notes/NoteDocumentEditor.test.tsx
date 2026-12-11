@@ -41,10 +41,28 @@ describe('NoteDocumentEditor', () => {
         const clipboardData = { files: [], getData: (type: string) => (type === 'text/html' ? html : '') };
         await act(async () => { editor.view.someProp('handlePaste', handler => handler(editor.view, { clipboardData } as unknown as ClipboardEvent, null as never)); });
         const table = editor.getJSON().content?.find(node => node.type === 'table');
-        expect(table?.content?.[0].content?.map(cell => cell.type)).toEqual(['tableHeader', 'tableHeader']);
-        expect(JSON.stringify(table)).not.toContain('color');
+        // Excel formatting is kept as validated cell attributes (no header row: the sheet's own look rules).
+        expect(table?.content?.[0].content?.map(cell => cell.type)).toEqual(['tableCell', 'tableCell']);
+        expect(table?.content?.[0].content?.[0].attrs).toMatchObject({ color: '#FF0000' });
+        expect(JSON.stringify(table)).not.toContain('color:red');
         expect(result.current.dirty).toBe(true);
         expect(onStartEditing).toHaveBeenCalled();
+    });
+
+    it('copies a note table with its original colors and no dark-theme CSS', async () => {
+        const { result } = renderDoc();
+        const { container } = render(<NoteDocumentEditor doc={result.current} readonly={false} saving={false} error="" onRetry={() => {}} />);
+        const { view } = result.current.editor!;
+        const html = '<table><tr><td style="color:#C00000">A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>';
+        await act(async () => {
+            view.someProp('handlePaste', handler => handler(view, { clipboardData: { files: [], getData: () => html } } as unknown as ClipboardEvent, null as never));
+            result.current.editor!.commands.selectAll();
+        });
+        const clipboard = new Map<string, string>();
+        fireEvent.copy(container.querySelector('.tiptap')!, { clipboardData: { clearData: () => clipboard.clear(), setData: (type: string, value: string) => clipboard.set(type, value) } });
+        expect(clipboard.get('text/html')).toContain('color:#C00000');
+        expect(clipboard.get('text/html')).not.toMatch(/--sheet-fg-dark|has-fg/);
+        expect(clipboard.get('text/plain')).toContain('A\tB\nC\tD');
     });
 
     it('places a sheet pasted inside a table cell after that table instead of nesting it', async () => {

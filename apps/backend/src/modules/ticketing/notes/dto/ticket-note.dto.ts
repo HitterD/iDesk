@@ -1,6 +1,7 @@
 import { ArrayMaxSize, IsArray, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { NOTE_MESSAGE_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from '../ticket-note.constants';
 import { NoteDocumentNode } from '../entities/ticket-note.entity';
+import { IsSafeSheetFormat } from '../../../../shared/core/validators/sheet-format.validator';
 
 export class CreateTicketNoteDto {
     @IsOptional() @IsString() @MaxLength(NOTE_TITLE_MAX_LENGTH) title?: string;
@@ -25,7 +26,7 @@ export class SaveTicketNoteDto extends TicketNoteSessionDto {
 }
 
 export class PostTicketNoteMessageDto {
-    @IsString() @MaxLength(NOTE_MESSAGE_MAX_LENGTH, { message: `Pesan maksimal ${NOTE_MESSAGE_MAX_LENGTH} karakter. Pecah tabel besar menjadi beberapa pesan.` }) content: string;
+    @IsString() @MaxLength(NOTE_MESSAGE_MAX_LENGTH, { message: `Pesan maksimal ${NOTE_MESSAGE_MAX_LENGTH} karakter. Pecah tabel besar menjadi beberapa pesan.` }) @IsSafeSheetFormat() content: string;
     @IsUUID() clientRequestId: string;
     @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) mentionedUserIds: string[] = [];
     @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) attachmentIds: string[] = [];

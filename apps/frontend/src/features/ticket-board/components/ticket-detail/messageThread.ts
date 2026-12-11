@@ -4,6 +4,8 @@
  * with no link to the quoted message, so the original is found by sender + prefix.
  */
 
+import { stripSheetFormat } from './sheet/sheetFormat';
+
 export const QUOTE_SNIPPET_MAX = 80;
 const QUOTE_MARK = '↩';
 const QUOTE_PATTERN = /^↩️?\s*([^:\r\n]+?):\s*(.*?)\r?\n(?:\r?\n)?([\s\S]*)$/;
@@ -42,7 +44,7 @@ export function parseQuote(content: string | null | undefined): ParsedQuote | nu
 /** Text shown when a message is quoted: a reply quotes only its own body. */
 export function quotableText(content: string | null | undefined): string {
     const parsed = parseQuote(content);
-    return (parsed ? parsed.body : content ?? '').trim();
+    return stripSheetFormat(parsed ? parsed.body : content ?? '').trim();
 }
 
 export function buildQuotedContent(senderName: string, quotedContent: string, body: string): string {

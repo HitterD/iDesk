@@ -8,14 +8,16 @@ const clipboard = (data: Record<string, string>) => ({ getData: (type: string) =
 const texts = (rows: { text: string }[][]) => rows.map(row => row.map(cell => cell.text));
 
 describe('readClipboardTable', () => {
-    it('reads an Excel HTML table and drops its styling', () => {
+    it('reads an Excel HTML table, keeps validated formats and drops fonts', () => {
         const html = `<html><head><style>td{color:red}</style></head><body><table>
             <tr><td style="font-weight:700;color:#f00;font-family:Calibri">Hostname</td><td><b>IP</b></td></tr>
             <tr><td style="background:yellow">RMW-PC-014</td><td>10.20.14.37</td></tr></table></body></html>`;
         const table = readClipboardTable(clipboard({ 'text/html': html, 'text/plain': 'ignored' }))!;
         expect(texts(table.rows)).toEqual([['Hostname', 'IP'], ['RMW-PC-014', '10.20.14.37']]);
         expect(table.rows[0].every(cell => cell.bold)).toBe(true);
-        expect(table.rows[1][0]).toEqual({ text: 'RMW-PC-014' });
+        expect(table.styled).toBe(true);
+        expect(table.rows[0][0]).toEqual({ text: 'Hostname', bold: true, color: '#FF0000' });
+        expect(table.rows[1][0]).toEqual({ text: 'RMW-PC-014', fill: '#FFFF00' });
     });
     it('keeps line breaks inside Google Sheets cells and expands colspan', () => {
         const html = '<google-sheets-html-origin><table><tbody><tr><td colspan="2">Gabung</td></tr><tr><td>baris 1<br>baris 2</td><td>x</td></tr></tbody></table>';

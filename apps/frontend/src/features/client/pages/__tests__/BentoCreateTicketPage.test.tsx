@@ -265,6 +265,36 @@ describe('BentoCreateTicketPage forms', () => {
         expect(screen.getByText(/kurang 4 karakter/i)).toBeInTheDocument();
     });
 
+    it('previews an Excel table and submits it in the description with editable intro text', async () => {
+        renderPage('/client/create?type=service');
+        const field = screen.getByRole('textbox', { name: 'Detail masalah' });
+        const html = '<table><tr><td colspan="2" style="background:#1F4E78;color:#FFFFFF;text-align:center"><b>Rekap</b></td></tr><tr><td>PC-014</td><td><i>Gagal</i></td></tr></table>';
+        fireEvent.paste(field, { clipboardData: { files: [], getData: (type: string) => type === 'text/html' ? html : '' } });
+        const table = screen.getByRole('table');
+        expect(within(table).getByRole('cell', { name: 'Rekap' })).toHaveAttribute('colspan', '2');
+        expect(within(table).getByRole('cell', { name: 'Gagal' })).toHaveStyle({ fontStyle: 'italic' });
+        fireEvent.change(field, { target: { value: 'Laporan awal\n' } });
+        expect(field).toHaveValue('Laporan awal\n');
+        fireEvent.change(screen.getByRole('textbox', { name: 'Judul' }), { target: { value: 'Printer macet' } });
+        fireEvent.click(screen.getByRole('button', { name: /kirim service ticket/i }));
+        await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+        const description = lastPostedFormData().get('description');
+        expect(description).toEqual(expect.stringContaining('| PC-014 | Gagal |'));
+        expect(description).toEqual(expect.stringContaining('"f":"#1F4E78"'));
+    });
+
+    it('remembers the Excel tip for the account that closed it, not the next account on the same browser', () => {
+        const view = renderPage('/client/create?type=service');
+        fireEvent.click(screen.getByRole('button', { name: 'Tutup tip' }));
+        view.unmount();
+        const sameAccount = renderPage('/client/create?type=service');
+        expect(screen.queryByRole('button', { name: 'Tutup tip' })).not.toBeInTheDocument();
+        sameAccount.unmount();
+        authState.user = { ...authState.user, id: 'u-2' };
+        renderPage('/client/create?type=service');
+        expect(screen.getByRole('button', { name: 'Tutup tip' })).toBeInTheDocument();
+    });
+
     it('keeps counters out of the field accessible names', () => {
         renderPage('/client/create?type=service');
         fireEvent.change(document.getElementById('service-ticket-title')!, { target: { value: 'Printer macet' } });

@@ -1,5 +1,6 @@
 import { NoteDocumentNode } from './entities/ticket-note.entity';
 import { NOTE_PREVIEW_MAX_LENGTH } from './ticket-note.constants';
+import { stripSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
 
 const BLOCK_TYPES = new Set(['paragraph', 'heading', 'codeBlock', 'blockquote', 'listItem', 'taskItem', 'tableRow']);
 const GFM_DIVIDER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
@@ -26,7 +27,7 @@ export function extractNoteDocumentText(document: NoteDocumentNode | null | unde
 
 /** Plain-text preview of a discussion message: GFM table pipes and divider rows are flattened. */
 export function summarizeNoteMessage(content: string | null | undefined): string {
-    const lines = (content ?? '').split(/\r?\n/).filter(line => !GFM_DIVIDER.test(line))
+    const lines = stripSheetFormat(content ?? '').split(/\r?\n/).filter(line => !GFM_DIVIDER.test(line))
         .map(line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim()).filter(Boolean).join(' · '));
     return clip(lines.filter(Boolean).join(' '));
 }
