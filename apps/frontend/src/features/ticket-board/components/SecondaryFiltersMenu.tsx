@@ -74,7 +74,7 @@ export const SecondaryFiltersMenu: React.FC<SecondaryFiltersMenuProps> = ({
 
                     {/* Saved Filters Section */}
                     <div className="px-2 py-1.5">
-                        <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 mb-2">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
                             <Bookmark className="w-4 h-4" />
                             <span>Filter tersimpan</span>
                         </div>
@@ -90,7 +90,7 @@ export const SecondaryFiltersMenu: React.FC<SecondaryFiltersMenuProps> = ({
 
                     {/* Export Section */}
                     <div className="px-2 py-1.5">
-                        <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 mb-2">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
                             <Download className="w-4 h-4" />
                             <span>Ekspor data</span>
                         </div>

@@ -106,7 +106,7 @@ export function ExportMenu<T extends ExportableData>({
         aria-label="Export data"
         aria-expanded={isOpen}
         aria-haspopup="menu"
-        className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+        className="idesk-btn"
       >
         <Download className="w-4 h-4" aria-hidden="true" />
         Export
@@ -125,14 +125,14 @@ export function ExportMenu<T extends ExportableData>({
           <div
             role="menu"
             aria-label="Export options"
-            className="absolute right-0 top-full mt-2 w-48 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50 animate-scale-in"
+            className="absolute right-0 top-full mt-2 w-48 bg-card rounded-xl shadow-xl border border-border overflow-hidden z-50 animate-scale-in"
           >
             <div className="p-1">
               <button
                 onClick={exportToCSV}
                 disabled={isExporting !== null}
                 role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted rounded-lg transition-colors disabled:opacity-50"
               >
                 {isExporting === 'csv' ? (
                   <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -140,8 +140,8 @@ export function ExportMenu<T extends ExportableData>({
                   <FileSpreadsheet className="w-4 h-4 text-green-600" />
                 )}
                 <div>
-                  <p className="text-sm font-medium text-slate-800 dark:text-white">Export as CSV</p>
-                  <p className="text-xs text-slate-500">Comma-separated values</p>
+                  <p className="text-sm font-medium text-card-foreground">Export as CSV</p>
+                  <p className="text-xs text-muted-foreground">Comma-separated values</p>
                 </div>
               </button>
 
@@ -149,7 +149,7 @@ export function ExportMenu<T extends ExportableData>({
                 onClick={exportToJSON}
                 disabled={isExporting !== null}
                 role="menuitem"
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted rounded-lg transition-colors disabled:opacity-50"
               >
                 {isExporting === 'json' ? (
                   <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -157,14 +157,14 @@ export function ExportMenu<T extends ExportableData>({
                   <FileText className="w-4 h-4 text-blue-600" />
                 )}
                 <div>
-                  <p className="text-sm font-medium text-slate-800 dark:text-white">Export as JSON</p>
-                  <p className="text-xs text-slate-500">JavaScript object notation</p>
+                  <p className="text-sm font-medium text-card-foreground">Export as JSON</p>
+                  <p className="text-xs text-muted-foreground">JavaScript object notation</p>
                 </div>
               </button>
             </div>
 
-            <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
-              <p className="text-xs text-slate-500">
+            <div className="px-3 py-2 border-t border-border bg-muted/50">
+              <p className="text-xs text-muted-foreground">
                 {data.length} {data.length === 1 ? 'item' : 'items'} will be exported
               </p>
             </div>
@@ -224,7 +224,7 @@ export function QuickExportButton<T extends ExportableData>({
       onClick={handleExport}
       disabled={isExporting || data.length === 0}
       className={cn(
-        "flex items-center gap-2 px-3 py-1.5 text-sm text-slate-600 dark:text-slate-400 hover:text-primary hover:bg-primary/5 rounded-lg transition-colors disabled:opacity-50",
+        "flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors disabled:opacity-50",
         className
       )}
     >

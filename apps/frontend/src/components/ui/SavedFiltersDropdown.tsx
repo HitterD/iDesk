@@ -78,11 +78,8 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
             <button
                 onClick={() => setIsOpen(!isOpen)}
                 className={cn(
-                    "flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors duration-150",
-                    "text-sm font-medium",
-                    currentFilter
-                        ? "bg-primary/10 border-primary/30 text-primary"
-                        : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300"
+                    "idesk-btn",
+                    currentFilter && "bg-primary/10 text-primary"
                 )}
             >
                 <Bookmark className={cn("w-4 h-4", currentFilter && "fill-primary")} />
@@ -111,7 +108,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: -8, scale: 0.95 }}
                             transition={{ duration: 0.15 }}
-                            className="absolute right-0 mt-2 w-64 z-50 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden"
+                            className="absolute right-0 mt-2 w-64 z-50 bg-card rounded-xl shadow-xl border border-border overflow-hidden"
                         >
                             {/* Saved Filters List */}
                             {savedFilters.length > 0 ? (
@@ -124,14 +121,14 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                                 "flex items-center justify-between px-3 py-2 cursor-pointer transition-colors",
                                                 currentFilter?.id === filter.id
                                                     ? "bg-primary/10"
-                                                    : "hover:bg-slate-50 dark:hover:bg-slate-700/50"
+                                                    : "hover:bg-muted"
                                             )}
                                         >
                                             <div className="flex items-center gap-2 min-w-0">
                                                 {currentFilter?.id === filter.id && (
                                                     <Check className="w-4 h-4 text-primary shrink-0" />
                                                 )}
-                                                <span className="text-sm text-slate-700 dark:text-slate-300 truncate">
+                                                <span className="text-sm text-card-foreground truncate">
                                                     {filter.name}
                                                 </span>
                                                 {filter.isDefault && (
@@ -143,7 +140,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                                 {!filter.isDefault && (
                                                     <button
                                                         onClick={(e) => handleSetDefault(e, filter.id)}
-                                                        className="p-1 text-slate-400 hover:text-amber-500 rounded"
+                                                        className="p-1 text-muted-foreground hover:text-amber-500 rounded"
                                                         title="Set as default"
                                                     >
                                                         <Star className="w-3.5 h-3.5" />
@@ -151,7 +148,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                                 )}
                                                 <button
                                                     onClick={(e) => handleDeleteFilter(e, filter.id)}
-                                                    className="p-1 text-slate-400 hover:text-red-500 rounded"
+                                                    className="p-1 text-muted-foreground hover:text-red-500 rounded"
                                                     title="Delete filter"
                                                 >
                                                     <Trash2 className="w-3.5 h-3.5" />
@@ -161,17 +158,17 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                     ))}
                                 </div>
                             ) : (
-                                <div className="px-4 py-6 text-center text-sm text-slate-500">
+                                <div className="px-4 py-6 text-center text-sm text-muted-foreground">
                                     No saved filters yet
                                 </div>
                             )}
 
                             {/* Actions */}
-                            <div className="border-t border-slate-200 dark:border-slate-700 p-2 space-y-1">
+                            <div className="border-t border-border p-2 space-y-1">
                                 {currentFilter && (
                                     <button
                                         onClick={handleClearFilter}
-                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-lg transition-colors"
+                                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted rounded-lg transition-colors"
                                     >
                                         <X className="w-4 h-4" />
                                         Clear current filter
@@ -208,15 +205,15 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm z-50 bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6"
+                            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm z-50 bg-card rounded-2xl shadow-xl border border-border p-6"
                         >
-                            <h3 className="text-lg font-semibold text-slate-800 dark:text-white mb-4">
+                            <h3 className="text-lg font-semibold text-card-foreground mb-4">
                                 Save Current View
                             </h3>
                             
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                                    <label className="block text-sm font-medium text-card-foreground mb-1">
                                         Filter Name
                                     </label>
                                     <input
@@ -224,7 +221,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                         value={newFilterName}
                                         onChange={(e) => setNewFilterName(e.target.value)}
                                         placeholder="e.g., My Open Tickets"
-                                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/50"
+                                        className="w-full px-3 py-2 rounded-lg border border-border bg-card text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
                                         autoFocus
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter') handleSaveFilter();
@@ -238,9 +235,9 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                                         type="checkbox"
                                         checked={makeDefault}
                                         onChange={(e) => setMakeDefault(e.target.checked)}
-                                        className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary"
+                                        className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
                                     />
-                                    <span className="text-sm text-slate-600 dark:text-slate-400">
+                                    <span className="text-sm text-muted-foreground">
                                         Set as default view
                                     </span>
                                 </label>
@@ -249,7 +246,7 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                             <div className="flex justify-end gap-2 mt-6">
                                 <button
                                     onClick={() => setShowSaveDialog(false)}
-                                    className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                                    className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors"
                                 >
                                     Cancel
                                 </button>
