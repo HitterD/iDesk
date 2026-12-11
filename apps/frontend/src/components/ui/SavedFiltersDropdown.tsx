@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SavedFilter, useSavedFilters } from '@/hooks/useSavedFilters';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 interface SavedFiltersDropdownProps {
     currentFilters: SavedFilter['filters'];
@@ -193,75 +194,61 @@ export const SavedFiltersDropdown: React.FC<SavedFiltersDropdownProps> = ({
                 )}
             </AnimatePresence>
 
-            {/* Save Dialog */}
-            <AnimatePresence>
-                {showSaveDialog && (
-                    <>
-                        <div 
-                            className="fixed inset-0 bg-black/50 z-50"
+            {/* Save Dialog: a portalled Radix dialog, so the "Lainnya" menu's transform cannot trap it. */}
+            <Dialog open={showSaveDialog} onOpenChange={setShowSaveDialog}>
+                <DialogContent size="sm" className="gap-0 shadow-xl" aria-describedby={undefined}>
+                    <DialogTitle className="text-lg font-semibold text-card-foreground mb-4">
+                        Save Current View
+                    </DialogTitle>
+
+                    <div className="space-y-4">
+                        <div>
+                            <label className="block text-sm font-medium text-card-foreground mb-1">
+                                Filter Name
+                            </label>
+                            <input
+                                type="text"
+                                value={newFilterName}
+                                onChange={(e) => setNewFilterName(e.target.value)}
+                                placeholder="e.g., My Open Tickets"
+                                className="w-full px-3 py-2 rounded-lg border border-border bg-card text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                                autoFocus
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleSaveFilter();
+                                }}
+                            />
+                        </div>
+
+                        <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={makeDefault}
+                                onChange={(e) => setMakeDefault(e.target.checked)}
+                                className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
+                            />
+                            <span className="text-sm text-muted-foreground">
+                                Set as default view
+                            </span>
+                        </label>
+                    </div>
+
+                    <div className="flex justify-end gap-2 mt-6">
+                        <button
                             onClick={() => setShowSaveDialog(false)}
-                        />
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm z-50 bg-card rounded-2xl shadow-xl border border-border p-6"
+                            className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors"
                         >
-                            <h3 className="text-lg font-semibold text-card-foreground mb-4">
-                                Save Current View
-                            </h3>
-                            
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-card-foreground mb-1">
-                                        Filter Name
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={newFilterName}
-                                        onChange={(e) => setNewFilterName(e.target.value)}
-                                        placeholder="e.g., My Open Tickets"
-                                        className="w-full px-3 py-2 rounded-lg border border-border bg-card text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                                        autoFocus
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') handleSaveFilter();
-                                            if (e.key === 'Escape') setShowSaveDialog(false);
-                                        }}
-                                    />
-                                </div>
-
-                                <label className="flex items-center gap-2 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={makeDefault}
-                                        onChange={(e) => setMakeDefault(e.target.checked)}
-                                        className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
-                                    />
-                                    <span className="text-sm text-muted-foreground">
-                                        Set as default view
-                                    </span>
-                                </label>
-                            </div>
-
-                            <div className="flex justify-end gap-2 mt-6">
-                                <button
-                                    onClick={() => setShowSaveDialog(false)}
-                                    className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleSaveFilter}
-                                    disabled={!newFilterName.trim()}
-                                    className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                    Save Filter
-                                </button>
-                            </div>
-                        </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
+                            Cancel
+                        </button>
+                        <button
+                            onClick={handleSaveFilter}
+                            disabled={!newFilterName.trim()}
+                            className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            Save Filter
+                        </button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 };

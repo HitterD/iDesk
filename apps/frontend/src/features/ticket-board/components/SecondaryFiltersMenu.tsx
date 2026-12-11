@@ -67,7 +67,8 @@ export const SecondaryFiltersMenu: React.FC<SecondaryFiltersMenuProps> = ({
                         {hasActiveFilters && <span className="queue-pop-dot" aria-hidden="true" />}
                     </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
+                {/* overflow-visible: the Saved Views and Export popups open below their triggers and must not be clipped by this menu. */}
+                <DropdownMenuContent align="end" className="w-56 overflow-visible">
                     <DropdownMenuLabel className="text-xs text-muted-foreground">
                         Lainnya
                     </DropdownMenuLabel>
