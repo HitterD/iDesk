@@ -172,7 +172,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
                     autoFocus={autoFocus}
-                    className="w-full h-12 pl-12 pr-10 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-colors duration-150"
+                    className="w-full h-12 pl-12 pr-10 bg-card border border-border rounded-xl text-card-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-colors duration-150"
                 />
                 {query && (
                     <button
@@ -199,7 +199,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -8 }}
                         transition={{ duration: 0.15 }}
-                        className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-[100]"
+                        className="absolute top-full left-0 right-0 mt-2 bg-card rounded-xl shadow-2xl border border-border overflow-hidden z-[100]"
                     >
                         <div className="max-h-96 overflow-y-auto">
                             {/* Search Results */}
@@ -216,12 +216,12 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left",
                                                 selectedIndex === index
                                                     ? "bg-primary/10 text-primary"
-                                                    : "hover:bg-slate-50 dark:hover:bg-slate-700/50"
+                                                    : "hover:bg-fill"
                                             )}
                                         >
                                             <BookOpen className="w-4 h-4 text-slate-400 shrink-0" />
                                             <div className="flex-1 min-w-0">
-                                                <p className="text-sm font-medium text-slate-800 dark:text-white truncate">
+                                                <p className="text-sm font-medium text-card-foreground truncate">
                                                     {article.title}
                                                 </p>
                                                 {article.category && (
@@ -245,7 +245,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
 
                             {/* Categories */}
                             {categories.length > 0 && !query && (
-                                <div className="p-2 border-t border-slate-100 dark:border-slate-700">
+                                <div className="p-2 border-t border-border">
                                     <p className="px-3 py-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                                         Categories
                                     </p>
@@ -257,11 +257,11 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left",
                                                 selectedIndex === (results?.length || 0) + index
                                                     ? "bg-primary/10 text-primary"
-                                                    : "hover:bg-slate-50 dark:hover:bg-slate-700/50"
+                                                    : "hover:bg-fill"
                                             )}
                                         >
                                             <Folder className="w-4 h-4 text-slate-400" />
-                                            <span className="text-sm text-slate-700 dark:text-slate-300">
+                                            <span className="text-sm text-card-foreground">
                                                 {category}
                                             </span>
                                         </button>
@@ -271,7 +271,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
 
                             {/* Recent Searches */}
                             {recentSearches.length > 0 && !query && (
-                                <div className="p-2 border-t border-slate-100 dark:border-slate-700">
+                                <div className="p-2 border-t border-border">
                                     <p className="px-3 py-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                                         Recent Searches
                                     </p>
@@ -282,10 +282,10 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                                                 setQuery(search);
                                                 setIsOpen(true);
                                             }}
-                                            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-fill transition-colors text-left"
                                         >
                                             <Clock className="w-4 h-4 text-slate-400" />
-                                            <span className="text-sm text-slate-600 dark:text-slate-400">
+                                            <span className="text-sm text-muted-foreground">
                                                 {search}
                                             </span>
                                         </button>
@@ -295,7 +295,7 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
                         </div>
 
                         {/* Footer */}
-                        <div className="flex items-center justify-between px-4 py-2 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500">
+                        <div className="flex items-center justify-between px-4 py-2 bg-fill border-t border-border text-xs text-slate-500">
                             <div className="flex items-center gap-3">
                                 <span>↑↓ Navigate</span>
                                 <span>↵ Select</span>

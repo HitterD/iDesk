@@ -142,9 +142,9 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                 className={cn(
                     "relative flex flex-wrap items-center gap-1.5 min-h-[42px] p-1.5 rounded-xl border transition-all cursor-text",
                     isOpen
-                        ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-slate-900"
-                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600",
-                    disabled && "opacity-50 cursor-not-allowed bg-slate-50 dark:bg-slate-950"
+                        ? "border-blue-500 ring-2 ring-blue-500/20 bg-card"
+                        : "border-border bg-card hover:border-slate-300 dark:hover:border-slate-600",
+                    disabled && "opacity-50 cursor-not-allowed bg-fill"
                 )}
             >
                 {/* Render Selected Participant Badges */}
@@ -156,7 +156,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                             <div
                                 key={email}
                                 data-testid={`participant-chip-${email}`}
-                                className="group inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200/70 dark:hover:bg-slate-700/80"
+                                className="group inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-fill border border-border text-xs font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200/70 dark:hover:bg-slate-700/80"
                             >
                                 <UserAvatar
                                     user={{
@@ -237,7 +237,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
             {isOpen && !disabled && (
                 <div
                     data-testid="participant-popover"
-                    className="absolute z-50 mt-1 left-0 right-0 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xl p-1.5 space-y-1 animate-in fade-in-50 zoom-in-95 duration-100"
+                    className="absolute z-50 mt-1 left-0 right-0 w-full rounded-xl border border-border bg-card backdrop-blur-md shadow-xl p-1.5 space-y-1 animate-in fade-in-50 zoom-in-95 duration-100"
                 >
                     {/* Add external email action button if query is a valid email */}
                     {isValidEmailQuery && !isAlreadySelectedQuery && (
@@ -254,14 +254,14 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                                     <span className="font-bold underline">{searchQuery.trim()}</span>
                                 </div>
                             </div>
-                            <kbd className="text-[10px] bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 font-mono shrink-0">
+                            <kbd className="text-[10px] bg-card border border-blue-200 dark:border-blue-800 px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 font-mono shrink-0">
                                 Enter ↵
                             </kbd>
                         </button>
                     )}
 
                     {/* Users List Header / Counter */}
-                    <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border">
                         <span className="flex items-center gap-1.5">
                             <Users className="h-3 w-3" />
                             <span>Pengguna iDesk ({filteredUsers.length})</span>
@@ -290,7 +290,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                                         "w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between gap-2.5 text-xs transition-colors group cursor-pointer",
                                         isSelected
                                             ? "bg-blue-50/70 dark:bg-blue-950/30 text-blue-950 dark:text-blue-200"
-                                            : "hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-200"
+                                            : "hover:bg-fill text-slate-800 dark:text-slate-200"
                                     )}
                                 >
                                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -317,7 +317,7 @@ export const ZoomParticipantPicker: React.FC<ZoomParticipantPickerProps> = ({
                                                     <>
                                                         <span className="shrink-0 text-slate-300 dark:text-slate-600 font-bold">•</span>
                                                         <span
-                                                            className="truncate text-[10px] bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded font-normal"
+                                                            className="truncate text-[10px] bg-fill text-muted-foreground px-1.5 py-0.5 rounded font-normal"
                                                             title={user.department.name}
                                                         >
                                                             {user.department.name}

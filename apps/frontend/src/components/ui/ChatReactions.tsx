@@ -161,7 +161,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             className={cn(
-                'flex items-center gap-0.5 p-1 bg-white dark:bg-slate-700 rounded-lg shadow-lg border border-slate-200 dark:border-slate-600',
+                'flex items-center gap-0.5 p-1 bg-card rounded-lg shadow-lg border border-border',
                 className
             )}
         >
@@ -200,7 +200,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="absolute right-0 top-full mt-1 z-50 py-1 min-w-[140px] bg-white dark:bg-slate-800 rounded-lg shadow-xl border border-slate-200 dark:border-slate-700"
+                            className="absolute right-0 top-full mt-1 z-50 py-1 min-w-[140px] bg-card rounded-lg shadow-xl border border-border"
                         >
                             {onCopy && (
                                 <button
@@ -208,7 +208,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
                                         onCopy();
                                         setShowMore(false);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill transition-colors"
                                 >
                                     <Copy className="w-4 h-4" />
                                     Copy text
@@ -221,7 +221,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
                                         onEdit();
                                         setShowMore(false);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-fill transition-colors"
                                 >
                                     <Edit2 className="w-4 h-4" />
                                     Edit
@@ -279,7 +279,7 @@ export const ThreadIndicator: React.FC<ThreadIndicatorProps> = ({
                 {participants.slice(0, 3).map((user, i) => (
                     <div
                         key={i}
-                        className="w-5 h-5 rounded-full bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center text-[8px] font-bold text-white border-2 border-white dark:border-slate-800"
+                        className="w-5 h-5 rounded-full bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center text-[8px] font-bold text-white border-2 border-card"
                     >
                         {user.fullName.charAt(0)}
                     </div>

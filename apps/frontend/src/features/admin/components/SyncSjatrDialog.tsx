@@ -34,18 +34,18 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
         <Dialog.Root open={isOpen} onOpenChange={(open) => !open && handleClose()}>
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 animate-in fade-in-0 duration-200" />
-                <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl z-50 p-6 border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+                <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-card rounded-2xl shadow-2xl z-50 p-6 border border-border animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
                     {/* Header */}
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between pb-4 border-b border-border">
                         <div className="flex items-center gap-3">
                             <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
                                 <RefreshCw className={cn("w-5 h-5", isLoading && "animate-spin")} />
                             </div>
                             <div>
-                                <Dialog.Title className="text-lg font-bold text-slate-800 dark:text-white">
+                                <Dialog.Title className="text-lg font-bold text-card-foreground">
                                     {summary ? 'Hasil Sinkronisasi SJATR' : 'Sinkronisasi User dari SJATR'}
                                 </Dialog.Title>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                <p className="text-xs text-muted-foreground">
                                     HRIS Gateway 10.10.6.51:27080
                                 </p>
                             </div>
@@ -54,7 +54,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                             <button
                                 type="button"
                                 onClick={handleClose}
-                                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-fill transition-colors"
                             >
                                 <X className="w-5 h-5" />
                             </button>
@@ -70,10 +70,10 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     <RefreshCw className="w-6 h-6 text-blue-600 absolute inset-0 m-auto" />
                                 </div>
                                 <div>
-                                    <h4 className="text-base font-semibold text-slate-800 dark:text-white">
+                                    <h4 className="text-base font-semibold text-card-foreground">
                                         Sedang Menyinkronkan Data...
                                     </h4>
-                                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
+                                    <p className="text-sm text-muted-foreground mt-1 max-w-xs mx-auto">
                                         Mengambil data seluruh karyawan dari server SJATR dan mendaftarkan user baru ke iDesk.
                                     </p>
                                 </div>
@@ -96,27 +96,27 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                 </div>
 
                                 <div className="grid grid-cols-3 gap-3">
-                                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                                             {summary.created}
                                         </div>
-                                        <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1">
+                                        <div className="text-xs font-medium text-muted-foreground mt-1">
                                             User Baru
                                         </div>
                                     </div>
-                                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
                                             {summary.skipped}
                                         </div>
-                                        <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1">
+                                        <div className="text-xs font-medium text-muted-foreground mt-1">
                                             Dilewati (Tetap)
                                         </div>
                                     </div>
-                                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center">
+                                    <div className="p-4 rounded-xl bg-fill border border-border text-center">
                                         <div className={cn("text-2xl font-bold", summary.errors.length > 0 ? "text-amber-600" : "text-slate-400")}>
                                             {summary.errors.length}
                                         </div>
-                                        <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1">
+                                        <div className="text-xs font-medium text-muted-foreground mt-1">
                                             Error
                                         </div>
                                     </div>
@@ -141,27 +141,27 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                             </div>
                         ) : (
                             <div className="space-y-4">
-                                <p className="text-sm text-slate-600 dark:text-slate-300">
+                                <p className="text-sm text-muted-foreground">
                                     Fitur ini akan mengambil data seluruh karyawan dari server SJATR HRIS (10.10.6.51:27080) dan mendaftarkan user baru yang belum ada di iDesk.
                                 </p>
 
-                                <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                                <div className="space-y-2.5 p-4 rounded-xl bg-fill border border-border">
+                                    <div className="flex items-start gap-2.5 text-xs text-card-foreground">
                                         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                                         <span>
-                                            <strong className="font-semibold text-slate-800 dark:text-white">Mode Insert-Only:</strong> Data user yang sudah ada di iDesk (nama, role, password, departemen) tidak akan diubah atau dihapus.
+                                            <strong className="font-semibold text-card-foreground">Mode Insert-Only:</strong> Data user yang sudah ada di iDesk (nama, role, password, departemen) tidak akan diubah atau dihapus.
                                         </span>
                                     </div>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                                    <div className="flex items-start gap-2.5 text-xs text-card-foreground">
                                         <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                                         <span>
-                                            <strong className="font-semibold text-slate-800 dark:text-white">Akun Baru:</strong> User baru akan dibuatkan akun dengan NIK sebagai ID login dan role otomatis sesuai departemen.
+                                            <strong className="font-semibold text-card-foreground">Akun Baru:</strong> User baru akan dibuatkan akun dengan NIK sebagai ID login dan role otomatis sesuai departemen.
                                         </span>
                                     </div>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                                    <div className="flex items-start gap-2.5 text-xs text-card-foreground">
                                         <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                                         <span>
-                                            <strong className="font-semibold text-slate-800 dark:text-white">Durasi:</strong> Proses membutuhkan waktu sekitar 1–2 menit untuk memeriksa seluruh halaman karyawan.
+                                            <strong className="font-semibold text-card-foreground">Durasi:</strong> Proses membutuhkan waktu sekitar 1–2 menit untuk memeriksa seluruh halaman karyawan.
                                         </span>
                                     </div>
                                 </div>
@@ -170,7 +170,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                     </div>
 
                     {/* Footer */}
-                    <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
                         {summary ? (
                             <button
                                 type="button"
@@ -185,7 +185,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     type="button"
                                     onClick={handleClose}
                                     disabled={isLoading}
-                                    className="px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors text-sm disabled:opacity-50"
+                                    className="px-4 py-2.5 bg-card border border-border text-card-foreground font-medium rounded-xl hover:bg-fill transition-colors text-sm disabled:opacity-50"
                                 >
                                     Batal
                                 </button>

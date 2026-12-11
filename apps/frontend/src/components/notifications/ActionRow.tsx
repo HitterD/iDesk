@@ -50,7 +50,7 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
             exit={{ opacity: 0 }}
             transition={{ delay: index * 0.02, duration: 0.15 }}
             onClick={onClick}
-            className={`group relative px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 last:border-b-0 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer flex items-start gap-3 ${
+            className={`group relative px-4 py-3 border-b border-border last:border-b-0 hover:bg-fill transition-colors cursor-pointer flex items-start gap-3 ${
                 item.isSnoozed ? 'opacity-60' : ''
             }`}
         >
@@ -63,7 +63,7 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
             <div className="flex-1 min-w-0">
                 {/* Meta Header: Category, Urgency Indicator, Time */}
                 <div className="flex items-center gap-1.5 text-[11px] leading-none">
-                    <span className="font-medium text-slate-500 dark:text-slate-400">
+                    <span className="font-medium text-muted-foreground">
                         {entityCfg.label}
                     </span>
 
@@ -90,14 +90,14 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
 
                 {/* Subtitle / Description */}
                 {item.description && (
-                    <p className="text-[12px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    <p className="text-[12px] text-muted-foreground truncate mt-0.5">
                         {item.description}
                     </p>
                 )}
 
                 {/* Snooze Status Banner */}
                 {item.isSnoozed && snoozeLabel && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-2 py-0.5 rounded-md">
+                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] bg-fill text-muted-foreground px-2 py-0.5 rounded-md">
                         <Clock className="w-3 h-3 text-slate-400" />
                         <span>{snoozeLabel}</span>
                         <button
@@ -121,7 +121,7 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                         <button
                             onClick={() => setShowSnoozeMenu(v => !v)}
                             disabled={isSnoozing}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-fill transition-colors"
                             title="Tunda reminder"
                             aria-label="Tunda reminder"
                         >
@@ -129,15 +129,15 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                         </button>
 
                         {showSnoozeMenu && (
-                            <div className="absolute right-0 top-8 z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg py-1 w-32 animate-in fade-in zoom-in-95">
-                                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-700/80 mb-0.5">
+                            <div className="absolute right-0 top-8 z-50 bg-card border border-border rounded-lg shadow-lg py-1 w-32 animate-in fade-in zoom-in-95">
+                                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 border-b border-border/80 mb-0.5">
                                     Tunda selama
                                 </div>
                                 {SNOOZE_OPTIONS.map(opt => (
                                     <button
                                         key={opt.value}
                                         onClick={() => handleSnooze(opt.value)}
-                                        className="w-full text-left px-3 py-1.5 text-[12px] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors"
+                                        className="w-full text-left px-3 py-1.5 text-[12px] text-card-foreground hover:bg-fill transition-colors"
                                     >
                                         {opt.label}
                                     </button>
@@ -150,7 +150,7 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                 {/* Direct Action Button */}
                 <button
                     onClick={onClick}
-                    className="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-colors"
+                    className="px-2.5 py-1 rounded-md text-xs font-medium bg-fill text-card-foreground hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-colors"
                 >
                     {item.entityType === 'ZOOM' ? 'Join' : 'Buka'}
                 </button>

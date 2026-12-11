@@ -116,7 +116,7 @@ export function ZoomTimeSelect({
     return (
         <div className="relative space-y-1.5" ref={containerRef}>
             {label && (
-                <label className="text-xs font-semibold inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                <label className="text-xs font-semibold inline-flex items-center gap-1 text-card-foreground">
                     <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                     {label}
                 </label>
@@ -127,7 +127,7 @@ export function ZoomTimeSelect({
                 data-testid={testId}
                 aria-haspopup="listbox"
                 aria-expanded={open}
-                className="w-full h-9 px-3 flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800/70 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors"
+                className="w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-fill focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors"
             >
                 <span className={cn('truncate', !value && 'text-slate-400 font-normal')}>
                     {isLoading ? 'Memuat ketersediaan jam...' : (value || placeholder)}
@@ -144,7 +144,7 @@ export function ZoomTimeSelect({
                     role="listbox"
                     data-testid={`${testId}-options`}
                     className={cn(
-                        "absolute top-full z-50 mt-1 max-h-[270px] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shadow-xl p-1 divide-y divide-slate-100 dark:divide-slate-800/60 backdrop-blur-sm max-w-[calc(100vw-2rem)]",
+                        "absolute top-full z-50 mt-1 max-h-[270px] overflow-y-auto rounded-xl border border-border bg-card shadow-xl p-1 divide-y divide-border backdrop-blur-sm max-w-[calc(100vw-2rem)]",
                         align === 'right' ? 'right-0' : 'left-0',
                         dropdownClassName || "w-full min-w-[280px] sm:min-w-[320px]"
                     )}
@@ -187,12 +187,12 @@ export function ZoomTimeSelect({
                                     className={cn(
                                         'px-2.5 py-2 text-xs flex items-center justify-between gap-2 transition-colors rounded-lg',
                                         isPast
-                                            ? 'bg-slate-50/60 dark:bg-slate-800/30 text-slate-400 dark:text-slate-500 cursor-not-allowed select-none'
+                                            ? 'bg-fill text-slate-400 dark:text-slate-500 cursor-not-allowed select-none'
                                             : unavailable
                                                 ? 'bg-rose-500/5 text-muted-foreground cursor-not-allowed select-none'
-                                                : 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/80 text-foreground',
+                                                : 'cursor-pointer hover:bg-fill text-foreground',
                                         value === opt.time && !unavailable && 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold',
-                                        value === opt.time && unavailable && 'bg-slate-100 dark:bg-slate-800 font-bold',
+                                        value === opt.time && unavailable && 'bg-fill font-bold',
                                     )}
                                 >
                                     <div className="flex items-center gap-2 min-w-0">
@@ -223,7 +223,7 @@ export function ZoomTimeSelect({
                                             <span className={cn(
                                                 "text-[10px] px-2 py-0.5 rounded-full border shadow-2xs",
                                                 isPast
-                                                    ? "font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                                                    ? "font-medium bg-fill text-muted-foreground border-border"
                                                     : opt.exceedsOperatingHours
                                                         ? "font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
                                                         : "font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
@@ -291,7 +291,7 @@ export function ZoomTimeSelect({
                         <>
                             <code
                                 data-testid={`${testId}-join-url`}
-                                className="block text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-1 rounded font-mono truncate"
+                                className="block text-xs bg-card border border-border px-2 py-1 rounded font-mono truncate"
                             >
                                 {selected.joinUrl}
                             </code>
@@ -300,7 +300,7 @@ export function ZoomTimeSelect({
                                     type="button"
                                     onClick={() => copyJoinUrl(selected.joinUrl!)}
                                     data-testid={`${testId}-copy`}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-fill"
                                 >
                                     {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
                                     {copied ? 'Tersalin' : 'Copy'}
@@ -319,7 +319,7 @@ export function ZoomTimeSelect({
                                         type="button"
                                         onClick={() => onViewBookedTime(selected)}
                                         data-testid={`${testId}-view`}
-                                        className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded border border-border bg-card hover:bg-fill"
                                     >
                                         Lihat detail
                                     </button>

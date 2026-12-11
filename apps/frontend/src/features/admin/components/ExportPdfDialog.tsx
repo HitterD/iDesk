@@ -220,10 +220,10 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
         <Dialog.Root open={isOpen} onOpenChange={onClose}>
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50" />
-                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-50 p-6">
+                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl z-50 p-6">
                     {/* Header */}
                     <div className="flex items-center justify-between mb-6">
-                        <Dialog.Title className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                        <Dialog.Title className="text-xl font-bold text-card-foreground flex items-center gap-2">
                             <FileText className="w-5 h-5 text-red-500" />
                             Export to PDF
                         </Dialog.Title>
@@ -236,56 +236,56 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                     </div>
 
                     {/* Preview Info */}
-                    <div className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl mb-4">
+                    <div className="flex items-center gap-3 p-4 bg-fill rounded-xl mb-4">
                         <Users className="w-8 h-8 text-blue-500" />
                         <div>
-                            <p className="text-lg font-bold text-slate-800 dark:text-white">{totalUsers} agents</p>
+                            <p className="text-lg font-bold text-card-foreground">{totalUsers} agents</p>
                             <p className="text-sm text-slate-500">Site: {siteFilter === 'ALL' ? 'All Sites' : siteFilter}</p>
                         </div>
                     </div>
 
                     {/* Options */}
                     <div className="space-y-3 mb-6">
-                        <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
                             <Settings className="w-4 h-4" />
                             <span>Export Options</span>
                         </div>
 
-                        <label className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includeStats}
                                 onChange={(e) => setOptions({ ...options, includeStats: e.target.checked })}
                                 className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary"
                             />
-                            <span className="text-sm text-slate-700 dark:text-slate-300">Include Stats Summary</span>
+                            <span className="text-sm text-card-foreground">Include Stats Summary</span>
                         </label>
 
-                        <label className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includePerformance}
                                 onChange={(e) => setOptions({ ...options, includePerformance: e.target.checked })}
                                 className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary"
                             />
-                            <span className="text-sm text-slate-700 dark:text-slate-300">Include Performance Metrics</span>
+                            <span className="text-sm text-card-foreground">Include Performance Metrics</span>
                         </label>
 
-                        <label className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+                        <label className="flex items-center gap-3 p-3 bg-fill rounded-lg cursor-pointer hover:bg-fill-2 transition-colors">
                             <input
                                 type="checkbox"
                                 checked={options.includeInactive}
                                 onChange={(e) => setOptions({ ...options, includeInactive: e.target.checked })}
                                 className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary"
                             />
-                            <span className="text-sm text-slate-700 dark:text-slate-300">Include Inactive Agents</span>
+                            <span className="text-sm text-card-foreground">Include Inactive Agents</span>
                         </label>
 
                         <div className="flex items-center gap-2">
                             <select
                                 value={options.pageSize}
                                 onChange={(e) => setOptions({ ...options, pageSize: e.target.value as 'A4' | 'Letter' })}
-                                className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm"
+                                className="flex-1 px-3 py-2 bg-fill border border-border rounded-lg text-sm"
                             >
                                 <option value="A4">A4</option>
                                 <option value="Letter">Letter</option>
@@ -293,7 +293,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                             <select
                                 value={options.orientation}
                                 onChange={(e) => setOptions({ ...options, orientation: e.target.value as 'portrait' | 'landscape' })}
-                                className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm"
+                                className="flex-1 px-3 py-2 bg-fill border border-border rounded-lg text-sm"
                             >
                                 <option value="landscape">Landscape</option>
                                 <option value="portrait">Portrait</option>
@@ -305,7 +305,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
                     <div className="flex items-center justify-end gap-3">
                         <button
                             onClick={onClose}
-                            className="px-4 py-2 text-slate-500 hover:text-slate-700 dark:text-slate-300 dark:hover:text-white transition-colors"
+                            className="px-4 py-2 text-slate-500 hover:text-card-foreground dark:hover:text-white transition-colors"
                         >
                             Cancel
                         </button>

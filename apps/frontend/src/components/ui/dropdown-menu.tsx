@@ -23,7 +23,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
     <DropdownMenuPrimitive.SubTrigger
         ref={ref}
         className={cn(
-            "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent data-[state=open]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+            "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-fill data-[state=open]:bg-fill [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
             inset && "pl-8",
             className
         )}
@@ -42,7 +42,7 @@ const DropdownMenuSubContent = React.forwardRef<
     <DropdownMenuPrimitive.SubContent
         ref={ref}
         className={cn(
-            "z-[110] min-w-[8rem] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-slate-900 dark:text-slate-100 shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+            "z-[110] min-w-[8rem] overflow-hidden rounded-2xl border border-border bg-card p-1 text-card-foreground shadow-[var(--shadow-md)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
             className
         )}
         {...props}
@@ -63,11 +63,9 @@ const DropdownMenuContent = React.forwardRef<
             sideOffset={sideOffset}
             className={cn(
                 // Base styles
-                "z-[110] overflow-hidden rounded-xl border bg-white dark:bg-slate-900 p-1.5 text-slate-900 dark:text-slate-100",
-                // Enhanced shadow and border
-                "border-slate-200/80 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 dark:shadow-black/30",
-                // Backdrop blur for modern glass effect
-                "backdrop-blur-sm",
+                "z-[110] overflow-hidden rounded-2xl border bg-card p-1.5 text-card-foreground",
+                // Same surface, border and shadow as the person-filter popover (.glass-card-elevated)
+                "border-border shadow-[var(--shadow-md)]",
                 // Size variants
                 variant === 'default' && "min-w-[200px] max-w-[320px]",
                 variant === 'compact' && "min-w-[160px] max-w-[240px]",
@@ -100,12 +98,12 @@ const DropdownMenuItem = React.forwardRef<
             // Base styles
             "relative flex cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium outline-none transition-colors duration-150",
             // Icon styles
-            "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-slate-500 dark:[&_svg]:text-slate-400",
+            "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
             // Default variant
             variant === 'default' && [
-                "text-slate-700 dark:text-slate-200",
-                "hover:bg-slate-100 dark:hover:bg-slate-800",
-                "focus:bg-slate-100 dark:focus:bg-slate-800",
+                "text-card-foreground",
+                "hover:bg-fill",
+                "focus:bg-fill",
                 "hover:[&_svg]:text-primary dark:hover:[&_svg]:text-primary",
             ],
             // Destructive variant
@@ -132,7 +130,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     <DropdownMenuPrimitive.CheckboxItem
         ref={ref}
         className={cn(
-            "relative flex cursor-default select-none items-center rounded-lg py-2 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-slate-100 dark:focus:bg-slate-700 focus:text-slate-900 dark:focus:text-slate-100 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+            "relative flex cursor-default select-none items-center rounded-lg py-2 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-fill focus:text-card-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
             className
         )}
         checked={checked}
@@ -158,7 +156,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     <DropdownMenuPrimitive.RadioItem
         ref={ref}
         className={cn(
-            "relative flex cursor-default select-none items-center rounded-lg py-2 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-slate-100 dark:focus:bg-slate-700 focus:text-slate-900 dark:focus:text-slate-100 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+            "relative flex cursor-default select-none items-center rounded-lg py-2 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-fill focus:text-card-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
             className
         )}
         {...props}
@@ -184,7 +182,7 @@ const DropdownMenuLabel = React.forwardRef<
     <DropdownMenuPrimitive.Label
         ref={ref}
         className={cn(
-            "px-2 py-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100",
+            "px-2 py-1.5 text-sm font-semibold text-card-foreground",
             inset && "pl-8",
             className
         )}
@@ -199,7 +197,7 @@ const DropdownMenuSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <DropdownMenuPrimitive.Separator
         ref={ref}
-        className={cn("-mx-1 my-1 h-px bg-slate-200 dark:bg-slate-700", className)}
+        className={cn("-mx-1 my-1 h-px bg-border", className)}
         {...props}
     />
 ))

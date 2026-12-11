@@ -77,10 +77,10 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
         <Dialog.Root open={isOpen} onOpenChange={onClose}>
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50" />
-                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-50 p-6">
+                <Dialog.Content className="fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl z-50 p-6">
                     {/* Header */}
                     <div className="flex items-center justify-between mb-6">
-                        <Dialog.Title className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                        <Dialog.Title className="text-xl font-bold text-card-foreground flex items-center gap-2">
                             <MapPin className="w-5 h-5 text-primary" />
                             Assign to Site
                         </Dialog.Title>
@@ -92,7 +92,7 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
                         </button>
                     </div>
 
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
+                    <p className="text-sm text-muted-foreground mb-4">
                         Assign <span className="font-bold text-slate-700 dark:text-white">{selectedCount}</span> selected user(s) to a site.
                     </p>
 
@@ -106,7 +106,7 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
                                     "w-full p-4 rounded-xl border-2 transition-colors duration-150 text-left flex items-center gap-3",
                                     selectedSiteId === site.id
                                         ? SITE_COLORS[site.code] || 'border-primary bg-primary/10'
-                                        : "border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600"
+                                        : "border-border hover:border-slate-300 dark:hover:border-slate-600"
                                 )}
                             >
                                 <div className={cn(
@@ -116,7 +116,7 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
                                     {site.code.charAt(0)}
                                 </div>
                                 <div>
-                                    <p className="font-bold text-slate-800 dark:text-white">{site.code}</p>
+                                    <p className="font-bold text-card-foreground">{site.code}</p>
                                     <p className="text-sm text-slate-500">{site.name}</p>
                                 </div>
                             </button>
@@ -127,7 +127,7 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
                     <div className="flex items-center justify-end gap-3 mt-6">
                         <button
                             onClick={onClose}
-                            className="px-4 py-2 text-slate-500 hover:text-slate-700 dark:text-slate-300 dark:hover:text-white transition-colors"
+                            className="px-4 py-2 text-slate-500 hover:text-card-foreground dark:hover:text-white transition-colors"
                         >
                             Cancel
                         </button>

@@ -91,7 +91,7 @@ export function ZoomEndTimeSelect({
     return (
         <div className="relative space-y-1.5" ref={containerRef}>
             {label && (
-                <label className="text-xs font-semibold inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                <label className="text-xs font-semibold inline-flex items-center gap-1 text-card-foreground">
                     <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                     {label}
                 </label>
@@ -109,8 +109,8 @@ export function ZoomEndTimeSelect({
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 className={cn(
-                    "w-full h-9 px-3 flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800/70 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors",
-                    disabled && "cursor-not-allowed opacity-50 hover:bg-white dark:hover:bg-slate-900"
+                    "w-full h-9 px-3 flex items-center justify-between rounded-xl border border-border bg-card text-xs font-semibold hover:bg-fill focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-colors",
+                    disabled && "cursor-not-allowed opacity-50 hover:bg-card"
                 )}
             >
                 <span className={cn('truncate', (!value || disabled) && 'text-slate-400 font-normal')}>
@@ -131,7 +131,7 @@ export function ZoomEndTimeSelect({
                     role="listbox"
                     data-testid={`${testId}-options`}
                     className={cn(
-                        "absolute top-full z-50 mt-1 max-h-[270px] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shadow-xl p-1 divide-y divide-slate-100 dark:divide-slate-800/60 backdrop-blur-sm max-w-[calc(100vw-2rem)]",
+                        "absolute top-full z-50 mt-1 max-h-[270px] overflow-y-auto rounded-xl border border-border bg-card shadow-xl p-1 divide-y divide-border backdrop-blur-sm max-w-[calc(100vw-2rem)]",
                         align === 'left' ? 'left-0' : 'right-0',
                         dropdownClassName || "w-full min-w-[260px] sm:min-w-[300px]"
                     )}
@@ -169,9 +169,9 @@ export function ZoomEndTimeSelect({
                                         'px-2.5 py-2 text-xs flex items-center justify-between gap-2 transition-colors rounded-lg',
                                         unavailable
                                             ? 'bg-rose-500/5 text-muted-foreground cursor-not-allowed select-none'
-                                            : 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/80 text-foreground',
+                                            : 'cursor-pointer hover:bg-fill text-foreground',
                                         value === opt.value && !unavailable && 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold',
-                                        value === opt.value && unavailable && 'bg-slate-100 dark:bg-slate-800 font-bold',
+                                        value === opt.value && unavailable && 'bg-fill font-bold',
                                     )}
                                 >
                                     <div className="flex items-center gap-1.5 min-w-0">

@@ -73,7 +73,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
         }
     }, [isOpen]);
 
-    const colorClass = currentSite ? SITE_COLORS[currentSite.code] : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400';
+    const colorClass = currentSite ? SITE_COLORS[currentSite.code] : 'bg-fill text-muted-foreground';
 
     return (
         <div className="relative" ref={dropdownRef}>
@@ -100,7 +100,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
             </button>
 
             {isOpen && (
-                <div className="absolute top-full left-0 mt-1 z-50 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1 min-w-[140px] animate-in fade-in zoom-in-95">
+                <div className="absolute top-full left-0 mt-1 z-50 bg-card rounded-xl shadow-xl border border-border py-1 min-w-[140px] animate-in fade-in zoom-in-95">
                     {/* No Site option */}
                     <button
                         onClick={(e) => {
@@ -111,7 +111,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
                             "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors",
                             !currentSite
                                 ? "bg-primary/10 text-primary"
-                                : "hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
+                                : "hover:bg-fill text-card-foreground"
                         )}
                     >
                         <MapPin className="w-4 h-4 text-slate-400" />
@@ -119,7 +119,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
                         {!currentSite && <Check className="w-4 h-4 text-primary" />}
                     </button>
 
-                    <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                    <div className="h-px bg-border my-1" />
 
                     {sites.map((site) => {
                         const isSelected = currentSite?.id === site.id;
@@ -138,7 +138,7 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
                                     "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors",
                                     isSelected
                                         ? "bg-primary/10 text-primary"
-                                        : "hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
+                                        : "hover:bg-fill text-card-foreground"
                                 )}
                             >
                                 <div className={cn("w-4 h-4 rounded flex items-center justify-center text-xs font-bold", colors)}>
