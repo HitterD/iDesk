@@ -12,17 +12,26 @@ const FORMAT_LINE = /^<!--idesk-sheet (\{[^<>]*\})-->$/;
 const HEX_COLOR = /^#[0-9A-F]{6}$/;
 const ALIGNS = new Set(['left', 'center', 'right']);
 const BORDER_TOKEN = /^(top|right|bottom|left)-(medium|thick)$/;
-const RUN_TOKEN = /^(\d{1,3})(?:\*(\d{1,2}))?$/;
+const RUN_TOKEN = /^(\d{1,4})(?:\*(\d{1,2}))?$/;
 const STYLE_KEYS = new Set(['b', 'i', 'f', 'c', 'a', 'd']);
 const TOP_KEYS = new Set(['v', 's', 'r', 'm']);
 const FORMAT_VERSION = 1;
 /** Shared cap with the frontend encoder (`MAX_SHEET_STYLES` in sheet/sheetFormat.ts), which clamps to it. */
-const MAX_STYLES = 256;
-const MAX_ROWS = 2_000;
-const MAX_MERGES = 2_000;
+export const MAX_SHEET_STYLES = 1_000;
+/** Cells one pasted table may hold (frontend `MAX_SHEET_CELLS` in sheet/sheetTable.ts); rows and merges never exceed it. */
+export const MAX_SHEET_CELLS = 10_000;
+/**
+ * Longest stored text that may carry a pasted table: chat reply, edited message, note discussion
+ * message, ticket description and personal template (frontend `MAX_SHEET_MESSAGE_LENGTH`).
+ * Sized for a medium sheet (~200 rows × 7 columns with many colours). Every column is `text`.
+ */
+export const SHEET_MESSAGE_MAX_LENGTH = 50_000;
+const MAX_STYLES = MAX_SHEET_STYLES;
+const MAX_ROWS = MAX_SHEET_CELLS;
+const MAX_MERGES = MAX_SHEET_CELLS;
 const MAX_SPAN = 50;
 const MAX_COLUMNS = 50;
-const MAX_INDEX = 2_000;
+const MAX_INDEX = MAX_SHEET_CELLS;
 
 export function isValidSheetFormatLine(line: string): boolean {
     const match = FORMAT_LINE.exec(line.trim());

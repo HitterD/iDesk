@@ -715,7 +715,7 @@ export const BentoCreateTicketPage: React.FC = () => {
                             updateField('description', val);
                             setErrors(prev => ({ ...prev, description: descriptionError(val, required) }));
                         }}
-                        onPaste={handlePaste} onDropFiles={addFiles} onFileInput={handleFileChange}
+                        onPaste={handlePaste} onPasteImages={addFiles} onDropFiles={addFiles} onFileInput={handleFileChange}
                         onRemoveFile={handleRemoveFile} onPreview={setLightboxItem} />
                 </TicketFormSection>
 

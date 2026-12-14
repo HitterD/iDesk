@@ -4,13 +4,16 @@ import { ArrowUp, AtSign, ImagePlus, LockKeyhole, Table2, X } from 'lucide-react
 import api from '@/lib/api';
 import { MentionPicker, useMentionQuery } from '../MentionPicker';
 import { SheetTablePreview } from '../sheet/SheetTablePreview';
-import { useSheetPaste } from '../sheet/useSheetPaste';
+import { clipboardImages, useSheetPaste } from '../sheet/useSheetPaste';
+import { MAX_SHEET_MESSAGE_LENGTH } from '../sheet/sheetTable';
 import { composeTableMessage } from '../sheet/gfmTable';
 import { clearSentDiscussionDraft, createEmptyDiscussionDraft, discussionPayloadKey, getFileToken, isConfirmedNoteMessage, type DiscussionDraft } from './noteWorkspaceState';
 import type { NoteMessage, NoteUser } from './types';
 
 const MAX_FILES = 5;
-const MAX_MESSAGE_LENGTH = 10_000;
+/** Typed text in the box; with a pasted table the whole message may reach the server limit. */
+const MAX_TYPED_LENGTH = 10_000;
+const MAX_MESSAGE_LENGTH = MAX_SHEET_MESSAGE_LENGTH;
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
 
 interface Props {
@@ -30,7 +33,8 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
     const sending = Boolean(currentDraft.sending);
     const sendingRef = useRef(false);
     const [caret, setCaret] = useState(0);
-    const sheet = useSheetPaste({ table, onTableChange: next => updateDraft(d => ({ ...d, table: next })) });
+    const attachImages = (pasted: File[]) => updateDraft(d => ({ ...d, files: [...d.files, ...pasted].slice(0, MAX_FILES) }));
+    const sheet = useSheetPaste({ table, onTableChange: next => updateDraft(d => ({ ...d, table: next })), onPasteImages: attachImages });
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
     const fallbackRequestId = useRef(crypto.randomUUID());
@@ -113,7 +117,7 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
                         updateDraft(d => ({ ...d, files: [...d.files, ...added].slice(0, MAX_FILES) }));
                         e.target.value = '';
                     }} />
-                <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_MESSAGE_LENGTH}
+                <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_TYPED_LENGTH}
                     aria-label="Tulis pesan diskusi" className="max-h-[140px]"
                     placeholder={sheet.table ? 'Tambahkan pengantar (opsional)… ketik @ untuk menyebut' : 'Tulis pesan… @ untuk menyebut · Ctrl+V tempel gambar atau tabel Excel'}
                     onChange={e => {
@@ -124,9 +128,10 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
                     }}
                     onSelect={e => setCaret(e.currentTarget.selectionStart ?? content.length)}
                     onPaste={e => {
-                        const pasted = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/'));
-                        if (pasted.length) { e.preventDefault(); updateDraft(d => ({ ...d, files: [...d.files, ...pasted].slice(0, MAX_FILES) })); return; }
-                        sheet.onPaste(e);
+                        // An Excel table wins over the picture Excel copies with it (the toast offers the picture).
+                        if (sheet.onPaste(e)) return;
+                        const pasted = clipboardImages(e.clipboardData);
+                        if (pasted.length) { e.preventDefault(); attachImages(pasted); }
                     }}
                     onKeyDown={e => {
                         if (mention.active && mention.handleKey(e, candidates, pick)) return;

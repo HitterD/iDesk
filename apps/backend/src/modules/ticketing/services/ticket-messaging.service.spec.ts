@@ -66,6 +66,16 @@ describe('TicketMessagingService Oracle scope', () => {
         expect((manager as { create?: jest.Mock }).create).toBeUndefined();
     });
 
+    it('refuses a reply over the 50 000-character sheet limit before opening a transaction (s2s / iPop have no DTO)', async () => {
+        const dataSource = { transaction: jest.fn() };
+        const service = new TicketMessagingService(
+            {} as never, {} as never, {} as never, {} as never, dataSource as never, {} as never, {} as never, createTestSlaClock(),
+        );
+
+        await expect(service.replyToTicket('t-1', 'u-1', 'x'.repeat(50_001))).rejects.toBeInstanceOf(BadRequestException);
+        expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
     it('returns an existing idempotent public reply without repeating ticket side effects', async () => {
         const existing = { id: 'already-sent', content: 'solution' };
         const manager: any = {

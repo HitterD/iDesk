@@ -1,4 +1,4 @@
-import { hasOnlyValidSheetFormats, isValidBorder, isValidSheetFormatLine, stripSheetFormat } from './sheet-format.validator';
+import { hasOnlyValidSheetFormats, isValidBorder, isValidSheetFormatLine, MAX_SHEET_CELLS, MAX_SHEET_STYLES, stripSheetFormat } from './sheet-format.validator';
 import { validateNoteDocument } from '../../../modules/ticketing/notes/ticket-note-document.validation';
 
 const line = (json: string) => `<!--idesk-sheet ${json}-->`;
@@ -41,17 +41,25 @@ describe('sheet format line validator', () => {
     });
 
     it('rejects oversized payloads', () => {
-        const styles = Array.from({ length: 300 }, () => '{"b":1}').join(',');
+        const styles = Array.from({ length: MAX_SHEET_STYLES + 44 }, () => '{"b":1}').join(',');
         expect(isValidSheetFormatLine(line(`{"v":1,"s":[${styles}],"r":[""],"m":[]}`))).toBe(false);
     });
 
-    it('accepts the 256-style cap exactly and rejects one more (shared with the frontend encoder)', () => {
+    it('accepts the 1 000-style cap exactly and rejects one more (shared with the frontend encoder)', () => {
         // The encoder clamps to this boundary (sheetFormat.ts MAX_SHEET_STYLES): off by one here would
         // make every table at the cap lose all of its formats.
-        const atCap = Array.from({ length: 256 }, () => '{"b":1}').join(',');
-        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${atCap}],"r":["256"],"m":[]}`))).toBe(true);
-        const overCap = Array.from({ length: 257 }, () => '{"b":1}').join(',');
-        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${overCap}],"r":["256"],"m":[]}`))).toBe(false);
+        expect(MAX_SHEET_STYLES).toBe(1_000);
+        const atCap = Array.from({ length: MAX_SHEET_STYLES }, () => '{"b":1}').join(',');
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${atCap}],"r":["${MAX_SHEET_STYLES}"],"m":[]}`))).toBe(true);
+        const overCap = Array.from({ length: MAX_SHEET_STYLES + 1 }, () => '{"b":1}').join(',');
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[${overCap}],"r":["${MAX_SHEET_STYLES}"],"m":[]}`))).toBe(false);
+    });
+
+    it('accepts a medium sheet up to the 10 000-cell cap and rejects more rows', () => {
+        expect(MAX_SHEET_CELLS).toBe(10_000);
+        const rows = (count: number) => JSON.stringify(Array.from({ length: count }, () => '1*7'));
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[{"b":1}],"r":${rows(1_400)},"m":[[1399,0,2,1]]}`))).toBe(true);
+        expect(isValidSheetFormatLine(line(`{"v":1,"s":[{"b":1}],"r":${rows(MAX_SHEET_CELLS + 1)},"m":[]}`))).toBe(false);
     });
 
     it('leaves ordinary text alone and strips format lines for previews', () => {

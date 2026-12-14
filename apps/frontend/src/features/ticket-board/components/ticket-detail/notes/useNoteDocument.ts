@@ -6,10 +6,15 @@ import { readClipboardTable } from '../sheet/sheetClipboard';
 import { bodyRowCount, columnCount, isSheetTooLarge, type SheetTable } from '../sheet/sheetTable';
 import { sheetToTiptap } from '../sheet/sheetTiptap';
 import { copyNoteTables, noteClipboardText } from '../sheet/sheetTiptapClipboard';
-import { TABLE_TOO_LARGE_MESSAGE } from '../sheet/useSheetPaste';
+import { tableTooLargeMessage } from '../sheet/useSheetPaste';
 import { noteEditorExtensions } from './noteEditorExtensions';
 import { EMPTY_NOTE_DOCUMENT } from './types';
 
+/**
+ * The note document keeps its own, smaller table cap: each cell is ~3 TipTap nodes and the server
+ * refuses documents over 10 000 nodes (ticket-note-document.validation.ts).
+ */
+const NOTE_DOCUMENT_MAX_CELLS = 2_000;
 /** Clipboard HTML copied from a ProseMirror editor: let TipTap paste its own slice natively. */
 const INTERNAL_SLICE = 'data-pm-slice';
 
@@ -67,7 +72,7 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
         },
         pasteTable: table => {
             if (!editor) return;
-            if (isSheetTooLarge(table)) { toast.error(TABLE_TOO_LARGE_MESSAGE); return; }
+            if (isSheetTooLarge(table, NOTE_DOCUMENT_MAX_CELLS)) { toast.error(tableTooLargeMessage(NOTE_DOCUMENT_MAX_CELLS)); return; }
             editor.chain().focus().insertContentAt(tableInsertPosition(editor), sheetToTiptap(table)).run();
             toast.success(`Tabel ${columnCount(table)} kolom × ${bodyRowCount(table)} baris ditempel.`);
         },

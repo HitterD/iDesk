@@ -3,7 +3,8 @@ import type { ClipboardEvent as ReactClipboardEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { MAX_SHEET_STYLES } from './sheetFormat';
-import { TABLE_TOO_MANY_STYLES_MESSAGE, useSheetPaste } from './useSheetPaste';
+import { PASTE_AS_IMAGE_LABEL, TABLE_TOO_LONG_MESSAGE, TABLE_TOO_MANY_STYLES_MESSAGE, useSheetPaste } from './useSheetPaste';
+import { EXCEL_HTML, EXCEL_TSV, excelPng, fakeClipboard } from './excelClipboard.fixture';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
@@ -18,8 +19,8 @@ const styledHtml = (styles: number): string => {
     return `<table>${rows.join('')}</table>`;
 };
 
-const pasteEvent = (html: string) => ({
-    clipboardData: { files: [], getData: (type: string) => (type === 'text/html' ? html : '') },
+const pasteEvent = (html: string, files: File[] = []) => ({
+    clipboardData: fakeClipboard({ html, files }),
     preventDefault: vi.fn(),
 }) as unknown as ReactClipboardEvent;
 
@@ -41,5 +42,45 @@ describe('useSheetPaste style cap', () => {
         act(() => { result.current.onPaste(pasteEvent(styledHtml(MAX_SHEET_STYLES))); });
         expect(result.current.table).not.toBeNull();
         expect(toast.warning).not.toHaveBeenCalled();
+    });
+});
+
+describe('useSheetPaste with Excel html + tsv + png', () => {
+    beforeEach(() => { vi.clearAllMocks(); });
+    const excelEvent = () => ({ clipboardData: fakeClipboard({ html: EXCEL_HTML, text: EXCEL_TSV, files: [excelPng()] }), preventDefault: vi.fn() }) as unknown as ReactClipboardEvent;
+
+    it('leaves image paste to the caller when it cannot attach images', () => {
+        const { result } = renderHook(() => useSheetPaste());
+        let claimed = true;
+        act(() => { claimed = result.current.onPaste(excelEvent()); });
+        expect(claimed).toBe(false);
+        expect(result.current.table).toBeNull();
+    });
+
+    it('claims the table, ignores the picture and offers it through the toast action', () => {
+        const onPasteImages = vi.fn();
+        const { result } = renderHook(() => useSheetPaste({ onPasteImages }));
+        const event = excelEvent();
+        let claimed = false;
+        act(() => { claimed = result.current.onPaste(event); });
+        expect(claimed).toBe(true);
+        expect(event.preventDefault).toHaveBeenCalled();
+        expect(result.current.table?.rows).toHaveLength(3);
+        expect(onPasteImages).not.toHaveBeenCalled();
+
+        const action = (vi.mocked(toast.info).mock.calls[0][1] as { action: { label: string; onClick: () => void } }).action;
+        expect(action.label).toBe(PASTE_AS_IMAGE_LABEL);
+        act(() => action.onClick());
+        expect(result.current.table).toBeNull();
+        expect(onPasteImages).toHaveBeenCalledWith([expect.objectContaining({ name: 'image.png', type: 'image/png' })]);
+    });
+
+    it('refuses at paste time a table whose message text would exceed 50 000 characters', () => {
+        const long = 'x'.repeat(2_000);
+        const rows = Array.from({ length: 30 }, () => `<tr><td>${long}</td><td>${long}</td></tr>`).join('');
+        const { result } = renderHook(() => useSheetPaste());
+        act(() => { result.current.onPaste(pasteEvent(`<table>${rows}</table>`)); });
+        expect(toast.error).toHaveBeenCalledWith(TABLE_TOO_LONG_MESSAGE);
+        expect(result.current.table).toBeNull();
     });
 });

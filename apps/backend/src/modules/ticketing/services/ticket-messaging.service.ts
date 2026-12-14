@@ -18,7 +18,7 @@ import { presentInThread, presentThread, PresentedThreadMessage, ThreadMessage, 
 import { loadMentionNames } from '../utils/mention-names.util';
 import { TicketMentionService } from './ticket-mention.service';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
-import { hasOnlyValidSheetFormats, SHEET_FORMAT_INVALID_MESSAGE } from '../../../shared/core/validators/sheet-format.validator';
+import { hasOnlyValidSheetFormats, SHEET_FORMAT_INVALID_MESSAGE, SHEET_MESSAGE_MAX_LENGTH } from '../../../shared/core/validators/sheet-format.validator';
 
 @Injectable()
 export class TicketMessagingService {
@@ -184,6 +184,9 @@ export class TicketMessagingService {
         // re-checked before anything is stored: those controllers bind @Body fields, not a DTO.
         if (!hasOnlyValidSheetFormats(content)) {
             throw new BadRequestException(SHEET_FORMAT_INVALID_MESSAGE);
+        }
+        if (content.length > SHEET_MESSAGE_MAX_LENGTH) {
+            throw new BadRequestException(`Pesan terlalu panjang (maksimal ${SHEET_MESSAGE_MAX_LENGTH.toLocaleString('id-ID')} karakter)`);
         }
 
         // Only people the sender may mention on this ticket are stored and notified (never trust the client list).

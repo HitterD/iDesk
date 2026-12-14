@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType, OmitType } from '@nestjs
 import { Transform } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Sanitize } from '../../../shared/core/validators/input-sanitizer';
-import { IsSafeSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
+import { IsSafeSheetFormat, SHEET_MESSAGE_MAX_LENGTH } from '../../../shared/core/validators/sheet-format.validator';
 import { TicketPriority } from '../entities/ticket.entity';
 import {
     USER_TEMPLATE_LABEL_MAX, USER_TEMPLATE_LABEL_MIN, USER_TEMPLATE_PRIORITIES, USER_TEMPLATE_TICKET_TYPES, UserTemplateTicketType,
@@ -31,13 +31,13 @@ export class CreateUserTicketTemplateDto {
     @MaxLength(200)
     title: string;
 
-    // 10 000: typed text plus a pasted Excel table, same storage limit and format check as CreateTicketDto.
-    @ApiProperty({ maxLength: 10000 })
+    // SHEET_MESSAGE_MAX_LENGTH: typed text plus a pasted Excel table, same storage limit and format check as CreateTicketDto.
+    @ApiProperty({ maxLength: SHEET_MESSAGE_MAX_LENGTH })
     @IsString()
     @IsNotEmpty()
     @Sanitize()
     @MinLength(3, { message: 'Detail minimal 3 karakter' })
-    @MaxLength(10000)
+    @MaxLength(SHEET_MESSAGE_MAX_LENGTH)
     @IsSafeSheetFormat()
     description: string;
 

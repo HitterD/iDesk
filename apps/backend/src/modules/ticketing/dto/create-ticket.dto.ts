@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TicketPriority, TicketSource, TicketType } from '../entities/ticket.entity';
 import { Sanitize } from '../../../shared/core/validators/input-sanitizer';
-import { IsSafeSheetFormat } from '../../../shared/core/validators/sheet-format.validator';
+import { IsSafeSheetFormat, SHEET_MESSAGE_MAX_LENGTH } from '../../../shared/core/validators/sheet-format.validator';
 
 export class CreateTicketDto {
     @ApiProperty({ example: 'Cannot login to system', minLength: 5, maxLength: 200 })
@@ -15,11 +15,11 @@ export class CreateTicketDto {
     title: string;
 
     // 10 000: typed text (max 5 000 in the form) plus a pasted Excel table, same as a chat reply.
-    @ApiProperty({ example: 'I am unable to login since this morning...', minLength: 3, maxLength: 10000 })
+    @ApiProperty({ example: 'I am unable to login since this morning...', minLength: 3, maxLength: SHEET_MESSAGE_MAX_LENGTH })
     @IsString()
     @IsNotEmpty()
     @MinLength(3, { message: 'Description must be at least 3 characters' })
-    @MaxLength(10000, { message: 'Description cannot exceed 10000 characters' })
+    @MaxLength(SHEET_MESSAGE_MAX_LENGTH, { message: `Description cannot exceed ${SHEET_MESSAGE_MAX_LENGTH} characters` })
     @Sanitize()
     @IsSafeSheetFormat()
     description: string;
