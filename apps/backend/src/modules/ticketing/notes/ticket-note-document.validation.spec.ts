@@ -1,6 +1,23 @@
-import { validateNoteDocument } from './ticket-note-document.validation';
+import { MAX_DOCUMENT_NODES, validateNoteDocument } from './ticket-note-document.validation';
+
+/** A pasted Excel sheet as the frontend inserts it (sheet/sheetTiptap.ts): coloured cells, one paragraph each. */
+const sheetDoc = (rows: number, columns: number) => ({ type: 'doc', content: [{ type: 'table', content: Array.from({ length: rows }, (_, r) => ({
+    type: 'tableRow', content: Array.from({ length: columns }, (_, c) => ({
+        type: 'tableCell', attrs: { fill: '#FFC7CE', color: '#9C0006', border: 'top-medium' },
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: `R${r + 1}C${c + 1}` }] }],
+    })),
+})) }] });
 
 describe('validateNoteDocument', () => {
+    it('accepts one pasted sheet at the shared 10 000-cell cap (same as chat)', () => {
+        expect(() => validateNoteDocument(sheetDoc(1_428, 7), [])).not.toThrow();
+        expect(() => validateNoteDocument(sheetDoc(200, 50), [])).not.toThrow();
+        expect(() => validateNoteDocument(sheetDoc(10_000, 1), [])).not.toThrow();
+    });
+    it('still refuses documents over the node cap', () => {
+        const paragraphs = Array.from({ length: MAX_DOCUMENT_NODES }, () => ({ type: 'paragraph' }));
+        expect(() => validateNoteDocument({ type: 'doc', content: paragraphs }, [])).toThrow('Struktur dokumen tidak valid.');
+    });
     it('accepts formatted document text without interpreting it as HTML', () => {
         expect(() => validateNoteDocument({ type: 'doc', content: [{ type: 'paragraph', content: [
             { type: 'text', text: '<script>alert(1)</script>', marks: [{ type: 'bold' }] },

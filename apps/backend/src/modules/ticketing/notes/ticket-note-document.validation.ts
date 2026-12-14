@@ -2,9 +2,14 @@ import { BadRequestException } from '@nestjs/common';
 import { NoteDocumentNode } from './entities/ticket-note.entity';
 import { isValidBorder } from '../../../shared/core/validators/sheet-format.validator';
 
-const MAX_DOCUMENT_BYTES = 500_000;
+/**
+ * Sized so one pasted sheet at the shared 10 000-cell cap (MAX_SHEET_CELLS) fits even as 10 000×1
+ * coloured rows (~40 002 nodes / ~1.98M chars). Stays under the 2 MB (2 097 152 B) JSON body limit (main.ts).
+ * The frontend checks the same numbers at paste time (notes/noteDocumentPaste.ts).
+ */
+export const MAX_DOCUMENT_CHARS = 2_000_000;
+export const MAX_DOCUMENT_NODES = 50_000;
 const MAX_DOCUMENT_DEPTH = 20;
-const MAX_DOCUMENT_NODES = 10_000;
 const MAX_TABLE_SPAN = 50;
 const MAX_COLUMN_WIDTH = 4_000;
 /** fill / color / border: Excel cell format pasted into a table (frontend sheet/sheetTiptapCells.ts). */
@@ -32,7 +37,7 @@ const TABLE_PARTS = new Set(['tableRow', 'tableHeader', 'tableCell']);
 const MARKS = new Set(['bold', 'italic', 'strike', 'code', 'underline']);
 
 export function validateNoteDocument(value: unknown, attachmentIds: string[]): asserts value is NoteDocumentNode {
-    if (JSON.stringify(value)?.length > MAX_DOCUMENT_BYTES) throw new BadRequestException('Dokumen terlalu besar.');
+    if (JSON.stringify(value)?.length > MAX_DOCUMENT_CHARS) throw new BadRequestException('Dokumen terlalu besar.');
     const state = { count: 0, attachmentIds: new Set(attachmentIds) };
     validateNode(value, 0, state);
     if ((value as NoteDocumentNode).type !== 'doc') throw new BadRequestException('Dokumen tidak valid.');

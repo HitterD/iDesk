@@ -108,4 +108,17 @@ describe('ChatComposer: paste from Excel desktop (html + tsv + png)', () => {
         expect(screen.queryByText(/Tabel \d+ kolom/)).toBeNull();
         expect(screen.queryByText('image.png')).toBeNull();
     });
+
+    it('ignores stale "Tempel sebagai gambar" after sending and pasting another table', async () => {
+        const box = renderComposer();
+        paste(box, { html: EXCEL_HTML, text: EXCEL_TSV, files: [excelPng()] });
+        const staleAction = pasteAsImageAction();
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Kirim' })); });
+        paste(box, { html: '<table><tr><td>Col1</td><td>Col2</td></tr><tr><td>Baru</td><td>2</td></tr></table>' });
+        act(() => staleAction.onClick());
+
+        expect(screen.getByText(/Tabel 2 kolom × 1 baris/)).toBeInTheDocument();
+        expect(screen.queryByText('image.png')).toBeNull();
+    });
 });
