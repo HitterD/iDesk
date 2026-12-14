@@ -10,7 +10,7 @@
 .sheet-tbl tr > *:last-child { border-right: 0; }
 .sheet-tbl tbody tr:last-child > * { border-bottom: 0; }
 .sheet-tbl tbody tr:nth-child(even) td { background: hsl(var(--muted) / .35); }
-.sheet-tbl td:empty::before { content: "\00a0"; }
+.sheet-tbl th:empty::before, .sheet-tbl td:empty::before { content: "\00a0"; }
 /* Excel-formatted tables: every row is data, cells carry their own validated format (inline style). */
 .sheet-tbl.is-styled td { vertical-align: middle; }
 .sheet-tbl.is-styled tbody tr:nth-child(even) td:not([style*="background"]) { background: none; }

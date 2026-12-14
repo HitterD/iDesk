@@ -56,12 +56,25 @@ export function cellDeclarations(element: Element, classes: ClassStyles): Record
     if ('background' in inline && !('background-color' in inline)) delete fromClasses['background-color'];
     if ('background-color' in inline && !('background' in inline)) delete fromClasses.background;
     if ('border' in inline) {
-        for (const side of SIDES) { delete fromClasses[`border-${side}`]; delete fromClasses[`border-${side}-width`]; }
+        for (const side of SIDES) clearBorderSide(fromClasses, side);
+    } else if (fromClasses.border && SIDES.some(side => hasInlineSideBorder(inline, side))) {
+        // Expand class `border` shorthand before per-side inline overrides so untouched sides keep the class border.
+        for (const side of SIDES) fromClasses[`border-${side}`] ??= fromClasses.border;
+        delete fromClasses.border;
     }
     for (const side of SIDES) {
-        if (`border-${side}` in inline) { delete fromClasses.border; delete fromClasses[`border-${side}-width`]; }
+        if (`border-${side}` in inline) { delete fromClasses[`border-${side}-width`]; delete fromClasses[`border-${side}-style`]; }
     }
     return { ...fromClasses, ...inline };
+}
+
+const hasInlineSideBorder = (inline: Record<string, string>, side: typeof SIDES[number]): boolean =>
+    `border-${side}` in inline || `border-${side}-width` in inline || `border-${side}-style` in inline;
+
+function clearBorderSide(declarations: Record<string, string>, side: typeof SIDES[number]): void {
+    delete declarations[`border-${side}`];
+    delete declarations[`border-${side}-width`];
+    delete declarations[`border-${side}-style`];
 }
 
 export function formatFromDeclarations(css: Record<string, string>, element: Element): SheetCellFormat {
@@ -88,15 +101,17 @@ function firstToken(value: string | undefined): string | undefined {
 
 function readBorders(css: Record<string, string>): string | undefined {
     const tokens = SIDES.flatMap(side => {
-        const weight = borderWeightOf(css[`border-${side}`] ?? css.border, css[`border-${side}-width`]);
+        const weight = borderWeightOf(css[`border-${side}`] ?? css.border, css[`border-${side}-width`], css[`border-${side}-style`]);
         return weight ? [`${side}-${weight}`] : [];
     });
     return tokens.length ? tokens.join(' ') : undefined;
 }
 
-function borderWeightOf(shorthand: string | undefined, width: string | undefined): 'medium' | 'thick' | null {
+function borderWeightOf(shorthand: string | undefined, width: string | undefined, style: string | undefined): 'medium' | 'thick' | null {
+    if (style && /\bnone\b|\bhidden\b/i.test(style)) return null;
+    if (width && /\bnone\b|\bhidden\b/i.test(width)) return null;
     const value = `${width ?? ''} ${shorthand ?? ''}`.toLowerCase();
-    if (!value.trim() || /\bnone\b|\bhidden\b/.test(value) && !width) return null;
+    if (!value.trim() || (/\bnone\b|\bhidden\b/.test(value) && !width)) return null;
     const isDouble = /\bdouble\b/.test(value);
     const size = /(\d*\.?\d+)(pt|px)/.exec(value);
     const px = size ? Number(size[1]) * (size[2] === 'pt' ? PT_TO_PX : 1) : /\bthick\b/.test(value) ? THICK_PX + 1 : /\bmedium\b/.test(value) ? MEDIUM_PX + 0.5 : 0;

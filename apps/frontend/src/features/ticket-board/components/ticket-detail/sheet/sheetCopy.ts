@@ -30,7 +30,7 @@ export function handleCopy(event: ClipboardEvent): void {
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
     const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
     if (!ranges.some(touchesSheet)) return;
-    const parts = mergeSingleTableRanges(ranges) ?? ranges.map(range => serialize(range.cloneContents()));
+    const parts = serializeRanges(ranges);
     const html = parts.map(part => part.html).join('');
     const text = parts.map(part => part.text).join('\n').replace(/^\n+|\n+$/g, '');
     if (!html && !text) return;
@@ -44,17 +44,31 @@ function tableKeyOf(node: Node | null): string | null {
     return element?.closest('table[data-sheet-key]')?.getAttribute('data-sheet-key') ?? null;
 }
 
-/** Multi-range cell selection inside one sheet (e.g. Ctrl+drag) exports as one table, not one per range. */
-function mergeSingleTableRanges(ranges: Range[]): Serialized[] | null {
-    if (ranges.length <= 1) return null;
-    const keys = ranges.map(range => tableKeyOf(range.commonAncestorContainer));
-    const key = keys[0];
-    if (!key || keys.some(item => item !== key)) return null;
-    const table = sheets.get(key);
-    if (!table) return null;
-    const picked = new Set<string>();
-    ranges.forEach(range => collectPicked(range.cloneContents(), picked));
-    return picked.size ? [exportPickedSet(table, picked)] : null;
+/** Merges adjacent multi-range cell selections belonging to the same sheet while keeping each range's own table context. */
+function serializeRanges(ranges: Range[]): Serialized[] {
+    const parts: Serialized[] = [];
+    for (let i = 0; i < ranges.length;) {
+        const key = tableKeyOf(ranges[i].commonAncestorContainer);
+        const table = key ? sheets.get(key) : undefined;
+        if (table) {
+            const picked = new Set<string>();
+            let j = i;
+            while (j < ranges.length && tableKeyOf(ranges[j].commonAncestorContainer) === key) {
+                collectPicked(ranges[j].cloneContents(), picked);
+                j += 1;
+            }
+            if (picked.size) {
+                parts.push(exportPickedSet(table, picked));
+            } else {
+                while (i < j) { parts.push(serialize(ranges[i].cloneContents(), ranges[i])); i += 1; }
+            }
+            i = j;
+        } else {
+            parts.push(serialize(ranges[i].cloneContents(), ranges[i]));
+            i += 1;
+        }
+    }
+    return parts;
 }
 
 function touchesSheet(range: Range): boolean {
@@ -67,8 +81,8 @@ function touchesSheet(range: Range): boolean {
 interface Serialized { html: string; text: string }
 
 /** A range clone: table fragments are rebuilt from their stored data, everything else is plain text. */
-export function serialize(fragment: DocumentFragment): Serialized {
-    const table = sheetOf(fragment);
+export function serialize(fragment: DocumentFragment, sourceRange?: Range): Serialized {
+    const table = sheetOf(fragment, sourceRange);
     if (table) return exportPicked(table, fragment);
     const out: Serialized = { html: '', text: '' };
     fragment.childNodes.forEach(node => append(out, walk(node)));
@@ -100,12 +114,13 @@ function append(target: Serialized, part: Serialized): void {
 }
 
 /** A selection that starts and ends inside one table clones only rows/cells, not the table element. */
-function sheetOf(fragment: DocumentFragment): SheetTable | null {
+function sheetOf(fragment: DocumentFragment, sourceRange?: Range): SheetTable | null {
     if (fragment.querySelector('table')) return null;
     const cell = fragment.querySelector('[data-r][data-c]');
-    const range = document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0) : null;
+    if (!cell) return null;
+    const range = sourceRange ?? (document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0) : null);
     const key = range ? tableKeyOf(range.commonAncestorContainer) : null;
-    return cell && key ? sheets.get(key) ?? null : null;
+    return key ? sheets.get(key) ?? null : null;
 }
 
 function collectPicked(root: ParentNode, target: Set<string>): void {

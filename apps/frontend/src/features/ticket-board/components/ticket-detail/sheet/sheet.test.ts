@@ -100,6 +100,27 @@ describe('readClipboardTable', () => {
         expect(table.rows[1][0]).toMatchObject({ text: '100', align: 'right' });
         expect(table.rows[1][1]).toMatchObject({ text: 'Line1\nLine2', fill: '#FFC7CE' });
     });
+    it('keeps class borders on untouched sides when inline style overrides or clears one side', () => {
+        const html = `<style>
+            .xl65 { border: 1.0pt solid windowtext; }
+            .xl66 { border: 2.0pt solid windowtext; }
+            .xl67 { border-top: 2.0pt solid windowtext; border-left: 1.0pt solid windowtext; }
+        </style>
+        <table>
+            <tr>
+                <td class="xl65" style="border-top: none">A</td>
+                <td class="xl66" style="border-bottom: 1.0pt solid windowtext">B</td>
+                <td class="xl67" style="border: none">C</td>
+                <td class="xl66" style="border-right-style: none; border-left-width: 0pt">D</td>
+            </tr>
+            <tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>
+        </table>`;
+        const table = parseHtmlTable(html)!;
+        expect(table.rows[0][0].border).toBe('right-medium bottom-medium left-medium');
+        expect(table.rows[0][1].border).toBe('top-thick right-thick bottom-medium left-thick');
+        expect(table.rows[0][2].border).toBeUndefined();
+        expect(table.rows[0][3].border).toBe('top-thick bottom-thick');
+    });
 });
 
 describe('normalizeSheet', () => {

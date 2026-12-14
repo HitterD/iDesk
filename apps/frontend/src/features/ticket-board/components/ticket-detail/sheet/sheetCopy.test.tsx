@@ -141,6 +141,64 @@ describe('copy out of a rendered sheet', () => {
             document.getSelection = origGetSelection;
         }
     });
+
+    it('uses each range own table context across text+table and multi-table selections, and skips plain text', () => {
+        const t1: SheetTable = { styled: true, rows: [[{ text: 'T1-A', fill: '#DDEBF7' }, { text: 'T1-B' }]] };
+        const t2: SheetTable = { styled: true, rows: [[{ text: 'T2-A', fill: '#FFC7CE', color: '#9C0006' }, { text: 'T2-B' }]] };
+        const { container } = render(
+            <div>
+                <p id="intro">Pengantar</p>
+                <p id="outro">Penutup</p>
+                <div id="m1"><MessageWithTables content={sheetToGfm(t1)} renderText={() => null} /></div>
+                <div id="m2"><MessageWithTables content={sheetToGfm(t2)} renderText={() => null} /></div>
+            </div>,
+        );
+        const introRange = document.createRange();
+        introRange.selectNodeContents(container.querySelector('#intro')!);
+        const outroRange = document.createRange();
+        outroRange.selectNodeContents(container.querySelector('#outro')!);
+        const r1 = document.createRange();
+        r1.selectNodeContents(container.querySelector('#m1 tbody tr')!);
+        const r2 = document.createRange();
+        r2.selectNodeContents(container.querySelector('#m2 tbody tr')!);
+
+        const origGetSelection = document.getSelection;
+        const withRanges = (ranges: Range[]) => {
+            document.getSelection = (() => ({
+                isCollapsed: false,
+                rangeCount: ranges.length,
+                getRangeAt: (i: number) => ranges[i],
+                removeAllRanges: () => {},
+            })) as unknown as typeof document.getSelection;
+        };
+        try {
+            // Range 0 = plain text, Range 1 = cells inside table 2
+            withRanges([introRange, r2]);
+            const textAndTable = copyEvent();
+            handleCopy(textAndTable.event);
+            expect(textAndTable.event.defaultPrevented).toBe(true);
+            expect(textAndTable.data['text/plain']).toBe('Pengantar\nT2-A\tT2-B');
+            expect(textAndTable.data['text/html']).toContain('background:#FFC7CE;color:#9C0006');
+            expect(textAndTable.data['text/html']).not.toMatch(/sheet-rn|hsl\(|var\(/);
+
+            // Range 0 = cells inside table 1, Range 1 = cells inside table 2
+            withRanges([r1, r2]);
+            const twoTables = copyEvent();
+            handleCopy(twoTables.event);
+            expect(twoTables.event.defaultPrevented).toBe(true);
+            expect(twoTables.data['text/plain']).toBe('T1-A\tT1-B\nT2-A\tT2-B');
+            expect(twoTables.data['text/html']).toContain('background:#DDEBF7');
+            expect(twoTables.data['text/html']).toContain('background:#FFC7CE;color:#9C0006');
+
+            // Multi-range plain text only: never intercepted
+            withRanges([introRange, outroRange]);
+            const plainOnly = copyEvent();
+            handleCopy(plainOnly.event);
+            expect(plainOnly.event.defaultPrevented).toBe(false);
+        } finally {
+            document.getSelection = origGetSelection;
+        }
+    });
 });
 
 describe('description with a table', () => {
