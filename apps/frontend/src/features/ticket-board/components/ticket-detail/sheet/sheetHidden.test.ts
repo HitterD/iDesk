@@ -39,4 +39,19 @@ describe('hidden Excel rows and columns', () => {
         expect(table.rows.map(row => row.map(cell => cell.text))).toEqual([['Gabung', 'a'], ['', 'c']]);
         expect(table.rows[0][0].rowspan).toBe(2);
     });
+
+    it('promotes a merge anchor from a hidden row/column to its first visible cell', () => {
+        const html = `<table>
+            <col width=0 style="display:none"><col width=64><col width=64>
+            <tr height=0 style="display:none"><td colspan=2 rowspan=2 style="background:#DDEBF7">Gabung</td><td>h</td></tr>
+            <tr><td>v1</td></tr>
+            <tr><td>hid</td><td>v2</td><td>v3</td></tr>
+        </table>`;
+        const table = parseHtmlTable(html)!;
+        expect(table.rows.map(row => row.map(cell => cell.text))).toEqual([
+            ['Gabung', 'v1'],
+            ['v2', 'v3'],
+        ]);
+        expect(table.rows[0][0]).toMatchObject({ text: 'Gabung', fill: '#DDEBF7' });
+    });
 });

@@ -7,8 +7,8 @@ import { registerSheet } from './sheetCopy';
 import './sheet.css';
 
 /**
- * Read-only sheet: Sheets-style row numbers, horizontal scroll inside its own box. Plain tables
- * show their first row as header; styled (Excel) tables show every row with its own cell format.
+ * Read-only sheet with horizontal/vertical scroll inside its own box. Plain tables show their
+ * first row as header; styled (Excel) tables show every row with its own cell format.
  */
 export function SheetTableView({ table, className }: { table: SheetTable; className?: string }) {
     const key = useId();
@@ -24,11 +24,11 @@ export function SheetTableView({ table, className }: { table: SheetTable; classN
     });
     return <div className={cn('sheet-wrap', className)} role="region" aria-label={`Tabel ${width} kolom × ${rowLabel} baris`} tabIndex={0}>
         <table className={cn('sheet-tbl', table.styled && 'is-styled')} data-sheet-key={key}>
-            {header && <thead><tr><th className="sheet-rn" aria-hidden="true" data-copy-skip="" />
+            {header && <thead><tr>
                 {header.map((cell, i) => <th key={i} scope="col" data-r={0} data-c={i}>{cell.text}</th>)}</tr></thead>}
             <tbody>{body.map((row, index) => {
                 const r = table.styled ? index : index + 1;
-                return <tr key={r}><td className="sheet-rn" aria-hidden="true" data-copy-skip="">{index + 1}</td>{cells(row!, r)}</tr>;
+                return <tr key={r}>{cells(row!, r)}</tr>;
             })}</tbody>
         </table>
     </div>;

@@ -45,6 +45,82 @@ describe('readClipboardTable', () => {
         expect(texts(table.rows)).toEqual([['A', 'B']]);
         expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     });
+    it('preserves intentionally selected empty leading, middle, and trailing rows and columns in HTML and TSV', () => {
+        const html = `<table>
+            <tr><td></td><td></td><td></td><td></td></tr>
+            <tr><td></td><td>H1</td><td>H2</td><td></td></tr>
+            <tr><td></td><td>V1</td><td>V2</td><td></td></tr>
+            <tr><td></td><td></td><td></td><td></td></tr>
+        </table>`;
+        expect(texts(parseHtmlTable(html)!.rows)).toEqual([
+            ['', '', '', ''],
+            ['', 'H1', 'H2', ''],
+            ['', 'V1', 'V2', ''],
+            ['', '', '', ''],
+        ]);
+        expect(texts(parseTsv('\t\t\t\r\n\tH1\tH2\t\r\n\t\t\t\r\n')!.rows)).toEqual([
+            ['', '', '', ''],
+            ['', 'H1', 'H2', ''],
+            ['', '', '', ''],
+        ]);
+        expect(texts(parseTsv('A\tB\t\r\n1\t2\t\r\n\t\t\r\n')!.rows)).toEqual([
+            ['A', 'B', ''],
+            ['1', '2', ''],
+            ['', '', ''],
+        ]);
+    });
+    it('reads only the Excel StartFragment..EndFragment range and keeps <style> rules', () => {
+        const html = `<html><head><style>.xl65{font-weight:700;color:#FFFFFF;background:#1F4E78}</style></head><body>
+            <table><tr><td>OUTSIDE_TABLE</td><td>X</td></tr></table>
+            <table>
+                <tr><td>BEFORE_FRAGMENT</td><td>Y</td></tr>
+                <!--StartFragment-->
+                <tr><td class="xl65">NO</td><td class="xl65">DEVICE</td></tr>
+                <tr><td>1</td><td>DEV-1</td></tr>
+                <!--EndFragment-->
+                <tr><td>AFTER_FRAGMENT</td><td>Z</td></tr>
+            </table></body></html>`;
+        const table = parseHtmlTable(html)!;
+        expect(texts(table.rows)).toEqual([['NO', 'DEVICE'], ['1', 'DEV-1']]);
+        expect(table.rows[0][0]).toMatchObject({ bold: true, color: '#FFFFFF', fill: '#1F4E78' });
+    });
+    it('treats Excel mso-ignore:colspan as overflow padding rather than a merge, and strips <br> HTML indent', () => {
+        const html = `<style>.xl66{text-align:general}.xl67{background-color:#1F4E78}</style>
+            <table>
+                <tr><td colspan="3" style="mso-ignore:colspan">Long text</td><td>Next</td></tr>
+                <tr><td class="xl66" align="right">100</td><td class="xl67" style="background:#FFC7CE">Line1<br>\r\n    Line2</td><td></td><td>End</td></tr>
+            </table>`;
+        const table = parseHtmlTable(html)!;
+        expect(table.rows[0].map(c => ({ text: c.text, colspan: c.colspan }))).toEqual([
+            { text: 'Long text', colspan: undefined },
+            { text: '', colspan: undefined },
+            { text: '', colspan: undefined },
+            { text: 'Next', colspan: undefined },
+        ]);
+        expect(table.rows[1][0]).toMatchObject({ text: '100', align: 'right' });
+        expect(table.rows[1][1]).toMatchObject({ text: 'Line1\nLine2', fill: '#FFC7CE' });
+    });
+    it('keeps class borders on untouched sides when inline style overrides or clears one side', () => {
+        const html = `<style>
+            .xl65 { border: 1.0pt solid windowtext; }
+            .xl66 { border: 2.0pt solid windowtext; }
+            .xl67 { border-top: 2.0pt solid windowtext; border-left: 1.0pt solid windowtext; }
+        </style>
+        <table>
+            <tr>
+                <td class="xl65" style="border-top: none">A</td>
+                <td class="xl66" style="border-bottom: 1.0pt solid windowtext">B</td>
+                <td class="xl67" style="border: none">C</td>
+                <td class="xl66" style="border-right-style: none; border-left-width: 0pt">D</td>
+            </tr>
+            <tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>
+        </table>`;
+        const table = parseHtmlTable(html)!;
+        expect(table.rows[0][0].border).toBe('right-medium bottom-medium left-medium');
+        expect(table.rows[0][1].border).toBe('top-thick right-thick bottom-medium left-thick');
+        expect(table.rows[0][2].border).toBeUndefined();
+        expect(table.rows[0][3].border).toBe('top-thick bottom-thick');
+    });
 });
 
 describe('normalizeSheet', () => {

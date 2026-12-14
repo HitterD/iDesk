@@ -121,4 +121,19 @@ describe('ChatComposer: paste from Excel desktop (html + tsv + png)', () => {
         expect(screen.getByText(/Tabel 2 kolom × 1 baris/)).toBeInTheDocument();
         expect(screen.queryByText('image.png')).toBeNull();
     });
+
+    it('renders preview without synthetic row-number gutter and keeps selected empty rows', () => {
+        const box = renderComposer();
+        const html = `<html><body><table><!--StartFragment-->
+            <tr><td style="font-weight:700">NO</td><td colspan="2" style="font-weight:700">DEVICE</td></tr>
+            <tr><td>1</td><td>DEV-1</td><td>OK</td></tr>
+            <tr><td></td><td></td><td></td></tr>
+            <tr><td colspan="2">TOTAL</td><td>1</td></tr>
+        <!--EndFragment--></table></body></html>`;
+        paste(box, { html, text: 'NO\tDEVICE\t\r\n1\tDEV-1\tOK\r\n\t\t\r\nTOTAL\t\t1\r\n', files: [excelPng()] });
+
+        expect(screen.getByText(/Tabel 3 kolom × 4 baris/)).toBeInTheDocument();
+        expect(document.querySelector('.sheet-rn')).toBeNull();
+        expect(document.querySelectorAll('.sheet-tbl tbody tr')).toHaveLength(4);
+    });
 });

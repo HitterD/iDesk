@@ -15,8 +15,8 @@ export function copyNoteTables(view: EditorView, event: ClipboardEvent): boolean
         else element.removeAttribute('style');
     });
     dom.querySelectorAll<HTMLTableCellElement>('td, th').forEach(cell => {
-        const { fill, color, border } = cell.dataset;
-        const css = exportCellCss(cleanCellFormat({ fill, color, border, align: cell.style.textAlign as SheetAlign }));
+        const { fill, color, border, align } = cell.dataset;
+        const css = exportCellCss(cleanCellFormat({ fill, color, border, align: (align || cell.style.textAlign) as SheetAlign }));
         cell.removeAttribute('class');
         if (css) cell.setAttribute('style', css);
         else cell.removeAttribute('style');
@@ -52,9 +52,27 @@ function eachChild(fragment: Fragment, visit: (node: PmNode) => void): void {
 }
 
 function rowsToTsv(rows: PmNode[]): string {
-    return rows.map(row => {
+    const covered = new Set<string>();
+    return rows.map((row, r) => {
         const cells: string[] = [];
-        eachChild(row.content, cell => cells.push(tsvCell(blockText(cell))));
+        let c = 0;
+        const flushCovered = () => {
+            while (covered.has(`${r}:${c}`)) { cells.push(''); c += 1; }
+        };
+        eachChild(row.content, cell => {
+            flushCovered();
+            const cs = Math.max(1, Number(cell.attrs.colspan) || 1);
+            const rs = Math.max(1, Number(cell.attrs.rowspan) || 1);
+            cells.push(tsvCell(blockText(cell)));
+            for (let dr = 0; dr < rs; dr += 1) {
+                for (let dc = 0; dc < cs; dc += 1) {
+                    if (dr || dc) covered.add(`${r + dr}:${c + dc}`);
+                }
+            }
+            for (let dc = 1; dc < cs; dc += 1) cells.push('');
+            c += cs;
+        });
+        flushCovered();
         return cells.join('\t');
     }).join('\n');
 }
