@@ -33,15 +33,20 @@ export interface SheetCell extends SheetCellFormat {
 
 export interface SheetTable { rows: SheetCell[][]; styled?: boolean }
 
-/** Keeps a pasted table well inside the note validator limits (10 000 nodes, 500 kB). */
+/**
+ * One pasted table: a medium sheet (~200 rows × 7 columns with many colours) must fit. The server
+ * checks the same numbers (apps/backend/src/shared/core/validators/sheet-format.validator.ts).
+ */
 export const MAX_SHEET_COLUMNS = 50;
-export const MAX_SHEET_CELLS = 2_000;
+export const MAX_SHEET_CELLS = 10_000;
 export const MAX_SHEET_SPAN = 50;
+/** Longest stored message / description that carries a table, GFM and format line included (server `SHEET_MESSAGE_MAX_LENGTH`). */
+export const MAX_SHEET_MESSAGE_LENGTH = 50_000;
 
 export const columnCount = (table: SheetTable): number => table.rows.reduce((max, row) => Math.max(max, row.length), 0);
 export const bodyRowCount = (table: SheetTable): number => table.styled ? table.rows.length : Math.max(0, table.rows.length - 1);
-export const isSheetTooLarge = (table: SheetTable): boolean =>
-    columnCount(table) > MAX_SHEET_COLUMNS || table.rows.length * columnCount(table) > MAX_SHEET_CELLS;
+export const isSheetTooLarge = (table: SheetTable, maxCells: number = MAX_SHEET_CELLS): boolean =>
+    columnCount(table) > MAX_SHEET_COLUMNS || table.rows.length * columnCount(table) > maxCells;
 
 /** Pads ragged rows and trims fully empty trailing rows (and trailing empty columns unless `preserveWidth`); returns null when nothing is left. */
 export function normalizeSheet(rows: SheetCell[][], options?: { preserveWidth?: boolean; preserveHeight?: boolean }): SheetTable | null {

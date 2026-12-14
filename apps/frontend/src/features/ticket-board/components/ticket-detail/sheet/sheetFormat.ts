@@ -19,12 +19,12 @@ const FORMAT_VERSION = 1;
  * apps/backend/src/shared/core/validators/sheet-format.validator.ts): a longer line is refused
  * there, so the encoder clamps to it as well and the caller warns the user about lost formats.
  */
-export const MAX_SHEET_STYLES = 256;
+export const MAX_SHEET_STYLES = 1_000;
 const ALIGNS: readonly SheetAlign[] = ['left', 'center', 'right'];
 const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 const BORDER_WEIGHTS = ['medium', 'thick'] as const;
 const BORDER_TOKEN = /^(top|right|bottom|left)-(medium|thick)$/;
-const RUN_TOKEN = /^(\d{1,3})(?:\*(\d{1,2}))?$/;
+const RUN_TOKEN = /^(\d{1,4})(?:\*(\d{1,2}))?$/;
 const STYLE_KEYS = new Set(['b', 'i', 'f', 'c', 'a', 'd']);
 
 interface StyleJson { b?: 1; i?: 1; f?: string; c?: string; a?: SheetAlign; d?: string }

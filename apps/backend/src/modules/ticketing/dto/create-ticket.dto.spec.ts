@@ -20,6 +20,15 @@ describe('CreateTicketDto', () => {
     expect(errors).toEqual([]);
   });
 
+  it('accepts a description with a medium pasted sheet up to 50 000 characters and rejects one more', async () => {
+    const atLimit = buildDto('Data stok gudang');
+    atLimit.description = 'x'.repeat(50_000);
+    expect(await validate(atLimit)).toEqual([]);
+    const over = buildDto('Data stok gudang');
+    over.description = 'x'.repeat(50_001);
+    expect((await validate(over)).map((e) => e.property)).toEqual(['description']);
+  });
+
   it('should still reject a title shorter than 5 characters', async () => {
     const errors = await validate(buildDto('abc'));
     expect(errors[0].property).toBe('title');

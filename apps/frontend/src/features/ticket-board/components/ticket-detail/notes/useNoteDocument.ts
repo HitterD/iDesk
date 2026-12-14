@@ -2,16 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useEditor, type Editor, type JSONContent } from '@tiptap/react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { readClipboardTable } from '../sheet/sheetClipboard';
-import { bodyRowCount, columnCount, isSheetTooLarge, type SheetTable } from '../sheet/sheetTable';
-import { sheetToTiptap } from '../sheet/sheetTiptap';
 import { copyNoteTables, noteClipboardText } from '../sheet/sheetTiptapClipboard';
-import { TABLE_TOO_LARGE_MESSAGE } from '../sheet/useSheetPaste';
+import { createNotePaste } from './noteDocumentPaste';
 import { noteEditorExtensions } from './noteEditorExtensions';
 import { EMPTY_NOTE_DOCUMENT } from './types';
 
-/** Clipboard HTML copied from a ProseMirror editor: let TipTap paste its own slice natively. */
-const INTERNAL_SLICE = 'data-pm-slice';
 
 interface Options {
     ticketId: string;
@@ -34,7 +29,10 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
     const baseline = useRef<JSONContent>(saved ?? EMPTY_NOTE_DOCUMENT);
     const baseVersion = useRef<number | undefined>(savedVersion);
     const dirtyRef = useRef(false);
-    const handlers = useRef<{ upload: (file: File) => Promise<void>; pasteTable: (table: SheetTable) => void; start: () => void } | null>(null);
+    const handlers = useRef<{ upload: (file: File) => Promise<void>; start: () => void } | null>(null);
+    const editorRef = useRef<Editor | null>(null);
+    // Excel table wins over Excel's picture; "Tempel sebagai gambar" is bound to that one paste.
+    const pasteRef = useRef<ReturnType<typeof createNotePaste> | null>(null);
     const extensions = useMemo(() => noteEditorExtensions(ticketId, getNoteId), [ticketId, getNoteId]);
     const editor = useEditor({
         extensions, content: saved ?? EMPTY_NOTE_DOCUMENT, editable: !readonly,
@@ -43,33 +41,20 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
             // Tables copy to Excel as TSV rows instead of one blank-line-separated column.
             clipboardTextSerializer: slice => noteClipboardText(slice),
             handleDOMEvents: { copy: copyNoteTables },
-            handlePaste: (_view, event) => {
-                const data = event.clipboardData;
-                if (!data) return false;
-                const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
-                if (image) { void handlers.current?.upload(image); return true; }
-                if (data.getData('text/html').includes(INTERNAL_SLICE)) return false;
-                const table = readClipboardTable(data);
-                if (!table) return false;
-                handlers.current?.pasteTable(table);
-                return true;
-            },
+            handlePaste: (_view, event) => pasteRef.current?.(event) ?? false,
         },
         // The edit lease is claimed on the first real change, so merely reading never blocks colleagues.
         onUpdate: () => { if (!dirtyRef.current) { dirtyRef.current = true; setDirty(true); handlers.current?.start(); } },
     });
 
     const setEditable = useCallback((value: boolean) => editor?.setEditable(value, false), [editor]);
-    useLayoutEffect(() => { handlers.current = {
+    useLayoutEffect(() => {
+        editorRef.current = editor;
+        pasteRef.current ??= createNotePaste(() => editorRef.current, () => handlers.current);
+        handlers.current = {
         start: () => {
             if (readonly || !getNoteId()) return;
             void onStartEditing(baseVersion.current).then(ok => { if (!ok) { setLocked(true); setEditable(false); } });
-        },
-        pasteTable: table => {
-            if (!editor) return;
-            if (isSheetTooLarge(table)) { toast.error(TABLE_TOO_LARGE_MESSAGE); return; }
-            editor.chain().focus().insertContentAt(tableInsertPosition(editor), sheetToTiptap(table)).run();
-            toast.success(`Tabel ${columnCount(table)} kolom × ${bodyRowCount(table)} baris ditempel.`);
         },
         upload: async file => {
             if (!editor || readonly) return;
@@ -127,15 +112,6 @@ export function useNoteDocument({ ticketId, saved, savedVersion, readonly, getNo
 }
 
 export type NoteDocument = ReturnType<typeof useNoteDocument>;
-
-/** Pasting a sheet inside a table cell would nest tables: place it right after the enclosing table instead. */
-function tableInsertPosition(editor: Editor): number | { from: number; to: number } {
-    const { $from, from, to } = editor.state.selection;
-    for (let depth = $from.depth; depth > 0; depth -= 1) {
-        if ($from.node(depth).type.name === 'table') return $from.after(depth);
-    }
-    return { from, to };
-}
 
 /**
  * setContent leaves an AllSelection behind; a keystroke landing before the click selection is read

@@ -28,10 +28,20 @@ describe('description size', () => {
         expect(descriptionError('a'.repeat(5001), true)).toBeDefined();
     });
 
-    it('counts the intro and visible cells, not GFM syntax or format JSON', () => {
+    it('limits the typed intro to 5,000 characters, not the cells of a pasted table', () => {
         const table = '| A | B |\n| --- | --- |\n| C | D |\n<!--idesk-sheet {"v":1,"s":[{"f":"#FFFFFF"}],"r":["1,0",""],"m":[]}-->';
-        expect(descriptionError(`${'x'.repeat(4996)}\n\n${table}`, true)).toBeUndefined();
-        expect(descriptionError(`${'x'.repeat(4997)}\n\n${table}`, true)).toBeDefined();
+        expect(descriptionError(`${'x'.repeat(5000)}\n\n${table}`, true)).toBeUndefined();
+        expect(descriptionError(`${'x'.repeat(5001)}\n\n${table}`, true)).toBeDefined();
+    });
+
+    it('accepts a medium sheet (200 rows × 7 columns) and refuses a description over 50,000 characters', () => {
+        const row = (r: number) => `| ${Array.from({ length: 7 }, (_, c) => `Data baris ${r} kolom ${c}`).join(' | ')} |`;
+        const sheet = [row(0), `|${' --- |'.repeat(7)}`, ...Array.from({ length: 200 }, (_, r) => row(r + 1))].join('\n');
+        expect(sheet.length).toBeGreaterThan(10_000);
+        expect(descriptionError(`Stok gudang:\n\n${sheet}`, true)).toBeUndefined();
+        const huge = [row(0), `|${' --- |'.repeat(7)}`, ...Array.from({ length: 400 }, (_, r) => row(r + 1))].join('\n');
+        expect(huge.length).toBeGreaterThan(50_000);
+        expect(descriptionError(`Stok gudang:\n\n${huge}`, true)).toMatch(/terlalu besar/);
     });
 
     it('accepts a short table on its own', () => {

@@ -80,6 +80,7 @@ import { DisputeResolutionDto, SubmitAgentRatingsDto } from '../dto/ticket-resol
 import { TICKET_AGENT_ROLES } from '../ticket-roles.constants';
 import { RequesterDeviceService, type RequesterDeviceSnapshot } from '../requester-device/requester-device.service';
 import { extractClientIp } from '../../../shared/security/client-ip';
+import { SHEET_MESSAGE_MAX_LENGTH } from '../../../shared/core/validators/sheet-format.validator';
 
 @ApiTags('Tickets')
 @Controller('tickets')
@@ -402,9 +403,9 @@ export class TicketsController {
             .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
             .trim();
 
-        if (sanitizedContent.length > 10000) {
+        if (sanitizedContent.length > SHEET_MESSAGE_MAX_LENGTH) {
             discardUploads(files);
-            throw new BadRequestException('Pesan terlalu panjang (maksimal 10.000 karakter)');
+            throw new BadRequestException(`Pesan terlalu panjang (maksimal ${SHEET_MESSAGE_MAX_LENGTH.toLocaleString('id-ID')} karakter)`);
         }
         if (!sanitizedContent && attachmentInfo.length === 0) {
             discardUploads(files);

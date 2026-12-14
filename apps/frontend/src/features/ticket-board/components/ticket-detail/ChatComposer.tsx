@@ -19,7 +19,8 @@ import { MentionPicker } from './MentionPicker';
 import { useComposerMentions } from './useComposerMentions';
 import { SheetTablePreview } from './sheet/SheetTablePreview';
 import { SheetPasteTip, useSheetPasteTip } from './sheet/SheetPasteTip';
-import { useSheetPaste } from './sheet/useSheetPaste';
+import { clipboardImages, useSheetPaste } from './sheet/useSheetPaste';
+import { MAX_SHEET_MESSAGE_LENGTH } from './sheet/sheetTable';
 import { composeTableMessage } from './sheet/gfmTable';
 
 export interface ReplyTarget {
@@ -63,7 +64,7 @@ interface ChatComposerProps {
 
 export const MAX_MESSAGE_LENGTH = 5000;
 /** Typed text plus a pasted table, quote included (server reply limit, ticket-messaging.service.ts). */
-const MAX_SENT_LENGTH = 10_000;
+const MAX_SENT_LENGTH = MAX_SHEET_MESSAGE_LENGTH;
 /** Counter turns amber / red at these fractions of the limit (same thresholds as before the redesign). */
 const COUNTER_WARN_RATIO = 0.7;
 const COUNTER_OVER_RATIO = 0.9;
@@ -157,7 +158,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const dropZoneRef = useRef<HTMLDivElement>(null);
     const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [isInternal, setIsInternal] = useState(false);
-    const sheet = useSheetPaste();
+    const sheet = useSheetPaste({ onPasteImages: files => attachPastedImages(files) });
     const pasteTip = useSheetPasteTip(userId);
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     /** Upload percentage while a message is being sent, null when idle. */
@@ -363,20 +364,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         return toAdd.length;
     };
 
-    // Paste handler — captures screenshots from clipboard
-    const handlePaste = (e: React.ClipboardEvent) => {
-        const files = Array.from(e.clipboardData.items)
-            .filter(item => item.type.startsWith('image/'))
-            .map(item => item.getAsFile())
-            .filter((f): f is File => f !== null);
-        if (files.length === 0) {
-            // Excel / Sheets table (HTML or TSV): becomes a sheet above the box, typed text stays.
-            if (!editing) sheet.onPaste(e);
-            return;
-        }
-        e.preventDefault();
+    function attachPastedImages(files: File[]) {
         const added = addFiles(files);
         if (added > 0) toast.success(`${added} screenshot ditempel`);
+    }
+
+    /**
+     * Excel / Sheets table (HTML or TSV) first: it becomes a sheet above the box even when Excel also
+     * put a picture of the range on the clipboard (the toast offers that picture instead). Only a
+     * clipboard without a table attaches its images as screenshots.
+     */
+    const handlePaste = (e: React.ClipboardEvent) => {
+        if (!editing && sheet.onPaste(e)) return;
+        const files = clipboardImages(e.clipboardData);
+        if (files.length === 0) return;
+        e.preventDefault();
+        attachPastedImages(files);
     };
 
     const handleFileSelect = (files: FileList | null) => {

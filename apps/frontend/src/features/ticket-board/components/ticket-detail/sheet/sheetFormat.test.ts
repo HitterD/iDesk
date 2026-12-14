@@ -104,21 +104,24 @@ describe('format validation (hostile input)', () => {
         expect(encodeSheetFormat(ok)).toBe('<!--idesk-sheet {"v":1,"s":[{"f":"#00FF00"}],"r":["1*2,0"],"m":[]}-->');
     });
     it('clamps a table past the style cap to MAX_SHEET_STYLES distinct styles, still a valid line', () => {
-        // 300 cells, each a different fill: more styles than one format line may carry.
+        // 25 rows × 44 columns, each cell a different fill: more styles than one format line may carry.
+        const columns = 44;
         const fillOf = (index: number) => `#${index.toString(16).padStart(6, '0').toUpperCase()}`;
-        const rows = [Array.from({ length: 300 }, (_, i) => ({ text: `${i + 1}`, fill: fillOf(i + 1) }))];
+        const rows = Array.from({ length: 25 }, (_, r) => Array.from({ length: columns }, (_, c) => ({ text: `${r * columns + c + 1}`, fill: fillOf(r * columns + c + 1) })));
+        const at = (index: number) => [Math.floor(index / columns), index % columns] as const;
         const table = { rows, styled: true };
         expect(exceedsSheetStyleLimit(table)).toBe(true);
-        expect(exceedsSheetStyleLimit({ rows: [rows[0].slice(0, MAX_SHEET_STYLES)], styled: true })).toBe(false);
+        expect(exceedsSheetStyleLimit({ rows: rows.slice(0, Math.floor(MAX_SHEET_STYLES / columns)), styled: true })).toBe(false);
         const line = encodeSheetFormat(table);
         const json = JSON.parse(/^<!--idesk-sheet (\{.*\})-->$/.exec(line)![1]);
         expect(json.s).toHaveLength(MAX_SHEET_STYLES);
         // The excess cells lose only their own look; the table text and the kept styles still apply.
         const parsed = applySheetFormat({ rows: rows.map(row => row.map(({ text }) => ({ text }))) }, line)!;
         expect(parsed).not.toBeNull();
-        expect(parsed.rows[0][0].fill).toBe(fillOf(1));
-        expect(parsed.rows[0][MAX_SHEET_STYLES - 1].fill).toBe(fillOf(MAX_SHEET_STYLES));
-        expect(parsed.rows[0][MAX_SHEET_STYLES].fill).toBeUndefined();
+        const cell = (index: number) => { const [r, c] = at(index); return parsed.rows[r][c]; };
+        expect(cell(0).fill).toBe(fillOf(1));
+        expect(cell(MAX_SHEET_STYLES - 1).fill).toBe(fillOf(MAX_SHEET_STYLES));
+        expect(cell(MAX_SHEET_STYLES).fill).toBeUndefined();
     });
     it('keeps merge-only tables under the cap without a single style', () => {
         const table = { rows: [[{ text: 'A', colspan: 2 }, { text: '' }]], styled: true };

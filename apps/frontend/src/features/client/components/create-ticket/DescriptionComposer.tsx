@@ -3,7 +3,7 @@ import { FileArchive, FileSpreadsheet, File as FileIcon, Image as ImageIcon, Max
 import { cn } from '@/lib/utils';
 import { ATTACHMENT_ACCEPT, FILE_SIZE_LIMITS, MAX_ATTACHMENTS_PER_TICKET, formatFileSize } from '@/lib/file-validation';
 import { CharCounter, FieldError, TicketFormRow, nudgeAttr } from './TicketFormSection';
-import { countTableCharacters, DESCRIPTION_MAX, DESCRIPTION_MIN } from './createTicketValidation';
+import { DESCRIPTION_MAX, DESCRIPTION_MIN } from './createTicketValidation';
 import { SheetTablePreview } from '@/features/ticket-board/components/ticket-detail/sheet/SheetTablePreview';
 import { SheetPasteTip, useSheetPasteTip } from '@/features/ticket-board/components/ticket-detail/sheet/SheetPasteTip';
 import { useSheetPaste } from '@/features/ticket-board/components/ticket-detail/sheet/useSheetPaste';
@@ -34,7 +34,10 @@ export interface DescriptionComposerProps {
     files: File[];
     previews: Map<File, string>;
     onChange: (value: string) => void;
+    /** Paste the composer did not claim as a table (screenshots and other files). */
     onPaste: (e: ClipboardEvent) => void;
+    /** Attaches images: used by "Tempel sebagai gambar" after a table won over Excel's picture. */
+    onPasteImages: (files: File[]) => void;
     onDropFiles: (files: File[]) => void;
     onFileInput: (e: ChangeEvent<HTMLInputElement>) => void;
     onRemoveFile: (index: number) => void;
@@ -51,11 +54,10 @@ export function DescriptionComposer(props: DescriptionComposerProps) {
     const [dragging, setDragging] = useState(false);
     const { text, table } = splitIntroAndTable(value);
     const update = (intro: string, grid: typeof table) => props.onChange(grid ? `${intro}\n\n${sheetToGfm(grid)}` : intro);
-    const sheet = useSheetPaste({ table, onTableChange: next => update(text, next) });
+    const sheet = useSheetPaste({ table, onTableChange: next => update(text, next), onPasteImages: props.onPasteImages });
     const tip = useSheetPasteTip(props.userId);
-    const cellCharacters = table ? countTableCharacters(table) : 0;
     return (
-        <TicketFormRow label="Detail masalah" htmlFor={id} required meta={<CharCounter value={text} extra={cellCharacters} min={table ? 0 : DESCRIPTION_MIN} max={DESCRIPTION_MAX} />}>
+        <TicketFormRow label="Detail masalah" htmlFor={id} required meta={<CharCounter value={text} min={table ? 0 : DESCRIPTION_MIN} max={DESCRIPTION_MAX} />}>
             <div
                 className={cn('ct-ta', dragging && 'is-dragging', error && 'is-invalid')} data-nudge={nudgeAttr(error, attempt)}
                 onDragOver={e => { e.preventDefault(); setDragging(true); }}
@@ -65,7 +67,8 @@ export function DescriptionComposer(props: DescriptionComposerProps) {
                 <textarea id={id} ref={textareaRef} required={!table} maxLength={DESCRIPTION_MAX} value={text} placeholder={placeholder}
                     aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                     onPaste={e => {
-                        if (e.clipboardData.files.length === 0 && sheet.onPaste(e)) return;
+                        // An Excel table wins over the picture Excel copies with it (the toast offers the picture).
+                        if (sheet.onPaste(e)) return;
                         props.onPaste(e);
                     }}
                     onChange={e => {

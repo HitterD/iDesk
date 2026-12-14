@@ -23,7 +23,8 @@ describe('private note request validation', () => {
         const table = [row, `|${' --- |'.repeat(12)}`, ...Array.from({ length: 40 }, () => row)].join('\n');
         const base = { clientRequestId: '6f1c1f36-1c4b-4b55-8d38-6f2d9c6f6d55', mentionedUserIds: [], attachmentIds: [] };
         expect(await validate(Object.assign(new PostTicketNoteMessageDto(), { ...base, content: table }))).toHaveLength(0);
-        const [error] = await validate(Object.assign(new PostTicketNoteMessageDto(), { ...base, content: 'x'.repeat(10_001) }));
+        const [error] = await validate(Object.assign(new PostTicketNoteMessageDto(), { ...base, content: 'x'.repeat(50_001) }));
         expect(Object.values(error.constraints ?? {})[0]).toContain('Pecah tabel');
+        expect(await validate(Object.assign(new PostTicketNoteMessageDto(), { ...base, content: 'x'.repeat(50_000) }))).toHaveLength(0);
     });
 });
