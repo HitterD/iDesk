@@ -1,0 +1,78 @@
+/* Chat album (mockup chat-media-viewer.html §1): fixed row heights keep the thread compact on 13" laptops and when zoomed out. */
+/* Fixed widths, not min(…,100%): a bubble sizes to its content, so a percentage there collapses the album. */
+.chat-album { position: relative; width: 330px; max-width: 100%; }
+.chat-album + .chat-album, .chat-album + .chat-files, .chat-files + .chat-album { margin-top: 4px; }
+
+.chat-album-grid { display: grid; gap: 3px; width: 100%; border-radius: 10px; overflow: hidden; }
+.chat-album-grid.g-1 { grid-template-columns: 1fr; }
+.chat-album-grid.g-2 { grid-template-columns: 1fr 1fr; }
+.chat-album-grid.g-3 { grid-template-columns: 1.15fr 1fr; grid-template-rows: repeat(2, 112px); }
+.chat-album-grid.g-3 > :first-child { grid-row: span 2; }
+.chat-album-grid.g-4 { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(2, 134px); }
+
+.chat-album-tile {
+  position: relative; display: block; width: 100%; height: 100%; min-height: 84px; overflow: hidden;
+  background: #0b0d12; color: #fff; cursor: pointer;
+}
+.chat-album-grid.g-2 .chat-album-tile { aspect-ratio: 1 / 1.02; max-height: 178px; }
+.chat-album-tile.is-landscape { aspect-ratio: 16 / 10; max-height: 220px; }
+.chat-album-tile.is-portrait { aspect-ratio: 3 / 3.6; max-height: 300px; }
+.chat-album-tile:focus-visible { outline: 2px solid hsl(var(--idesk-sapphire)); outline-offset: -2px; }
+
+.chat-album-media, .chat-album-media > video {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover;
+  transition: transform 250ms var(--ease-out, ease-out);
+}
+.chat-album-tile:hover .chat-album-media { transform: scale(1.03); }
+
+.chat-album-play {
+  position: absolute; top: 50%; left: 50%; translate: -50% -50%; z-index: 2; display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 50%; background: rgb(10 12 18 / .56);
+  border: 1.5px solid rgb(255 255 255 / .3); backdrop-filter: blur(6px);
+}
+.chat-album-play svg { width: 18px; height: 18px; margin-left: 2px; fill: #fff; stroke: #fff; }
+.chat-album-scrim { position: absolute; inset: auto 0 0 0; height: 44px; z-index: 2; background: linear-gradient(to top, rgb(0 0 0 / .7), transparent); }
+.chat-album-dur {
+  position: absolute; left: 8px; bottom: 7px; z-index: 3; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgb(0 0 0 / .6);
+}
+.chat-album-dur svg { width: 13px; height: 13px; }
+.chat-album-more {
+  position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgb(10 12 18 / .6);
+  backdrop-filter: blur(2px); font-size: 26px; font-weight: 700; letter-spacing: -.02em;
+}
+.chat-album-broken {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px; font-size: 11px; color: rgb(255 255 255 / .75); text-align: center;
+}
+.chat-album-broken svg { width: 22px; height: 22px; opacity: .8; }
+.chat-album-broken span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Time over the album's corner when nothing sits under it (WhatsApp). */
+.chat-album-overlay { position: absolute; right: 6px; bottom: 6px; z-index: 5; }
+.chat-album-overlay .chat-meta {
+  float: none; top: 0; margin: 0; padding: 3px 7px; border-radius: 999px; background: rgb(0 0 0 / .45); color: #fff;
+}
+.chat-album-overlay .chat-meta .chat-tick.is-read { color: #8fe3ff; }
+
+/* Bubble that holds an album: thin padding, fixed width, caption under the pictures. */
+.chat-bubble.has-album { width: 336px; max-width: 100%; padding: 3px; }
+.chat-bubble.has-album .chat-album { width: 100%; }
+.chat-bubble.has-album > .chat-bubble-name { padding: 3px 6px 2px; }
+.chat-bubble.has-album > .chat-album-quote { width: auto; margin: 3px 3px 4px; }
+/* flow-root holds the floated time inside the caption instead of letting it hang past the bubble. */
+.chat-bubble.has-album > p, .chat-bubble.has-album > .sheet-text { display: flow-root; padding: 5px 7px 6px 6px; }
+.chat-bubble.has-album > .chat-files { margin-top: 4px; }
+.chat-bubble.has-album > .chat-files > * { max-width: none; }
+.chat-bubble.has-album > .sheet-wrap, .chat-bubble.has-album > div > .sheet-wrap { margin-inline: 4px; }
+.chat-bubble.has-album > .chat-meta { margin: 0 5px 3px 10px; }
+.chat-bubble.has-album::after { content: ""; display: table; clear: both; }
+.chat-files { display: flex; flex-direction: column; gap: 6px; }
+
+@media (max-width: 640px) {
+  .chat-album { width: 264px; }
+  .chat-bubble.has-album { width: 270px; }
+  .chat-album-grid.g-3 { grid-template-rows: repeat(2, 96px); }
+  .chat-album-grid.g-4 { grid-template-rows: repeat(2, 114px); }
+}
+@media (prefers-reduced-motion: reduce) { .chat-album-media, .chat-album-media > video { transition: none; } }

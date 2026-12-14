@@ -46,27 +46,27 @@ describe('MessageAttachments', () => {
         expect(onPdfClick).toHaveBeenCalledWith(expect.stringContaining(PDF_PATH), 'SOP.pdf');
     });
 
-    it('plays videos inline with a download link beside the player', () => {
-        render(
+    it('shows a video as an album tile that opens the viewer instead of an inline player', () => {
+        const onImageClick = vi.fn();
+        const { container } = render(
             <MessageAttachments
                 attachments={[MP4_PATH]}
                 attachmentInfo={[{ path: MP4_PATH, name: 'Error layar.mp4', size: 2048, mime: 'video/mp4' }]}
-                onImageClick={vi.fn()}
+                onImageClick={onImageClick}
                 isRequester={false}
             />,
         );
 
-        const video = screen.getByLabelText('Video Error layar.mp4');
-        expect(video.tagName).toBe('VIDEO');
-        expect(video).toHaveAttribute('src', expect.stringContaining(MP4_PATH));
-        expect(screen.getByRole('link', { name: 'Download Error layar.mp4' })).toBeInTheDocument();
+        expect(container.querySelector('video[controls]')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Buka video Error layar.mp4' }));
+        expect(onImageClick).toHaveBeenCalledWith(expect.stringContaining(MP4_PATH));
     });
 
-    it('falls back to a download card when the browser cannot play the video', () => {
-        render(<MessageAttachments attachments={[MP4_PATH]} onImageClick={vi.fn()} isRequester={false} />);
+    it('fetches only video metadata for the thumbnail, never the whole file', () => {
+        const { container } = render(<MessageAttachments attachments={[MP4_PATH]} onImageClick={vi.fn()} isRequester={false} />);
 
-        fireEvent.error(screen.getByLabelText('Video 1730000000-789.mp4'));
-        expect(screen.queryByLabelText('Video 1730000000-789.mp4')).not.toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Download 1730000000-789.mp4' })).toBeInTheDocument();
+        const video = container.querySelector('video');
+        expect(video).toHaveAttribute('preload', 'metadata');
+        expect(video).not.toHaveAttribute('autoplay');
     });
 });

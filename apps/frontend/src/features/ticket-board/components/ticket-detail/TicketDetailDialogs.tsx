@@ -3,7 +3,9 @@ import { PDFPreviewModal, type usePDFPreview } from '@/features/reports/componen
 import { TicketForwardDialog, type ForwardTargetTeam } from '../TicketForwardDialog';
 import { KbSuggestionDialog } from '../KbSuggestionDialog';
 import { ReassignConfirmDialog, type ReassignConfirmDialogProps } from '../ReassignConfirmDialog';
-import { ImageLightbox } from './ImageLightbox';
+import { TicketMediaViewerDialog } from './media/TicketMediaViewerDialog';
+import type { TicketMediaViewerState } from './media/useTicketMediaViewer';
+import type { TicketChatHandle } from './TicketChat';
 import { ExtendSlaModal, type ExtendSlaModalProps } from './ExtendSlaModal';
 import { SetTicketReminderModal } from './SetTicketReminderModal';
 import type { TicketDetail } from './types';
@@ -11,8 +13,9 @@ import type { TicketDetail } from './types';
 interface TicketDetailDialogsProps {
     ticketId: string;
     ticket: TicketDetail;
-    lightboxImage: string | null;
-    onCloseLightbox: () => void;
+    mediaViewer: TicketMediaViewerState;
+    chatRef: React.RefObject<TicketChatHandle | null>;
+    isChatLocked: boolean;
     pdfPreview: ReturnType<typeof usePDFPreview>;
     reminderOpen: boolean;
     onCloseReminder: () => void;
@@ -33,8 +36,9 @@ interface TicketDetailDialogsProps {
 export const TicketDetailDialogs: React.FC<TicketDetailDialogsProps> = ({
     ticketId,
     ticket,
-    lightboxImage,
-    onCloseLightbox,
+    mediaViewer,
+    chatRef,
+    isChatLocked,
     pdfPreview,
     reminderOpen,
     onCloseReminder,
@@ -52,7 +56,7 @@ export const TicketDetailDialogs: React.FC<TicketDetailDialogsProps> = ({
     onCloseSuggestions,
 }) => (
     <>
-        {lightboxImage && <ImageLightbox src={lightboxImage} onClose={onCloseLightbox} />}
+        <TicketMediaViewerDialog viewer={mediaViewer} chatRef={chatRef} canReply={!isChatLocked} />
 
         <PDFPreviewModal
             isOpen={pdfPreview.isOpen}

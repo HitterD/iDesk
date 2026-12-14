@@ -12,6 +12,7 @@ import { TicketDetail, Agent, SlaAdjustmentReasonCategory } from '../components/
 import { isTerminalStatus } from '../components/ticket-detail/constants';
 import { TicketHeader } from '../components/ticket-detail/TicketHeader';
 import { TicketDetailDialogs } from '../components/ticket-detail/TicketDetailDialogs';
+import { useTicketMediaViewer } from '../components/ticket-detail/media/useTicketMediaViewer';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
 import { RequestHeaderActions } from '../components/request-flow/RequestHeaderActions';
 import {
@@ -56,7 +57,6 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     useMarkNotificationsRead(id ? { ticketId: id } : null);
     const queryClient = useQueryClient();
     const { user } = useAuth();
-    const [lightboxImage, setLightboxImage] = useState<string | null>(null);
     const [forwardOpen, setForwardOpen] = useState(false);
     const [extendSlaOpen, setExtendSlaOpen] = useState(false);
     const [reminderOpen, setReminderOpen] = useState(false);
@@ -115,6 +115,9 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         // Socket is the primary channel; poll only while it's down so replies still arrive.
         refetchInterval: isConnected ? false : TICKET_OFFLINE_POLL_MS,
     });
+
+    // Every picture and video of the ticket, oldest first; internal notes only for the handling team (as in the chat).
+    const mediaViewer = useTicketMediaViewer(ticket?.messages, ticket?.viewerAccess === 'handler');
 
     // A Hardware / E-Form ticket is driven by its request flow; ordinary tickets never load it.
     const isRequestTicket = Boolean(ticket?.isNonSla || ticket?.requestKind) || ticket?.ticketType === 'HARDWARE_REQUEST' || ticket?.ticketType === 'EFORM_REQUEST';
@@ -311,7 +314,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         await extendSlaMutation.mutateAsync(data);
     };
 
-    useEscapeBackToList(ticket?.handlingTeam, !lightboxImage);
+    useEscapeBackToList(ticket?.handlingTeam, !mediaViewer.isOpen);
 
     if (isLoading) {
         return <TicketDetailSkeleton />;
@@ -480,7 +483,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                 ticket={ticket}
                                 isConnected={isConnected}
                                 onSendMessage={handleSendMessage}
-                                onImageClick={setLightboxImage}
+                                onImageClick={mediaViewer.open}
                                 typingUsers={typingUsers}
                                 onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
                                 onTypingStop={sendTypingStop}
@@ -544,8 +547,9 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
             <TicketDetailDialogs
                 ticketId={id || ''}
                 ticket={ticket}
-                lightboxImage={lightboxImage}
-                onCloseLightbox={() => setLightboxImage(null)}
+                mediaViewer={mediaViewer}
+                chatRef={chatRef}
+                isChatLocked={isChatLocked}
                 pdfPreview={pdfPreview}
                 reminderOpen={reminderOpen}
                 onCloseReminder={() => setReminderOpen(false)}

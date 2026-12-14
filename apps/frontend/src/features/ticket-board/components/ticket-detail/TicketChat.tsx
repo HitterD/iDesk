@@ -119,6 +119,8 @@ const useNewMessageAnnouncement = (latest: ChatMessage | undefined, isOwn: (m: C
 /** What the page can ask of the chat: the pin bar lives in the page header, the messages here. */
 export interface TicketChatHandle {
     jumpToMessage: (messageId: string) => void;
+    /** Starts a reply to this message in the composer (the media viewer's "Balas"). */
+    replyToMessage: (messageId: string) => void;
     jumpToRootIssue: () => void;
     jumpToStatusBar: () => void;
     focusInput: () => void;
@@ -308,8 +310,10 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
 
     /** Scroll to a message and flash it; false when it is not in the loaded thread. */
     const jumpToMessage = (targetId: string | null | undefined): boolean => {
+        const id = targetId ? CSS.escape(targetId) : '';
+        // System cards (e.g. resolution photos) carry their id on data-system-event.
         const target = targetId
-            ? streamRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(targetId)}"]`)
+            ? streamRef.current?.querySelector<HTMLElement>(`[data-message-id="${id}"], [data-system-event="${id}"]`)
             : null;
         if (!targetId || !target) return false;
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -340,10 +344,21 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         setIsTopSlotOffscreen(false);
     };
 
+    const replyToMessage = (messageId: string) => {
+        const message = sortedMessages.find((m) => m.id === messageId);
+        if (!message || message.isDeleted) return;
+        setEditing(null);
+        setReplyTo({ id: message.id, senderName: message.sender?.fullName || 'Unknown', content: quotableText(message.content) });
+        messageInputRef.current?.focus();
+    };
+
     React.useImperativeHandle(handleRef, () => ({
         jumpToMessage: (messageId: string) => {
-            if (!jumpToMessage(messageId)) toast.info('Pesan belum dimuat, gulir ke atas untuk melihatnya');
+            // The opening report is drawn as the root issue card, not as a message.
+            if (messageId === genesisMessageId) scrollToRootIssue();
+            else if (!jumpToMessage(messageId)) toast.info('Pesan belum dimuat, gulir ke atas untuk melihatnya');
         },
+        replyToMessage,
         jumpToRootIssue: scrollToRootIssue,
         jumpToStatusBar: scrollToStatusBar,
         focusInput: () => {
@@ -533,15 +548,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                     // One reaction per person: picking another emoji replaces it on the server.
                                     onAddReaction={(emoji) => void reactionActions.react(message.id, emoji).catch((err) => showFallbackErrorToast(err, 'Gagal menambahkan reaksi'))}
                                     onRemoveReaction={() => void reactionActions.unreact(message.id).catch((err) => showFallbackErrorToast(err, 'Gagal menghapus reaksi'))}
-                                    onReply={() => {
-                                        setEditing(null);
-                                        setReplyTo({
-                                            id: message.id,
-                                            senderName: message.sender?.fullName || 'Unknown',
-                                            content: quotableText(message.content),
-                                        });
-                                        messageInputRef.current?.focus();
-                                    }}
+                                    onReply={() => replyToMessage(message.id)}
                                     onEdit={canEditMessage(message, user?.id, isTicketClosed) && !STICKERS.includes(message.content?.trim() || '')
                                         // A table cannot be edited in the plain text box; delete and resend instead.
                                         && !hasMessageTable(message.content)
