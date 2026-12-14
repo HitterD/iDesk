@@ -56,4 +56,16 @@ describe('DescriptionComposer: paste from Excel desktop (html + tsv + png)', () 
         expect(screen.getByText('image.png')).toBeInTheDocument();
         expect(screen.queryByText(/Tabel \d+ kolom/)).toBeNull();
     });
+
+    it('renders Detail masalah preview without synthetic gutter and keeps selected empty rows/columns', () => {
+        const html = `<table><!--StartFragment-->
+            <tr><td colspan="2" style="background:#DDEBF7">TOTAL DEVICE</td><td>Target</td><td></td></tr>
+            <tr><td>All</td><td>1</td><td>2</td><td></td></tr>
+        <!--EndFragment--></table>`;
+        paste({ html, text: 'TOTAL DEVICE\t\tTarget\t\r\nAll\t1\t2\t\r\n', files: [excelPng()] });
+
+        expect(screen.getByText(/Tabel 4 kolom × 2 baris/)).toBeInTheDocument();
+        expect(document.querySelector('.sheet-rn')).toBeNull();
+        expect(value).toContain('| TOTAL DEVICE |  | Target |  |');
+    });
 });

@@ -48,23 +48,34 @@ export function parseDeclarations(text: string): Record<string, string> {
     return out;
 }
 
-/** Declarations that apply to a cell: class rules first, inline style wins. */
+/** Declarations that apply to a cell: class rules first, inline style wins (including shorthand overrides). */
 export function cellDeclarations(element: Element, classes: ClassStyles): Record<string, string> {
     const fromClasses = (element.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
         .reduce<Record<string, string>>((acc, name) => ({ ...acc, ...(classes.get(name) ?? {}) }), {});
-    return { ...fromClasses, ...parseDeclarations(element.getAttribute('style') ?? '') };
+    const inline = parseDeclarations(element.getAttribute('style') ?? '');
+    if ('background' in inline && !('background-color' in inline)) delete fromClasses['background-color'];
+    if ('background-color' in inline && !('background' in inline)) delete fromClasses.background;
+    if ('border' in inline) {
+        for (const side of SIDES) { delete fromClasses[`border-${side}`]; delete fromClasses[`border-${side}-width`]; }
+    }
+    for (const side of SIDES) {
+        if (`border-${side}` in inline) { delete fromClasses.border; delete fromClasses[`border-${side}-width`]; }
+    }
+    return { ...fromClasses, ...inline };
 }
 
 export function formatFromDeclarations(css: Record<string, string>, element: Element): SheetCellFormat {
     const fill = normalizeColor(css['background-color'] ?? firstToken(css.background));
     const color = normalizeColor(css.color);
-    const align = (css['text-align'] ?? element.getAttribute('align') ?? '').toLowerCase() as SheetAlign;
+    const cssAlign = (css['text-align'] ?? '').toLowerCase() as SheetAlign;
+    const attrAlign = (element.getAttribute('align') ?? '').toLowerCase() as SheetAlign;
+    const align = ALIGNS.includes(cssAlign) ? cssAlign : ALIGNS.includes(attrAlign) ? attrAlign : undefined;
     return cleanCellFormat({
         bold: BOLD_WEIGHT.test((css['font-weight'] ?? '').toLowerCase()) || undefined,
         italic: /^(italic|oblique)$/i.test(css['font-style'] ?? '') || undefined,
         fill: fill ?? undefined,
         color: color ?? undefined,
-        align: ALIGNS.includes(align) ? align : undefined,
+        align,
         border: readBorders(css),
     });
 }

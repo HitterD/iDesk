@@ -22,10 +22,10 @@ export const isHiddenCell = (cell: Element, classes: ClassStyles): boolean =>
     (cellDeclarations(cell, classes).display ?? '').toLowerCase() === 'none';
 
 /** Column indexes hidden through `<col>` (a `span` covers several columns). */
-export function hiddenColumnsFromCols(table: Element, classes: ClassStyles): Set<number> {
+export function hiddenColumnsFromCols(cols: Element[], classes: ClassStyles): Set<number> {
     const hidden = new Set<number>();
     let index = 0;
-    for (const col of Array.from(table.querySelectorAll('col')).filter(node => node.closest('table') === table)) {
+    for (const col of cols) {
         const span = Math.max(1, Math.min(1_000, Math.floor(Number(col.getAttribute('span'))) || 1));
         if (isHiddenBox(col, classes, 'width')) for (let i = 0; i < span; i += 1) hidden.add(index + i);
         index += span;
@@ -34,19 +34,38 @@ export function hiddenColumnsFromCols(table: Element, classes: ClassStyles): Set
 }
 
 /**
- * Grid without the hidden rows / columns. A merge keeps its anchor and shrinks to the visible
- * rows / columns it still covers; a merge whose anchor is hidden disappears with it.
+ * Grid without the hidden rows / columns. A merge shrinks to the visible rows / columns it still
+ * covers; if its anchor row or column is hidden while part of the merge remains visible, the
+ * anchor moves to the top-leftmost visible cell of that merge.
  */
 export function dropHidden(grid: SheetCell[][], hiddenRows: Set<number>, hiddenColumns: Set<number>): SheetCell[][] {
     if (!hiddenRows.size && !hiddenColumns.size) return grid;
-    const visibleBetween = (from: number, span: number, hidden: Set<number>) =>
-        Array.from({ length: span }, (_, i) => from + i).filter(i => !hidden.has(i)).length;
+    const visibleRange = (from: number, span: number, hidden: Set<number>) =>
+        Array.from({ length: span }, (_, i) => from + i).filter(i => !hidden.has(i));
+    const promoted = new Map<string, SheetCell>();
+    grid.forEach((row, r) => row.forEach((cell, c) => {
+        if (!hiddenRows.has(r) && !hiddenColumns.has(c)) return;
+        if (!cell.colspan && !cell.rowspan) return;
+        const vr = visibleRange(r, cell.rowspan ?? 1, hiddenRows);
+        const vc = visibleRange(c, cell.colspan ?? 1, hiddenColumns);
+        if (!vr.length || !vc.length) return;
+        const rest = { ...cell };
+        delete rest.colspan;
+        delete rest.rowspan;
+        promoted.set(`${vr[0]}:${vc[0]}`, {
+            ...rest,
+            ...(vc.length > 1 ? { colspan: vc.length } : {}),
+            ...(vr.length > 1 ? { rowspan: vr.length } : {}),
+        });
+    }));
     return grid.flatMap((row, r) => hiddenRows.has(r) ? [] : [row.flatMap((cell, c) => {
         if (hiddenColumns.has(c)) return [];
+        const replacement = promoted.get(`${r}:${c}`);
+        if (replacement) return [replacement];
         if (!cell.colspan && !cell.rowspan) return [cell];
         const { colspan, rowspan, ...rest } = cell;
-        const cs = visibleBetween(c, colspan ?? 1, hiddenColumns);
-        const rs = visibleBetween(r, rowspan ?? 1, hiddenRows);
+        const cs = visibleRange(c, colspan ?? 1, hiddenColumns).length;
+        const rs = visibleRange(r, rowspan ?? 1, hiddenRows).length;
         return [{ ...rest, ...(cs > 1 ? { colspan: cs } : {}), ...(rs > 1 ? { rowspan: rs } : {}) }];
     })]);
 }

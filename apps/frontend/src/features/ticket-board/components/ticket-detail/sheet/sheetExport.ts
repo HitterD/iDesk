@@ -11,24 +11,67 @@ export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, ch 
 /** Same line break Excel writes inside a copied cell. */
 const CELL_BREAK = '<br style="mso-data-placement:same-cell">';
 
-/** Cell positions to export; all cells when omitted. */
-export type CellPick = (row: number, col: number) => boolean;
+/** Selected `"row:col"` cell keys; all cells when omitted. */
+export type CellPick = Set<string>;
+
+interface PickedLayout {
+    rows: Set<number>;
+    covered: Set<string>;
+    spans: Map<string, Pick<SheetCell, 'colspan' | 'rowspan'>>;
+}
+
+function resolvePickedLayout(table: SheetTable, picked: CellPick): PickedLayout {
+    const tableCovered = coveredCells(table);
+    const rows = new Set<number>();
+    table.rows.forEach((row, r) => {
+        if (row.some((_, c) => picked.has(`${r}:${c}`))) rows.add(r);
+    });
+    const maxRow = rows.size ? Math.max(...rows) : -1;
+    // A row completely covered by an earlier rowspan has no DOM cells to pick; include it when bridged by a picked merge.
+    Array.from(rows).forEach(r => table.rows[r].forEach((cell, c) => {
+        if (!picked.has(`${r}:${c}`)) return;
+        for (let dr = 1; dr < (cell.rowspan ?? 1) && r + dr <= maxRow; dr += 1) {
+            if (table.rows[r + dr].every((_, cc) => tableCovered.has(`${r + dr}:${cc}`))) rows.add(r + dr);
+        }
+    }));
+    const covered = new Set<string>();
+    const spans = new Map<string, Pick<SheetCell, 'colspan' | 'rowspan'>>();
+    table.rows.forEach((row, r) => {
+        if (!rows.has(r)) return;
+        row.forEach((cell, c) => {
+            if (!picked.has(`${r}:${c}`)) return;
+            const cs = cell.colspan ?? 1;
+            let rs = 1;
+            while (rs < (cell.rowspan ?? 1) && rows.has(r + rs)) rs += 1;
+            if (cs > 1 || rs > 1) spans.set(`${r}:${c}`, { ...(cs > 1 ? { colspan: cs } : {}), ...(rs > 1 ? { rowspan: rs } : {}) });
+            for (let dr = 0; dr < rs; dr += 1) {
+                for (let dc = 0; dc < cs; dc += 1) {
+                    if (dr || dc) covered.add(`${r + dr}:${c + dc}`);
+                }
+            }
+        });
+    });
+    return { rows, covered, spans };
+}
 
 export function sheetToHtml(table: SheetTable, pick?: CellPick): string {
-    const covered = coveredCells(table);
     const header = !table.styled;
-    const rows = table.rows.map((row, r) => {
+    const layout = pick ? resolvePickedLayout(table, pick) : null;
+    const covered = layout ? layout.covered : coveredCells(table);
+    const rows = table.rows.flatMap((row, r) => {
+        if (layout && !layout.rows.has(r)) return [];
         const cells = row.flatMap((cell, c) => {
-            if (covered.has(`${r}:${c}`) || (pick && !pick(r, c))) return [];
-            return [exportCell(header && r === 0 ? { ...cell, bold: true } : cell, pick ? undefined : cell)];
+            if (covered.has(`${r}:${c}`) || (pick && !pick.has(`${r}:${c}`))) return [];
+            const spans = layout ? layout.spans.get(`${r}:${c}`) : cell;
+            return [exportCell(header && r === 0 ? { ...cell, bold: true } : cell, spans)];
         });
         // A row covered entirely by an earlier rowspan must still occupy its row in Excel.
-        return cells.length || !pick ? `<tr>${cells.join('')}</tr>` : '';
-    }).filter(Boolean);
+        return [`<tr>${cells.join('')}</tr>`];
+    });
     return rows.length ? `<table style="border-collapse:collapse">${rows.join('')}</table>` : '';
 }
 
-function exportCell(cell: SheetCell, spans?: SheetCell): string {
+function exportCell(cell: SheetCell, spans?: Pick<SheetCell, 'colspan' | 'rowspan'>): string {
     const css = exportCellCss(cell);
     const attrs = [
         spans?.colspan ? ` colspan="${spans.colspan}"` : '',
@@ -45,8 +88,15 @@ function exportCell(cell: SheetCell, spans?: SheetCell): string {
  * shift the following columns of that row to the left.
  */
 export function sheetToTsv(table: SheetTable, pick?: CellPick): string {
-    return table.rows.map((row, r) => row.flatMap((cell, c) => (pick && !pick(r, c) ? [] : [tsvCell(cell.text)])))
-        .filter(row => row.length).map(row => row.join('\t')).join('\n');
+    const layout = pick ? resolvePickedLayout(table, pick) : null;
+    return table.rows.flatMap((row, r) => {
+        if (layout && !layout.rows.has(r)) return [];
+        const cells = row.flatMap((cell, c) => {
+            if (!pick || pick.has(`${r}:${c}`)) return [tsvCell(cell.text)];
+            return layout!.covered.has(`${r}:${c}`) ? [''] : [];
+        });
+        return cells.length ? [cells.join('\t')] : [];
+    }).join('\n');
 }
 
 const tsvCell = (text: string): string => /[\t\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;

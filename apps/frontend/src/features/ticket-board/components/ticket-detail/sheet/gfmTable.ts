@@ -62,7 +62,7 @@ function readMessageSegments(content: string, preserveIntro = false): MessageSeg
         const rows = [header, ...lines.slice(i + 2, end).map(splitRow)].map(row => row.map(parseCell));
         const grid = rows.map(row => Array.from({ length: header.length }, (_, j) => row[j] ?? { text: '' }));
         const hasFormatLine = SHEET_FORMAT_LINE.test(lines[end]?.trim() ?? '');
-        const table = normalizeSheet(grid, { preserveWidth: true, preserveHeight: hasFormatLine });
+        const table = normalizeSheet(grid, { preserveWidth: true, preserveHeight: true });
         const formatted = table && hasFormatLine ? applySheetFormat(table, lines[end]) : null;
         flush(true);
         if (table) segments.push({ kind: 'table', table: formatted ?? table });

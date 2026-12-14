@@ -16,6 +16,14 @@ const colorAttribute = (dataName: string, cssValue: (element: HTMLElement) => st
 });
 
 const formatAttributes = {
+    align: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+            const value = (element.getAttribute('data-align') || element.style.textAlign || element.getAttribute('align') || '').toLowerCase();
+            return value === 'left' || value === 'center' || value === 'right' ? value : null;
+        },
+        renderHTML: () => ({}),
+    },
     fill: colorAttribute('data-fill', element => element.style.backgroundColor),
     color: colorAttribute('data-color', element => element.style.color),
     border: {
@@ -27,14 +35,16 @@ const formatAttributes = {
 
 /** Inline style + data attributes for a cell, built only from validated values. */
 export function renderCellFormat(attrs: Record<string, unknown>): Record<string, string> {
+    const align = attrs.align === 'left' || attrs.align === 'center' || attrs.align === 'right' ? attrs.align : undefined;
     const fill = isHexColor(attrs.fill) ? attrs.fill : undefined;
     const color = isHexColor(attrs.color) ? attrs.color : undefined;
     const border = typeof attrs.border === 'string' ? sanitizeBorder(attrs.border) ?? undefined : undefined;
-    const style = sheetCellStyle({ fill, color, border }) as Record<string, string | number> | undefined;
+    const style = sheetCellStyle({ align, fill, color, border }) as Record<string, string | number> | undefined;
     if (!style) return {};
     const css = Object.entries(style).map(([key, value]) => `${key.startsWith('--') ? key : key.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`)}:${value}`).join(';');
     return {
         style: css,
+        ...(align ? { 'data-align': align } : {}),
         ...(fill ? { 'data-fill': fill } : {}),
         ...(color ? { 'data-color': color } : {}),
         ...(border ? { 'data-border': border } : {}),

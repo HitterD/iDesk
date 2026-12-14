@@ -65,6 +65,81 @@ describe('copy out of a rendered sheet', () => {
         expect(cell.style.getPropertyValue('--sheet-fg-dark')).toMatch(/^#[0-9A-F]{6}$/);
         expect(container.querySelector('td[data-r="0"][data-c="0"]')!.getAttribute('colspan')).toBe('2');
         expect(container.querySelector('td[data-r="0"][data-c="1"]')).toBeNull();
+        expect(container.querySelector('.sheet-rn')).toBeNull();
+    });
+
+    it('renders no synthetic row numbers while preserving numeric data cells', () => {
+        const numeric = { styled: true, rows: [[{ text: 'NO' }, { text: 'DEVICE' }], [{ text: '1' }, { text: 'PC-1' }], [{ text: '2' }, { text: 'PC-2' }]] };
+        const { container } = render(<MessageWithTables content={sheetToGfm(numeric)} renderText={() => null} />);
+        expect(container.querySelector('.sheet-rn')).toBeNull();
+        expect(Array.from(container.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(td => td.textContent))).toEqual([
+            ['NO', 'DEVICE'],
+            ['1', 'PC-1'],
+            ['2', 'PC-2'],
+        ]);
+    });
+
+    it('copies a partial merged block preserving colspan, clamped rowspan, styles, and TSV alignment', () => {
+        const summary: SheetTable = { styled: true, rows: [
+            [{ text: 'NO' }, { text: 'DEVICE' }, { text: 'PAC', colspan: 2 }, { text: '' }],
+            [{ text: '1' }, { text: 'DEV-1' }, { text: 'P1' }, { text: 'S1' }],
+            [{ text: 'TOTAL', colspan: 2, rowspan: 2, fill: '#DDEBF7', align: 'center' }, { text: '' }, { text: 'PAC Sum', colspan: 2 }, { text: '' }],
+            [{ text: '' }, { text: '' }, { text: 'All' }, { text: '95%', fill: '#FFC7CE', color: '#9C0006' }],
+        ] };
+        const { container } = render(<MessageWithTables content={sheetToGfm(summary)} renderText={() => null} />);
+        const rows = container.querySelectorAll('tbody tr');
+        const range = document.createRange();
+        range.setStartBefore(rows[2].firstChild!);
+        range.setEndAfter(rows[3].lastChild!);
+        document.getSelection()!.addRange(range);
+        const { event, data } = copyEvent();
+        handleCopy(event);
+        expect(event.defaultPrevented).toBe(true);
+        expect(data['text/plain']).toBe('TOTAL\t\tPAC Sum\t\n\t\tAll\t95%');
+        expect(data['text/html']).toContain('<td colspan="2" rowspan="2" style="background:#DDEBF7;text-align:center">TOTAL</td>');
+        expect(data['text/html']).toContain('<td colspan="2">PAC Sum</td>');
+        expect(data['text/html']).toContain('<td style="background:#FFC7CE;color:#9C0006">95%</td>');
+        expect(data['text/html']).not.toContain('DEV-1');
+        expect(data['text/html']).not.toMatch(/sheet-rn|idesk-sheet|hsl\(|var\(/);
+    });
+
+    it('clamps rowspan to 1 when only the anchor row of a vertical merge is selected, and merges multi-range selections', () => {
+        const merged: SheetTable = { styled: true, rows: [
+            [{ text: 'A', rowspan: 2, fill: '#DDEBF7' }, { text: 'B' }],
+            [{ text: '' }, { text: 'C' }],
+        ] };
+        const { container } = render(<MessageWithTables content={sheetToGfm(merged)} renderText={() => null} />);
+        const r0 = container.querySelectorAll('tbody tr')[0];
+        const range = document.createRange();
+        range.selectNodeContents(r0);
+        document.getSelection()!.addRange(range);
+        const { event, data } = copyEvent();
+        handleCopy(event);
+        expect(data['text/html']).not.toContain('rowspan');
+        expect(data['text/plain']).toBe('A\tB');
+
+        document.getSelection()!.removeAllRanges();
+        const r1 = container.querySelectorAll('tbody tr')[1];
+        const range1 = document.createRange();
+        range1.selectNodeContents(r0);
+        const range2 = document.createRange();
+        range2.selectNodeContents(r1);
+        const origGetSelection = document.getSelection;
+        document.getSelection = (() => ({
+            isCollapsed: false,
+            rangeCount: 2,
+            getRangeAt: (i: number) => (i === 0 ? range1 : range2),
+            removeAllRanges: () => {},
+        })) as unknown as typeof document.getSelection;
+        try {
+            const multi = copyEvent();
+            handleCopy(multi.event);
+            expect(multi.data['text/html'].match(/<table/g)).toHaveLength(1);
+            expect(multi.data['text/html']).toContain('rowspan="2"');
+            expect(multi.data['text/plain']).toBe('A\tB\n\tC');
+        } finally {
+            document.getSelection = origGetSelection;
+        }
     });
 });
 
@@ -88,17 +163,21 @@ describe('note document (TipTap)', () => {
         expect(doc.content![1].content![0].content![0].content![0].marks).toEqual([{ type: 'italic' }]);
     });
     it('renders cell attributes from validated values only', () => {
-        expect(renderCellFormat({ fill: '#FFC7CE', color: '#9C0006' })).toMatchObject({ 'data-fill': '#FFC7CE', 'data-color': '#9C0006', class: 'has-fg' });
-        expect(renderCellFormat({ fill: 'red;background:url(x)', color: 'expression(1)', border: '1px solid' })).toEqual({});
+        expect(renderCellFormat({ align: 'center', fill: '#FFC7CE', color: '#9C0006' })).toMatchObject({ 'data-align': 'center', 'data-fill': '#FFC7CE', 'data-color': '#9C0006', class: 'has-fg' });
+        expect(renderCellFormat({ align: 'justify', fill: 'red;background:url(x)', color: 'expression(1)', border: '1px solid' })).toEqual({});
     });
-    it('copies tables as TSV text', () => {
+    it('copies tables as TSV text including empty placeholders for merged cells', () => {
         const schema = new Schema({ nodes: {
             doc: { content: 'block+' }, text: { group: 'inline' }, paragraph: { group: 'block', content: 'inline*' }, hardBreak: { group: 'inline', inline: true },
-            table: { group: 'block', content: 'tableRow+' }, tableRow: { content: 'tableCell+' }, tableCell: { content: 'block+' },
+            table: { group: 'block', content: 'tableRow+' }, tableRow: { content: 'tableCell+' },
+            tableCell: { content: 'block+', attrs: { colspan: { default: 1 }, rowspan: { default: 1 } } },
         } });
         const p = (text: string) => schema.node('paragraph', null, text ? [schema.text(text)] : []);
-        const cell = (text: string) => schema.node('tableCell', null, [p(text)]);
-        const table = schema.node('table', null, [schema.node('tableRow', null, [cell('A'), cell('B')]), schema.node('tableRow', null, [cell('1'), cell('two\tcells')])]);
-        expect(noteClipboardText(new Slice(Fragment.from([p('Intro'), table]), 0, 0))).toBe('Intro\nA\tB\n1\t"two\tcells"');
+        const cell = (text: string, attrs?: Record<string, number>) => schema.node('tableCell', attrs ?? null, [p(text)]);
+        const table = schema.node('table', null, [
+            schema.node('tableRow', null, [cell('Rekap', { colspan: 2 }), cell('Info')]),
+            schema.node('tableRow', null, [cell('1'), cell('two\tcells'), cell('OK')]),
+        ]);
+        expect(noteClipboardText(new Slice(Fragment.from([p('Intro'), table]), 0, 0))).toBe('Intro\nRekap\t\tInfo\n1\t"two\tcells"\tOK');
     });
 });
