@@ -46,9 +46,6 @@ vi.mock('../../../../../api/csiHc.api', () => ({
         updateTemplatePic: vi.fn(async () => fx.template),
     },
 }));
-vi.mock('../../../../../api/csi.api', () => ({
-    CsiApi: { periods: vi.fn(async () => []) },
-}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const api = async () => (await import('../../../../../api/csiHc.api')).CsiHcApi;

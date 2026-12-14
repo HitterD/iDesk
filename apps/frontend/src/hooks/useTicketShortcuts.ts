@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useState } from 'react';
+import { hasOpenOverlay } from '@/lib/escapeLayers';
 
 interface TicketShortcutActions {
     onReply?: () => void;
@@ -44,8 +45,8 @@ export function useTicketShortcuts(
         if (!enabled) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Don't trigger shortcuts when typing in inputs
-            if (isInputFocused()) return;
+            // Don't trigger ticket shortcuts when a modal/dialog is open or when typing in inputs
+            if (e.defaultPrevented || hasOpenOverlay() || isInputFocused()) return;
 
             const { key, ctrlKey, metaKey, shiftKey } = e;
             const modKey = ctrlKey || metaKey;

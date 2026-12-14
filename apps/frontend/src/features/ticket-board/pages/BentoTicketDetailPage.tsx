@@ -183,7 +183,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
             }
         },
         onCopyTicketNumber: () => toast.success('Ticket number copied!'),
-    }, { enabled: !!ticket, ticketNumber: ticket?.ticketNumber });
+    }, { enabled: Boolean(ticket) && !mediaViewer.isOpen, ticketNumber: ticket?.ticketNumber });
 
     const openRequestResolve = useCallback((ticketId: string) => {
         setRequestAction({ kind: 'resolve', ticketId });

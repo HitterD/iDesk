@@ -72,6 +72,18 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({ items, index, onIndexC
 
     useFocusTrap(dialogRef, { enabled: true, onEscape: onClose });
 
+    // Switching image -> video unmounts zoom/rotate controls, and reaching the first/last item disables
+    // a nav button; keep focus inside the dialog so Escape and Tab still work. Runs after useFocusTrap
+    // so the trigger element is captured on mount.
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const active = document.activeElement;
+        const lost = !active || active === document.body || !dialog.contains(active)
+            || (active instanceof HTMLButtonElement && active.disabled);
+        if (lost) dialog.focus({ preventScroll: true });
+    }, [item?.url, item?.kind, index, items.length]);
+
     // A new item starts at fit size and upright.
     useEffect(() => { reset(); }, [item?.url, reset]);
 
@@ -82,6 +94,12 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({ items, index, onIndexC
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !e.defaultPrevented) {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+                return;
+            }
             if (isInteractiveInput(e.target)) return;
             const action = viewerKeyAction(e.key, isZoomedIn);
             if (action === 'prev') go(-1);
@@ -100,7 +118,7 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({ items, index, onIndexC
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, [isZoomedIn, go, panBy, zoomIn, zoomOut, fit, rotate, item?.kind]);
+    }, [isZoomedIn, go, panBy, zoomIn, zoomOut, fit, rotate, item?.kind, onClose]);
 
     if (!item) return null;
 

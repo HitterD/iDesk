@@ -137,13 +137,69 @@ describe('MediaViewer', () => {
         expect(screen.queryByRole('button', { name: /teruskan|forward/i })).toBeNull();
     });
 
-    it('lets video seek slider handle arrow keys without switching media', () => {
+    it('lets video seek and volume sliders handle arrow keys without switching media', () => {
         render(<Harness start={2} />);
-        const seek = screen.getByRole('slider', { name: 'Posisi video' });
-        act(() => {
-            seek.focus();
-            fireEvent.keyDown(seek, { key: 'ArrowRight' });
-        });
+        for (const name of ['Posisi video', 'Volume']) {
+            const slider = screen.getByRole('slider', { name });
+            act(() => {
+                slider.focus();
+                fireEvent.keyDown(slider, { key: 'ArrowRight' });
+                fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+            });
+            expect(counter()).toBe('3 dari 4');
+        }
+    });
+
+    it('keeps focus inside the dialog when switching from image to video unmounts zoom controls, closes on Escape, and returns focus to trigger', () => {
+        const Openable: React.FC = () => {
+            const [index, setIndex] = useState<number | null>(null);
+            return (
+                <>
+                    <button type="button" onClick={() => setIndex(1)}>Buka media</button>
+                    {index !== null && (
+                        <MediaViewer items={ITEMS} index={index} onIndexChange={setIndex} onClose={() => setIndex(null)} />
+                    )}
+                </>
+            );
+        };
+        render(<Openable />);
+        const trigger = screen.getByRole('button', { name: 'Buka media' });
+        trigger.focus();
+        fireEvent.click(trigger);
+
+        const dialog = screen.getByRole('dialog');
+        const zoomIn = screen.getByRole('button', { name: 'Perbesar' });
+        zoomIn.focus();
+        expect(document.activeElement).toBe(zoomIn);
+
+        // Moving to the video (index 2) unmounts the zoom/rotate buttons.
+        key('ArrowRight');
         expect(counter()).toBe('3 dari 4');
+        expect(screen.queryByRole('button', { name: 'Perbesar' })).toBeNull();
+        expect(dialog.contains(document.activeElement)).toBe(true);
+
+        // Escape still closes the dialog and returns focus to the original trigger.
+        act(() => {
+            fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+        });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it('keeps focus inside the dialog when next button disables on the last item', () => {
+        const onClose = vi.fn();
+        render(<Harness start={2} onClose={onClose} />);
+        const dialog = screen.getByRole('dialog');
+        const nextBtn = screen.getByRole('button', { name: 'Berikutnya' });
+        nextBtn.focus();
+        fireEvent.click(nextBtn);
+        expect(counter()).toBe('4 dari 4');
+        expect(nextBtn).toBeDisabled();
+        expect(dialog.contains(document.activeElement)).toBe(true);
+
+        act(() => {
+            fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+        });
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 });
