@@ -136,4 +136,14 @@ describe('MediaViewer', () => {
         render(<Harness start={0} onJump={vi.fn()} onReply={vi.fn()} />);
         expect(screen.queryByRole('button', { name: /teruskan|forward/i })).toBeNull();
     });
+
+    it('lets video seek slider handle arrow keys without switching media', () => {
+        render(<Harness start={2} />);
+        const seek = screen.getByRole('slider', { name: 'Posisi video' });
+        act(() => {
+            seek.focus();
+            fireEvent.keyDown(seek, { key: 'ArrowRight' });
+        });
+        expect(counter()).toBe('3 dari 4');
+    });
 });

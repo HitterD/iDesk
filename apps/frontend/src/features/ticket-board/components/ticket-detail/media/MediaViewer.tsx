@@ -15,6 +15,10 @@ const ARROW_PAN = 80;
 /** A horizontal swipe longer than this (and mostly sideways) moves to the neighbour. */
 const SWIPE_MIN_PX = 50;
 
+/** Range sliders (seek, volume) and form fields own arrow/shortcut keys while focused. */
+const isInteractiveInput = (target: EventTarget | null) =>
+    target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+
 /** What a key press does in the viewer; pure so the fit-vs-zoom rule is testable. */
 export type ViewerKeyAction = 'prev' | 'next' | 'pan-left' | 'pan-right' | 'pan-up' | 'pan-down' | null;
 
@@ -78,6 +82,7 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({ items, index, onIndexC
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
+            if (isInteractiveInput(e.target)) return;
             const action = viewerKeyAction(e.key, isZoomedIn);
             if (action === 'prev') go(-1);
             else if (action === 'next') go(1);
@@ -118,7 +123,7 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({ items, index, onIndexC
 
     const failed = failedUrl === item.url;
     const content = (
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Pratinjau ${item.name}`} className="mv">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Pratinjau ${item.name}`} tabIndex={-1} className="mv">
             <MediaViewerHeader
                 item={item}
                 position={index + 1}

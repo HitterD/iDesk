@@ -79,7 +79,7 @@ export const MediaAlbumGrid: React.FC<MediaAlbumGridProps> = ({ media, onOpen, o
             <div className={cn('chat-album-grid', `g-${layout.variant}`)} data-testid="chat-album" data-variant={layout.variant}>
                 {shown.map((item, i) => (
                     <AlbumTile
-                        key={item.url}
+                        key={`${i}-${item.url}`}
                         media={item}
                         hidden={i === layout.tiles - 1 ? layout.hidden : 0}
                         orientation={layout.variant === 1 ? orientation : undefined}

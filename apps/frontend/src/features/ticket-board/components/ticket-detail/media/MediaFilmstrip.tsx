@@ -45,7 +45,7 @@ export const MediaFilmstrip: React.FC<MediaFilmstripProps> = ({ items, index, on
     return (
         <nav ref={stripRef} className="mv-strip" aria-label="Media tiket">
             {items.map((item, i) => (
-                <React.Fragment key={item.url}>
+                <React.Fragment key={`${i}-${item.url}`}>
                     {i > 0 && item.messageId !== items[i - 1].messageId && <span className="mv-st-gap" aria-hidden="true" />}
                     <StripThumb item={item} index={i} total={items.length} active={i === index} onSelect={() => onSelect(i)} />
                 </React.Fragment>
