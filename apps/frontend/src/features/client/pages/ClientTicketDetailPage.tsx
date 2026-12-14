@@ -11,7 +11,8 @@ import { TICKET_OFFLINE_POLL_MS, useTicketSocket } from '@/hooks/useTicketSocket
 import { TicketChat, type TicketChatHandle } from '../../ticket-board/components/ticket-detail/TicketChat';
 import { usePinActions } from '../../ticket-board/components/ticket-detail/usePinActions';
 import { TicketHistory } from '../../ticket-board/components/ticket-detail/TicketHistory';
-import { ImageLightbox } from '../../ticket-board/components/ticket-detail/ImageLightbox';
+import { TicketMediaViewerDialog } from '../../ticket-board/components/ticket-detail/media/TicketMediaViewerDialog';
+import { useTicketMediaViewer } from '../../ticket-board/components/ticket-detail/media/useTicketMediaViewer';
 import { CancelTicketDialog, type CancelTicketPayload } from '../../ticket-board/components/ticket-detail/CancelTicketDialog';
 import { InspectorDrawer, InspectorStrip, type InspectorSectionKey } from '../../ticket-board/components/ticket-detail/InspectorRailStrip';
 import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } from '../../ticket-board/hooks/useTicketViewport';
@@ -48,7 +49,6 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
     const queryClient = useQueryClient();
     const { user } = useAuth();
 
-    const [lightboxImage, setLightboxImage] = useState<string | null>(null);
     const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
     const [mainTab, setMainTab] = useState<DetailTab>('chat');
     const chatRef = useRef<TicketChatHandle>(null);
@@ -84,6 +84,9 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
         // Socket is the primary channel; poll only while it's down so replies still arrive.
         refetchInterval: isConnected ? false : TICKET_OFFLINE_POLL_MS,
     });
+
+    // Every picture and video of the ticket, oldest first; internal notes only for the handling team (as in the chat).
+    const mediaViewer = useTicketMediaViewer(ticket?.messages, ticket?.viewerAccess === 'handler');
 
     // A Hardware / E-Form ticket is driven by its request flow; the requester and the approver answer from its panel.
     const isRequestTicket = Boolean(ticket?.isNonSla || ticket?.requestKind) || ticket?.ticketType === 'HARDWARE_REQUEST' || ticket?.ticketType === 'EFORM_REQUEST';
@@ -285,7 +288,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                                 ticket={ticket}
                                 isConnected={isConnected}
                                 onSendMessage={handleSendMessage}
-                                onImageClick={setLightboxImage}
+                                onImageClick={mediaViewer.open}
                                 typingUsers={typingUsers}
                                 onTypingStart={() => sendTypingStart({ fullName: user?.fullName || 'User' })}
                                 onTypingStop={sendTypingStop}
@@ -354,13 +357,8 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                 )}
           </div>
 
-            {/* Lightbox for Images */}
-            {lightboxImage && (
-                <ImageLightbox
-                    src={lightboxImage}
-                    onClose={() => setLightboxImage(null)}
-                />
-            )}
+            {/* Every picture and video of the ticket, oldest first */}
+            <TicketMediaViewerDialog viewer={mediaViewer} chatRef={chatRef} canReply={!isChatLocked} />
 
             {/* Cancel dialog: a reason is required */}
             <CancelTicketDialog

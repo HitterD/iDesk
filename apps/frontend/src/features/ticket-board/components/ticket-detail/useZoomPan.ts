@@ -76,6 +76,8 @@ export function useZoomPan(stageSize: () => Size, imageSize: () => Size) {
             apply({ ...viewRef.current, x: viewRef.current.x + dx, y: viewRef.current.y + dy }, eased),
         rotate: () => apply({ ...viewRef.current, rotation: viewRef.current.rotation + 90 }, true),
         fit: () => apply({ ...FIT_VIEW, rotation: viewRef.current.rotation }, true),
+        /** Back to fit and upright, without easing: a different picture is now on stage. */
+        reset: () => apply(FIT_VIEW, false),
     }), [apply, zoomTo]);
 
     return { view, animate, ...actions };

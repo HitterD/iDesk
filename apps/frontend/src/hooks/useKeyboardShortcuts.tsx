@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useRef } from 'react';
-import { useEscapeLayer } from '@/lib/escapeLayers';
+import { hasOpenOverlay, useEscapeLayer } from '@/lib/escapeLayers';
 import { useNavigate } from 'react-router-dom';
 
 interface ShortcutConfig {
@@ -44,6 +44,7 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
     const allShortcuts = [...defaultShortcuts, ...(customShortcuts || [])];
 
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
+        if (event.key !== 'Escape' && hasOpenOverlay()) return;
         // Don't trigger shortcuts when typing in inputs
         const target = event.target as HTMLElement;
         const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;

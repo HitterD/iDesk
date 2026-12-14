@@ -13,42 +13,8 @@ import { useTicketSocket } from '@/hooks/useTicketSocket';
 import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
 import { Paperclip } from 'lucide-react';
 import { getAttachmentUrl, isImageUrl } from './ticket-detail/utils';
-
-// Image Lightbox Component
-const ImageLightbox: React.FC<{
-    src: string;
-    alt: string;
-    onClose: () => void;
-}> = ({ src, alt, onClose }) => {
-    return (
-        <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm"
-            onClick={onClose}
-        >
-            <button
-                onClick={onClose}
-                className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-            >
-                <X className="w-6 h-6" />
-            </button>
-            <img
-                src={src}
-                alt={alt}
-                className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-            />
-            <a
-                href={src}
-                download
-                onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-4 right-4 flex items-center gap-2 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm transition-colors"
-            >
-                <Download className="w-4 h-4" />
-                Download
-            </a>
-        </div>
-    );
-};
+import { MediaViewer } from './ticket-detail/media/MediaViewer';
+import { useTicketMediaViewer } from './ticket-detail/media/useTicketMediaViewer';
 
 // Attachment Preview Component
 const AttachmentPreview: React.FC<{
@@ -140,7 +106,6 @@ interface TicketDetailViewProps {
 export const TicketDetailView: React.FC<TicketDetailViewProps> = ({ ticketId }) => {
     const [newMessage, setNewMessage] = useState('');
     const [files, setFiles] = useState<File[]>([]);
-    const [lightboxImage, setLightboxImage] = useState<string | null>(null);
     const pdfPreview = usePDFPreview();
     const queryClient = useQueryClient();
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -174,6 +139,8 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({ ticketId }) 
         enabled: !!ticketId,
         refetchOnWindowFocus: true, // Fallback safety for real-time when returning to tab
     });
+    // Staff view: the messages endpoint already decides which notes this viewer may see.
+    const mediaViewer = useTicketMediaViewer(messages, true);
 
     // Scroll to bottom when messages update
     useEffect(() => {
@@ -295,7 +262,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({ ticketId }) 
                                 {msg.attachments && msg.attachments.length > 0 && (
                                     <AttachmentPreview
                                         attachments={msg.attachments}
-                                        onImageClick={(url) => setLightboxImage(url)}
+                                        onImageClick={mediaViewer.open}
                                         onPdfClick={(url, filename) => pdfPreview.openPreview(url, filename, 'PDF Attachment')}
                                     />
                                 )}
@@ -314,13 +281,9 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({ ticketId }) 
                     <div ref={messagesEndRef} />
                 </div>
 
-                {/* Image Lightbox */}
-                {lightboxImage && (
-                    <ImageLightbox
-                        src={lightboxImage}
-                        alt="Attachment"
-                        onClose={() => setLightboxImage(null)}
-                    />
+                {/* Every picture and video of the ticket, oldest first */}
+                {mediaViewer.isOpen && (
+                    <MediaViewer items={mediaViewer.items} index={mediaViewer.index} onIndexChange={mediaViewer.goTo} onClose={mediaViewer.close} />
                 )}
 
                 {/* Input Area */}

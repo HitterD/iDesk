@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { MessageReactions, ReactionPicker, type Reaction } from '@/components/ui/ChatReactions';
 import { MessageAttachments } from './MessageAttachments';
+import { mediaKindOf } from './media/ticketMedia';
 import { highlightMentions } from './MentionPicker';
 import { MessageActionMenu } from './MessageActionMenu';
 import { QuoteSnippet } from './QuoteBlock';
@@ -121,6 +122,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const hasTable = showText && hasMessageTable(text);
     // With files below the text, the time belongs under the files, not inside the text.
     const hasFiles = (message.attachments?.length ?? 0) > 0;
+    // Pictures and videos form an album at the top of the bubble; other files stay cards under it.
+    const mediaCount = (message.attachments ?? []).filter((url) => mediaKindOf(url)).length;
+    const hasAlbum = mediaCount > 0;
+    const hasOtherFiles = (message.attachments?.length ?? 0) > mediaCount;
+    // Time and ticks: on the caption's last line when nothing follows it, over the album when the
+    // album is all there is, otherwise on their own line at the end.
+    const metaInText = showText && !hasTable && (!hasFiles || hasAlbum);
+    const metaOnAlbum = hasAlbum && !showText && !hasOtherFiles;
     // Attachment-only bubbles stay neutral so file cards read the same for both sides.
     const onAccent = isOutgoing && !isInternal && showText;
     const time = formatMessageTime(message.createdAt);
@@ -192,6 +201,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                 !onAccent && !isInternal && 'chat-bubble-in',
                                 isInternal && 'is-internal',
                                 isGroupStart && 'has-tail',
+                                hasAlbum && 'has-album',
                             )}
                         >
                             {showName && <b className="chat-bubble-name">{name}</b>}
@@ -202,9 +212,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     quote={message.replyTo ? (message.replyTo.isDeleted ? DELETED_QUOTE : message.replyTo.snippet || quote?.quote || '[Lampiran]') : (quote?.quote || '[Lampiran]')}
                                     onAccent={onAccent}
                                     onClick={onQuoteClick}
-                                    className="mb-1.5"
+                                    className={hasAlbum ? 'chat-album-quote' : 'mb-1.5'}
                                 />
                             )}
+                            {/* An album leads the bubble and the text reads as its caption (WhatsApp). */}
+                            {hasAlbum && <MessageAttachments
+                                attachments={message.attachments}
+                                attachmentInfo={message.attachmentInfo}
+                                onImageClick={onImageClick}
+                                onPdfClick={onPdfClick}
+                                isRequester={!onAccent}
+                                albumOverlay={metaOnAlbum ? meta : undefined}
+                            />}
                             {showText && !hasTable && (
                                 // A format line whose table did not parse stays markup, never text.
                                 <p className="whitespace-pre-wrap">
@@ -212,7 +231,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                         <span key={key} className="chat-mention">{name}</span>
                                     ))}
                                     {/* WhatsApp-style: time and ticks share the last line when it has room. */}
-                                    {!hasFiles && meta}
+                                    {metaInText && meta}
                                 </p>
                             )}
                             {hasTable && <MessageWithTables content={text} renderText={(segment, key) => (
@@ -222,14 +241,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     ))}
                                 </p>
                             )} />}
-                            <MessageAttachments
+                            {!hasAlbum && <MessageAttachments
                                 attachments={message.attachments}
                                 attachmentInfo={message.attachmentInfo}
                                 onImageClick={onImageClick}
                                 onPdfClick={onPdfClick}
                                 isRequester={!onAccent}
-                            />
-                            {(!showText || hasFiles || hasTable) && meta}
+                            />}
+                            {!metaInText && !metaOnAlbum && meta}
                         </div>
                     )}
 

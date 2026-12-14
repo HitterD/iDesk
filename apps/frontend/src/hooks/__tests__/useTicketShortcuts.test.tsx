@@ -43,4 +43,26 @@ describe('useTicketShortcuts', () => {
         expect(onResolve).not.toHaveBeenCalled();
         textarea.remove();
     });
+
+    it('ignores R and Ctrl+Enter when disabled or while a dialog overlay is open', () => {
+        const onReply = vi.fn();
+        const onResolve = vi.fn();
+
+        const { unmount } = renderHook(() => useTicketShortcuts({ onReply, onResolve }, { enabled: false }));
+        fireEvent.keyDown(window, { key: 'r' });
+        fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+        expect(onReply).not.toHaveBeenCalled();
+        expect(onResolve).not.toHaveBeenCalled();
+        unmount();
+
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        document.body.appendChild(dialog);
+        renderHook(() => useTicketShortcuts({ onReply, onResolve }, { enabled: true }));
+        fireEvent.keyDown(window, { key: 'r' });
+        fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+        expect(onReply).not.toHaveBeenCalled();
+        expect(onResolve).not.toHaveBeenCalled();
+        dialog.remove();
+    });
 });
