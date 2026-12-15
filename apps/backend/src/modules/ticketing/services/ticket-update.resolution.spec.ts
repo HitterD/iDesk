@@ -65,12 +65,25 @@ describe('TicketUpdateService — resolution confirmation', () => {
     it('sets a one-working-day confirmation deadline when an agent resolves', async () => {
         ticket.disputedAt = new Date('2026-09-28T00:00:00Z');
 
-        const saved = await service.updateTicket('ticket-1', { status: TicketStatus.RESOLVED }, admin.id);
+        const saved = await service.updateTicket('ticket-1', {
+            status: TicketStatus.RESOLVED,
+            resolutionNoteRequest: 'Sudah diganti kabel LAN dan dites normal',
+        }, admin.id);
 
         expect(businessHours.calculateSlaTarget).toHaveBeenCalledWith(expect.any(Date), 540);
         expect(saved.resolutionDeadlineAt).toEqual(DEADLINE);
         expect(saved.resolvedAt).toBeInstanceOf(Date);
         expect(saved.disputedAt).toBeNull();
+        expect(saved.resolutionNote).toBe('Sudah diganti kabel LAN dan dites normal');
+    });
+
+    it('rejects resolving without at least 10 chars resolutionNote', async () => {
+        await expect(service.updateTicket('ticket-1', { status: TicketStatus.RESOLVED }, admin.id))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.updateTicket('ticket-1', { status: TicketStatus.RESOLVED, resolutionNoteRequest: 'terlalu' }, admin.id))
+            .rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.bulkUpdate(['ticket-1'], { status: TicketStatus.RESOLVED, resolutionNote: 'pendek' }, admin.id))
+            .rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('clears the deadline when the agent takes a RESOLVED ticket back', async () => {
@@ -112,7 +125,10 @@ describe('TicketUpdateService — resolution confirmation', () => {
 
         it('bulk RESOLVED skips running request tickets', async () => {
             flowRows = [{ hw: null, ef: 'PENDING_MANAGER' }];
-            await expect(service.bulkUpdate(['ticket-1'], { status: TicketStatus.RESOLVED }, admin.id)).resolves.toEqual({ updated: 0, failed: ['ticket-1'] });
+            await expect(service.bulkUpdate(['ticket-1'], {
+                status: TicketStatus.RESOLVED,
+                resolutionNote: 'Konfigurasi jaringan selesai diverifikasi',
+            }, admin.id)).resolves.toEqual({ updated: 0, failed: ['ticket-1'] });
         });
 
         it('other status changes on a request ticket still work', async () => {

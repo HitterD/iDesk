@@ -50,6 +50,8 @@ export interface LinkedPhase {
      * other step leaves a resolved ticket alone, so a late rejection or a retried resume cannot reopen it.
      */
     reopenResolved?: true;
+    /** Resolution note stored on the ticket when moving to RESOLVED (e.g. hardware install handover note). */
+    resolutionNote?: string | null;
 }
 
 /**
@@ -108,7 +110,7 @@ export class TicketLinkedRequestService {
         const move = decideLinkedMove({ from: ticket.status, target, reopenResolved: phase.reopenResolved === true, strict });
         // Strict (request-flow) steps fail only when the ticket refuses the move; already being there is a no-op (B1).
         if (strict && move.kind === 'blocked') throw new ConflictException(LINKED_MOVE_CONFLICT[move.reason]);
-        const changes = move.kind === 'move' ? await this.moveTicket(manager, ticket, target!, phase.reopenResolved === true) : [];
+        const changes = move.kind === 'move' ? await this.moveTicket(manager, ticket, target!, phase.reopenResolved === true, phase.resolutionNote) : [];
         if (changes.length > 0) await manager.save(Ticket, ticket);
         if (phase.silentUnlessMoved && changes.length === 0) return null;
         const systemEvent: TicketSystemEvent = {
@@ -167,7 +169,7 @@ export class TicketLinkedRequestService {
     }
 
     /** Same clock rules as a manual WAITING_VENDOR wait, without a vendor appointment. The move is already allowed. */
-    private async moveTicket(manager: EntityManager, ticket: Ticket, target: TicketStatus, reopenResolved: boolean): Promise<TicketActivityChange[]> {
+    private async moveTicket(manager: EntityManager, ticket: Ticket, target: TicketStatus, reopenResolved: boolean, resolutionNote?: string | null): Promise<TicketActivityChange[]> {
         const from = ticket.status;
         const now = new Date();
         const nonSla = await isNonSlaTicket(manager, ticket);
@@ -198,6 +200,7 @@ export class TicketLinkedRequestService {
             // Resolved like an agent's resolve: the requester has one working day to confirm or dispute, SLA held meanwhile.
             ticket.resolvedAt = now;
             ticket.disputedAt = null;
+            if (resolutionNote?.trim()) ticket.resolutionNote = resolutionNote.trim();
             ticket.resolutionDeadlineAt = await computeResolutionDeadline(this.businessHours, now);
             if (!nonSla) await this.slaClock.hold(ticket, now);
         } else if (target === TicketStatus.CLOSED) {

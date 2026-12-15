@@ -438,10 +438,22 @@ describe('TicketUpdateService — status takeover', () => {
         it('TODO -> Waiting Vendor starts the clock and holds it whole', async () => {
             ticket = { ...makeTicket(), createdAt, assignedToId: agentB.id, assignedTo: agentB, slaStartedAt: null, slaTarget: null };
 
-            const saved = await service.updateTicket('ticket-1', { status: TicketStatus.WAITING_VENDOR }, agentB.id);
+            const saved = await service.updateTicket('ticket-1', {
+                status: TicketStatus.WAITING_VENDOR,
+                vendorNoteRequest: 'Menunggu jadwal teknisi vendor',
+            }, agentB.id);
 
             expect(saved.slaStartedAt).toBeInstanceOf(Date);
             expect(saved.slaRemainingMinutes).toBeGreaterThan(0);
+        });
+
+        it('rejects WAITING_VENDOR without a vendorNote', async () => {
+            ticket = { ...makeTicket(), createdAt, assignedToId: agentB.id, assignedTo: agentB };
+
+            await expect(service.updateTicket('ticket-1', { status: TicketStatus.WAITING_VENDOR, vendorNoteRequest: '   ' }, agentB.id))
+                .rejects.toThrow('Catatan vendor wajib diisi saat status diubah ke WAITING_VENDOR');
+            await expect(service.bulkUpdate(['ticket-1'], { status: TicketStatus.WAITING_VENDOR }, agentB.id))
+                .rejects.toThrow('Catatan vendor wajib diisi saat status diubah ke WAITING_VENDOR');
         });
 
         it('a stuck Waiting Vendor ticket moved to In Progress adopts its clock from creation', async () => {
@@ -459,7 +471,10 @@ describe('TicketUpdateService — status takeover', () => {
             const todo = { ...makeTicket('ticket-6'), createdAt, assignedToId: agentB.id, assignedTo: agentB, slaStartedAt: null, slaTarget: null };
             mockTicketRepo.find.mockResolvedValue([todo]);
 
-            await expect(service.bulkUpdate(['ticket-6'], { status: TicketStatus.WAITING_VENDOR }, agentB.id))
+            await expect(service.bulkUpdate(['ticket-6'], {
+                status: TicketStatus.WAITING_VENDOR,
+                vendorNote: 'Menunggu suku cadang vendor',
+            }, agentB.id))
                 .resolves.toEqual({ updated: 1, failed: [] });
             expect(todo.slaStartedAt).toBeInstanceOf(Date);
             expect((todo as any).slaRemainingMinutes).toBeGreaterThan(0);

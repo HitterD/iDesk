@@ -138,6 +138,7 @@ export class RequestFulfillFlowService {
                 phase: 'FULFILLED',
                 target: TicketStatus.RESOLVED,
                 text: finished ? completedStepText('Akses diberikan') : `Akses diberikan — ${ctx.requesterName} diminta mencoba`,
+                ...(dto.note?.trim() ? { resolutionNote: dto.note.trim() } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
             });
             return { ctx, publish, finished: Boolean(finished) };

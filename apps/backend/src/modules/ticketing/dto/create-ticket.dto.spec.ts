@@ -33,4 +33,16 @@ describe('CreateTicketDto', () => {
     const errors = await validate(buildDto('abc'));
     expect(errors[0].property).toBe('title');
   });
+
+  it('requires non-empty criticalReason when priority is CRITICAL', async () => {
+    const critical = buildDto('Server produksi mati total');
+    critical.priority = TicketPriority.CRITICAL;
+    expect((await validate(critical)).map((e) => e.property)).toEqual(['criticalReason']);
+
+    critical.criticalReason = '   ';
+    expect((await validate(critical)).map((e) => e.property)).toEqual(['criticalReason']);
+
+    critical.criticalReason = 'Seluruh operasional gudang terhenti.';
+    expect(await validate(critical)).toEqual([]);
+  });
 });

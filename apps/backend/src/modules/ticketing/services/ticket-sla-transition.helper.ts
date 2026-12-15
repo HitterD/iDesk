@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { BusinessHoursService } from '../../sla-config/business-hours.service';
-import { Ticket, TicketStatus } from '../entities/ticket.entity';
+import { RESOLUTION_NOTE_MIN_LENGTH, Ticket, TicketStatus } from '../entities/ticket.entity';
 import { SlaClockService } from './sla-clock.service';
 import { TicketVendorVisitService, formatVendorVisit, normalizeVendorNote } from './ticket-vendor-visit.service';
 import { computeResolutionDeadline } from '../utils/resolution-deadline.util';
@@ -14,6 +14,13 @@ export interface SlaTransitionDeps {
     vendorVisit: TicketVendorVisitService;
 }
 
+/** Trimmed resolution note if at least RESOLUTION_NOTE_MIN_LENGTH chars, else null. */
+export function normalizeResolutionNote(note?: string | null): string | null {
+    const trimmed = note?.trim();
+    if (!trimmed || trimmed.length < RESOLUTION_NOTE_MIN_LENGTH) return null;
+    return trimmed;
+}
+
 export async function applyStatusTransition(
     ticket: Ticket,
     oldStatus: TicketStatus,
@@ -22,8 +29,22 @@ export async function applyStatusTransition(
     user: User,
     manager: EntityManager,
     deps: SlaTransitionDeps,
-    vendorRequest: { visitAt?: string; note?: string } = {},
+    transitionData: { visitAt?: string; note?: string; resolutionNote?: string } = {},
 ): Promise<void> {
+    if (newStatus === TicketStatus.WAITING_VENDOR) {
+        const requiredNote = normalizeVendorNote(transitionData.note);
+        if (!requiredNote) {
+            throw new BadRequestException('Catatan vendor wajib diisi saat status diubah ke WAITING_VENDOR');
+        }
+    }
+    if (newStatus === TicketStatus.RESOLVED) {
+        const requiredResolution = normalizeResolutionNote(transitionData.resolutionNote);
+        if (!requiredResolution) {
+            throw new BadRequestException(`Catatan resolusi wajib diisi minimal ${RESOLUTION_NOTE_MIN_LENGTH} karakter`);
+        }
+        ticket.resolutionNote = requiredResolution;
+    }
+
     changes.push(`Status changed from ${oldStatus} to ${newStatus}`);
     const nonSla = await isNonSlaTicket(manager, ticket);
     if (nonSla) clearTicketSlaColumns(ticket);
@@ -35,9 +56,9 @@ export async function applyStatusTransition(
 
     if (newStatus === TicketStatus.WAITING_VENDOR) {
         if (!nonSla) await pauseForVendor(ticket, deps.slaClock);
-        const visitAt = deps.vendorVisit.resolveVisit(vendorRequest.visitAt);
+        const visitAt = deps.vendorVisit.resolveVisit(transitionData.visitAt);
         await deps.vendorVisit.schedule(manager, ticket, visitAt, user.id);
-        ticket.vendorNote = normalizeVendorNote(vendorRequest.note);
+        ticket.vendorNote = normalizeVendorNote(transitionData.note);
         if (ticket.vendorNote) changes.push(`Keterangan vendor: ${ticket.vendorNote}`);
         changes.push(`Janji vendor: ${formatVendorVisit(visitAt)}`);
     } else if (oldStatus === TicketStatus.WAITING_VENDOR) {
@@ -69,6 +90,7 @@ export async function applyBulkStatusSla(
     manager: EntityManager,
     actorId: string,
     deps: SlaTransitionDeps,
+    transitionData: { vendorNote?: string; resolutionNote?: string } = {},
 ): Promise<void> {
     const nonSla = await isNonSlaTicket(manager, ticket);
     if (nonSla) clearTicketSlaColumns(ticket);
@@ -79,12 +101,14 @@ export async function applyBulkStatusSla(
     if (newStatus === TicketStatus.WAITING_VENDOR) {
         if (!nonSla) await pauseForVendor(ticket, deps.slaClock);
         await deps.vendorVisit.schedule(manager, ticket, deps.vendorVisit.resolveVisit(), actorId);
+        if (transitionData.vendorNote) ticket.vendorNote = normalizeVendorNote(transitionData.vendorNote);
     } else if (oldStatus === TicketStatus.WAITING_VENDOR) {
         if (!nonSla) endVendorPause(ticket);
         await deps.vendorVisit.clear(manager, ticket);
         ticket.vendorNote = null;
     }
     if (newStatus === TicketStatus.RESOLVED) {
+        if (transitionData.resolutionNote) ticket.resolutionNote = normalizeResolutionNote(transitionData.resolutionNote);
         await openConfirmationWindow(ticket, deps, nonSla);
     } else if (!nonSla && newStatus !== TicketStatus.WAITING_VENDOR) {
         await deps.slaClock.release(ticket);

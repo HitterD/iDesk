@@ -11,6 +11,7 @@ const check = async (over: Record<string, unknown> = {}) => {
         assets: [{ itemId: ITEM, code: 'AST-0001' }],
         signatureData: SIGNATURE,
         photoUrl: '/uploads/install/a.jpg',
+        notes: 'Unit sudah dipasang dan dites normal di meja kerja.',
         ...over,
     });
     return (await validate(dto, { whitelist: true, forbidNonWhitelisted: true })).length === 0;
@@ -59,11 +60,13 @@ describe('InstallDoneDto', () => {
         expect(await check({ photoUrl: `/uploads/${'a'.repeat(500)}.jpg` })).toBe(false);
     });
 
-    it('withoutRequester mode allows optional photo and signature, while requiring notes >= 5 chars', async () => {
+    it('requires resolution notes of at least 10 chars in all modes', async () => {
+        expect(await check({ notes: undefined })).toBe(false);
+        expect(await check({ notes: 'Terpasang' })).toBe(false);
         expect(await check({ withoutRequester: true, notes: 'Pemohon belum memilih jadwal, unit terpasang di meja', photoUrl: undefined, signatureData: undefined })).toBe(true);
         expect(await check({ withoutRequester: true, notes: 'Terpasang di lokasi', photoUrl: '', signatureData: undefined })).toBe(true);
         expect(await check({ withoutRequester: true, notes: undefined, photoUrl: undefined, signatureData: undefined })).toBe(false);
-        expect(await check({ withoutRequester: true, notes: 'ok', photoUrl: undefined, signatureData: undefined })).toBe(false);
+        expect(await check({ withoutRequester: true, notes: 'pendek', photoUrl: undefined, signatureData: undefined })).toBe(false);
         expect(await check({ withoutRequester: true, notes: 'Terpasang di meja', photoUrl: 'https://evil.com/a.jpg', signatureData: undefined })).toBe(false);
     });
 });
