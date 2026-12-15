@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Volume2, VolumeX, Upload, Play, Trash2, RefreshCw, Music, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useAuth } from '@/stores/useAuth';
 import { useSoundNotification, type NotificationEventType } from '@/hooks/useSoundNotification';
 import { cn } from '@/lib/utils';
 
@@ -92,6 +93,8 @@ export const SoundSettingsPage: React.FC = () => {
     const [customName, setCustomName] = useState('');
     const [playingUrl, setPlayingUrl] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    // Notification sounds are shared by everyone, so only admins may add or switch them.
+    const canManage = useAuth((s) => s.user?.role === 'ADMIN');
 
     const {
         enabled,
@@ -419,7 +422,7 @@ export const SoundSettingsPage: React.FC = () => {
                                                         </Button>
 
                                                         {/* Set Active */}
-                                                        {!sound.isActive && (
+                                                        {canManage && !sound.isActive && (
                                                             <Button
                                                                 variant="soft"
                                                                 size="sm"
@@ -431,7 +434,7 @@ export const SoundSettingsPage: React.FC = () => {
                                                         )}
 
                                                         {/* Delete Custom Sound */}
-                                                        {!sound.isDefault && (
+                                                        {canManage && !sound.isDefault && (
                                                             <Button
                                                                 variant="subtle"
                                                                 size="icon"
@@ -454,86 +457,88 @@ export const SoundSettingsPage: React.FC = () => {
                 </CardContent>
             </Card>
 
-            {/* ── CARD 3: UPLOAD CUSTOM SOUND ── */}
-            <Card className="rounded-3xl border-line bg-surface/70 backdrop-blur-xl shadow-sm overflow-hidden">
-                <CardHeader className="border-b border-line pb-4">
-                    <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
-                        <div className="size-8 rounded-xl bg-ok/10 text-ok-ink flex items-center justify-center">
-                            <Upload className="size-4.5" />
-                        </div>
-                        <span>Upload Custom Sound Manual</span>
-                    </CardTitle>
-                    <CardDescription>
-                        Unggah file suara Anda sendiri (Format: MP3, WAV, OGG, M4A, AAC — Maks. 5MB).
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="p-6">
-                    <form onSubmit={handleUpload} className="space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {/* Target Event Selector */}
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-foreground">
-                                    Target Notifikasi Event
-                                </Label>
-                                <select
-                                    value={selectedUploadEvent}
-                                    onChange={(e) => setSelectedUploadEvent(e.target.value as NotificationEventType)}
-                                    className="w-full h-10 px-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary/50 outline-none"
-                                >
-                                    {(Object.keys(EVENT_TYPE_CONFIG) as NotificationEventType[]).map((eventType) => (
-                                        <option key={eventType} value={eventType}>
-                                            {EVENT_TYPE_CONFIG[eventType].label}
-                                        </option>
-                                    ))}
-                                </select>
+            {/* ── CARD 3: UPLOAD CUSTOM SOUND (admin only) ── */}
+            {canManage && (
+                <Card className="rounded-3xl border-line bg-surface/70 backdrop-blur-xl shadow-sm overflow-hidden">
+                    <CardHeader className="border-b border-line pb-4">
+                        <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
+                            <div className="size-8 rounded-xl bg-ok/10 text-ok-ink flex items-center justify-center">
+                                <Upload className="size-4.5" />
+                            </div>
+                            <span>Upload Custom Sound Manual</span>
+                        </CardTitle>
+                        <CardDescription>
+                            Unggah file suara Anda sendiri (Format: MP3, WAV, OGG, M4A, AAC — Maks. 5MB).
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="p-6">
+                        <form onSubmit={handleUpload} className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {/* Target Event Selector */}
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-foreground">
+                                        Target Notifikasi Event
+                                    </Label>
+                                    <select
+                                        value={selectedUploadEvent}
+                                        onChange={(e) => setSelectedUploadEvent(e.target.value as NotificationEventType)}
+                                        className="w-full h-10 px-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary/50 outline-none"
+                                    >
+                                        {(Object.keys(EVENT_TYPE_CONFIG) as NotificationEventType[]).map((eventType) => (
+                                            <option key={eventType} value={eventType}>
+                                                {EVENT_TYPE_CONFIG[eventType].label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                {/* Custom Label Name */}
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-foreground">
+                                        Nama Suara (Opsional)
+                                    </Label>
+                                    <Input
+                                        type="text"
+                                        placeholder="Contoh: Chime Futuristik"
+                                        value={customName}
+                                        onChange={(e) => setCustomName(e.target.value)}
+                                        className="h-10 text-xs rounded-xl"
+                                    />
+                                </div>
                             </div>
 
-                            {/* Custom Label Name */}
+                            {/* File Input */}
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-foreground">
-                                    Nama Suara (Opsional)
+                                    Pilih File Audio
                                 </Label>
-                                <Input
-                                    type="text"
-                                    placeholder="Contoh: Chime Futuristik"
-                                    value={customName}
-                                    onChange={(e) => setCustomName(e.target.value)}
-                                    className="h-10 text-xs rounded-xl"
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm"
+                                    disabled={uploading}
+                                    className="block w-full text-xs text-muted-foreground file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer border border-border rounded-xl p-1 bg-card"
                                 />
                             </div>
-                        </div>
 
-                        {/* File Input */}
-                        <div className="space-y-1.5">
-                            <Label className="text-xs font-bold text-foreground">
-                                Pilih File Audio
-                            </Label>
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm"
-                                disabled={uploading}
-                                className="block w-full text-xs text-muted-foreground file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer border border-border rounded-xl p-1 bg-card"
-                            />
-                        </div>
-
-                        {/* Submit Button */}
-                        <div className="flex items-center justify-between pt-2">
-                            <span className="text-[11px] text-muted-foreground">
-                                Setelah diunggah, suara akan otomatis muncul di tabel di atas dan dapat diaktifkan.
-                            </span>
-                            <Button variant="primary"
-                                type="submit"
-                                disabled={uploading}
-                                className="cursor-pointer"
-                            >
-                                <Upload className="size-3.5" />
-                                <span>{uploading ? 'Mengunggah...' : 'Upload & Simpan'}</span>
-                            </Button>
-                        </div>
-                    </form>
-                </CardContent>
-            </Card>
+                            {/* Submit Button */}
+                            <div className="flex items-center justify-between pt-2">
+                                <span className="text-[11px] text-muted-foreground">
+                                    Setelah diunggah, suara akan otomatis muncul di tabel di atas dan dapat diaktifkan.
+                                </span>
+                                <Button variant="primary"
+                                    type="submit"
+                                    disabled={uploading}
+                                    className="cursor-pointer"
+                                >
+                                    <Upload className="size-3.5" />
+                                    <span>{uploading ? 'Mengunggah...' : 'Upload & Simpan'}</span>
+                                </Button>
+                            </div>
+                        </form>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     );
 };

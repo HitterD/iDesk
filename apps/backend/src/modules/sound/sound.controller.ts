@@ -18,6 +18,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import * as fs from 'fs';
+import { randomBytes } from 'crypto';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { SoundService } from './sound.service';
 import { CreateSoundDto, UpdateSoundDto, SetActiveSoundDto } from './dto';
@@ -75,6 +76,7 @@ export class SoundController {
 
     @Post('upload')
     @ApiOperation({ summary: 'Upload custom sound file' })
+    @Roles(UserRole.ADMIN)
     @ApiConsumes('multipart/form-data')
     @UseInterceptors(FileInterceptor('file', {
         storage: diskStorage({
@@ -86,18 +88,14 @@ export class SoundController {
                 cb(null, dir);
             },
             filename: (req, file, cb) => {
-                const randomName = Array(32).fill(null).map(() => (Math.round(Math.random() * 16)).toString(16)).join('');
-                cb(null, `${randomName}${extname(file.originalname)}`);
+                cb(null, `${randomBytes(16).toString('hex')}${extname(file.originalname).toLowerCase()}`);
             },
         }),
         fileFilter: (req, file, cb) => {
             const allowedExts = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.webm', '.flac'];
             const ext = extname(file.originalname).toLowerCase();
-            if (
-                file.mimetype.startsWith('audio/') ||
-                allowedExts.includes(ext) ||
-                file.mimetype === 'application/octet-stream'
-            ) {
+            // The extension decides how the file is served back, so it must be an audio one.
+            if (allowedExts.includes(ext)) {
                 return cb(null, true);
             }
             cb(new BadRequestException('Only audio files (.mp3, .wav, .ogg, .m4a, .aac) are allowed'), false);
@@ -138,6 +136,7 @@ export class SoundController {
 
     @Post('set-active/:eventType')
     @ApiOperation({ summary: 'Set active sound for event type' })
+    @Roles(UserRole.ADMIN)
     setActiveSound(
         @Param('eventType') rawEventType: string,
         @Body() dto: SetActiveSoundDto,

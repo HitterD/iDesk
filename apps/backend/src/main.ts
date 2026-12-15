@@ -214,7 +214,14 @@ async function bootstrap() {
     // SJA Notification Proxy: forward /v1/devices/activation/* and /v1/devices/auth/* to SJA Backend
     app.use(async (req: any, res: any, next: any) => {
         // Endpoint SJA devices proxy (termasuk verifikasi sesi aktivasi berotentikasi)
-        const path = req.path || '';
+        // Normalise before matching: SJA decodes and is case-insensitive, so "/v1/devices/Activation/%61pprove"
+        // or a doubled slash must not slip past the block below.
+        let path = String(req.path || '');
+        try { path = decodeURIComponent(path); } catch { /* keep raw */ }
+        path = path.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+        if (path.startsWith('/v1/devices') && /(^|\/)\.{1,2}(\/|$)/.test(path)) {
+            return res.status(400).json({ success: false, statusCode: 400, error: 'Bad Request', message: 'Path tidak valid.' });
+        }
         if (path.startsWith('/v1/devices/activation/approve')) {
             return res.status(403).json({
                 success: false,
