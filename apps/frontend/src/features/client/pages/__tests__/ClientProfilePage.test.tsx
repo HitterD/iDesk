@@ -69,10 +69,10 @@ describe('ClientProfilePage', () => {
 
         expect(screen.queryByRole('button', { name: /telegram/i })).not.toBeInTheDocument();
 
-        expect(screen.getByRole('button', { name: /^profile$/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^profil$/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /^notifikasi$/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /^password$/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^appearance$/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^tampilan$/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /^suara notifikasi$/i })).toBeInTheDocument();
     });
 
@@ -80,7 +80,7 @@ describe('ClientProfilePage', () => {
         renderWithRouter('/client/profile?tab=telegram');
 
         expect(screen.queryByRole('button', { name: /telegram/i })).not.toBeInTheDocument();
-        expect(screen.getByText('Full Name')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
+        expect(screen.getByText('Nama Lengkap')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /simpan perubahan/i })).toBeInTheDocument();
     });
 });

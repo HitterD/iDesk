@@ -82,7 +82,7 @@ ${data.description}
             return response.data;
         },
         onSuccess: () => {
-            toast.success('Ticket created successfully');
+            toast.success('Tiket berhasil dibuat');
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             reset();

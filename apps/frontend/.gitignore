@@ -1,0 +1,4 @@
+# Local test/coverage output and editor leftovers
+coverage/
+*.bak
+errors.txt

@@ -89,12 +89,12 @@ export const IpWhitelistSettings: React.FC = () => {
             return res.data;
         },
         onSuccess: () => {
-            toast.success('IP whitelist entry created');
+            toast.success('Entri IP whitelist dibuat');
             queryClient.invalidateQueries({ queryKey: ['ip-whitelist'] });
             queryClient.invalidateQueries({ queryKey: ['ip-whitelist-stats'] });
             closeModal();
         },
-        onError: () => toast.error('Failed to create entry'),
+        onError: () => toast.error('Gagal membuat entri'),
     });
 
     // Update mutation
@@ -107,11 +107,11 @@ export const IpWhitelistSettings: React.FC = () => {
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Entry updated');
+            toast.success('Entri diperbarui');
             queryClient.invalidateQueries({ queryKey: ['ip-whitelist'] });
             closeModal();
         },
-        onError: () => toast.error('Failed to update entry'),
+        onError: () => toast.error('Gagal memperbarui entri'),
     });
 
     // Delete mutation
@@ -120,11 +120,11 @@ export const IpWhitelistSettings: React.FC = () => {
             await api.delete(`/ip-whitelist/${id}`);
         },
         onSuccess: () => {
-            toast.success('Entry deleted');
+            toast.success('Entri dihapus');
             queryClient.invalidateQueries({ queryKey: ['ip-whitelist'] });
             queryClient.invalidateQueries({ queryKey: ['ip-whitelist-stats'] });
         },
-        onError: () => toast.error('Failed to delete entry'),
+        onError: () => toast.error('Gagal menghapus entri'),
     });
 
     // Toggle active mutation
@@ -144,7 +144,7 @@ export const IpWhitelistSettings: React.FC = () => {
             const res = await api.get(`/ip-whitelist/test?ip=${testIp}`);
             setTestResult(res.data);
         } catch {
-            toast.error('Failed to test IP');
+            toast.error('Gagal menguji IP');
         }
     };
 
@@ -344,7 +344,7 @@ export const IpWhitelistSettings: React.FC = () => {
                                                 </button>
                                                 <button
                                                     onClick={() => {
-                                                        if (confirm('Delete this rule?')) {
+                                                        if (confirm('Hapus aturan ini?')) {
                                                             deleteMutation.mutate(entry.id);
                                                         }
                                                     }}

@@ -71,10 +71,10 @@ export const BusinessHoursSettings = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['business-hours'] });
-            toast.success('Business hours updated');
+            toast.success('Jam kerja diperbarui');
         },
         onError: () => {
-            toast.error('Failed to update business hours');
+            toast.error('Gagal memperbarui jam kerja');
         },
     });
 
@@ -85,11 +85,11 @@ export const BusinessHoursSettings = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['business-hours'] });
-            toast.success('Holiday added');
+            toast.success('Hari libur ditambahkan');
             setNewHoliday('');
         },
         onError: () => {
-            toast.error('Failed to add holiday');
+            toast.error('Gagal menambahkan hari libur');
         },
     });
 
@@ -99,10 +99,10 @@ export const BusinessHoursSettings = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['business-hours'] });
-            toast.success('Holiday removed');
+            toast.success('Hari libur dihapus');
         },
         onError: () => {
-            toast.error('Failed to remove holiday');
+            toast.error('Gagal menghapus hari libur');
         },
     });
 
@@ -116,7 +116,7 @@ export const BusinessHoursSettings = () => {
 
     const updateTimes = (startTime: number, endTime: number) => {
         if (startTime >= endTime) {
-            toast.error('Start time must be before end time');
+            toast.error('Jam mulai harus sebelum jam selesai');
             return;
         }
         updateMutation.mutate({ startTime, endTime });

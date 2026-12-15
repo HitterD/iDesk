@@ -39,12 +39,12 @@ export const SlaSettingsPage: React.FC = () => {
             await api.patch(`/sla-config/${id}`, { resolutionTimeMinutes });
         },
         onSuccess: () => {
-            toast.success('SLA configuration updated');
+            toast.success('Konfigurasi SLA diperbarui');
             queryClient.invalidateQueries({ queryKey: ['sla-configs'] });
             setEdits({});
         },
         onError: () => {
-            toast.error('Failed to update SLA configuration');
+            toast.error('Gagal memperbarui konfigurasi SLA');
         },
     });
 

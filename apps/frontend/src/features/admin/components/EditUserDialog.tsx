@@ -175,12 +175,12 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
             return res.data;
         },
         onSuccess: () => {
-            toast.success('User updated successfully');
+            toast.success('Pengguna berhasil diperbarui');
             queryClient.invalidateQueries({ queryKey: ['users'] });
             onClose();
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to update user');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui pengguna');
         },
     });
 
@@ -201,7 +201,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
             }
 
             setCurrentPresetName(presetName);
-            toast.success(`Preset "${presetName}" applied successfully`);
+            toast.success(`Preset "${presetName}" berhasil diterapkan`);
 
             // Invalidate queries to refetch updated data
             queryClient.invalidateQueries({ queryKey: ['user-permissions', user?.id] });
@@ -210,7 +210,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
             setSelectedPresetId('');
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to apply preset');
+            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
         },
     });
 

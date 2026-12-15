@@ -77,9 +77,9 @@ export function ZoomSettingsPage() {
     const handleSaveSettings = async () => {
         try {
             await updateSettings.mutateAsync(settingsForm);
-            toast.success('Settings saved successfully');
+            toast.success('Pengaturan berhasil disimpan');
         } catch (error: any) {
-            toast.error(error.response?.data?.message || 'Failed to save settings');
+            toast.error(error.response?.data?.message || 'Gagal menyimpan pengaturan');
         }
     };
 
@@ -87,21 +87,21 @@ export function ZoomSettingsPage() {
     const handleUpdateAccount = async (id: string, data: Partial<ZoomAccount>) => {
         try {
             await updateAccount.mutateAsync({ id, data });
-            toast.success('Account updated');
+            toast.success('Akun diperbarui');
             setEditingAccount(null);
         } catch (error: any) {
-            toast.error(error.response?.data?.message || 'Failed to update account');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui akun');
         }
     };
 
     const handleCreateAccount = async () => {
         try {
             await createAccount.mutateAsync(newAccount);
-            toast.success('Account created');
+            toast.success('Akun dibuat');
             setNewAccount({ name: '', email: '', colorHex: COLOR_PALETTE[0] });
             refetchAccounts();
         } catch (error: any) {
-            toast.error(error.response?.data?.message || 'Failed to create account');
+            toast.error(error.response?.data?.message || 'Gagal membuat akun');
         }
     };
 

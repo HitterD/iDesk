@@ -41,7 +41,7 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
             // Create a printable HTML document
             const printWindow = window.open('', '_blank');
             if (!printWindow) {
-                toast.error('Please allow popups to export PDF');
+                toast.error('Izinkan pop-up di browser untuk mengekspor PDF');
                 setIsExporting(false);
                 return;
             }
@@ -205,11 +205,11 @@ export const ExportPdfDialog: React.FC<ExportPdfDialogProps> = ({
             // Wait for content to load then trigger print
             setTimeout(() => {
                 printWindow.print();
-                toast.success('PDF export initiated - use your browser\'s print dialog to save');
+                toast.success('Ekspor PDF dimulai - gunakan dialog cetak browser untuk menyimpan');
             }, 250);
 
         } catch (error) {
-            toast.error('Failed to generate PDF');
+            toast.error('Gagal membuat PDF');
         } finally {
             setIsExporting(false);
             onClose();

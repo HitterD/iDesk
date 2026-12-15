@@ -73,3 +73,20 @@ describe('browser session synchronization', () => {
         remove.mockRestore();
     });
 });
+
+describe('per-user browser data on logout', () => {
+    it('removes ticket drafts and KB recent searches on sign-out, but keeps them when the session expired', () => {
+        useAuth.getState().login(user);
+        localStorage.setItem('ticket-draft-one-service', '{}');
+        localStorage.setItem('kb-recent-searches:one', '[]');
+        localStorage.setItem('unrelated', 'x');
+        useAuth.getState().logout({ keepDrafts: true });
+        expect(localStorage.getItem('ticket-draft-one-service')).not.toBeNull();
+
+        useAuth.getState().login(user);
+        useAuth.getState().logout();
+        expect(localStorage.getItem('ticket-draft-one-service')).toBeNull();
+        expect(localStorage.getItem('kb-recent-searches:one')).toBeNull();
+        expect(localStorage.getItem('unrelated')).toBe('x');
+    });
+});

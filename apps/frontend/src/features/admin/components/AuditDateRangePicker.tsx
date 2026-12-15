@@ -2,6 +2,12 @@ import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ChevronDown } from 'lucide-react';
+import { format } from 'date-fns';
+
+/** Local calendar day as yyyy-MM-dd (toISOString would give the previous day before 07:00 WIB). */
+const toDayKey = (date: Date): string => format(date, 'yyyy-MM-dd');
+/** yyyy-MM-dd as local midnight (new Date('yyyy-MM-dd') is UTC midnight). */
+const parseDayKey = (day: string): Date => new Date(`${day}T00:00:00`);
 
 interface AuditDateRangePickerProps {
     startDate: string;
@@ -66,12 +72,12 @@ export function AuditDateRangePicker({
     };
 
     const handleDateClick = (date: Date) => {
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = toDayKey(date);
         if (!selectingEnd) {
             onStartDateChange(dateStr);
             setSelectingEnd(true);
         } else {
-            if (new Date(dateStr) >= new Date(startDate)) {
+            if (startDate && dateStr >= startDate) {
                 onEndDateChange(dateStr);
             } else {
                 onStartDateChange(dateStr);
@@ -85,11 +91,11 @@ export function AuditDateRangePicker({
     const isInRange = (date: Date) => {
         if (!startDate || !endDate) return false;
         const d = date.getTime();
-        return d >= new Date(startDate).getTime() && d <= new Date(endDate).getTime();
+        return d >= parseDayKey(startDate).getTime() && d <= parseDayKey(endDate).getTime();
     };
 
-    const isStartDate = (date: Date) => startDate && date.toISOString().split('T')[0] === startDate;
-    const isEndDate = (date: Date) => endDate && date.toISOString().split('T')[0] === endDate;
+    const isStartDate = (date: Date) => startDate && toDayKey(date) === startDate;
+    const isEndDate = (date: Date) => endDate && toDayKey(date) === endDate;
 
     const days = getDaysInMonth(viewMonth);
     const monthName = viewMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
@@ -191,38 +197,38 @@ export function AuditDateRangePicker({
                         <div className="flex items-center gap-2 px-3 py-2 border-t border-[hsl(var(--border))] bg-slate-50/50 dark:bg-slate-800/20">
                             <button
                                 onClick={() => {
-                                    const today = new Date().toISOString().split('T')[0];
+                                    const today = toDayKey(new Date());
                                     onStartDateChange(today);
                                     onEndDateChange(today);
                                     setIsOpen(false);
                                 }}
                                 className="flex-1 px-2 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-white dark:hover:text-white dark:hover:bg-[hsl(var(--card))] border border-transparent hover:border-[hsl(var(--border))] rounded-lg transition-[transform,box-shadow,border-color,opacity,background-color] duration-200 ease-out shadow-sm shadow-transparent hover:shadow-[hsl(var(--border))]"
                             >
-                                Today
+                                Hari Ini
                             </button>
                             <button
                                 onClick={() => {
                                     const today = new Date();
                                     const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
-                                    onStartDateChange(weekAgo.toISOString().split('T')[0]);
-                                    onEndDateChange(today.toISOString().split('T')[0]);
+                                    onStartDateChange(toDayKey(weekAgo));
+                                    onEndDateChange(toDayKey(today));
                                     setIsOpen(false);
                                 }}
                                 className="flex-1 px-2 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-white dark:hover:text-white dark:hover:bg-[hsl(var(--card))] border border-transparent hover:border-[hsl(var(--border))] rounded-lg transition-[transform,box-shadow,border-color,opacity,background-color] duration-200 ease-out shadow-sm shadow-transparent hover:shadow-[hsl(var(--border))]"
                             >
-                                Last 7 Days
+                                7 Hari Terakhir
                             </button>
                             <button
                                 onClick={() => {
                                     const today = new Date();
                                     const monthAgo = new Date(today.getFullYear(), today.getMonth() - 1, today.getDate());
-                                    onStartDateChange(monthAgo.toISOString().split('T')[0]);
-                                    onEndDateChange(today.toISOString().split('T')[0]);
+                                    onStartDateChange(toDayKey(monthAgo));
+                                    onEndDateChange(toDayKey(today));
                                     setIsOpen(false);
                                 }}
                                 className="flex-1 px-2 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-white dark:hover:text-white dark:hover:bg-[hsl(var(--card))] border border-transparent hover:border-[hsl(var(--border))] rounded-lg transition-[transform,box-shadow,border-color,opacity,background-color] duration-200 ease-out shadow-sm shadow-transparent hover:shadow-[hsl(var(--border))]"
                             >
-                                Last 30 Days
+                                30 Hari Terakhir
                             </button>
                         </div>
                     </motion.div>

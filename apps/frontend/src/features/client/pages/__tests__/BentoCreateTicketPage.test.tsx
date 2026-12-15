@@ -67,7 +67,7 @@ const lastPostedFormData = () => {
 };
 
 const seedDraft = (type: string, draft: Record<string, string>) =>
-    localStorage.setItem(`ticket-draft-${type}`, JSON.stringify({ priority: 'MEDIUM', category: '', device: '', software: '', savedAt: new Date().toISOString(), ...draft }));
+    localStorage.setItem(`ticket-draft-u-1-${type}`, JSON.stringify({ priority: 'MEDIUM', category: '', device: '', software: '', savedAt: new Date().toISOString(), ...draft }));
 
 const MY_TEMPLATE = {
     id: 'tpl-1', ticketType: 'service', label: 'Laporan bulanan', title: 'Akses folder laporan bulanan',
@@ -418,7 +418,7 @@ describe('BentoCreateTicketPage forms', () => {
         expect(mockedPost.mock.calls[0][2]).toEqual({ headers: { 'Content-Type': 'multipart/form-data' } });
 
         await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/client/tickets/T-9'));
-        expect(localStorage.getItem('ticket-draft-service')).toBeNull();
+        expect(localStorage.getItem('ticket-draft-u-1-service')).toBeNull();
     });
 
     it.each([
@@ -469,7 +469,7 @@ describe('BentoCreateTicketPage forms', () => {
 
         await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(screen.getByRole('button', { name: /kirim tiket oracle/i })).not.toBeDisabled());
-        expect(localStorage.getItem('ticket-draft-oracle-request')).not.toBeNull();
+        expect(localStorage.getItem('ticket-draft-u-1-oracle-request')).not.toBeNull();
         expect(document.getElementById('oracle-ticket-title')).toHaveValue('Gagal login Oracle');
         expect(screen.queryByTestId('location')).not.toBeInTheDocument();
     });
@@ -493,18 +493,25 @@ describe('BentoCreateTicketPage forms', () => {
         fireEvent.change(document.getElementById('mobile-dev-ticket-title')!, { target: { value: 'App crash di Android' } });
 
         act(() => { vi.advanceTimersByTime(1_999); });
-        expect(localStorage.getItem('ticket-draft-mobile-dev-request')).toBeNull();
+        expect(localStorage.getItem('ticket-draft-u-1-mobile-dev-request')).toBeNull();
         act(() => { vi.advanceTimersByTime(1); });
-        const saved = JSON.parse(localStorage.getItem('ticket-draft-mobile-dev-request') ?? '{}');
+        const saved = JSON.parse(localStorage.getItem('ticket-draft-u-1-mobile-dev-request') ?? '{}');
         expect(saved.title).toBe('App crash di Android');
-        expect(localStorage.getItem('ticket-draft-service')).toBeNull();
+        expect(localStorage.getItem('ticket-draft-u-1-service')).toBeNull();
+    });
+
+    it('keeps drafts per account so the next user on the same browser does not see them', () => {
+        seedDraft('service', { title: 'Printer macet', description: 'Kertas tersangkut terus.' });
+        authState.user = { ...authState.user, id: 'u-2' };
+        renderPage('/client/create?type=service');
+        expect(document.getElementById('service-ticket-title')).toHaveValue('');
     });
 
     it('clears the draft from the draft status action', () => {
         seedDraft('service', { title: 'Printer macet', description: 'Kertas tersangkut terus.' });
         renderPage('/client/create?type=service');
         fireEvent.click(screen.getByRole('button', { name: /hapus draf/i }));
-        expect(localStorage.getItem('ticket-draft-service')).toBeNull();
+        expect(localStorage.getItem('ticket-draft-u-1-service')).toBeNull();
         expect(document.getElementById('service-ticket-title')).toHaveValue('');
     });
 });

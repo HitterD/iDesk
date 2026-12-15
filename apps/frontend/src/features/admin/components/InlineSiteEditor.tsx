@@ -50,13 +50,13 @@ export const InlineSiteEditor: React.FC<InlineSiteEditorProps> = ({
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Site updated');
+            toast.success('Site diperbarui');
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setIsOpen(false);
             onUpdate?.();
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to update site');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui site');
         },
     });
 

@@ -106,7 +106,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
         },
         // e.g. 400 'Tiket sudah ditutup...' when the ticket was closed meanwhile.
-        onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to send reply')),
+        onError: (error) => toast.error(getApiErrorMessage(error, 'Gagal mengirim balasan')),
     });
 
     const cancelMutation = useMutation({

@@ -17,6 +17,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/useAuth';
 import api from '@/lib/api';
+import { useDebounce } from '@/hooks/useDebounce';
 
 // Detect if user is on Mac
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
@@ -42,27 +43,37 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  // Fetch recent tickets for search
+  // Debounce the remote searches so typing does not fire a request per keystroke.
+  const debouncedQuery = useDebounce(query.trim(), 300);
+  const canSearch = debouncedQuery.length >= 2 && isOpen;
+
+  // Ticket search: the paginated endpoint applies `search` and `limit` server-side.
   const { data: tickets = [] } = useQuery({
-    queryKey: ['command-tickets', query],
-    queryFn: async () => {
-      if (query.length < 2) return [];
-      const res = await api.get(`/tickets?search=${query}&limit=5`);
-      return res.data;
+    queryKey: ['command-tickets', debouncedQuery],
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/tickets/paginated', {
+        params: { search: debouncedQuery, limit: 5, page: 1, allTeams: true },
+        signal,
+      });
+      return Array.isArray(res.data?.data) ? res.data.data : [];
     },
-    enabled: query.length >= 2 && isOpen,
+    enabled: canSearch,
     staleTime: 30000,
   });
 
-  // Fetch KB articles for search
+  // KB article search: with `limit` the endpoint answers { items, total, hasMore }.
   const { data: articles = [] } = useQuery({
-    queryKey: ['command-articles', query],
-    queryFn: async () => {
-      if (query.length < 2) return [];
-      const res = await api.get(`/kb/articles?q=${query}&limit=5`);
-      return res.data;
+    queryKey: ['command-articles', debouncedQuery],
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/kb/articles', {
+        params: { q: debouncedQuery, limit: 5 },
+        signal,
+      });
+      const body = res.data;
+      if (Array.isArray(body)) return body.slice(0, 5);
+      return Array.isArray(body?.items) ? body.items : [];
     },
-    enabled: query.length >= 2 && isOpen,
+    enabled: canSearch,
     staleTime: 30000,
   });
 
@@ -74,27 +85,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     const navItems: CommandItem[] = [
       {
         id: 'nav-dashboard',
-        title: 'Go to Dashboard',
+        title: 'Buka Dashboard',
         icon: Home,
         action: () => { navigate('/dashboard'); onClose(); },
         category: 'navigation',
-        keywords: ['home', 'dashboard', 'overview'],
+        keywords: ['home', 'dashboard', 'overview', 'beranda'],
       },
       {
         id: 'nav-tickets',
-        title: 'Go to Tickets',
+        title: 'Buka Daftar Tiket',
         icon: Ticket,
         action: () => { navigate('/tickets/list'); onClose(); },
         category: 'navigation',
-        keywords: ['tickets', 'list', 'all'],
+        keywords: ['tickets', 'list', 'all', 'tiket', 'daftar'],
       },
       {
         id: 'nav-kb',
-        title: 'Go to Knowledge Base',
+        title: 'Buka Knowledge Base',
         icon: BookOpen,
         action: () => { navigate('/kb'); onClose(); },
         category: 'navigation',
-        keywords: ['knowledge', 'articles', 'docs'],
+        keywords: ['knowledge', 'articles', 'docs', 'artikel', 'panduan'],
       },
     ];
 
@@ -103,27 +114,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       navItems.push(
         {
           id: 'nav-agents',
-          title: 'Go to Agents',
+          title: 'Buka Agen',
           icon: Users,
           action: () => { navigate('/agents'); onClose(); },
           category: 'navigation',
-          keywords: ['agents', 'users', 'team'],
+          keywords: ['agents', 'users', 'team', 'agen', 'pengguna', 'tim'],
         },
         {
           id: 'nav-reports',
-          title: 'Go to Reports',
+          title: 'Buka Laporan',
           icon: BarChart3,
           action: () => { navigate('/reports'); onClose(); },
           category: 'navigation',
-          keywords: ['reports', 'analytics', 'stats'],
+          keywords: ['reports', 'analytics', 'stats', 'laporan', 'statistik'],
         },
         {
           id: 'nav-settings',
-          title: 'Go to Settings',
+          title: 'Buka Pengaturan',
           icon: Settings,
           action: () => { navigate('/settings'); onClose(); },
           category: 'navigation',
-          keywords: ['settings', 'config', 'preferences'],
+          keywords: ['settings', 'config', 'preferences', 'pengaturan'],
         }
       );
     }
@@ -132,12 +143,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     const actionItems: CommandItem[] = [
       {
         id: 'action-new-article',
-        title: 'Write New Article',
-        description: 'Create a knowledge base article',
+        title: 'Tulis Artikel Baru',
+        description: 'Buat artikel knowledge base',
         icon: FileText,
         action: () => { navigate('/kb/create'); onClose(); },
         category: 'action',
-        keywords: ['new', 'create', 'article', 'write'],
+        keywords: ['new', 'create', 'article', 'write', 'tulis', 'buat', 'artikel'],
       },
     ];
 
@@ -253,7 +264,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       />
       
       {/* Command Panel */}
-      <div role="dialog" aria-modal="true" aria-label="Command palette" className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-modal-in">
+      <div role="dialog" aria-modal="true" aria-label="Palet perintah" className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-modal-in">
         {/* Search Input */}
         <div className="flex items-center gap-3 px-4 border-b border-slate-200 dark:border-slate-700">
           <Search className="w-5 h-5 text-slate-400" />
@@ -261,7 +272,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tickets, articles, or type a command..."
+            placeholder="Cari tiket, artikel, atau ketik perintah..."
             className="flex-1 h-14 bg-transparent text-lg text-slate-800 dark:text-white placeholder:text-slate-400 outline-none"
             autoFocus
           />
@@ -278,8 +289,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           {items.length === 0 ? (
             <div className="py-12 text-center text-slate-500">
               <Search className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>No results found</p>
-              <p className="text-sm mt-1">Try a different search term</p>
+              <p>Tidak ada hasil</p>
+              <p className="text-sm mt-1">Coba kata kunci lain</p>
             </div>
           ) : (
             <>
@@ -287,7 +298,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               {groupedItems.action.length > 0 && (
                 <div className="mb-2">
                   <p className="px-3 py-2 text-xs font-medium text-slate-400 uppercase tracking-wider">
-                    Quick Actions
+                    Aksi Cepat
                   </p>
                   {groupedItems.action.map((item) => {
                     itemIndex++;
@@ -308,7 +319,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               {groupedItems.navigation.length > 0 && (
                 <div className="mb-2">
                   <p className="px-3 py-2 text-xs font-medium text-slate-400 uppercase tracking-wider">
-                    Navigation
+                    Navigasi
                   </p>
                   {groupedItems.navigation.map((item) => {
                     itemIndex++;
@@ -329,7 +340,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               {groupedItems.ticket.length > 0 && (
                 <div className="mb-2">
                   <p className="px-3 py-2 text-xs font-medium text-slate-400 uppercase tracking-wider">
-                    Tickets
+                    Tiket
                   </p>
                   {groupedItems.ticket.map((item) => {
                     itemIndex++;
@@ -375,15 +386,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1">
               <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">↑↓</kbd>
-              Navigate
+              Pindah
             </span>
             <span className="flex items-center gap-1">
               <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">↵</kbd>
-              Select
+              Pilih
             </span>
             <span className="flex items-center gap-1">
               <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">Esc</kbd>
-              Close
+              Tutup
             </span>
           </div>
           <div className="flex items-center gap-1">

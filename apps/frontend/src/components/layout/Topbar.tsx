@@ -29,7 +29,7 @@ export const Topbar: React.FC = () => {
                     <input
                         type="text"
                         className="block w-full pl-10 pr-3 py-2 bg-navy-light border border-white/10 rounded-full text-sm text-white placeholder-slate-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors duration-150"
-                        placeholder="Search tickets, agents, or knowledge base..."
+                        placeholder="Cari tiket, agen, atau knowledge base..."
                     />
                 </div>
             </div>

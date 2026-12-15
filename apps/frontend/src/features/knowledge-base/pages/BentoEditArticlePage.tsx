@@ -31,7 +31,7 @@ export const BentoEditArticlePage = () => {
                 });
             } catch (error) {
                 console.error('Failed to fetch article:', error);
-                toast.error('Failed to load article');
+                toast.error('Gagal memuat artikel');
                 navigate('/kb');
             } finally {
                 setIsFetching(false);
@@ -47,11 +47,11 @@ export const BentoEditArticlePage = () => {
         setIsLoading(true);
         try {
             await api.put(`/kb/articles/${id}`, data);
-            toast.success('Article updated successfully!');
+            toast.success('Artikel berhasil diperbarui!');
             navigate(`/kb/articles/${id}`);
         } catch (error: any) {
             console.error('Failed to update article:', error);
-            toast.error(error.response?.data?.message || 'Failed to update article');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui artikel');
         } finally {
             setIsLoading(false);
         }
@@ -61,11 +61,11 @@ export const BentoEditArticlePage = () => {
         setIsLoading(true);
         try {
             await api.delete(`/kb/articles/${id}`);
-            toast.success('Article deleted successfully!');
+            toast.success('Artikel berhasil dihapus!');
             navigate('/kb');
         } catch (error: any) {
             console.error('Failed to delete article:', error);
-            toast.error(error.response?.data?.message || 'Failed to delete article');
+            toast.error(error.response?.data?.message || 'Gagal menghapus artikel');
         } finally {
             setIsLoading(false);
             setShowDeleteConfirm(false);

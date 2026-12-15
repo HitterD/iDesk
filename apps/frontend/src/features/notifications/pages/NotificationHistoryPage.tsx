@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { ResHead } from '@/components/resources/ResourceParts';
 import { useNotificationCenter } from '../../notifications/hooks/useNotificationCenter';
 import { NotificationCategory } from '../../../components/notifications/types/notification.types';
+import { format } from 'date-fns';
 
 export const NotificationHistoryPage: React.FC = () => {
     const navigate = useNavigate();
@@ -91,7 +92,7 @@ export const NotificationHistoryPage: React.FC = () => {
         const encodedUri = encodeURI(csvContent);
         const link = document.createElement('a');
         link.setAttribute('href', encodedUri);
-        link.setAttribute('download', `notification_history_${new Date().toISOString().slice(0, 10)}.csv`);
+        link.setAttribute('download', `notification_history_${format(new Date(), 'yyyy-MM-dd')}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);

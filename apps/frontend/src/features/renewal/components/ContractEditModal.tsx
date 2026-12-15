@@ -53,10 +53,10 @@ export const ContractEditModal: React.FC<ContractEditModalProps> = ({ isOpen, co
                     endDate: formData.endDate || undefined,
                 },
             });
-            toast.success('Contract updated successfully');
+            toast.success('Kontrak berhasil diperbarui');
             onClose();
         } catch (error) {
-            toast.error('Failed to update contract');
+            toast.error('Gagal memperbarui kontrak');
         }
     };
 

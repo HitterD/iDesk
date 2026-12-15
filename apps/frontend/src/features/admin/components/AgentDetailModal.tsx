@@ -109,7 +109,10 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ isOpen, onCl
         queryFn: async () => {
             if (!agent?.id) return [];
             try {
-                const res = await api.get(`/tickets?assignedToId=${agent.id}&limit=5&sortBy=createdAt&sortOrder=DESC`);
+                // GET /tickets ignores filters and returns a bare array; the paginated endpoint filters by PIC server-side.
+                const res = await api.get('/tickets/paginated', {
+                    params: { assignedToIds: agent.id, limit: 5, page: 1, sortBy: 'createdAt', sortOrder: 'DESC', allTeams: true },
+                });
                 return (res.data.data || []).slice(0, 5).map((t: any) => ({
                     id: t.id,
                     ticketNumber: t.ticketNumber,

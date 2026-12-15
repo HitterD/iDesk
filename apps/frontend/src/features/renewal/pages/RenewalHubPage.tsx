@@ -94,7 +94,7 @@ export const RenewalHubPage = () => {
         setIsSyncingUI(true);
         try {
             await triggerSyncAll.mutateAsync();
-            toast.success('Sync jobs queued for all sheets');
+            toast.success('Sinkronisasi semua sheet dijadwalkan');
 
             // Minimum artificial delay to ensure the user actually
             // sees the animation since the backend queues instantly
@@ -103,7 +103,7 @@ export const RenewalHubPage = () => {
             }, 2500);
         } catch (e: any) {
             setIsSyncingUI(false);
-            toast.error(e.response?.data?.message || 'Failed to trigger sync');
+            toast.error(e.response?.data?.message || 'Gagal memulai sinkronisasi');
         }
     };
 

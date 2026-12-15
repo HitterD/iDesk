@@ -3,6 +3,7 @@ import { downloadBlob } from '../../../lib/csiAdmin';
 import { formatDateTime } from '../../../lib/format';
 import type { CsiScopeParam, CsiSiteSummary } from '../../../types';
 import type { PersonRow } from './respondentModel';
+import { format } from 'date-fns';
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -189,7 +190,7 @@ export function buildRespondentsSheetData(
 }
 
 export function respondentsExportFilename(scope: CsiScopeParam, periodTitle?: string, suffix?: string): string {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = format(new Date(), 'yyyy-MM-dd');
     const base = slugify(periodTitle || `csi-${scope}`);
     const extra = suffix ? `-${slugify(suffix)}` : '';
     return `responden-${base}${extra}-${today}.xlsx`;

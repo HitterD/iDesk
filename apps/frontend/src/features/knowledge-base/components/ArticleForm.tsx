@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
     Save,
     Eye,
@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useBeforeUnloadGuard } from '@/hooks/useUnsavedChanges';
 import { cn } from '@/lib/utils';
 import { ArticleMarkdownViewer, getImageUrl } from './ArticleMarkdownViewer';
 
@@ -125,6 +126,10 @@ export const ArticleForm: React.FC<ArticleFormProps> = ({
             }));
         }
     }, [initialData]);
+
+    // Warn before closing/reloading the tab while the title or content differs from what was loaded.
+    const baseline = useMemo(() => ({ title: initialData?.title ?? '', content: initialData?.content ?? '' }), [initialData]);
+    useBeforeUnloadGuard(formData.title !== baseline.title || formData.content !== baseline.content);
 
     // Insert text at current cursor position in textarea
     const insertAtCursor = useCallback((textToInsert: string, cursorOffset: number = 0) => {

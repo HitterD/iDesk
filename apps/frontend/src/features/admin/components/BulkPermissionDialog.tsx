@@ -62,7 +62,7 @@ export const BulkPermissionDialog: React.FC<BulkPermissionDialogProps> = ({
             return res.data;
         },
         onSuccess: (data) => {
-            toast.success(`Permission preset applied to ${data.updated} users`);
+            toast.success(`Preset izin diterapkan ke ${data.updated} pengguna`);
             queryClient.invalidateQueries({ queryKey: ['users'] });
             queryClient.invalidateQueries({ queryKey: ['user-permissions'] });
             setIsConfirming(false);
@@ -71,7 +71,7 @@ export const BulkPermissionDialog: React.FC<BulkPermissionDialogProps> = ({
         },
         onError: (error: any) => {
             setIsConfirming(false);
-            toast.error(error.response?.data?.message || 'Failed to apply preset');
+            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
         },
     });
 

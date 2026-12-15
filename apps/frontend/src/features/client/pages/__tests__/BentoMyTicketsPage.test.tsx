@@ -246,4 +246,21 @@ describe('BentoMyTicketsPage', () => {
         const last = new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
         expect(last.get('search')).toBe('190826-GEN-0001');
     });
+
+    it('restores status, kind and page filters from the URL (so Back keeps them)', async () => {
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={['/client/my-tickets?status=CANCELLED&kind=HARDWARE&page=2&limit=25']}>
+                    <BentoMyTicketsPage />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+
+        await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
+        const last = new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
+        expect(last.get('status')).toBe('CANCELLED');
+        expect(last.get('requestKind')).toBe('HARDWARE');
+        expect(last.get('page')).toBe('2');
+        expect(last.get('limit')).toBe('25');
+    });
 });

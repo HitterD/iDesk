@@ -26,7 +26,7 @@ export const useReminderEngine = () => {
                 const now = Date.now();
                 if (now - lastReminderTime.current >= intervalMs) {
                     // Trigger reminder
-                    toast.error(`You have ${counts.critical + counts.high} pending action items!`, {
+                    toast.error(`Ada ${counts.critical + counts.high} tindakan yang menunggu Anda!`, {
                         description: 'Please check your Action Command Center.',
                         duration: 10000,
                     });

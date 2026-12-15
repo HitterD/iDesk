@@ -124,22 +124,22 @@ export const RuleBuilder = ({ rule, onClose, onSave }: RuleBuilderProps) => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['automation-rules'] });
-            toast.success(isEditing ? 'Rule updated' : 'Rule created');
+            toast.success(isEditing ? 'Aturan diperbarui' : 'Aturan dibuat');
             onSave();
             onClose();
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to save rule');
+            toast.error(error?.response?.data?.message || 'Gagal menyimpan aturan');
         },
     });
 
     const handleSave = () => {
         if (!name.trim()) {
-            toast.error('Please enter a rule name');
+            toast.error('Isi nama aturan terlebih dahulu');
             return;
         }
         if (actions.length === 0) {
-            toast.error('Please add at least one action');
+            toast.error('Tambahkan minimal satu aksi');
             return;
         }
 

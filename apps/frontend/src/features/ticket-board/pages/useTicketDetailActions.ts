@@ -97,7 +97,7 @@ export function useTicketDetailActions(
                     !isHandledByTakeoverDialog(err, takeover) &&
                     !handleFinalStepConflict(err, () => onOpenRequestResolve(ticket.id))
                 ) {
-                    toast.error(getApiErrorMessage(err, 'Failed to update status'));
+                    toast.error(getApiErrorMessage(err, 'Gagal memperbarui status'));
                 }
                 throw err;
             }
@@ -145,7 +145,7 @@ export function useTicketDetailActions(
                 queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             }
         } catch {
-            toast.error(`Failed to update ${field}`);
+            toast.error(`Gagal memperbarui ${field}`);
             throw new Error(`Failed to update ${field}`);
         }
     }, [id, queryClient, handleResolveTicket, handleStatusChange]);

@@ -33,8 +33,8 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
     isOpen,
     onConfirm,
     onCancel,
-    title = 'Unsaved Changes',
-    message = 'You have unsaved changes that will be lost if you leave this page. Are you sure you want to continue?',
+    title = 'Perubahan Belum Disimpan',
+    message = 'Ada perubahan yang belum disimpan dan akan hilang jika Anda meninggalkan halaman ini. Yakin ingin melanjutkan?',
 }) => {
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
@@ -60,13 +60,13 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
 
                 <DialogFooter className="mt-4 gap-2">
                     <Button variant="outline" onClick={onCancel}>
-                        Stay on Page
+                        Tetap di Halaman
                     </Button>
                     <Button
                         onClick={onConfirm}
                         className="bg-amber-500 hover:bg-amber-600 text-white"
                     >
-                        Leave Without Saving
+                        Keluar Tanpa Menyimpan
                     </Button>
                 </DialogFooter>
             </DialogContent>

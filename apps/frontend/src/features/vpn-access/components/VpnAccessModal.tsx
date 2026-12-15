@@ -4,6 +4,7 @@ import { X, Shield, Calendar, User, Mail, MapPin, FileText, ChevronDown, Activit
 import { useForm } from 'react-hook-form';
 import { VpnAccess, useCreateVpnAccess, useUpdateVpnAccess } from '../hooks/useVpnAccess';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
 
 interface Props {
     isOpen: boolean;
@@ -48,8 +49,8 @@ export function VpnAccessModal({ isOpen, onClose, vpnAccess }: Props) {
                 area: 'Karawang',
                 namaUser: '',
                 emailUser: '',
-                tanggalAktif: new Date().toISOString().split('T')[0],
-                tanggalNonAktif: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                tanggalAktif: format(new Date(), 'yyyy-MM-dd'),
+                tanggalNonAktif: format(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), 'yyyy-MM-dd'),
                 statusCreateVpn: 'Proses',
                 keteranganNonAktifVpn: '',
             });

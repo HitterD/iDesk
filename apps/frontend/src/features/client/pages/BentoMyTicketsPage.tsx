@@ -88,16 +88,46 @@ const KIND_FILTER_OPTIONS = [
     { value: 'EFORM', label: 'E-Form' },
 ] as const;
 
+type KindFilter = 'all' | 'IT' | 'HARDWARE' | 'EFORM';
+const isKindFilter = (value: string | null): value is Exclude<KindFilter, 'all'> =>
+    value === 'IT' || value === 'HARDWARE' || value === 'EFORM';
+const isStatusFilter = (value: string | null): value is string =>
+    !!value && STATUS_FILTER_OPTIONS.some((option) => option.value === value);
+const toPositiveInt = (value: string | null, fallback: number): number => {
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+const DEFAULT_PAGE_SIZE = 10;
+
 const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSearch }) => {
     const [searchQuery, setSearchQuery] = useState(initialSearch);
-    const [statusFilter, setStatusFilter] = useState<string>('all');
-    const [searchParams] = useSearchParams();
-    const [kindFilter, setKindFilter] = useState<'all' | 'IT' | 'HARDWARE' | 'EFORM'>(() => {
-        const wanted = searchParams.get('kind');
-        return wanted === 'IT' || wanted === 'HARDWARE' || wanted === 'EFORM' ? wanted : 'all';
-    });
-    const [page, setPage] = useState(1);
-    const [limit, setLimit] = useState(10);
+    // Status, kind, page and page size live in the URL so Back from a ticket restores the same view.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const statusParam = searchParams.get('status');
+    const statusFilter = isStatusFilter(statusParam) ? statusParam : 'all';
+    const kindParam = searchParams.get('kind');
+    const kindFilter: KindFilter = isKindFilter(kindParam) ? kindParam : 'all';
+    const page = toPositiveInt(searchParams.get('page'), 1);
+    const limitParam = toPositiveInt(searchParams.get('limit'), DEFAULT_PAGE_SIZE);
+    const limit = (PAGE_SIZE_OPTIONS as readonly number[]).includes(limitParam) ? limitParam : DEFAULT_PAGE_SIZE;
+
+    const updateListParams = (changes: { status?: string; kind?: KindFilter; page?: number; limit?: number }) => {
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            const apply = (key: string, value: string | number | undefined, defaultValue: string | number) => {
+                if (value === undefined) return;
+                if (value === defaultValue) next.delete(key); else next.set(key, String(value));
+            };
+            apply('status', changes.status, 'all');
+            apply('kind', changes.kind, 'all');
+            apply('page', changes.page, 1);
+            apply('limit', changes.limit, DEFAULT_PAGE_SIZE);
+            return next;
+        }, { replace: true });
+    };
+    const setPage = (value: number | ((current: number) => number)) => {
+        updateListParams({ page: typeof value === 'function' ? value(page) : value });
+    };
     const [uploadTarget, setUploadTarget] = useState<TicketItem | null>(null);
     const navigate = useNavigate();
     const queryClient = useQueryClient();
@@ -111,14 +141,20 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
     useEffect(() => {
         if (!socket) return;
 
-        const handleNewMessage = (data: { message?: { senderId?: string }; ticketId?: string }) => {
+        const handleNewMessage = (data: { message?: { senderId?: string; ticket?: { ticketNumber?: string } }; ticketId?: string; ticketNumber?: string }) => {
             if (data.message?.senderId === user?.id) return;
 
             const ticketId = data.ticketId;
-            const ticketIdShort = ticketId?.split('-')[0] || 'Unknown';
+            if (!ticketId) return;
+            // The event carries no ticket number: take it from the payload or the cached list, else omit it.
+            const cachedNumber = queryClient
+                .getQueriesData<PaginatedResponse>({ queryKey: ['tickets', 'my-tickets'] })
+                .flatMap(([, cached]) => cached?.data ?? [])
+                .find((ticket) => ticket.id === ticketId)?.ticketNumber;
+            const ticketNumber = data.ticketNumber ?? data.message?.ticket?.ticketNumber ?? cachedNumber;
 
-            toast.info(`New reply on ticket #${ticketIdShort}`, {
-                action: { label: 'View', onClick: () => navigate(`/client/tickets/${ticketId}`) },
+            toast.info(ticketNumber ? `Balasan baru di tiket #${ticketNumber}` : 'Balasan baru di tiket Anda', {
+                action: { label: 'Lihat', onClick: () => navigate(`/client/tickets/${ticketId}`) },
                 duration: 5000,
             });
             // List refresh is handled (debounced) by useTicketListSocket.
@@ -199,8 +235,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
     const meta = response?.meta;
 
     const handleStatusChange = (status: string) => {
-        setStatusFilter(status);
-        setPage(1);
+        updateListParams({ status, page: 1 });
     };
 
     const handleSearchChange = (value: string) => {
@@ -209,14 +244,12 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
     };
 
     const handlePageSizeChange = (newLimit: number) => {
-        setLimit(newLimit);
-        setPage(1);
+        updateListParams({ limit: newLimit, page: 1 });
     };
 
     const clearFilters = () => {
         setSearchQuery('');
-        setStatusFilter('all');
-        setPage(1);
+        updateListParams({ status: 'all', page: 1 });
     };
 
     const hasActiveFilters = Boolean(searchQuery || statusFilter !== 'all' || kindFilter !== 'all');
@@ -360,7 +393,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                         aria-label="Filter tipe tiket"
                         options={KIND_FILTER_OPTIONS}
                         value={kindFilter}
-                        onValueChange={(value) => { setKindFilter(value as typeof kindFilter); setPage(1); }}
+                        onValueChange={(value) => updateListParams({ kind: value as KindFilter, page: 1 })}
                     />
                     <SegmentedControl
                         aria-label="Filter status tiket"

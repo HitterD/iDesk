@@ -391,11 +391,11 @@ export const BentoTicketListPage: React.FC = () => {
         const ticketIds = Array.from(selectedTickets);
         try {
             await api.patch('/tickets/bulk/assign', { ticketIds, assigneeId, reason });
-            toast.success(`${ticketIds.length} tickets assigned successfully`);
+            toast.success(`${ticketIds.length} tiket berhasil ditugaskan`);
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
             clearSelection();
         } catch (error) {
-            toast.error('Failed to assign tickets');
+            toast.error('Gagal menugaskan tiket');
             throw error; // Re-throw to let dialog handle loading state
         }
     }, [selectedTickets, queryClient, clearSelection]);
@@ -404,13 +404,13 @@ export const BentoTicketListPage: React.FC = () => {
         const ticketIds = Array.from(selectedTickets);
         try {
             await api.patch('/tickets/bulk/update', { ticketIds, status, ...takeover }, { skipToast: true });
-            toast.success(`${ticketIds.length} tickets updated to ${status}`);
+            toast.success(`${ticketIds.length} tiket diperbarui ke ${status}`);
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             clearSelection();
         } catch (error) {
             if (isHandledByTakeoverDialog(error, takeover)) throw error;
-            toast.error(getApiErrorMessage(error, 'Failed to update tickets'));
+            toast.error(getApiErrorMessage(error, 'Gagal memperbarui tiket'));
         }
     }, [selectedTickets, queryClient, clearSelection]);
 

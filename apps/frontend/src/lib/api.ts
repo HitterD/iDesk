@@ -4,6 +4,7 @@ import axiosRetry from 'axios-retry';
 import { getErrorMessage, getErrorMessageFromStatus, resolveNetworkOrServerError } from './errorMessages';
 import { shouldRetryRequest } from './retryPolicy';
 import { singleFlightRefresh, SessionCoordinationUnavailableError } from './sessionCoordinator';
+import { showApiErrorToast } from './toastDedupe';
 
 declare module 'axios' {
     export interface AxiosRequestConfig {
@@ -210,7 +211,7 @@ api.interceptors.response.use(
                     if ((refreshError as AxiosError).response?.status === 401 && isCurrent()) {
                         forceLogout();
                     } else if (isCurrent()) {
-                        toast.error(refreshError instanceof SessionCoordinationUnavailableError ? refreshError.message : 'Pembaruan sesi gagal sementara. Periksa koneksi dan coba lagi.');
+                        showApiErrorToast(refreshError instanceof SessionCoordinationUnavailableError ? refreshError.message : 'Pembaruan sesi gagal sementara. Periksa koneksi dan coba lagi.');
                     }
                     return Promise.reject(refreshError);
                 }
@@ -250,7 +251,7 @@ api.interceptors.response.use(
                 } else {
                     displayMessage = getErrorMessage(errorCode, serverMessage);
                 }
-                toast.error(displayMessage);
+                showApiErrorToast(displayMessage);
             }
         } else if (!isLoginRequest) {
             // No response received (timeout, abort, network, server unreachable)
@@ -263,7 +264,7 @@ api.interceptors.response.use(
             if (!shouldSuppressToast) {
                 const { message, isSilent } = resolveNetworkOrServerError(error);
                 if (!isSilent && message) {
-                    toast.error(message);
+                    showApiErrorToast(message);
                 }
             }
         }

@@ -143,7 +143,7 @@ function ImportAdd({ scope }: { scope: CsiScopeParam }) {
             <div className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[hsl(var(--idesk-border))] bg-card px-3 py-1.5 text-[13px] font-semibold text-[hsl(var(--idesk-sapphire))] hover:bg-[hsl(var(--muted)/.5)]">
                     <Upload className="h-4 w-4" aria-hidden="true" />Unggah Excel / CSV
-                    <input type="file" accept=".xlsx,.xls,.csv,.txt" className="sr-only" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ''; }} />
+                    <input type="file" accept=".xlsx,.csv,.txt" className="sr-only" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ''; }} />
                 </label>
                 <span className={cn(MUTED_TEXT, 'text-[12px]')}>Kolom yang dibaca: Email atau NIK (baris pertama boleh judul kolom).</span>
             </div>

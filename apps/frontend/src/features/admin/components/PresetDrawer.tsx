@@ -629,7 +629,7 @@ export const PresetDrawer: React.FC<PresetDrawerProps> = ({ isOpen, onClose }) =
             return api.put(`/permissions/presets/${selectedId}`, payload);
         },
         onSuccess: (res) => {
-            toast.success('Preset saved successfully');
+            toast.success('Preset berhasil disimpan');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
             setIsDirty(false);
             if (selectedId === NEW_PRESET_ID) {
@@ -637,21 +637,21 @@ export const PresetDrawer: React.FC<PresetDrawerProps> = ({ isOpen, onClose }) =
             }
         },
         onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'Failed to save preset');
+            toast.error(err.response?.data?.message || 'Gagal menyimpan preset');
         },
     });
 
     const deleteMutation = useMutation({
         mutationFn: async (id: string) => api.delete(`/permissions/presets/${id}`),
         onSuccess: () => {
-            toast.success('Preset deleted');
+            toast.success('Preset dihapus');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
             setSelectedId(null);
             setDraft({});
             setDeletingId(null);
         },
         onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'Failed to delete preset');
+            toast.error(err.response?.data?.message || 'Gagal menghapus preset');
         },
     });
 
@@ -667,14 +667,14 @@ export const PresetDrawer: React.FC<PresetDrawerProps> = ({ isOpen, onClose }) =
             return api.post('/permissions/presets', clone);
         },
         onSuccess: (res) => {
-            toast.success('Preset cloned');
+            toast.success('Preset diduplikasi');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
             setSelectedId(res.data.id);
             setDraft({ ...res.data });
             setIsDirty(false);
         },
         onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'Failed to clone preset');
+            toast.error(err.response?.data?.message || 'Gagal menduplikasi preset');
         },
     });
 

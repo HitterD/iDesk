@@ -12,6 +12,37 @@ export function nextPollDelay(currentMs: number, reachable: boolean): number {
 }
 
 /**
+ * In-app sections the notifier links to. FRONTEND_URL may list several origins (LAN and public),
+ * so a link built on another iDesk address is mapped to the same path here instead of leaving the app.
+ */
+const NOTIFIER_PATH_PREFIXES = ['/tickets/', '/hardware-requests/', '/eform-access/'];
+
+/**
+ * Validate a redirect target coming from the local desktop notifier.
+ * Accepts same-origin relative paths ("/x", never "//host") and absolute URLs on the current origin.
+ * An absolute http(s) URL on another origin is only accepted for the known notifier sections, and
+ * then only its path is used, so the page never leaves this origin. Returns null to ignore the target.
+ */
+export function toInternalRedirectPath(target: unknown, origin: string = window.location.origin): string | null {
+    if (typeof target !== 'string') return null;
+    const value = target.trim();
+    if (!value || value.startsWith('//') || value.includes('\\')) return null;
+    let parsed: URL;
+    try {
+        parsed = new URL(value, origin);
+    } catch {
+        return null;
+    }
+    const internalPath = parsed.pathname + parsed.search + parsed.hash;
+    if (parsed.origin === origin) return internalPath;
+    const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (isHttp && NOTIFIER_PATH_PREFIXES.some((prefix) => parsed.pathname.startsWith(prefix))) {
+        return internalPath;
+    }
+    return null;
+}
+
+/**
  * Hook to automatically synchronize and direct the currently open iDesk web page
  * when the user clicks "Buka & Tindak Lanjuti di iDesk Web" from the SJA Notifier
  * desktop popup or Windows toast notification.
@@ -50,29 +81,15 @@ export const useDesktopNotifierSync = () => {
                 const data = await res.json();
                 if (data?.hasRedirect && data?.redirectUrl && data.timestamp > lastTimestampRef.current) {
                     lastTimestampRef.current = data.timestamp;
-                    const targetUrl: string = data.redirectUrl;
-
-                    try {
-                        const parsed = new URL(targetUrl, window.location.origin);
-                        const isInternal = parsed.origin === window.location.origin || 
-                                           targetUrl.includes('/tickets/') || 
-                                           targetUrl.includes('/hardware-requests/') ||
-                                           targetUrl.includes('/eform-access/');
-
-                        if (isInternal) {
-                            const internalPath = parsed.pathname + parsed.search + parsed.hash;
-                            toast.success('Mengarahkan ke halaman tindak lanjut...', {
-                                description: `Membuka ${internalPath}`,
-                                duration: 3500
-                            });
-                            navigate(internalPath);
-                            return true;
-                        }
-                    } catch {
-                        // fallback to external href
+                    const internalPath = toInternalRedirectPath(data.redirectUrl);
+                    // Anything that is not an in-app path is ignored: never hand the page to an arbitrary URL.
+                    if (internalPath) {
+                        toast.success('Mengarahkan ke halaman tindak lanjut...', {
+                            description: `Membuka ${internalPath}`,
+                            duration: 3500
+                        });
+                        navigate(internalPath);
                     }
-
-                    window.location.href = targetUrl;
                 }
                 return true;
             } catch {

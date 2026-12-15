@@ -76,7 +76,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             return { previousPaginated, previousTickets, previousDetail, ticketId };
         },
         onSuccess: () => {
-            toast.success('Ticket assigned successfully');
+            toast.success('Tiket berhasil ditugaskan');
             queryClient.invalidateQueries({ queryKey: queryKeys.tickets.dashboardStats() });
         },
         onError: (err, variables, context) => {
@@ -93,7 +93,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             if (context?.previousDetail !== undefined && context?.ticketId) {
                 queryClient.setQueryData(queryKeys.tickets.detail(context.ticketId), context.previousDetail);
             }
-            toast.error('Failed to assign ticket');
+            toast.error('Gagal menugaskan tiket');
         },
         onSettled: (data, error, variables) => {
             queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all });
@@ -183,7 +183,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             return { previousPaginated, previousTickets, previousDetail, ticketId };
         },
         onSuccess: (data, variables) => {
-            toast.success('Status updated');
+            toast.success('Status diperbarui');
             queryClient.invalidateQueries({ queryKey: queryKeys.tickets.dashboardStats() });
             if (variables.status === 'RESOLVED') {
                 queryClient.invalidateQueries({ queryKey: queryKeys.notifications.actionItems() });
@@ -208,7 +208,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
                 return;
             }
             if (!isHandledByTakeoverDialog(err, variables.takeover)) {
-                toast.error(getApiErrorMessage(err, 'Failed to update status'));
+                toast.error(getApiErrorMessage(err, 'Gagal memperbarui status'));
             }
         },
         onSettled: (data, error, variables) => {
@@ -254,7 +254,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             return { previousPaginated, previousTickets, previousDetail, ticketId };
         },
         onSuccess: () => {
-            toast.success('Priority updated');
+            toast.success('Prioritas diperbarui');
             queryClient.invalidateQueries({ queryKey: queryKeys.tickets.dashboardStats() });
         },
         onError: (err, variables, context) => {
@@ -271,7 +271,7 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             if (context?.previousDetail !== undefined && context?.ticketId) {
                 queryClient.setQueryData(queryKeys.tickets.detail(context.ticketId), context.previousDetail);
             }
-            toast.error('Failed to update priority');
+            toast.error('Gagal memperbarui prioritas');
         },
         onSettled: (data, error, variables) => {
             queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all });

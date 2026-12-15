@@ -111,7 +111,7 @@ export const AutomationRulesPage = () => {
             toast.success(`Rule ${data.isActive ? 'enabled' : 'disabled'}`);
         },
         onError: () => {
-            toast.error('Failed to toggle rule');
+            toast.error('Gagal mengubah status aturan');
         },
     });
 
@@ -122,10 +122,10 @@ export const AutomationRulesPage = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['automation-rules'] });
-            toast.success('Rule deleted');
+            toast.success('Aturan dihapus');
         },
         onError: () => {
-            toast.error('Failed to delete rule');
+            toast.error('Gagal menghapus aturan');
         },
     });
 
@@ -137,11 +137,11 @@ export const AutomationRulesPage = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['automation-rules'] });
-            toast.success('Rule created from template');
+            toast.success('Aturan dibuat dari template');
             setShowTemplates(false);
         },
         onError: () => {
-            toast.error('Failed to create rule');
+            toast.error('Gagal membuat aturan');
         },
     });
 
@@ -214,7 +214,7 @@ export const AutomationRulesPage = () => {
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end">
                                             <DropdownMenuItem onClick={() => handleEditRule(rule)}><Pencil className="w-4 h-4 mr-2" />Edit Rule</DropdownMenuItem>
-                                            <DropdownMenuItem onClick={() => toast.info('Duplicate feature coming soon')}><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>
+                                            <DropdownMenuItem onClick={() => toast.info('Fitur duplikat segera hadir')}><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>
                                             <DropdownMenuItem variant="destructive" onClick={() => setRuleToDelete(rule)}><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>
                                         </DropdownMenuContent>
                                     </DropdownMenu>

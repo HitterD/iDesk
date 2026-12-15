@@ -70,9 +70,9 @@ export function ExportMenu<T extends ExportableData>({
 
       const csv = [headers, ...rows].join('\n');
       downloadFile(csv, `${filename}.csv`, 'text/csv;charset=utf-8');
-      toast.success('CSV exported successfully');
+      toast.success('CSV berhasil diekspor');
     } catch (error) {
-      toast.error('Failed to export CSV');
+      toast.error('Gagal mengekspor CSV');
     }
   };
 
@@ -80,9 +80,9 @@ export function ExportMenu<T extends ExportableData>({
     try {
       const json = JSON.stringify(data, null, 2);
       downloadFile(json, `${filename}.json`, 'application/json');
-      toast.success('JSON exported successfully');
+      toast.success('JSON berhasil diekspor');
     } catch (error) {
-      toast.error('Failed to export JSON');
+      toast.error('Gagal mengekspor JSON');
     }
   };
 
@@ -159,9 +159,9 @@ export function QuickExportButton<T extends ExportableData>({
         const json = JSON.stringify(data, null, 2);
         downloadFile(json, `${filename}.json`, 'application/json');
       }
-      toast.success('Export completed');
+      toast.success('Ekspor selesai');
     } catch (error) {
-      toast.error('Export failed');
+      toast.error('Ekspor gagal');
     } finally {
       setIsExporting(false);
     }

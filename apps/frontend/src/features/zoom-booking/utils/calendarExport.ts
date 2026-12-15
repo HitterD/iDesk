@@ -1,4 +1,5 @@
 import type { ZoomBooking } from '../types';
+import { format } from 'date-fns';
 
 export interface CalendarEventPayload {
     id: string;
@@ -16,7 +17,7 @@ export function extractEventPayload(booking: ZoomBooking | any): CalendarEventPa
     const rawDate = booking.bookingDate || booking.date;
     const dateStr = typeof rawDate === 'string'
         ? rawDate.split('T')[0]
-        : new Date(rawDate || Date.now()).toISOString().split('T')[0];
+        : format(new Date(rawDate || Date.now()), 'yyyy-MM-dd');
 
     const joinUrl = booking.meeting?.joinUrl || booking.joinUrl;
     const passcode = booking.meeting?.password || booking.password;

@@ -102,13 +102,13 @@ export const ContractTable: React.FC<ContractTableProps> = ({
         try {
             if (contract.isAcknowledged) {
                 await unacknowledgeMutation.mutateAsync(contract.id);
-                toast.success('Contract marked as unacknowledged');
+                toast.success('Konfirmasi kontrak dibatalkan');
             } else {
                 await acknowledgeMutation.mutateAsync(contract.id);
-                toast.success('Contract acknowledged - no more reminders will be sent');
+                toast.success('Kontrak dikonfirmasi - pengingat tidak akan dikirim lagi');
             }
         } catch (error) {
-            toast.error('Failed to update acknowledgement status');
+            toast.error('Gagal memperbarui status konfirmasi');
         }
     };
 
