@@ -1,6 +1,8 @@
 import { Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable, Logger, UnauthorizedException, Inject } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, Inject, Optional } from '@nestjs/common';
+import { CacheService } from '../../../../shared/core/cache/cache.service';
+import { accessRevokedKey } from '../../application/access-revocation';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { AuthenticatedClaims, AuthenticatedUser } from '../../application/auth-user.types';
@@ -33,7 +35,7 @@ const cookieOrHeaderExtractor = (req: Request): string | null => {
 export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly logger = new Logger(JwtStrategy.name);
 
-    constructor(@Inject(ConfigService) config: ConfigService) {
+    constructor(@Inject(ConfigService) config: ConfigService, @Optional() private readonly cache?: CacheService) {
         const jwtSecret = config.getOrThrow<string>('JWT_SECRET');
 
         super({
@@ -43,9 +45,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         });
     }
 
-    async validate(payload: AuthenticatedClaims): Promise<AuthenticatedUser> {
+    async validate(payload: AuthenticatedClaims & { iat?: number }): Promise<AuthenticatedUser> {
         if (!payload?.sub || !payload.username || !payload.role || !payload.fullName || payload.type !== 'access') {
             throw new UnauthorizedException('Invalid token payload');
+        }
+
+        // Tokens issued before a password reset, deactivation or role change are refused.
+        if (this.cache && typeof payload.iat === 'number') {
+            const revokedAt = await this.cache.getAsync<number>(accessRevokedKey(payload.sub));
+            if (typeof revokedAt === 'number' && payload.iat < revokedAt) {
+                throw new UnauthorizedException('Session revoked');
+            }
         }
 
         // Only log user ID in development, never log full payload

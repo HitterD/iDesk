@@ -1,4 +1,6 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+import { CacheService } from '../../../shared/core/cache/cache.service';
+import { ACCESS_REVOCATION_TTL_SECONDS, accessRevokedKey } from './access-revocation';
 import { OnEvent } from '@nestjs/event-emitter';
 import { UsersService } from '../../users/users.service';
 import { RefreshSessionStore } from '../infrastructure/refresh-session.store';
@@ -23,6 +25,7 @@ export class SessionService {
     constructor(
         private readonly usersService: UsersService,
         private readonly refreshSessionStore: RefreshSessionStore,
+        @Optional() private readonly cache?: CacheService,
     ) {}
 
     async persist(user: ValidatedUser, tokens: IssuedTokens): Promise<void> {
@@ -76,9 +79,15 @@ export class SessionService {
         if (!payload?.userId) return;
         try {
             await this.invalidateUser(payload.userId);
+            await this.revokeAccessTokens(payload.userId);
         } catch (err) {
             this.logger.error(`Failed to revoke sessions for ${payload.userId}: ${(err as Error).message}`);
         }
+    }
+
+    /** Refuse access tokens issued before now; see access-revocation.ts. */
+    async revokeAccessTokens(userId: string): Promise<void> {
+        await this.cache?.setAsync(accessRevokedKey(userId), Math.floor(Date.now() / 1000), ACCESS_REVOCATION_TTL_SECONDS);
     }
 
     async invalidateUser(userId: string): Promise<void> {
