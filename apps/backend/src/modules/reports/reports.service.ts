@@ -1,11 +1,25 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Response } from 'express';
 import { Ticket } from '../ticketing/entities/ticket.entity';
+import { TicketMessage } from '../ticketing/entities/ticket-message.entity';
 import { TICKET_DONE_STATUSES_SQL } from '../ticketing/utils/ticket-status-sql.util';
+import { findNonSlaTicketIds } from '../ticketing/utils/non-sla-ticket.util';
+import { SlaConfigService } from '../sla-config/sla-config.service';
+import { BusinessHoursService } from '../sla-config/business-hours.service';
+import { DEFAULT_SLA_CONFIGS, WORK_MINUTES_PER_DAY } from '../sla-config/sla-defaults';
+import { type BusinessSchedule } from '../sla-config/business-hours.calc';
 import { User } from '../users/entities/user.entity';
 import { Site } from '../sites/entities/site.entity';
+import { buildMonthlyDashboardSheet } from './excel/monthly-dashboard.sheet';
+import { buildDetailTicketSheet } from './excel/detail-ticket.sheet';
+import {
+    type CancelActorMeta,
+    type SlaConfigSummaryInput,
+    extractMonthlyPdfExceptions,
+    summarizePrioritySla,
+} from './utils/sla-report.util';
 import { AgentPerformanceReport } from './generators/agent-performance.report';
 import { TicketVolumeReport } from './generators/ticket-volume.report';
 import { PDFGeneratorService } from './generators/pdf-generator.service';
@@ -53,7 +67,90 @@ export class ReportsService {
         private readonly ticketVolumeReport: TicketVolumeReport,
         private readonly pdfGenerator: PDFGeneratorService,
         private readonly cacheService: CacheService,
+        @Optional()
+        private readonly slaConfigService?: SlaConfigService,
+        @Optional()
+        private readonly businessHoursService?: BusinessHoursService,
     ) { }
+
+    private async loadMonthlySlaContext(tickets: readonly Ticket[]) {
+        const defaultSchedule: BusinessSchedule = {
+            workDays: [1, 2, 3, 4, 5],
+            startTime: 480,
+            endTime: 480 + WORK_MINUTES_PER_DAY,
+            timezone: 'Asia/Jakarta',
+            holidays: [],
+        };
+        const [slaConfigsRaw, bhConfig] = await Promise.all([
+            this.slaConfigService?.findAll().catch(() => null) ?? Promise.resolve(null),
+            this.businessHoursService?.getDefault().catch(() => null) ?? Promise.resolve(null),
+        ]);
+        const slaConfigs: SlaConfigSummaryInput[] = slaConfigsRaw && slaConfigsRaw.length > 0
+            ? slaConfigsRaw
+            : [...DEFAULT_SLA_CONFIGS];
+        const schedule: BusinessSchedule = bhConfig
+            ? {
+                workDays: bhConfig.workDays,
+                startTime: bhConfig.startTime,
+                endTime: bhConfig.endTime,
+                timezone: bhConfig.timezone || 'Asia/Jakarta',
+                holidays: bhConfig.holidays ?? [],
+            }
+            : defaultSchedule;
+        const workMinutesPerDay = schedule.endTime > schedule.startTime
+            ? schedule.endTime - schedule.startTime
+            : WORK_MINUTES_PER_DAY;
+        const businessHoursByPriority = new Map<string, boolean>(
+            slaConfigs.map((c) => [c.priority, c.businessHoursOnly !== false]),
+        );
+        const nonSlaIds = typeof (this.ticketRepo as any).manager?.query === 'function'
+            ? await findNonSlaTicketIds((this.ticketRepo as any).manager, tickets)
+            : new Set<string>();
+        const cancelActors = await this.loadCancelActors(tickets);
+        return { slaConfigs, schedule, workMinutesPerDay, businessHoursByPriority, nonSlaIds, cancelActors };
+    }
+
+    private async loadCancelActors(tickets: readonly Ticket[]): Promise<Map<string, CancelActorMeta>> {
+        const result = new Map<string, CancelActorMeta>();
+        const cancelledIds = tickets.filter((t) => t.status === 'CANCELLED').map((t) => t.id);
+        const manager = (this.ticketRepo as any).manager;
+        if (!cancelledIds.length || typeof manager?.createQueryBuilder !== 'function') return result;
+        try {
+            const rows: TicketMessage[] = await manager
+                .createQueryBuilder(TicketMessage, 'msg')
+                .where('msg."ticketId" IN (:...ids)', { ids: cancelledIds })
+                .andWhere('msg."isSystemMessage" = true')
+                .orderBy('msg."createdAt"', 'DESC')
+                .getMany();
+            for (const msg of rows) {
+                if (result.has(msg.ticketId)) continue;
+                const cancelledChange = msg.systemEvent?.changes?.some((c) => c.field === 'status' && c.to === 'CANCELLED');
+                if (cancelledChange || msg.content?.includes('CANCELLED')) {
+                    result.set(msg.ticketId, {
+                        name: msg.systemEvent?.actor?.name ?? null,
+                        at: msg.createdAt,
+                    });
+                }
+            }
+        } catch {
+            // Non-fatal: falls back to ticket.updatedAt & user name in formatter.
+        }
+        return result;
+    }
+
+    private async fetchMonthTickets(startDate: Date, endDate: Date, scope: ReportScope): Promise<Ticket[]> {
+        const qb = this.ticketRepo
+            .createQueryBuilder('ticket')
+            .leftJoinAndSelect('ticket.user', 'user')
+            .leftJoinAndSelect('ticket.assignedTo', 'assignedTo')
+            .where('ticket.createdAt BETWEEN :startDate AND :endDate', { startDate, endDate })
+            .orderBy('ticket.createdAt', 'DESC');
+        if (scope.siteId) {
+            qb.andWhere('ticket.siteId = :siteId', { siteId: scope.siteId });
+        }
+        applyTeamFilter(qb, 'ticket', scope.team);
+        return qb.getMany();
+    }
 
     /**
      * OPTIMIZED: Get monthly stats using SQL aggregations with caching
@@ -113,36 +210,19 @@ export class ReportsService {
      * Generate Monthly Report Excel (Executive Dashboard + Ticket Details)
      */
     async generateExcelReport(res: Response, month: number, year: number, userId?: string, scope: ReportScope = {}) {
-        const { siteId, team } = scope;
         const { startDate, endDate } = wibMonthRange(year, month);
         const monthName = MONTH_NAMES[month - 1] || `Bulan ${month}`;
+        const asOf = new Date();
 
-        const qb = this.ticketRepo
-            .createQueryBuilder('ticket')
-            .leftJoinAndSelect('ticket.user', 'user')
-            .leftJoinAndSelect('ticket.assignedTo', 'assignedTo')
-            .where('ticket.createdAt BETWEEN :startDate AND :endDate', { startDate, endDate })
-            .orderBy('ticket.createdAt', 'DESC');
+        const [tickets, stats] = await Promise.all([
+            this.fetchMonthTickets(startDate, endDate, scope),
+            this.getMonthlyStats(month, year, scope),
+        ]);
 
-        if (siteId) {
-            qb.andWhere('ticket.siteId = :siteId', { siteId });
-        }
-        applyTeamFilter(qb, 'ticket', team);
-
-        const tickets = await qb.getMany();
-        const stats = await this.getMonthlyStats(month, year, scope);
-        const total = stats.totalTickets;
-        const resolved = stats.resolvedTickets;
-        const open = stats.openTickets;
-        const resRate = stats.resolutionRate;
-        const avgHours = stats.avgResolutionTimeHours;
-
-        // Breakdown stats
         const byPriority: Record<string, number> = {};
         const byCategory: Record<string, number> = {};
         const byStatus: Record<string, number> = {};
-
-        tickets.forEach(t => {
+        tickets.forEach((t) => {
             const p = t.priority || 'MEDIUM';
             const c = t.category || 'General';
             const s = t.status || 'OPEN';
@@ -151,153 +231,39 @@ export class ReportsService {
             byStatus[s] = (byStatus[s] || 0) + 1;
         });
 
+        const slaCtx = await this.loadMonthlySlaContext(tickets);
+        const slaSummary = summarizePrioritySla(tickets, { asOf, nonSlaIds: slaCtx.nonSlaIds });
+
         const workbook = createStyledWorkbook();
-
-        // ══════════════════════════════════════════════════════════
-        // SHEET 1: EXECUTIVE DASHBOARD
-        // ══════════════════════════════════════════════════════════
-        const summarySheet = workbook.addWorksheet('Executive Dashboard');
-
-        // 1. Corporate Header Banner
-        let curRow = drawCorporateExcelHeader(
-            summarySheet,
-            `LAPORAN EKSEKUTIF BULANAN (MONTHLY REPORT) — ${monthName.toUpperCase()} ${year}`,
-            `${monthName} ${year}`,
-            await this.scopeLabel(scope, 'PT Santos Jaya Abadi — All Sites'),
-            'F'
-        );
-
-        // 2. Executive KPI Cards
-        curRow = drawExecutiveKpiCards(
-            summarySheet,
-            curRow,
-            [
-                { label: 'Total Tiket Masuk', value: total.toLocaleString('id-ID'), subtext: `${monthName} ${year}` },
-                { label: 'Tiket Terselesaikan', value: resolved.toLocaleString('id-ID'), subtext: `${fmtPct(resRate)} Resolution Rate · ${stats.cancelledTickets} Dibatalkan` },
-                { label: 'Tiket Terbuka / Aktif', value: open.toLocaleString('id-ID'), subtext: 'Dalam Antrean / Proses' },
-            ],
-            [['A', 'B'], ['C', 'D'], ['E', 'F']]
-        );
-
-        // 3. Smart Executive Insights
-        const insights = generateExecutiveInsights({
-            periodLabel: `${monthName} ${year}`,
-            totalTickets: total,
-            resolvedTickets: resolved,
-            openTickets: open,
-            resolutionRate: resRate,
-            avgResolutionTimeHours: avgHours,
+        buildMonthlyDashboardSheet(workbook, {
+            monthName,
+            year,
+            startDate,
+            endDate,
+            scopeLabel: await this.scopeLabel(scope, 'PT Santos Jaya Abadi — All Sites'),
+            total: stats.totalTickets,
+            resolved: stats.resolvedTickets,
+            cancelled: stats.cancelledTickets,
+            eligible: stats.eligibleTickets,
+            open: stats.openTickets,
+            resRate: stats.resolutionRate,
+            avgHours: stats.avgResolutionTimeHours,
             byPriority,
             byCategory,
             byStatus,
+            slaConfigs: slaCtx.slaConfigs,
+            slaSummary,
+            workMinutesPerDay: slaCtx.workMinutesPerDay,
         });
 
-        curRow = drawExecutiveInsightsSection(summarySheet, curRow, insights, 'F');
-
-        // 4. Summary Matrix Table
-        summarySheet.mergeCells(`A${curRow}:F${curRow}`);
-        const matrixHeader = summarySheet.getCell(`A${curRow}`);
-        matrixHeader.value = 'RINGKASAN METRIK OPERASIONAL';
-        Object.assign(matrixHeader, { style: EXCEL_STYLES.sectionHeader });
-        summarySheet.getRow(curRow).height = 22;
-        curRow++;
-
-        const summaryRows: Array<[string, string | number, string]> = [
-            ['Periode Laporan', `${monthName} ${year}`, `${fmtPeriod({ startDate, endDate })} · ${REPORT_COHORT}`],
-            ['Dibatalkan', stats.cancelledTickets, 'Tidak masuk denominator penyelesaian'],
-            ['Tiket tidak dibatalkan', stats.eligibleTickets, 'Total dikurangi pembatalan'],
-            ['Total Tiket Terdaftar', total, 'Jumlah seluruh tiket yang masuk pada periode ini'],
-            ['Tiket Berhasil Diselesaikan', resolved, 'Tiket berstatus RESOLVED / CLOSED'],
-            ['Tiket Masih Aktif / Terbuka', open, 'Tiket berstatus OPEN, IN_PROGRESS, atau WAITING_VENDOR'],
-            ['Tingkat Penyelesaian (Resolution Rate)', fmtPct(resRate), 'Persentase tiket terselesaikan dibanding tiket yang tidak dibatalkan'],
-            ['Rata-rata Durasi Resolusi', fmtHours(avgHours), 'Rata-rata waktu dari tiket dibuat hingga selesai'],
-        ];
-
-        summarySheet.getRow(curRow).values = ['Parameter Metrik', 'Nilai Realisasi', 'Keterangan'];
-        summarySheet.getRow(curRow).height = 22;
-        ['A', 'B', 'C'].forEach(c => Object.assign(summarySheet.getCell(`${c}${curRow}`), { style: EXCEL_STYLES.header }));
-        summarySheet.mergeCells(`C${curRow}:F${curRow}`);
-        curRow++;
-
-        summaryRows.forEach((r, idx) => {
-            const rNum = curRow;
-            summarySheet.getCell(`A${rNum}`).value = r[0];
-            summarySheet.getCell(`B${rNum}`).value = r[1];
-            summarySheet.getCell(`C${rNum}`).value = r[2];
-
-            Object.assign(summarySheet.getCell(`A${rNum}`), { style: EXCEL_STYLES.metricLabel });
-            Object.assign(summarySheet.getCell(`B${rNum}`), { style: EXCEL_STYLES.cellCenter });
-            Object.assign(summarySheet.getCell(`C${rNum}`), { style: EXCEL_STYLES.cell });
-
-            summarySheet.mergeCells(`C${rNum}:F${rNum}`);
-            summarySheet.getRow(rNum).height = 20;
-
-            if (idx % 2 === 0) {
-                summarySheet.getCell(`A${rNum}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.altRow } };
-                summarySheet.getCell(`B${rNum}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.altRow } };
-                summarySheet.getCell(`C${rNum}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.altRow } };
-            }
-            curRow++;
+        buildDetailTicketSheet(workbook, {
+            tickets,
+            asOf,
+            schedule: slaCtx.schedule,
+            nonSlaIds: slaCtx.nonSlaIds,
+            cancelActors: slaCtx.cancelActors,
+            businessHoursByPriority: slaCtx.businessHoursByPriority,
         });
-
-        summarySheet.columns = [
-            { width: 28 },
-            { width: 18 },
-            { width: 22 },
-            { width: 22 },
-            { width: 22 },
-            { width: 22 },
-        ];
-
-        // ══════════════════════════════════════════════════════════
-        // SHEET 2: TICKET DETAILS (Full Data with Freeze & Auto-filter)
-        // ══════════════════════════════════════════════════════════
-        const dataSheet = workbook.addWorksheet('Detail Tiket');
-
-        dataSheet.columns = [
-            { header: 'No. Tiket', key: 'ticketNumber', width: 16 },
-            { header: 'Judul Masalah / Permintaan', key: 'title', width: 34 },
-            { header: 'Status', key: 'status', width: 16 },
-            { header: 'Prioritas', key: 'priority', width: 14 },
-            { header: 'Kategori', key: 'category', width: 20 },
-            { header: 'Pemohon (Created By)', key: 'createdBy', width: 22 },
-            { header: 'Teknisi (Assigned To)', key: 'assignedTo', width: 22 },
-            { header: 'Tanggal Dibuat', key: 'createdAt', width: 16 },
-            { header: 'Update Terakhir', key: 'updatedAt', width: 16 },
-        ];
-
-        applyHeaderStyle(dataSheet, 1);
-        setupFreezePanes(dataSheet, 1);
-
-        tickets.forEach((ticket, idx) => {
-            const row = dataSheet.addRow({
-                ticketNumber: ticket.ticketNumber || ticket.id.substring(0, 8),
-                title: ticket.title,
-                status: ticket.status,
-                priority: ticket.priority,
-                category: ticket.category || 'General',
-                createdBy: ticket.user?.fullName || 'Unknown',
-                assignedTo: ticket.assignedTo?.fullName || 'Unassigned',
-                createdAt: ticket.createdAt ? fmtDate(new Date(ticket.createdAt)) : '—',
-                updatedAt: ticket.updatedAt ? fmtDate(new Date(ticket.updatedAt)) : '—',
-            });
-
-            applyRowStyle(row, idx);
-
-            // Status styling
-            const statusCell = row.getCell(3);
-            statusCell.font = { ...EXCEL_STYLES.cell.font!, bold: true, color: getStatusColor(ticket.status) };
-
-            // Priority styling
-            const priorityCell = row.getCell(4);
-            priorityCell.font = { ...EXCEL_STYLES.cell.font!, bold: true, color: getPriorityColor(ticket.priority) };
-        });
-
-        if (tickets.length > 0) {
-            applyAutoFilter(dataSheet, 'A', 1, 'I', tickets.length + 1);
-            applyFullBorders(dataSheet, 1, tickets.length + 1, 9);
-        }
-        autoFitColumns(dataSheet, 14, 45);
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', `attachment; filename=monthly-report-${month}-${year}.xlsx`);
@@ -389,10 +355,30 @@ export class ReportsService {
      * Generate Monthly Summary PDF
      */
     async generateMonthlySummaryPDF(res: Response, month: number, year: number, userId?: string, scope: ReportScope = {}, signoff?: SignoffLayout) {
-        const stats = await this.getMonthlyStats(month, year, scope);
+        const { startDate, endDate } = wibMonthRange(year, month);
+        const asOf = new Date();
+        const [stats, tickets] = await Promise.all([
+            this.getMonthlyStats(month, year, scope),
+            this.fetchMonthTickets(startDate, endDate, scope),
+        ]);
+        const slaCtx = await this.loadMonthlySlaContext(tickets);
+        const slaSummary = summarizePrioritySla(tickets, { asOf, nonSlaIds: slaCtx.nonSlaIds });
+        const exceptions = extractMonthlyPdfExceptions(tickets, {
+            asOf,
+            schedule: slaCtx.schedule,
+            nonSlaIds: slaCtx.nonSlaIds,
+            cancelActors: slaCtx.cancelActors,
+            businessHoursByPriority: slaCtx.businessHoursByPriority,
+        });
         const monthName = MONTH_NAMES[month - 1] || `Bulan ${month}`;
 
-        await this.pdfGenerator.generateMonthlySummaryPDF(res, stats, {
+        await this.pdfGenerator.generateMonthlySummaryPDF(res, {
+            ...stats,
+            slaConfigs: slaCtx.slaConfigs,
+            slaSummary,
+            breachedTickets: exceptions.breached,
+            cancelledDetails: exceptions.cancelled,
+        }, {
             title: 'Laporan Ringkasan Bulanan (Monthly Summary)',
             subtitle: `${monthName} ${year}`,
             siteName: await this.scopeLabel(scope, 'Seluruh Site PT Santos Jaya Abadi'),

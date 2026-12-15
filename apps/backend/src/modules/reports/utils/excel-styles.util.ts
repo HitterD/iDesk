@@ -14,14 +14,14 @@ export const EXCEL_COLORS = {
     primaryBorder: 'FFBFDBFE', // Blue-200
 
     // Structural
-    headerBg: 'FF1F2937',      // Gray-800 — Dark header
+    headerBg: 'FF1F3A68',      // Corporate navy header (Panel 4/5)
     headerText: 'FFFFFFFF',    // White
     subheaderBg: 'FF374151',   // Gray-700
     titleText: 'FF0F172A',     // Slate-900 — Bold Title
     subtitleText: 'FF64748B',  // Slate-500
 
     // Content
-    text: 'FF1E293B',          // Slate-800
+    text: 'FF1F2937',          // Neutral dark gray for readable data rows
     textMuted: 'FF64748B',     // Slate-500
     white: 'FFFFFFFF',
 
@@ -35,7 +35,7 @@ export const EXCEL_COLORS = {
     // Borders & Structure
     border: 'FFE2E8F0',        // Slate-200
     borderStrong: 'FF94A3B8',  // Slate-400
-    altRow: 'FFF8FAFC',        // Slate-50 — subtle alternate stripe
+    altRow: 'FFF7F8FA',        // Subtle zebra tint (Panel 4/5)
 
     // Semantic — Desaturated for High Print Contrast
     positive: 'FF059669',      // Emerald-600
@@ -308,11 +308,19 @@ export function applyHeaderStyle(target: ExcelJS.Worksheet | ExcelJS.Row, rowNum
 /**
  * Apply standard row styling with alternating background
  */
+export function applyCellStyle(cell: ExcelJS.Cell, preset: Partial<ExcelJS.Style>): void {
+    if (preset.font) cell.font = { ...preset.font, ...(preset.font.color ? { color: { ...preset.font.color } } : {}) };
+    if (preset.fill) cell.fill = { ...(preset.fill as any) };
+    if (preset.alignment) cell.alignment = { ...preset.alignment };
+    if (preset.border) cell.border = { ...preset.border };
+    if (preset.numFmt) cell.numFmt = preset.numFmt;
+}
+
 export function applyRowStyle(row: ExcelJS.Row, idx: number): void {
     row.height = 20;
     row.eachCell(cell => {
-        if (!cell.style.font) {
-            Object.assign(cell, { style: EXCEL_STYLES.cell });
+        if (!cell.style?.font) {
+            applyCellStyle(cell, EXCEL_STYLES.cell);
         }
         if (idx % 2 === 0) {
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.altRow } };
@@ -390,9 +398,9 @@ export function getPriorityColor(priority: string): { argb: string } {
         case 'HIGH':
             return { argb: EXCEL_COLORS.caution };
         case 'MEDIUM':
-            return { argb: EXCEL_COLORS.neutral };
+            return { argb: EXCEL_COLORS.text };
         case 'LOW':
-            return { argb: EXCEL_COLORS.positive };
+            return { argb: EXCEL_COLORS.textMuted };
         default:
             return { argb: EXCEL_COLORS.text };
     }

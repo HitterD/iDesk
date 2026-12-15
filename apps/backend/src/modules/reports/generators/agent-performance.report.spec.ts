@@ -159,12 +159,14 @@ describe('AgentPerformanceReport (with site + team filter)', () => {
     mockQB.getRawMany.mockResolvedValueOnce([
       // Cancelled tickets never reach the query, so "Tugas" (totalAssigned) is already net of them.
       { agentId: 'new-pic', agentName: 'B', totalAssigned: '8', totalResolved: '8',
-        slaEvaluated: '8', slaCompliant: '8', slaBreached: '0', responseSamples: '1', responseTotalMinutes: '0.5', resolutionSamples: '0' },
+        slaEvaluated: '8', slaCompliant: '8', slaBreached: '0', firstResponseEvaluated: '8', firstResponseCompliant: '7',
+        responseSamples: '1', responseTotalMinutes: '0.5', resolutionSamples: '0' },
       { agentId: 'legacy', agentName: 'A', totalAssigned: '0', totalResolved: '0' },
-    ]).mockResolvedValueOnce([{ agentId: 'new-pic', priority: 'HIGH', count: '8' }]);
+    ]).mockResolvedValueOnce([{ agentId: 'new-pic', priority: 'HIGH', count: '8', slaEvaluated: '8', slaCompliant: '8' }]);
     const result = await service.generate({ startDate: new Date('2026-01-01'), endDate: new Date('2026-01-31') });
     expect(result.data[0]).toMatchObject({ agentId: 'new-pic', totalAssigned: 8, resolutionRate: 100,
-      slaComplianceRate: 100, avgResponseTimeMinutes: 0.5, avgResolutionTimeMinutes: null,
+      slaComplianceRate: 100, firstResponseComplianceRate: 87.5, avgResponseTimeMinutes: 0.5, avgResolutionTimeMinutes: null,
+      slaByPriority: { HIGH: { evaluated: 8, compliant: 8, rate: 100 } },
       ticketsByPriority: { HIGH: 8 } });
     expect(result.data[0]).not.toHaveProperty('totalCancelled');
     expect(result.data[0]).not.toHaveProperty('agentSiteId');

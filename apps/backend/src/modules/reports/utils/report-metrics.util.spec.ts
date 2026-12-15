@@ -1,4 +1,11 @@
-import { metricRate, summarizeAgentMetrics, rankAgents, reportMetricSql } from './report-metrics.util';
+import {
+    evaluateTicketFirstResponse,
+    evaluateTicketSla,
+    metricRate,
+    rankAgents,
+    reportMetricSql,
+    summarizeAgentMetrics,
+} from './report-metrics.util';
 
 const agent = (overrides: Record<string, unknown> = {}) => ({
     // Cancelled tickets never reach these counts: totalAssigned is already net of them.
@@ -75,6 +82,14 @@ describe('report metrics shared contract', () => {
             db.prepare('INSERT INTO ticket VALUES (?, ?, ?, ?, ?, ?)').run(status, '2026-01-01T00:00:00Z', resolvedAt, '2026-01-02T12:00:00Z', lastPausedAt, waitingVendorAt);
             const result = db.prepare(`SELECT ${reportMetricSql().slaEvaluation} AS result FROM ticket`).get({ asOf: '2026-01-03T00:00:00Z' });
             expect(result.result).toBe(expected);
+            expect(evaluateTicketSla({
+                status,
+                createdAt: '2026-01-01T00:00:00Z',
+                resolvedAt,
+                slaTarget: '2026-01-02T12:00:00Z',
+                lastPausedAt,
+                waitingVendorAt,
+            }, { asOf: new Date('2026-01-03T00:00:00Z') })).toBe(expected);
         } finally { db.close(); }
     });
 
@@ -89,6 +104,12 @@ describe('report metrics shared contract', () => {
             db.exec('CREATE TABLE ticket(status TEXT, createdAt TEXT, resolvedAt TEXT, slaTarget TEXT, lastPausedAt TEXT, waitingVendorAt TEXT)');
             db.prepare('INSERT INTO ticket VALUES (?, ?, ?, ?, ?, ?)').run('IN_PROGRESS', '2026-01-01T00:00:00Z', null, target, null, null);
             expect(db.prepare(`SELECT ${reportMetricSql().slaEvaluation} AS result FROM ticket`).get({ asOf: '2026-01-03T00:00:00Z' }).result).toBe(expected);
+            expect(evaluateTicketSla({
+                status: 'IN_PROGRESS',
+                createdAt: '2026-01-01T00:00:00Z',
+                resolvedAt: null,
+                slaTarget: target,
+            }, { asOf: new Date('2026-01-03T00:00:00Z') })).toBe(expected);
         } finally { db.close(); }
     });
 
@@ -124,6 +145,36 @@ describe('report metrics shared contract', () => {
                 { id: 'hw', result: null },
                 { id: 'regular', result: 1 },
             ]);
+        } finally {
+            db.close();
+        }
+    });
+
+    it.each([
+        ['met before target', 'IN_PROGRESS', '2026-01-01T01:00:00Z', null, null, null, 1],
+        ['breached after target', 'IN_PROGRESS', '2026-01-01T05:00:00Z', null, null, null, 0],
+        ['never responded while pending past target', 'TODO', null, null, null, null, 0],
+        ['cancelled excluded', 'CANCELLED', '2026-01-01T01:00:00Z', null, null, null, null],
+    ])('evaluates firstResponseEvaluation consistently in SQL & TS: %s', (_label, status, firstResponseAt, resolvedAt, lastPausedAt, waitingVendorAt, expected) => {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(':memory:');
+        try {
+            db.exec('CREATE TABLE ticket(status TEXT, createdAt TEXT, resolvedAt TEXT, firstResponseAt TEXT, firstResponseTarget TEXT, lastPausedAt TEXT, waitingVendorAt TEXT)');
+            db.prepare('INSERT INTO ticket VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+                status, '2026-01-01T00:00:00Z', resolvedAt, firstResponseAt, '2026-01-01T02:00:00Z', lastPausedAt, waitingVendorAt,
+            );
+            const sqlResult = db.prepare(`SELECT ${reportMetricSql().firstResponseEvaluation} AS result FROM ticket`).get({ asOf: '2026-01-03T00:00:00Z' }).result;
+            const tsResult = evaluateTicketFirstResponse({
+                status,
+                createdAt: '2026-01-01T00:00:00Z',
+                resolvedAt,
+                firstResponseAt,
+                firstResponseTarget: '2026-01-01T02:00:00Z',
+                lastPausedAt,
+                waitingVendorAt,
+            }, { asOf: new Date('2026-01-03T00:00:00Z') });
+            expect(sqlResult).toBe(expected);
+            expect(tsResult).toBe(expected);
         } finally {
             db.close();
         }
