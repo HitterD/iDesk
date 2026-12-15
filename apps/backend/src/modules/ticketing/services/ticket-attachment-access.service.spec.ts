@@ -155,7 +155,7 @@ describe('TicketAttachmentAccessService.authorize: folder-first lookup', () => {
         qb.getMany
             .mockResolvedValueOnce([message()])
             .mockResolvedValueOnce([message(), message({ ticketId: OTHER })]);
-        ticketRepo.findOne.mockImplementation(async ({ where }: any) =>
+        (ticketRepo.findOne as jest.Mock).mockImplementation(async ({ where }: any) =>
             where.id === OTHER ? ticket({ id: OTHER, userId: 'forwarded-owner' }) : ticket());
         await expect(service.authorize(viewer(UserRole.USER, 'forwarded-owner'), REL))
             .resolves.toMatchObject({ ok: true });
