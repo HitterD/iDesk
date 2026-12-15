@@ -20,6 +20,7 @@ import { forwardToDesktopNotifier } from '@/lib/desktopNotifier';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { useSoundNotification } from '@/hooks/useSoundNotification';
+import { useIpopNotifierOnline } from '@/hooks/useIpopNotifierOnline';
 import { getNotificationRedirectPath, type UserRole } from './utils/notificationRouter';
 import { NotificationCategory, type Notification } from './types/notification.types';
 
@@ -203,6 +204,7 @@ export const InAppNotificationToast: React.FC = () => {
     const { user } = useAuth();
     const [notifications, setNotifications] = useState<InAppNotification[]>([]);
     const { playSound } = useSoundNotification();
+    const notifierOnline = useIpopNotifierOnline();
 
     const recentNotifIdsRef = useRef<Map<string, number>>(new Map());
 
@@ -239,7 +241,8 @@ export const InAppNotificationToast: React.FC = () => {
         };
 
         // One sound per shown toast, on every page (the notification center page no longer plays its own).
-        void playSound(soundFor(notification.type));
+        // Silent while the iPop Notifier is online: it already alerts on the desktop.
+        if (!notifierOnline) void playSound(soundFor(notification.type));
 
         setNotifications((prev) => {
             if (prev.some((n) => n.id === notification.id)) return prev;
@@ -252,7 +255,7 @@ export const InAppNotificationToast: React.FC = () => {
         if (!isViewingNoteTicketPath(data)) {
             forwardToDesktopNotifier(data, user);
         }
-    }, [user, playSound]);
+    }, [user, playSound, notifierOnline]);
 
     // Remove notification
     const removeNotification = useCallback((id: string) => {

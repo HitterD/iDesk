@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, Repository } from 'typeorm';
 import * as webpush from 'web-push';
@@ -14,6 +14,7 @@ import { PushSubscription } from '../entities/push-subscription.entity';
 import { CacheService } from '../../../shared/core/cache/cache.service';
 import { CredentialCipherService } from '../../../shared/core/encryption/credential-cipher.service';
 import { SystemSettings } from '../../settings/entities/system-settings.entity';
+import { IpopNotifierPresenceService } from '../ipop-notifier-presence.service';
 
 // Maximum failed attempts before auto-unsubscribe
 const MAX_FAILED_ATTEMPTS = 3;
@@ -24,6 +25,8 @@ const PUSH_LIMIT_PER_MIN = 10;
 export const VAPID_SETTING_KEY = 'webpush.vapid';
 /** Shipped in apps/frontend/public; shown by the OS next to the notification. */
 const PUSH_ICON = '/idesk-icon.png';
+/** `data.type` of the "send me a test toast" button: always delivered, even while the iPop Notifier is online. */
+export const PUSH_TEST_TYPE = 'PUSH_TEST';
 
 interface VapidKeys { publicKey: string; privateKey: string }
 
@@ -40,6 +43,7 @@ export class PushChannelService implements INotificationChannel, OnApplicationBo
         private readonly configService: ConfigService,
         private readonly cacheService: CacheService,
         private readonly cipher: CredentialCipherService,
+        @Optional() private readonly notifierPresence?: IpopNotifierPresenceService,
     ) {}
 
     /**
@@ -103,6 +107,16 @@ export class PushChannelService implements INotificationChannel, OnApplicationBo
                 success: false,
                 channel: this.channelType,
                 error: 'Push notifications not configured (missing VAPID keys)',
+                timestamp,
+            };
+        }
+
+        // The iPop Notifier already shows this event on the user's desktop; a browser toast on top would be a double.
+        if (payload.data?.type !== PUSH_TEST_TYPE && (await this.notifierPresence?.isOnline(payload.recipient))) {
+            return {
+                success: false,
+                channel: this.channelType,
+                error: 'iPop Notifier is online; Web Push skipped',
                 timestamp,
             };
         }

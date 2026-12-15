@@ -88,6 +88,9 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ict@santos.co.id}
       # Sign in with iPop (OIDC). Secret kosong = tombol disembunyikan, fitur nonaktif.
+      # Presence iPop Notifier (lewati Web Push bila Notifier user online). Butuh IPOP_CLIENT_ID/IPOP_CLIENT_SECRET juga.
+      IPOP_BASE_URL: ${IPOP_BASE_URL:-}
+      IPOP_NOTIFIER_PRESENCE_ENABLED: ${IPOP_NOTIFIER_PRESENCE_ENABLED:-true}
       IPOP_OIDC_ISSUER: ${IPOP_OIDC_ISSUER:-https://ipop.santos.co.id}
       IPOP_OIDC_CLIENT_ID: ${IPOP_OIDC_CLIENT_ID:-idesk}
       IPOP_OIDC_CLIENT_SECRET: ${IPOP_OIDC_CLIENT_SECRET:-}

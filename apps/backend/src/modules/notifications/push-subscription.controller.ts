@@ -11,7 +11,8 @@ import {
     BadRequestException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
-import { PushChannelService } from './channels/push-channel.service';
+import { PUSH_TEST_TYPE, PushChannelService } from './channels/push-channel.service';
+import { IpopNotifierPresenceService } from './ipop-notifier-presence.service';
 
 interface SubscribeDto {
     subscription: {
@@ -31,7 +32,19 @@ interface UnsubscribeDto {
 @Controller('notifications/push')
 @UseGuards(JwtAuthGuard)
 export class PushSubscriptionController {
-    constructor(private readonly pushChannelService: PushChannelService) { }
+    constructor(
+        private readonly pushChannelService: PushChannelService,
+        private readonly notifierPresence: IpopNotifierPresenceService,
+    ) { }
+
+    /**
+     * Whether the signed-in user's iPop Notifier is online (cached 30s, false when unknown). The app plays no
+     * sound for in-app toasts while it is, because the Notifier already alerts on the desktop.
+     */
+    @Get('notifier-presence')
+    async getNotifierPresence(@Req() req: any) {
+        return { online: await this.notifierPresence.isOnline(req.user.userId) };
+    }
 
     /**
      * Get VAPID public key for client-side subscription
@@ -168,7 +181,7 @@ export class PushSubscriptionController {
             recipient: req.user.userId,
             title: 'Notifikasi uji',
             body: 'Notifikasi browser iDesk aktif di perangkat ini.',
-            data: { link: '/notifications', type: 'PUSH_TEST' },
+            data: { link: '/notifications', type: PUSH_TEST_TYPE },
         });
         return { delivered: result.success, error: result.success ? null : result.error ?? null };
     }
