@@ -5,6 +5,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ZoomBookingModal } from '../ZoomBookingModal';
 import type { ZoomAccount } from '../types';
 
+// These tests only check the dialog chrome. Without this mock the modal's queries hit the real
+// network, axios-retry kept retrying after the test file ended, and its late console output
+// failed the whole run (vitest "Closing rpc while onUserConsoleLog was pending").
+vi.mock('@/lib/api', () => {
+    const pending = () => new Promise(() => undefined);
+    return { default: { get: vi.fn(pending), post: vi.fn(pending), put: vi.fn(pending), patch: vi.fn(pending), delete: vi.fn(pending) } };
+});
+
 beforeEach(() => {
     if (!window.matchMedia) {
         Object.defineProperty(window, 'matchMedia', {
