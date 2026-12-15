@@ -40,7 +40,7 @@ export function ClassificationFields({ values, options, loadFailed, canAddAttrib
             <div className="ct-cols3">
                 {FIELDS.map(field => (
                     <TicketFormRow key={field.key} label={field.label} labelId={`label-service-${field.key}`}
-                        meta={canAddAttribute ? <button type="button" className="ct-add" aria-label={`Tambah ${field.label}`} onClick={() => onAdd(field.kind)}>+ Add</button> : undefined}>
+                        meta={canAddAttribute ? <button type="button" className="ct-add" aria-label={`Tambah ${field.label}`} onClick={() => onAdd(field.kind)}>+ Tambah</button> : undefined}>
                         <SearchablePicker label={field.label} value={values[field.key]} options={options[field.key]}
                             placeholder={field.placeholder} searchPlaceholder={field.search}
                             onValueChange={value => onChange(field.key, value)} triggerClassName="ct-picker" />
@@ -56,23 +56,24 @@ export function AddAttributeModal({ type, value, busy, onChange, onConfirm, onCl
 }) {
     const ref = useRef<HTMLDivElement>(null);
     useFocusTrap(ref, { enabled: true, onEscape: onClose });
+    const label = FIELDS.find((field) => field.kind === type)?.label ?? type;
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 animate-in fade-in duration-200 p-4">
             <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="add-attribute-title"
                 className="bg-card p-6 md:p-8 rounded-2xl w-full max-w-[400px] border border-border shadow-2xl animate-in zoom-in-95 duration-300">
-                <h3 id="add-attribute-title" className="text-lg font-bold text-foreground mb-4">Add New {type}</h3>
+                <h3 id="add-attribute-title" className="text-lg font-bold text-foreground mb-4">Tambah {label} Baru</h3>
                 <div className="space-y-4">
                     <div>
-                        <label htmlFor="new-attribute-value" className="text-xs font-semibold text-muted-foreground mb-1.5 block">{type} Name</label>
+                        <label htmlFor="new-attribute-value" className="text-xs font-semibold text-muted-foreground mb-1.5 block">Nama {label}</label>
                         <input id="new-attribute-value" type="text" value={value} onChange={e => onChange(e.target.value)}
-                            className="ct-input" placeholder={`Enter new ${type.toLowerCase()} name`}
+                            className="ct-input" placeholder={`Masukkan nama ${label.toLowerCase()} baru`}
                             onKeyDown={e => e.key === 'Enter' && onConfirm()} />
                     </div>
                     <div className="flex gap-3 pt-2">
-                        <button type="button" onClick={onClose} className="flex-1 py-2.5 text-xs font-bold text-muted-foreground bg-muted hover:bg-muted/80 rounded-xl transition-colors cursor-pointer">Cancel</button>
+                        <button type="button" onClick={onClose} className="flex-1 py-2.5 text-xs font-bold text-muted-foreground bg-muted hover:bg-muted/80 rounded-xl transition-colors cursor-pointer">Batal</button>
                         <button type="button" onClick={onConfirm} disabled={!value.trim() || busy}
                             className="flex-1 py-2.5 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-all cursor-pointer">
-                            {busy ? 'Adding…' : 'Confirm'}
+                            {busy ? 'Menambahkan…' : 'Simpan'}
                         </button>
                     </div>
                 </div>

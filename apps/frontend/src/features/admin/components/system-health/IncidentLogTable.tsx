@@ -11,7 +11,6 @@ import {
     Zap,
     Check,
     Calendar,
-    RotateCcw,
     Download,
     Trash2,
 } from 'lucide-react';
@@ -44,93 +43,32 @@ interface IncidentLogTableProps {
 
 const STORAGE_KEY = 'idesk_system_health_incident_logs';
 
-function generateDefaultSeedLogs(): IncidentLogItem[] {
-    const now = new Date();
-    const todayMorning = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 45, 12);
-    const todayEarlier = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 15, 30);
-    const yesterdayEve = new Date(now.getTime() - 24 * 3600 * 1000);
-    yesterdayEve.setHours(22, 45, 12);
-    const yesterdayAfternoon = new Date(now.getTime() - 24 * 3600 * 1000);
-    yesterdayAfternoon.setHours(14, 20, 45);
-
-    return [
-        {
-            id: 'inc-today-01',
-            timestamp: format(todayEarlier, 'HH:mm:ss'),
-            isoDate: todayEarlier.toISOString(),
-            relativeTime: 'Hari ini',
-            severity: 'critical',
-            service: 'ticketing-engine',
-            errorType: 'QueryFailedError: LockTimeoutException',
-            message: 'canceling statement due to statement_timeout / lock_timeout: could not obtain lock on row in relation "tickets" after 1000ms. Concurrent transaction PID 33552 held conflicting row share lock.',
-            rootCause: 'Row-level exclusive lock contention pada tabel tickets melebihi statement timeout 1000ms.',
-            remediation: 'Jalankan `SELECT pid, query FROM pg_stat_activity WHERE wait_event_type = \'Lock\';`, periksa transaksi menggantung, dan gunakan isolasi READ COMMITTED dengan timeout 3s.',
-            traceId: '71e3a68d57ac916f',
-            resolved: false,
-        },
-        {
-            id: 'inc-today-02',
-            timestamp: format(todayMorning, 'HH:mm:ss'),
-            isoDate: todayMorning.toISOString(),
-            relativeTime: 'Hari ini',
-            severity: 'critical',
-            service: 'zoom-booking-svc',
-            errorType: 'ZoomCloudTimeoutException: 503 Service Unavailable',
-            message: 'AxiosError: timeout of 2000ms exceeded while requesting meeting create on https://api.zoom.us/v2/users/me/meetings. Zoom API circuit breaker tripped to open state.',
-            rootCause: 'Koneksi keluar menuju endpoint Zoom Cloud API timeout / circuit breaker terbuka.',
-            remediation: 'Verifikasi status internet gateway server, cek quota rate limit Zoom API, dan aktifkan retry dengan fallback ke akun Zoom cadangan.',
-            traceId: '887f076dcf914115',
-            resolved: false,
-        },
-        {
-            id: 'inc-yesterday-01',
-            timestamp: format(yesterdayEve, 'HH:mm:ss'),
-            isoDate: yesterdayEve.toISOString(),
-            relativeTime: 'Kemarin',
-            severity: 'critical',
-            service: 'postgresql-primary',
-            errorType: 'PostgreSQLConnectionPoolExhausted: 503 PoolSizeReached',
-            message: 'Connection pool exhausted (max connections 50 reached). Connection request timed out after 3000ms waiting for available client from primary connection pool.',
-            rootCause: 'Lonjakan traffic concurrent query pelaporan tiket akhir shift malam melebihi kapasitas pool default 50 koneksi.',
-            remediation: 'Naikkan max_connections di PostgreSQL ke 100 atau konfigurasikan PgBouncer transaction pooling di port 6432.',
-            resolved: true,
-        },
-        {
-            id: 'inc-yesterday-02',
-            timestamp: format(yesterdayAfternoon, 'HH:mm:ss'),
-            isoDate: yesterdayAfternoon.toISOString(),
-            relativeTime: 'Kemarin',
-            severity: 'warning',
-            service: 'redis-bull-queues',
-            errorType: 'RedisSocketTimeoutWarning: High Latency',
-            message: 'Redis command PING took 245ms (>50ms SLA threshold). Background AOF rewrite in progress caused brief latency spike.',
-            rootCause: 'Proses background disk sync (AOF rewrite) menggunakan I/O tinggi saat proses re-indexing artikel knowledge base.',
-            remediation: 'Setel `no-appendfsync-on-rewrite yes` pada konfigurasi redis.conf untuk mencegah disk I/O bottleneck.',
-            resolved: true,
-        },
-    ];
-}
+/** Ids of the demo incidents earlier builds seeded into localStorage; dropped so admins only see real ones. */
+const LEGACY_SEED_IDS = new Set([
+    'inc-today-01',
+    'inc-today-02',
+    'inc-yesterday-01',
+    'inc-yesterday-02',
+    // Error traces of the former simulated scenarios, ingested as if they were live.
+    'trace-err-4490810889072308101',
+    'trace-err-8821903912049102834',
+]);
 
 function loadPersistedLogs(): IncidentLogItem[] {
-    if (typeof window === 'undefined') return generateDefaultSeedLogs();
+    if (typeof window === 'undefined') return [];
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                return parsed;
-            }
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        const realLogs = parsed.filter((item: IncidentLogItem) => item && !LEGACY_SEED_IDS.has(item.id));
+        if (realLogs.length !== parsed.length) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(realLogs));
         }
+        return realLogs;
     } catch {
-        // fallback
+        return [];
     }
-    const seed = generateDefaultSeedLogs();
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-    } catch {
-        // ignore
-    }
-    return seed;
 }
 
 export const IncidentLogTable: React.FC<IncidentLogTableProps> = ({
@@ -295,17 +233,6 @@ export const IncidentLogTable: React.FC<IncidentLogTableProps> = ({
         setTimeout(() => setCopiedId(null), 2000);
     };
 
-    const handleResetLogs = () => {
-        const seed = generateDefaultSeedLogs();
-        setPersistedLogs(seed);
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-        } catch {
-            // ignore
-        }
-        toast.success('Histori log insiden di-reset ke data acuan standar (Hari Ini & Kemarin).');
-    };
-
     const handleClearAllLogs = () => {
         setPersistedLogs([]);
         try {
@@ -376,14 +303,6 @@ export const IncidentLogTable: React.FC<IncidentLogTableProps> = ({
                                 className="p-1.5 text-ink-2 hover:text-ink hover:bg-fill rounded-md transition-colors cursor-pointer"
                             >
                                 <Download className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleResetLogs}
-                                title="Reset data acuan insiden (Hari Ini & Kemarin)"
-                                className="p-1.5 text-ink-2 hover:text-brand hover:bg-fill rounded-md transition-colors cursor-pointer"
-                            >
-                                <RotateCcw className="w-3.5 h-3.5" />
                             </button>
                             <button
                                 type="button"
@@ -654,7 +573,14 @@ export const IncidentLogTable: React.FC<IncidentLogTableProps> = ({
                     );
                 })}
 
-                {filteredLogs.length === 0 && (
+                {persistedLogs.length === 0 && (
+                    <div className="p-8 text-center text-ink-3 text-xs space-y-1">
+                        <p className="font-semibold text-ink-2">Belum ada insiden</p>
+                        <p>Insiden dari health probe dan trace error akan tercatat otomatis di sini.</p>
+                    </div>
+                )}
+
+                {persistedLogs.length > 0 && filteredLogs.length === 0 && (
                     <div className="p-8 text-center text-ink-3 text-xs space-y-2">
                         <p>Tidak ada log insiden yang cocok dengan filter tanggal & kata kunci pencarian.</p>
                         <button

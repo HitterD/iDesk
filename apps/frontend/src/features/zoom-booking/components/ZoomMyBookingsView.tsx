@@ -808,7 +808,7 @@ function BookingCard({ booking, isTodayItem, onView, onReminder, onReschedule, o
                         className="h-8 text-xs font-semibold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-2xs cursor-pointer"
                         onClick={(e) => {
                             e.stopPropagation();
-                            window.open(booking.meeting!.recordingUrl!, '_blank');
+                            window.open(booking.meeting!.recordingUrl!, '_blank', 'noopener,noreferrer');
                         }}
                     >
                         <Play className="h-3.5 w-3.5 fill-current" />

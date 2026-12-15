@@ -44,7 +44,10 @@ async function bootstrap() {
 
     // Trust proxy: allow Express to trust upstream reverse proxies (Nginx, Synology NAS, Docker network)
     // to correctly extract client IP from X-Forwarded-* headers and req.ip
-    app.set('trust proxy', true);
+    // Trust exactly the configured number of proxy hops (bundled nginx = 1).
+    // `true` would trust every X-Forwarded-For entry, so req.ip could be forged.
+    const trustedProxyHops = Number(process.env.TRUSTED_PROXY_COUNT);
+    app.set('trust proxy', Number.isInteger(trustedProxyHops) && trustedProxyHops > 0 ? trustedProxyHops : 1);
 
     // Enable API Versioning for backward compatibility
     app.enableVersioning({
@@ -211,7 +214,14 @@ async function bootstrap() {
     // SJA Notification Proxy: forward /v1/devices/activation/* and /v1/devices/auth/* to SJA Backend
     app.use(async (req: any, res: any, next: any) => {
         // Endpoint SJA devices proxy (termasuk verifikasi sesi aktivasi berotentikasi)
-        const path = req.path || '';
+        // Normalise before matching: SJA decodes and is case-insensitive, so "/v1/devices/Activation/%61pprove"
+        // or a doubled slash must not slip past the block below.
+        let path = String(req.path || '');
+        try { path = decodeURIComponent(path); } catch { /* keep raw */ }
+        path = path.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+        if (path.startsWith('/v1/devices') && /(^|\/)\.{1,2}(\/|$)/.test(path)) {
+            return res.status(400).json({ success: false, statusCode: 400, error: 'Bad Request', message: 'Path tidak valid.' });
+        }
         if (path.startsWith('/v1/devices/activation/approve')) {
             return res.status(403).json({
                 success: false,
@@ -275,23 +285,25 @@ async function bootstrap() {
         memLevel: 8,       // Memory level for compression (1-9)
     }));
 
-    // Swagger Documentation
-    const config = new DocumentBuilder()
-        .setTitle('iDesk API')
-        .setDescription('The iDesk Helpdesk API documentation.')
-        .setVersion('1.0')
-        .addBearerAuth()
-        .addTag('Auth', 'Authentication endpoints')
-        .addTag('Tickets', 'Ticket management endpoints')
-        .addTag('Users', 'User management endpoints')
-        .addTag('Uploads', 'File upload endpoints')
-        .addTag('Notifications', 'Notification endpoints')
-        .addTag('Reports', 'Reporting endpoints')
-        .addTag('Knowledge Base', 'Knowledge base articles')
-        .addTag('Renewal Contracts', 'Contract renewal management')
-        .build();
-    const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup('api/docs', app, document);
+    // Swagger Documentation: off in production unless ENABLE_SWAGGER=true
+    if (!isProd || process.env.ENABLE_SWAGGER === 'true') {
+        const config = new DocumentBuilder()
+            .setTitle('iDesk API')
+            .setDescription('The iDesk Helpdesk API documentation.')
+            .setVersion('1.0')
+            .addBearerAuth()
+            .addTag('Auth', 'Authentication endpoints')
+            .addTag('Tickets', 'Ticket management endpoints')
+            .addTag('Users', 'User management endpoints')
+            .addTag('Uploads', 'File upload endpoints')
+            .addTag('Notifications', 'Notification endpoints')
+            .addTag('Reports', 'Reporting endpoints')
+            .addTag('Knowledge Base', 'Knowledge base articles')
+            .addTag('Renewal Contracts', 'Contract renewal management')
+            .build();
+        const document = SwaggerModule.createDocument(app, config);
+        SwaggerModule.setup('api/docs', app, document);
+    }
 
     // Start server and configure timeouts
     const port = Number(process.env.PORT || 5050);

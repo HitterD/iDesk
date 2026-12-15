@@ -14,6 +14,7 @@ import { SiteActor, assertSiteAccess, resolveSiteScope } from '../../shared/core
 import { computeResolutionDeadline } from '../ticketing/utils/resolution-deadline.util';
 import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { HandlingSiteService } from '../sites/handling-site.service';
+import { UserRole } from '../users/enums/user-role.enum';
 
 @Injectable()
 export class AccessRequestService {
@@ -176,7 +177,11 @@ export class AccessRequestService {
     async uploadSignedForm(id: string, filePath: string, actor: SiteActor & { userId?: string }): Promise<AccessRequest> {
         const accessRequest = await this.loadAccessRequestWithTicket(id);
         const isRequester = Boolean(actor.userId && accessRequest.ticket?.user?.id === actor.userId);
-        if (!isRequester) assertSiteAccess(actor, accessRequest.ticket?.siteId);
+        if (!isRequester) {
+            // Only the requester or staff may replace the signed form.
+            if (actor.role === UserRole.USER) throw new ForbiddenException('Hanya pemohon atau petugas yang dapat mengunggah formulir ini');
+            assertSiteAccess(actor, accessRequest.ticket?.siteId);
+        }
 
         if (accessRequest.status !== AccessRequestStatus.FORM_DOWNLOADED) {
             throw new BadRequestException('Please download the form first');

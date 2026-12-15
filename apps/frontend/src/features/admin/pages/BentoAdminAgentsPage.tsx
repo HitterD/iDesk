@@ -32,6 +32,7 @@ import {
     type PermissionPreset,
     type UserRoleKey,
 } from '../components/agent-management/agent-types';
+import { format as formatDate } from 'date-fns';
 
 
 export const BentoAdminAgentsPage: React.FC = () => {
@@ -227,7 +228,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             if (context?.previousData !== undefined) {
                 queryClient.setQueryData(context.usersQueryKey, context.previousData);
             }
-            toast.error(error.response?.data?.message || 'Failed to apply preset');
+            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
             queryClient.invalidateQueries({ queryKey: ['users'] });
         },
         onSettled: () => {
@@ -245,12 +246,12 @@ export const BentoAdminAgentsPage: React.FC = () => {
             setApplyingPresetUserId(userIds[0]);
         },
         onSuccess: (data, { presetName }) => {
-            toast.success(`Preset "${presetName}" applied to ${data.updated} users`);
+            toast.success(`Preset "${presetName}" diterapkan ke ${data.updated} pengguna`);
             queryClient.invalidateQueries({ queryKey: ['users'] });
             queryClient.invalidateQueries({ queryKey: ['my-permissions'] });
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to apply preset');
+            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
             queryClient.invalidateQueries({ queryKey: ['users'] });
         },
         onSettled: () => {
@@ -279,12 +280,12 @@ export const BentoAdminAgentsPage: React.FC = () => {
             setApplyingRoleUserId(userId);
         },
         onSuccess: (data) => {
-            toast.success(`Role updated to ${data.role || 'new role'}`);
+            toast.success(`Role diperbarui menjadi ${data.role || 'role baru'}`);
             queryClient.invalidateQueries({ queryKey: ['users'] });
             queryClient.invalidateQueries({ queryKey: ['agent-stats'] });
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to update role');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui role');
             queryClient.invalidateQueries({ queryKey: ['users'] });
         },
         onSettled: () => {
@@ -430,7 +431,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             return { previousData };
         },
         onSuccess: (data) => {
-            toast.success(data.message || 'User deleted successfully');
+            toast.success(data.message || 'Pengguna berhasil dihapus');
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setIsConfirmDeleteOpen(false);
             setUserToDelete(null);
@@ -443,7 +444,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     context.previousData
                 );
             }
-            toast.error(error.response?.data?.message || 'Failed to delete user');
+            toast.error(error.response?.data?.message || 'Gagal menghapus pengguna');
         },
     });
 
@@ -476,7 +477,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             return { previousData };
         },
         onSuccess: (data) => {
-            toast.success(`${data.deleted} users deleted successfully`);
+            toast.success(`${data.deleted} pengguna berhasil dihapus`);
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setSelectedUserIds(new Set());
             setIsBulkDeleteOpen(false);
@@ -489,7 +490,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     context.previousData
                 );
             }
-            toast.error(error.response?.data?.message || 'Failed to delete users');
+            toast.error(error.response?.data?.message || 'Gagal menghapus pengguna');
         },
     });
 
@@ -514,7 +515,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `users_${selectedSite}_${new Date().toISOString().split('T')[0]}.xlsx`;
+                a.download = `users_${selectedSite}_${formatDate(new Date(), 'yyyy-MM-dd')}.xlsx`;
                 a.click();
                 window.URL.revokeObjectURL(url);
             } else {
@@ -527,9 +528,9 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 a.click();
                 window.URL.revokeObjectURL(url);
             }
-            toast.success('Users exported successfully');
+            toast.success('Data pengguna berhasil diekspor');
         } catch (error) {
-            toast.error('Failed to export users');
+            toast.error('Gagal mengekspor pengguna');
         }
     };
 
@@ -576,7 +577,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             if (context?.previousUsers) {
                 queryClient.setQueryData(context.cacheKey, context.previousUsers);
             }
-            toast.error('Failed to update user status');
+            toast.error('Gagal memperbarui status pengguna');
         },
         onSuccess: (data) => {
             toast.success(`User ${data.isActive ? 'activated' : 'deactivated'}`);
@@ -599,16 +600,16 @@ export const BentoAdminAgentsPage: React.FC = () => {
         },
         onSuccess: (data) => {
             if (data.failed === 0) {
-                toast.success(`${data.succeeded} user(s) updated to ${data.role}`);
+                toast.success(`${data.succeeded} pengguna diperbarui menjadi ${data.role}`);
             } else {
-                toast.warning(`${data.succeeded} updated, ${data.failed} failed — check permissions`);
+                toast.warning(`${data.succeeded} berhasil, ${data.failed} gagal — periksa izin akses`);
             }
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setSelectedUserIds(new Set());
             setIsBulkRoleChangeOpen(false);
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to update roles');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui role');
         },
     });
 

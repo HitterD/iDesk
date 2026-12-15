@@ -62,7 +62,7 @@ export function SendReminderModal({
     const rawDate = booking.bookingDate;
     const dateStr = typeof rawDate === 'string'
         ? rawDate.split('T')[0]
-        : new Date(rawDate || Date.now()).toISOString().split('T')[0];
+        : format(new Date(rawDate || Date.now()), 'yyyy-MM-dd');
     const formattedDate = format(parseISO(dateStr), 'EEEE, d MMMM yyyy', { locale: idLocale });
     const nothingSelected = !sendNow && !minutesBefore;
 

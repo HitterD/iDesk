@@ -146,7 +146,6 @@ export default defineConfig(({ command }) => ({
                     // main bundle for users who never open charts/calendar/export.
                     'vendor-motion': ['framer-motion'],
                     'vendor-charts': ['recharts'],
-                    'vendor-xlsx': ['xlsx'],
                     'vendor-exceljs': ['exceljs'],
                     'vendor-calendar': [
                         '@fullcalendar/react',

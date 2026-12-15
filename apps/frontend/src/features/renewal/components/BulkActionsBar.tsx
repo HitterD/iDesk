@@ -26,16 +26,16 @@ export const BulkActionsBar: React.FC<BulkActionsBarProps> = ({
     const handleBulkAcknowledge = async () => {
         const ids = selectedContracts.filter(c => !c.isAcknowledged).map(c => c.id);
         if (ids.length === 0) {
-            toast.info('All selected contracts are already acknowledged');
+            toast.info('Semua kontrak terpilih sudah dikonfirmasi');
             return;
         }
 
         try {
             const result = await bulkAcknowledgeMutation.mutateAsync(ids);
-            toast.success(`Acknowledged ${result.affected} contracts`);
+            toast.success(`${result.affected} kontrak dikonfirmasi`);
             onClearSelection();
         } catch {
-            toast.error('Failed to acknowledge contracts');
+            toast.error('Gagal mengonfirmasi kontrak');
         }
     };
 
@@ -48,10 +48,10 @@ export const BulkActionsBar: React.FC<BulkActionsBarProps> = ({
 
         try {
             const result = await bulkDeleteMutation.mutateAsync(ids);
-            toast.success(`Deleted ${result.affected} contract${result.affected !== 1 ? 's' : ''}`);
+            toast.success(`${result.affected} kontrak dihapus`);
             onClearSelection();
         } catch {
-            toast.error('Failed to delete contracts');
+            toast.error('Gagal menghapus kontrak');
         }
     };
 

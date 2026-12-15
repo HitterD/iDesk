@@ -172,9 +172,9 @@ export function AgentManagementDialogs({
                 isOpen={confirmDeleteOpen}
                 onClose={onConfirmDeleteClose}
                 onConfirm={onConfirmDelete}
-                title="Delete User"
-                message={`Are you sure you want to delete ${userToDelete?.fullName}? This action cannot be undone.`}
-                confirmText="Delete"
+                title="Hapus Pengguna"
+                message={`Yakin ingin menghapus ${userToDelete?.fullName}? Tindakan ini tidak dapat dibatalkan.`}
+                confirmText="Hapus"
                 variant="danger"
                 isLoading={isDeleting}
             />
@@ -182,9 +182,9 @@ export function AgentManagementDialogs({
                 isOpen={bulkDeleteOpen}
                 onClose={onBulkDeleteClose}
                 onConfirm={onConfirmBulkDelete}
-                title="Delete Selected Users"
-                message={`Are you sure you want to delete ${selectedCount} ${selectedCount === 1 ? 'user' : 'users'}? This action cannot be undone.`}
-                confirmText="Delete All"
+                title="Hapus Pengguna Terpilih"
+                message={`Yakin ingin menghapus ${selectedCount} pengguna? Tindakan ini tidak dapat dibatalkan.`}
+                confirmText="Hapus Semua"
                 variant="danger"
                 isLoading={isBulkDeleting}
             />

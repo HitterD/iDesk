@@ -48,6 +48,8 @@ export class AuthController {
     ) { }
 
     @Get('ip-debug')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles(UserRole.ADMIN)
     @ApiOperation({ summary: 'Diagnostic endpoint to check incoming proxy headers and resolved client IP' })
     async getIpDebug(@Request() req: any) {
         return {
@@ -107,6 +109,10 @@ export class AuthController {
     async logout(@Request() req: any, @Res() res: Response) {
         if (req.user) {
             await this.authService.logout(req.user, req);
+        } else {
+            // Access token already expired: still revoke the session behind the refresh cookie.
+            const userId = this.authService.userIdFromRefreshToken(req.cookies?.[REFRESH_COOKIE_NAME]);
+            if (userId) await this.authService.logout({ userId }, req);
         }
 
         // Clear the auth cookie unconditionally
@@ -288,7 +294,7 @@ export class AuthController {
     @Get('autologin')
     async autoLogin(@Query('ticket') ticket: string, @Query('redirect') redirect: string, @Request() req: any, @Res() res: Response) {
         if (!ticket) {
-            return res.redirect(redirect || '/login');
+            return res.redirect(redirect ? safeReturnTo(redirect) : '/login');
         }
 
         try {
@@ -304,8 +310,7 @@ export class AuthController {
             res.cookie(REFRESH_COOKIE_NAME, loginResult.refresh_token, withCookieMaxAge(refreshMaxAgeMs));
             setCsrfCookie(res);
 
-            const target = redirect && redirect.startsWith('/') ? redirect : '/';
-            return res.redirect(target);
+            return res.redirect(safeReturnTo(redirect));
         } catch {
             return res.redirect('/login?error=sso_failed');
         }

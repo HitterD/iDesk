@@ -156,7 +156,7 @@ export const PagePresetEditor: React.FC<PagePresetEditorProps> = ({ isOpen, onCl
             }
         },
         onSuccess: () => {
-            toast.success(preset?.id ? 'Preset updated' : 'Preset created');
+            toast.success(preset?.id ? 'Preset diperbarui' : 'Preset dibuat');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
             onClose();
         },
@@ -167,14 +167,14 @@ export const PagePresetEditor: React.FC<PagePresetEditorProps> = ({ isOpen, onCl
             if (Array.isArray(message)) {
                 toast.error(message.join(', ') || 'Validation failed');
             } else {
-                toast.error(message || 'Failed to save preset');
+                toast.error(message || 'Gagal menyimpan preset');
             }
         },
     });
 
     const handleSave = () => {
         if (!name.trim()) {
-            toast.error('Name is required');
+            toast.error('Nama wajib diisi');
             return;
         }
         saveMutation.mutate();

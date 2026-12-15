@@ -37,7 +37,7 @@ export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ isOpen
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Password reset successfully');
+            toast.success('Password berhasil direset');
             queryClient.invalidateQueries({ queryKey: ['users'] });
             forceClose();
         },
@@ -85,7 +85,7 @@ export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ isOpen
         }
 
         if (newPassword !== confirmPassword) {
-            toast.error('Passwords do not match');
+            toast.error('Konfirmasi password tidak cocok');
             return;
         }
 

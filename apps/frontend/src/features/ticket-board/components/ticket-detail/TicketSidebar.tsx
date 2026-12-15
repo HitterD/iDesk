@@ -275,7 +275,7 @@ export const TicketSidebar: React.FC<TicketSidebarProps> = ({
         if (ticket.user.email) {
             navigator.clipboard.writeText(ticket.user.email);
             setCopiedEmail(true);
-            toast.success('Email copied to clipboard');
+            toast.success('Email disalin ke clipboard');
             setTimeout(() => setCopiedEmail(false), 2000);
         }
     };

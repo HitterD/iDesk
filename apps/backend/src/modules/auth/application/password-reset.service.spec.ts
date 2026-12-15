@@ -14,7 +14,7 @@ jest.mock('bcrypt');
 describe('PasswordResetService', () => {
     let service: PasswordResetService;
     let usersService: { findByEmail: jest.Mock; findByEmployeeId: jest.Mock; updatePassword: jest.Mock; update: jest.Mock };
-    let sessionService: { invalidateUser: jest.Mock };
+    let sessionService: { invalidateUser: jest.Mock; revokeAccessTokens: jest.Mock };
     let mailDispatch: { sendNow: jest.Mock };
     let cache: { getAsync: jest.Mock; setAsync: jest.Mock; delAsync: jest.Mock };
 
@@ -34,7 +34,7 @@ describe('PasswordResetService', () => {
             updatePassword: jest.fn(),
             update: jest.fn(),
         };
-        sessionService = { invalidateUser: jest.fn() };
+        sessionService = { invalidateUser: jest.fn(), revokeAccessTokens: jest.fn() };
         mailDispatch = { sendNow: jest.fn().mockResolvedValue({ success: true }) };
         cache = { getAsync: jest.fn().mockResolvedValue(null), setAsync: jest.fn(), delAsync: jest.fn() };
         (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');

@@ -118,10 +118,10 @@ export function useOptimisticTicketStatus() {
             if (context?.previousTickets) {
                 queryClient.setQueryData(['tickets'], context.previousTickets);
             }
-            toast.error('Failed to update status');
+            toast.error('Gagal memperbarui status');
         },
         onSuccess: () => {
-            toast.success('Status updated');
+            toast.success('Status diperbarui');
         },
         onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
@@ -163,10 +163,10 @@ export function useOptimisticTicketPriority() {
             if (context?.previousTickets) {
                 queryClient.setQueryData(['tickets'], context.previousTickets);
             }
-            toast.error('Failed to update priority');
+            toast.error('Gagal memperbarui prioritas');
         },
         onSuccess: () => {
-            toast.success('Priority updated');
+            toast.success('Prioritas diperbarui');
         },
         onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
@@ -209,10 +209,10 @@ export function useOptimisticTicketAssign() {
             if (context?.previousTickets) {
                 queryClient.setQueryData(['tickets'], context.previousTickets);
             }
-            toast.error('Failed to assign ticket');
+            toast.error('Gagal menugaskan tiket');
         },
         onSuccess: () => {
-            toast.success('Ticket assigned');
+            toast.success('Tiket ditugaskan');
         },
         onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ['tickets'] });

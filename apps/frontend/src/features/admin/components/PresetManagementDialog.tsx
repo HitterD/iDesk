@@ -66,12 +66,12 @@ export const PresetManagementDialog: React.FC<PresetManagementDialogProps> = ({ 
             return api.delete(`/permissions/presets/${presetId}`);
         },
         onSuccess: () => {
-            toast.success('Preset deleted successfully');
+            toast.success('Preset berhasil dihapus');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
             setDeletingPreset(null);
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to delete preset');
+            toast.error(error.response?.data?.message || 'Gagal menghapus preset');
         },
     });
 
@@ -81,11 +81,11 @@ export const PresetManagementDialog: React.FC<PresetManagementDialogProps> = ({ 
             return api.post(`/permissions/presets/${preset.id}/clone`, { name: `${preset.name} (Copy)` });
         },
         onSuccess: () => {
-            toast.success('Preset cloned successfully');
+            toast.success('Preset berhasil diduplikasi');
             queryClient.invalidateQueries({ queryKey: ['permission-presets'] });
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to clone preset');
+            toast.error(error.response?.data?.message || 'Gagal menduplikasi preset');
         },
     });
 

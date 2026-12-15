@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { wibStartOfToday } from '../../../shared/core/utils/wib-date.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, MoreThanOrEqual } from 'typeorm';
 import { Ticket, TicketStatus } from '../entities/ticket.entity';
@@ -188,8 +189,7 @@ export class TicketRepository implements ITicketRepository {
      * Count tickets created today
      */
     async countTodayTickets(): Promise<number> {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const today = wibStartOfToday();
         return this.repo.count({
             where: {
                 createdAt: MoreThanOrEqual(today),

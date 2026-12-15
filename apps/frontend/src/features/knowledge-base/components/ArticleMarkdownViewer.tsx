@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { toSafeHref } from '@/lib/safeHref';
 import {
     Copy,
     Check,
@@ -861,7 +862,9 @@ function renderFormattedSubtext(subtext: string): React.ReactNode {
         const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
         if (linkMatch) {
             const label = linkMatch[1];
-            const href = linkMatch[2];
+            const href = toSafeHref(linkMatch[2]);
+            // Unsafe schemes (javascript:, data:, ...) render as plain text, never as a link.
+            if (!href) return <span key={i}>{label}</span>;
             const isExternal = href.startsWith('http://') || href.startsWith('https://');
             return (
                 <a

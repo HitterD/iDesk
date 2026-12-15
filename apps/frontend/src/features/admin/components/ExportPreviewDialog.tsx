@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '../../../lib/api';
 import { cn } from '@/lib/utils';
+import { format as formatDate } from 'date-fns';
 
 interface ExportPreviewDialogProps {
     isOpen: boolean;
@@ -119,7 +120,7 @@ export const ExportPreviewDialog: React.FC<ExportPreviewDialogProps> = ({
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `users_${siteFilter}_${new Date().toISOString().split('T')[0]}.xlsx`;
+                a.download = `users_${siteFilter}_${formatDate(new Date(), 'yyyy-MM-dd')}.xlsx`;
                 a.click();
                 window.URL.revokeObjectURL(url);
             } else {
@@ -132,10 +133,10 @@ export const ExportPreviewDialog: React.FC<ExportPreviewDialogProps> = ({
                 a.click();
                 window.URL.revokeObjectURL(url);
             }
-            toast.success(`Exported ${previewData?.total || 0} users successfully`);
+            toast.success(`${previewData?.total || 0} pengguna berhasil diekspor`);
             onClose();
         } catch (err) {
-            toast.error('Failed to export users');
+            toast.error('Gagal mengekspor pengguna');
         } finally {
             setIsExporting(false);
         }

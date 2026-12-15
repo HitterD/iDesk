@@ -61,13 +61,13 @@ export const BulkSiteChangeDialog: React.FC<BulkSiteChangeDialogProps> = ({
             onClose();
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to update sites');
+            toast.error(error.response?.data?.message || 'Gagal memperbarui site');
         },
     });
 
     const handleConfirm = () => {
         if (!selectedSiteId) {
-            toast.error('Please select a site');
+            toast.error('Pilih site terlebih dahulu');
             return;
         }
         mutation.mutate({ userIds: selectedUserIds, siteId: selectedSiteId });

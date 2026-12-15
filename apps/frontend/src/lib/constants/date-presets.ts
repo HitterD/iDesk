@@ -1,19 +1,19 @@
 /**
  * Date range presets for reports and filters
  */
+import { format } from 'date-fns';
 
 export interface DatePreset {
     label: string;
     getValue: () => { startDate: string; endDate: string };
 }
 
-const formatDate = (date: Date): string => {
-    return date.toISOString().split('T')[0];
-};
+/** Local calendar day as yyyy-MM-dd (toISOString would give the previous day before 07:00 WIB). */
+const formatDate = (date: Date): string => format(date, 'yyyy-MM-dd');
 
 export const DATE_PRESETS: DatePreset[] = [
     {
-        label: 'Today',
+        label: 'Hari ini',
         getValue: () => {
             const today = new Date();
             return {
@@ -23,7 +23,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'Yesterday',
+        label: 'Kemarin',
         getValue: () => {
             const yesterday = new Date();
             yesterday.setDate(yesterday.getDate() - 1);
@@ -34,7 +34,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'Last 7 days',
+        label: '7 hari terakhir',
         getValue: () => {
             const end = new Date();
             const start = new Date();
@@ -46,7 +46,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'Last 30 days',
+        label: '30 hari terakhir',
         getValue: () => {
             const end = new Date();
             const start = new Date();
@@ -58,7 +58,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'Last 90 days',
+        label: '90 hari terakhir',
         getValue: () => {
             const end = new Date();
             const start = new Date();
@@ -70,7 +70,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'This month',
+        label: 'Bulan ini',
         getValue: () => {
             const now = new Date();
             const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -81,7 +81,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'Last month',
+        label: 'Bulan lalu',
         getValue: () => {
             const now = new Date();
             const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -93,7 +93,7 @@ export const DATE_PRESETS: DatePreset[] = [
         },
     },
     {
-        label: 'This year',
+        label: 'Tahun ini',
         getValue: () => {
             const now = new Date();
             const start = new Date(now.getFullYear(), 0, 1);

@@ -136,7 +136,7 @@ export const BentoReportsPage: React.FC = () => {
     // Download handler with progress indicator
     const downloadFile = async (url: string, filename: string, reportType: string = 'Report') => {
         setExporting(true);
-        const toastId = toast.loading(`Preparing ${reportType}...`, {
+        const toastId = toast.loading(`Menyiapkan ${reportType}...`, {
             description: 'Generating your report, please wait.',
         });
 
@@ -151,13 +151,13 @@ export const BentoReportsPage: React.FC = () => {
             link.remove();
             window.URL.revokeObjectURL(blobUrl);
 
-            toast.success(`${reportType} downloaded!`, {
+            toast.success(`${reportType} berhasil diunduh!`, {
                 id: toastId,
                 description: filename,
             });
         } catch (error) {
             logger.error('Failed to download report:', error);
-            toast.error('Failed to download report', {
+            toast.error('Gagal mengunduh laporan', {
                 id: toastId,
                 description: 'Please try again later.',
             });

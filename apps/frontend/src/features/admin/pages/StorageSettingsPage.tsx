@@ -153,12 +153,12 @@ export default function StorageSettingsPage() {
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Storage settings saved');
+            toast.success('Pengaturan penyimpanan disimpan');
             setHasChanges(false);
             queryClient.invalidateQueries({ queryKey: ['storage-settings'] });
         },
         onError: () => {
-            toast.error('Failed to save settings');
+            toast.error('Gagal menyimpan pengaturan');
         }
     });
 
@@ -180,7 +180,7 @@ export default function StorageSettingsPage() {
             setShowConfirmDialog(true);
         },
         onError: () => {
-            toast.error('Failed to preview cleanup');
+            toast.error('Gagal memuat pratinjau pembersihan');
         }
     });
 
@@ -198,13 +198,13 @@ export default function StorageSettingsPage() {
             return res.data;
         },
         onSuccess: (data) => {
-            toast.success(`Cleanup completed: ${data.result.attachments.deleted} attachments, ${data.result.notes.deleted} notes, ${data.result.discussions.deleted} discussions deleted`);
+            toast.success(`Pembersihan selesai: ${data.result.attachments.deleted} lampiran, ${data.result.notes.deleted} catatan, ${data.result.discussions.deleted} diskusi dihapus`);
             setShowConfirmDialog(false);
             setCleanupPreview(null);
             queryClient.invalidateQueries({ queryKey: ['storage-settings'] });
         },
         onError: () => {
-            toast.error('Cleanup failed');
+            toast.error('Pembersihan gagal');
         }
     });
 

@@ -136,7 +136,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
             document.body.appendChild(link);
             link.click();
             link.remove();
-            toast.success('PDF downloaded!', { description: filename });
+            toast.success('PDF berhasil diunduh!', { description: filename });
             onClose();
         }
     };

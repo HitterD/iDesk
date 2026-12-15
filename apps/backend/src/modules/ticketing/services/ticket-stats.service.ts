@@ -7,6 +7,11 @@ import { TICKET_DONE_STATUSES_SQL, TICKET_INACTIVE_STATUSES_SQL } from '../utils
 import { isSlaTicketSql } from '../utils/non-sla-ticket.util';
 import { CacheService, CacheKeys, CacheInvalidationService } from '../../../shared/core/cache';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { wibDateSql, wibStartOfMonth, wibStartOfToday } from '../../../shared/core/utils/wib-date.util';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+
+const DAY_MS = 86_400_000;
+const WIB_OFFSET_MS = 7 * 3_600_000;
 
 export interface DashboardStats {
     total: number;
@@ -59,13 +64,13 @@ export class TicketStatsService {
      * Compute dashboard statistics using SQL aggregations
      */
     private async computeDashboardStats(): Promise<DashboardStats> {
+        // Day, week (from Sunday, as before) and month boundaries by the WIB calendar; the process clock is UTC.
         const now = new Date();
-        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const thisWeekStart = new Date(today);
-        thisWeekStart.setDate(today.getDate() - today.getDay());
-        const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-        const last7DaysStart = new Date(today);
-        last7DaysStart.setDate(today.getDate() - 6);
+        const today = wibStartOfToday(now);
+        const wibWeekday = new Date(today.getTime() + WIB_OFFSET_MS).getUTCDay();
+        const thisWeekStart = new Date(today.getTime() - wibWeekday * DAY_MS);
+        const thisMonthStart = wibStartOfMonth(now);
+        const last7DaysStart = new Date(today.getTime() - 6 * DAY_MS);
 
         // 1. Status counts
         const statusCounts = await this.ticketRepo
@@ -133,29 +138,29 @@ export class TicketStatsService {
         const resolvedToday = parseInt(timeCounts.resolvedToday) || 0;
         const resolvedThisWeek = parseInt(timeCounts.resolvedThisWeek) || 0;
 
-        // 5. Last 7 days
+        // 5. Last 7 days, grouped by WIB date
+        const wibCreatedDate = wibDateSql('ticket."createdAt"');
         const dailyStats = await this.ticketRepo
             .createQueryBuilder('ticket')
-            .select(`DATE(ticket."createdAt")`, 'date')
+            .select(`TO_CHAR(${wibCreatedDate}, 'YYYY-MM-DD')`, 'date')
             .addSelect('COUNT(*)', 'created')
             .addSelect(`SUM(CASE WHEN ticket.status IN (${TICKET_DONE_STATUSES_SQL}) THEN 1 ELSE 0 END)`, 'resolved')
             .where(`ticket."createdAt" >= :start`, { start: last7DaysStart })
-            .groupBy(`DATE(ticket."createdAt")`)
-            .orderBy(`DATE(ticket."createdAt")`, 'ASC')
+            .groupBy(wibCreatedDate)
+            .orderBy(wibCreatedDate, 'ASC')
             .getRawMany();
 
         const last7Days: { date: string; created: number; resolved: number }[] = [];
         const dailyMap = new Map(dailyStats.map(d => [
-            new Date(d.date).toDateString(),
+            String(d.date),
             { created: parseInt(d.created) || 0, resolved: parseInt(d.resolved) || 0 }
         ]));
 
         for (let i = 6; i >= 0; i--) {
-            const date = new Date(today);
-            date.setDate(today.getDate() - i);
-            const stats = dailyMap.get(date.toDateString()) || { created: 0, resolved: 0 };
+            const date = new Date(today.getTime() - i * DAY_MS);
+            const stats = dailyMap.get(localDateKey(date, DEFAULT_TIMEZONE)) || { created: 0, resolved: 0 };
             last7Days.push({
-                date: date.toLocaleDateString('en-US', { weekday: 'short' }),
+                date: date.toLocaleDateString('en-US', { weekday: 'short', timeZone: DEFAULT_TIMEZONE }),
                 created: stats.created,
                 resolved: stats.resolved,
             });

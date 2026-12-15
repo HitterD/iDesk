@@ -11,6 +11,7 @@ import { Wifi, Globe, Shield, Download, Upload, FileText, Send, AlertCircle } fr
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PDFPreviewModal';
+import { format } from 'date-fns';
 
 const accessRequestSchema = z.object({
     accessTypeId: z.string().min(1, 'Access type is required'),
@@ -78,9 +79,9 @@ export const AccessRequestForm = ({ onSubmit, onCancel }: AccessRequestFormProps
         setLoading(true);
         try {
             await onSubmit(data);
-            toast.success('Access request submitted successfully');
+            toast.success('Permintaan akses berhasil dikirim');
         } catch (error) {
-            toast.error('Failed to submit request');
+            toast.error('Gagal mengirim permintaan');
         } finally {
             setLoading(false);
         }
@@ -97,8 +98,8 @@ export const AccessRequestForm = ({ onSubmit, onCancel }: AccessRequestFormProps
             const endDate = new Date();
             endDate.setDate(today.getDate() + type.validityDays);
 
-            setValue('validFrom', today.toISOString().split('T')[0]);
-            setValue('validUntil', endDate.toISOString().split('T')[0]);
+            setValue('validFrom', format(today, 'yyyy-MM-dd'));
+            setValue('validUntil', format(endDate, 'yyyy-MM-dd'));
         }
     };
 

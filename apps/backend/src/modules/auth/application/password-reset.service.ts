@@ -82,6 +82,7 @@ export class PasswordResetService {
         await this.usersService.updatePassword(user.id, hash);
         await this.usersService.update(user.id, { mustChangePassword: true });
         await this.sessionService.invalidateUser(user.id);
+        await this.sessionService.revokeAccessTokens(user.id);
 
         const result = await this.mailDispatch.sendNow({
             to: recipient,

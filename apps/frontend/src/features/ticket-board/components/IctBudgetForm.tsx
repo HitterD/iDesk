@@ -76,9 +76,9 @@ export const IctBudgetForm = ({ onSubmit, onCancel }: IctBudgetFormProps) => {
         setLoading(true);
         try {
             await onSubmit(data);
-            toast.success('ICT Budget request submitted successfully');
+            toast.success('Permintaan ICT Budget berhasil dikirim');
         } catch (error) {
-            toast.error('Failed to submit request');
+            toast.error('Gagal mengirim permintaan');
         } finally {
             setLoading(false);
         }

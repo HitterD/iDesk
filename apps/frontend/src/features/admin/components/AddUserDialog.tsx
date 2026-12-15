@@ -105,7 +105,7 @@ export const AddUserDialog: React.FC<AddUserDialogProps> = ({ isOpen, onClose })
             return res.data;
         },
         onSuccess: (newDept) => {
-            toast.success('Department added successfully');
+            toast.success('Departemen berhasil ditambahkan');
             queryClient.invalidateQueries({ queryKey: ['departments'] });
             setValue('departmentId', newDept.id);
             setIsAddingDept(false);
@@ -113,7 +113,7 @@ export const AddUserDialog: React.FC<AddUserDialogProps> = ({ isOpen, onClose })
             setNewDeptCode('');
         },
         onError: () => {
-            toast.error('Failed to add department');
+            toast.error('Gagal menambahkan departemen');
         }
     });
 
@@ -127,13 +127,13 @@ export const AddUserDialog: React.FC<AddUserDialogProps> = ({ isOpen, onClose })
             await api.post('/users', data);
         },
         onSuccess: () => {
-            toast.success('User created successfully');
+            toast.success('Pengguna berhasil dibuat');
             queryClient.invalidateQueries({ queryKey: ['users'] });
             onClose();
             reset();
         },
         onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Failed to create user');
+            toast.error(error.response?.data?.message || 'Gagal membuat pengguna');
         },
     });
 

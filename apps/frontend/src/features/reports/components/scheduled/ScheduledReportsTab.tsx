@@ -92,12 +92,12 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled'] });
-            toast.success('Scheduled report created successfully');
+            toast.success('Laporan terjadwal berhasil dibuat');
             setIsCreateModalOpen(false);
             setEditingConfig(null);
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to create scheduled report');
+            toast.error(error?.response?.data?.message || 'Gagal membuat laporan terjadwal');
         },
     });
 
@@ -108,12 +108,12 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled'] });
-            toast.success('Scheduled report updated successfully');
+            toast.success('Laporan terjadwal berhasil diperbarui');
             setIsCreateModalOpen(false);
             setEditingConfig(null);
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to update scheduled report');
+            toast.error(error?.response?.data?.message || 'Gagal memperbarui laporan terjadwal');
         },
     });
 
@@ -124,10 +124,10 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
         },
         onSuccess: (_, variables) => {
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled'] });
-            toast.success(`Scheduled report ${variables.isActive ? 'activated' : 'paused'}`);
+            toast.success(`Laporan terjadwal ${variables.isActive ? 'diaktifkan' : 'dijeda'}`);
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to toggle status');
+            toast.error(error?.response?.data?.message || 'Gagal mengubah status');
         },
     });
 
@@ -138,11 +138,11 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled'] });
-            toast.success('Scheduled report deleted');
+            toast.success('Laporan terjadwal dihapus');
             setConfigToDelete(null);
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to delete scheduled report');
+            toast.error(error?.response?.data?.message || 'Gagal menghapus laporan terjadwal');
         },
     });
 
@@ -155,10 +155,10 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled'] });
             queryClient.invalidateQueries({ queryKey: ['reports', 'scheduled', 'executions'] });
-            toast.success('Report dispatched. Check execution history shortly.');
+            toast.success('Laporan dikirim. Cek riwayat eksekusi sebentar lagi.');
         },
         onError: (error: any) => {
-            toast.error(error?.response?.data?.message || 'Failed to trigger report dispatch');
+            toast.error(error?.response?.data?.message || 'Gagal mengirim laporan');
         },
         onSettled: () => {
             setTriggeringId(null);

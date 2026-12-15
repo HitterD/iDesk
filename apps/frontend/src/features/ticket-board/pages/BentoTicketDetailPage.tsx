@@ -182,7 +182,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                 setResolveOpen(true);
             }
         },
-        onCopyTicketNumber: () => toast.success('Ticket number copied!'),
+        onCopyTicketNumber: () => toast.success('Nomor tiket disalin!'),
     }, { enabled: Boolean(ticket) && !mediaViewer.isOpen, ticketNumber: ticket?.ticketNumber });
 
     const openRequestResolve = useCallback((ticketId: string) => {
@@ -271,7 +271,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
 
             if (id) reconcileOptimisticMessage(queryClient, id, tempId, res?.data);
             if (!isInternal) {
-                toast.success('Message sent');
+                toast.success('Pesan terkirim');
             }
             await queryClient.invalidateQueries({ queryKey: ['ticket', id] });
         } catch (error) {

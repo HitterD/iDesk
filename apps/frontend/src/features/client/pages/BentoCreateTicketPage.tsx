@@ -5,6 +5,7 @@ import { ArrowLeft, Search } from 'lucide-react';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/stores/useAuth';
+import { useBeforeUnloadGuard } from '@/hooks/useUnsavedChanges';
 import { useMyPermissions } from '@/hooks/usePermissions';
 import { logger } from '@/lib/logger';
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock';
@@ -78,7 +79,8 @@ interface TicketAttributes {
 
 const DRAFT_AUTOSAVE_DELAY_MS = 2_000;
 
-const getDraftStorageKey = (type: TicketType) => `ticket-draft-${type}`;
+/** Drafts are scoped per user so a shared PC never shows one person's draft to the next. Cleared on logout. */
+const getDraftStorageKey = (userId: string | undefined, type: TicketType) => `ticket-draft-${userId ?? 'anon'}-${type}`;
 
 function getInitialTicketType(value: string | null): TicketType {
     return value && TICKET_TYPES.includes(value as TicketType) ? value as TicketType : 'none';
@@ -183,7 +185,7 @@ export const BentoCreateTicketPage: React.FC = () => {
             return;
         }
 
-        const draftKey = getDraftStorageKey(ticketType);
+        const draftKey = getDraftStorageKey(user?.id, ticketType);
         try {
             const savedDraft = localStorage.getItem(draftKey);
             if (savedDraft) {
@@ -217,7 +219,7 @@ export const BentoCreateTicketPage: React.FC = () => {
         }
         resetValidation();
         setSelectedTemplate(null);
-    }, [ticketType]);
+    }, [ticketType, user?.id]);
 
     // Auto-save draft per ticket type (debounced)
     const saveDraft = useCallback(() => {
@@ -226,7 +228,7 @@ export const BentoCreateTicketPage: React.FC = () => {
             return;
         }
 
-        const draftKey = getDraftStorageKey(ticketType);
+        const draftKey = getDraftStorageKey(user?.id, ticketType);
         try {
             const draft: TicketDraft = {
                 ...formData,
@@ -238,7 +240,7 @@ export const BentoCreateTicketPage: React.FC = () => {
         } catch (error) {
             logger.error('Failed to save scoped draft:', error);
         }
-    }, [formData, ticketType]);
+    }, [formData, ticketType, user?.id]);
 
     useEffect(() => {
         if (ticketType === 'none') return;
@@ -260,7 +262,7 @@ export const BentoCreateTicketPage: React.FC = () => {
 
     const clearDraft = useCallback(() => {
         if (ticketType === 'none') return;
-        const draftKey = getDraftStorageKey(ticketType);
+        const draftKey = getDraftStorageKey(user?.id, ticketType);
         let snapshot: TicketDraft | null = null;
         try {
             const raw = localStorage.getItem(draftKey);
@@ -309,7 +311,7 @@ export const BentoCreateTicketPage: React.FC = () => {
         } catch (error) {
             logger.error('Failed to clear draft:', error);
         }
-    }, [ticketType]);
+    }, [ticketType, user?.id]);
 
     const fetchAttributes = async () => {
         try {
@@ -348,13 +350,13 @@ export const BentoCreateTicketPage: React.FC = () => {
         setIsAddingAttribute(true);
         try {
             await api.post('/ticket-attributes', { type: showAddModal.type, value: newAttributeValue.trim() });
-            toast.success('Attribute added successfully');
+            toast.success('Pilihan berhasil ditambahkan');
             setNewAttributeValue('');
             setShowAddModal({ type: '', show: false });
             fetchAttributes();
         } catch (error: any) {
             logger.error('Failed to add attribute:', error);
-            toast.error(error.response?.data?.message || 'Failed to add attribute');
+            toast.error(error.response?.data?.message || 'Gagal menambahkan pilihan');
         } finally {
             setIsAddingAttribute(false);
         }
@@ -481,7 +483,7 @@ export const BentoCreateTicketPage: React.FC = () => {
 
             // Clear draft for this specific ticket type
             if (ticketType !== 'none') {
-                localStorage.removeItem(getDraftStorageKey(ticketType));
+                localStorage.removeItem(getDraftStorageKey(user?.id, ticketType));
                 setHasDraft(false);
                 setLastSaved(null);
             }
@@ -543,6 +545,9 @@ export const BentoCreateTicketPage: React.FC = () => {
     }, [user?.role, myPermissions?.pageAccess]);
 
     const hasDirtyForm = Boolean(formData.title.trim() || formData.description.trim() || formData.category || formData.device || formData.software || formData.criticalReason || files.length > 0);
+
+    // Text is autosaved as a draft, attachments are not: confirm before the tab closes or reloads with files attached.
+    useBeforeUnloadGuard(ticketType !== 'none' && files.length > 0);
 
     const leaveForm = useCallback(() => {
         setConfirmLeave(false);

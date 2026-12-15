@@ -128,10 +128,9 @@ describe('SystemHealthPage', () => {
         expect(serviceMapTab).toBeInTheDocument();
         fireEvent.click(serviceMapTab);
 
-        // Verify that the End-to-End Service Map content is rendered
-        expect(screen.getAllByText(/Traces/i).length).toBeGreaterThanOrEqual(1);
-        expect(screen.getByText(/1\. Client Edge/i)).toBeInTheDocument();
-        expect(screen.getByText(/iDesk Web Portal/i)).toBeInTheDocument();
+        // Without real backend traces the map shows its empty state, never simulated traffic
+        expect(screen.getByText('Belum ada trace')).toBeInTheDocument();
+        expect(screen.getByText('Belum ada insiden')).toBeInTheDocument();
 
         // Switch back to Overview & Vitals tab
         const vitalsTab = screen.getByTestId('tab-vitals');

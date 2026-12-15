@@ -16,11 +16,11 @@ export const BentoCreateArticlePage = () => {
         setIsLoading(true);
         try {
             const response = await api.post('/kb/articles', data);
-            toast.success('Article created successfully!');
+            toast.success('Artikel berhasil dibuat!');
             navigate(`/kb/articles/${response.data.id}`);
         } catch (error: any) {
             console.error('Failed to create article:', error);
-            toast.error(error.response?.data?.message || 'Failed to create article');
+            toast.error(error.response?.data?.message || 'Gagal membuat artikel');
         } finally {
             setIsLoading(false);
         }

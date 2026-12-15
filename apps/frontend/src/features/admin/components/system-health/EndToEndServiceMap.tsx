@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { BASE_NODES, MOCK_TRACES, syncNodesWithLiveHealth } from './mockTraceData';
+import { BASE_NODES, syncNodesWithLiveHealth } from './mockTraceData';
 import { ServiceMapCanvas } from './ServiceMapCanvas';
 import { TraceExceptionDrawer } from './TraceExceptionDrawer';
 import { DetailedHealthStatus, SystemIncident } from '../../hooks/useHealthSocket';
@@ -40,38 +40,62 @@ export const EndToEndServiceMap: React.FC<EndToEndServiceMapProps> = ({
     realTraces = [],
     incidents = [],
 }) => {
-    // Combine real traces from backend with incident simulations
-    const allTraces = useMemo(() => {
-        if (realTraces && realTraces.length > 0) {
-            const realIds = new Set(realTraces.map((t) => t.traceId));
-            return [...realTraces, ...MOCK_TRACES.filter((t) => !realIds.has(t.traceId))];
-        }
-        return MOCK_TRACES;
-    }, [realTraces]);
+    // Only real traces from the backend are shown; no simulated scenarios are mixed in.
+    const allTraces = realTraces;
 
-    const [selectedTraceId, setSelectedTraceId] = useState<string>(allTraces[0]?.traceId || MOCK_TRACES[0].traceId);
+    const [selectedTraceId, setSelectedTraceId] = useState<string>(allTraces[0]?.traceId ?? '');
     const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
     const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
     const [activeSubTab, setActiveSubTab] = useState<'overview' | 'errors' | 'infrastructure' | 'queries'>('overview');
 
-    // Automatically follow incoming real-time backend traces if not inspecting an incident
+    // Follow incoming real-time traces unless the admin is inspecting an error trace that still exists
     useEffect(() => {
-        if (realTraces && realTraces.length > 0) {
+        if (realTraces.length > 0) {
             setSelectedTraceId((prevId) => {
-                const isPrevIncident = MOCK_TRACES.some((m) => m.traceId === prevId && m.statusCode >= 400);
+                const prev = realTraces.find((t) => t.traceId === prevId);
+                const isPrevIncident = !!prev && prev.statusCode >= 400;
                 return isPrevIncident ? prevId : realTraces[0].traceId;
             });
         }
     }, [realTraces]);
 
-    const activeTrace = useMemo(() => {
-        return allTraces.find((t) => t.traceId === selectedTraceId) || allTraces[0] || MOCK_TRACES[0];
+    const activeTrace: EndToEndTrace | undefined = useMemo(() => {
+        return allTraces.find((t) => t.traceId === selectedTraceId) || allTraces[0];
     }, [allTraces, selectedTraceId]);
 
     // Live synced nodes based on active trace and real useHealthSocket telemetry
     const nodes = useMemo(() => {
-        return syncNodesWithLiveHealth(BASE_NODES, health, activeTrace);
+        return activeTrace ? syncNodesWithLiveHealth(BASE_NODES, health, activeTrace) : [];
     }, [health, activeTrace]);
+
+    const errorTraces = useMemo(() => allTraces.filter((t) => t.statusCode >= 400), [allTraces]);
+
+    const incidentLog = (
+        <IncidentLogTable
+            incidents={incidents}
+            errorTraces={errorTraces}
+            onSelectTrace={(traceId) => {
+                setSelectedTraceId(traceId);
+                setSelectedNodeId(null);
+                setIsDrawerOpen(true);
+            }}
+        />
+    );
+
+    if (!activeTrace) {
+        return (
+            <div className="space-y-4">
+                <div className="hl-card p-8 text-center space-y-1.5">
+                    <Activity className="w-6 h-6 mx-auto text-ink-3" />
+                    <p className="text-sm font-semibold text-ink">Belum ada trace</p>
+                    <p className="text-xs text-ink-3">
+                        Peta layanan akan tampil setelah backend iDesk mengirim transaksi HTTP riil.
+                    </p>
+                </div>
+                {incidentLog}
+            </div>
+        );
+    }
 
     const handleNodeClick = (nodeId: string) => {
         setSelectedNodeId(nodeId);
@@ -106,9 +130,7 @@ export const EndToEndServiceMap: React.FC<EndToEndServiceMapProps> = ({
                         </div>
                         <span className="text-xs text-ink-3 hidden sm:inline">•</span>
                         <span className="text-xs text-ink-2 font-medium">
-                            {realTraces.length > 0
-                                ? 'Menerima transaksi HTTP riil dari backend iDesk'
-                                : 'Pilih skenario alur transaksi untuk inspeksi topologi:'}
+                            Menerima transaksi HTTP riil dari backend iDesk
                         </span>
                     </div>
 
@@ -151,10 +173,11 @@ export const EndToEndServiceMap: React.FC<EndToEndServiceMapProps> = ({
                             })}
                         </div>
 
-                        {/* Incident Simulations */}
+                        {/* Error traces received from the backend */}
+                        {incidentTraces.length > 0 && (
                         <div className="flex items-center gap-1 bg-bad/10 p-1 rounded-xl border border-bad/30 flex-wrap">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-bad-ink px-2">
-                                Uji Insiden:
+                                Trace Error:
                             </span>
                             {incidentTraces.map((tr) => {
                                 const isSelected = tr.traceId === selectedTraceId;
@@ -181,6 +204,7 @@ export const EndToEndServiceMap: React.FC<EndToEndServiceMapProps> = ({
                                 );
                             })}
                         </div>
+                        )}
                     </div>
                 </div>
 
@@ -355,15 +379,7 @@ export const EndToEndServiceMap: React.FC<EndToEndServiceMapProps> = ({
             </div>
 
             {/* Real-time Incident & Error Diagnostic Logs Panel (Gambar 2) */}
-            <IncidentLogTable
-                incidents={incidents}
-                errorTraces={allTraces.filter((t) => t.statusCode >= 400)}
-                onSelectTrace={(traceId) => {
-                    setSelectedTraceId(traceId);
-                    setSelectedNodeId(null);
-                    setIsDrawerOpen(true);
-                }}
-            />
+            {incidentLog}
 
             {/* Slide-over Exception & Call Stack Inspector Drawer (Gambar 3) */}
             {isDrawerOpen && (

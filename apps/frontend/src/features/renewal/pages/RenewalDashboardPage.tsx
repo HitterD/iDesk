@@ -18,6 +18,7 @@ import { RenewalContract, ContractStatus, ContractCategory } from '../types/rene
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/features/admin/components/ConfirmDialog';
+import { format } from 'date-fns';
 
 // Debounce hook
 function useDebounce<T>(value: T, delay: number): T {
@@ -130,9 +131,9 @@ export const RenewalDashboardPage = () => {
 
         try {
             await deleteMutation.mutateAsync(contractToDelete);
-            toast.success('Contract deleted successfully');
+            toast.success('Kontrak berhasil dihapus');
         } catch (error) {
-            toast.error('Failed to delete contract');
+            toast.error('Gagal menghapus kontrak');
         } finally {
             setDeleteConfirmOpen(false);
             setContractToDelete(null);
@@ -144,7 +145,7 @@ export const RenewalDashboardPage = () => {
         if (contract.filePath && contract.filePath !== '') {
             setPreviewContract(contract);
         } else {
-            toast.info('This contract has no attached file');
+            toast.info('Kontrak ini tidak memiliki lampiran');
         }
     };
 
@@ -162,7 +163,7 @@ export const RenewalDashboardPage = () => {
     // Export to CSV
     const handleExport = () => {
         if (contracts.length === 0) {
-            toast.error('No contracts to export');
+            toast.error('Tidak ada kontrak untuk diekspor');
             return;
         }
 
@@ -182,8 +183,8 @@ export const RenewalDashboardPage = () => {
         ].join('\n');
 
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        downloadBlob(blob, `contracts_export_${new Date().toISOString().split('T')[0]}.csv`);
-        toast.success(`Exported ${contracts.length} contracts`);
+        downloadBlob(blob, `contracts_export_${format(new Date(), 'yyyy-MM-dd')}.csv`);
+        toast.success(`${contracts.length} kontrak diekspor`);
     };
 
     const STATUS_LABEL: Readonly<Record<string, string>> = {
@@ -338,8 +339,8 @@ export const RenewalDashboardPage = () => {
                     ].join('\n');
 
                     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-                    downloadBlob(blob, `selected_contracts_${new Date().toISOString().split('T')[0]}.csv`);
-                    toast.success(`Exported ${selectedContracts.length} selected contracts`);
+                    downloadBlob(blob, `selected_contracts_${format(new Date(), 'yyyy-MM-dd')}.csv`);
+                    toast.success(`${selectedContracts.length} kontrak terpilih diekspor`);
                     setSelectedIds(new Set());
                 }}
             />

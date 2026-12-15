@@ -72,21 +72,21 @@ export const TraceExceptionDrawer: React.FC<TraceExceptionDrawerProps> = ({
         const text = `EXCEPTION: ${trace.exception.type}\nMessage: ${trace.exception.message}\nTime: ${trace.exception.eventTime}\nFailed Method: ${trace.exception.failedMethod}\n\nCall Stack:\n${trace.exception.callStack}`;
         navigator.clipboard.writeText(text);
         setCopied(true);
-        toast.success('Stack trace copied to clipboard');
+        toast.success('Stack trace disalin ke clipboard');
         setTimeout(() => setCopied(false), 2000);
     };
 
     const handleCopySql = (sql: string) => {
         navigator.clipboard.writeText(sql);
         setCopiedSql(true);
-        toast.success('SQL query copied to clipboard');
+        toast.success('Query SQL disalin ke clipboard');
         setTimeout(() => setCopiedSql(false), 2000);
     };
 
     const handleCopyCurl = () => {
         const curl = `curl -X ${trace.httpMethod} "${trace.endpoint}" \\\n  -H "User-Agent: ${trace.clientInfo.browser}" \\\n  -H "X-Forwarded-For: ${trace.clientInfo.ip}" \\\n  -H "Accept: application/json"`;
         navigator.clipboard.writeText(curl);
-        toast.success('cURL command copied to clipboard');
+        toast.success('Perintah cURL disalin ke clipboard');
     };
 
     const filteredEvents = trace.events.filter((e) => {

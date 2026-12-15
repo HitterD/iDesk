@@ -78,7 +78,7 @@ export const DynamicFormBuilderModal = ({ isOpen, onClose, accessType, onSave }:
         try {
             setLoading(true);
             await onSave(accessType.id, fields);
-            toast.success('Form blueprint saved successfully');
+            toast.success('Rancangan formulir berhasil disimpan');
             onClose();
         } catch (error) {
             console.error('Failed to save blueprint', error);

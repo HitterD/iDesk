@@ -175,7 +175,7 @@ export function UpcomingMeetingsPanel({ className, maxItems = 5, compact = false
                     {next.meeting?.joinUrl && (
                         <button
                             className="shrink-0 text-xs font-bold text-[hsl(var(--primary))] hover:underline flex items-center gap-1 bg-[hsl(var(--background))] px-2 py-1 rounded-md border border-[hsl(var(--border))]"
-                            onClick={() => window.open(next.meeting!.joinUrl, '_blank')}
+                            onClick={() => window.open(next.meeting!.joinUrl, '_blank', 'noopener,noreferrer')}
                         >
                             <ExternalLink className="h-3 w-3" />
                             Join
@@ -318,7 +318,7 @@ function UpcomingMeetingItem({
                         <Button
                             size="sm"
                             className="shrink-0 h-8 gap-1 bg-blue-500 hover:bg-blue-600"
-                            onClick={() => window.open(booking.meeting!.joinUrl, '_blank')}
+                            onClick={() => window.open(booking.meeting!.joinUrl, '_blank', 'noopener,noreferrer')}
                         >
                             <ExternalLink className="h-3.5 w-3.5" />
                             <span className="text-xs">Join</span>

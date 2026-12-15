@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Search, BookOpen, Folder, Clock, ArrowRight, X, Loader2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/stores/useAuth';
 import api from '@/lib/api';
 
 interface Article {
@@ -63,25 +64,29 @@ export const ArticleSearchAutocomplete: React.FC<ArticleSearchAutocompleteProps>
         staleTime: 30000,
     });
 
-    // Recent searches from localStorage
+    // Recent searches from localStorage, scoped per user (cleared on logout)
+    const userId = useAuth((state) => state.user?.id);
+    const recentKey = `kb-recent-searches:${userId ?? 'anon'}`;
     const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
     useEffect(() => {
-        const stored = localStorage.getItem('kb-recent-searches');
-        if (stored) {
-            try {
-                setRecentSearches(JSON.parse(stored).slice(0, 5));
-            } catch {
-                setRecentSearches([]);
-            }
+        const stored = localStorage.getItem(recentKey);
+        if (!stored) {
+            setRecentSearches([]);
+            return;
         }
-    }, []);
+        try {
+            setRecentSearches(JSON.parse(stored).slice(0, 5));
+        } catch {
+            setRecentSearches([]);
+        }
+    }, [recentKey]);
 
     const saveRecentSearch = useCallback((searchTerm: string) => {
         const updated = [searchTerm, ...recentSearches.filter(s => s !== searchTerm)].slice(0, 5);
         setRecentSearches(updated);
-        localStorage.setItem('kb-recent-searches', JSON.stringify(updated));
-    }, [recentSearches]);
+        localStorage.setItem(recentKey, JSON.stringify(updated));
+    }, [recentSearches, recentKey]);
 
     const handleSelectArticle = useCallback((article: Article) => {
         saveRecentSearch(article.title);

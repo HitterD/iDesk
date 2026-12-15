@@ -51,7 +51,7 @@ export const ContractUploadModal: React.FC<ContractUploadModalProps> = ({ isOpen
         if (droppedFile?.type === 'application/pdf') {
             setFile(droppedFile);
         } else {
-            toast.error('Only PDF files are allowed');
+            toast.error('Hanya file PDF yang diperbolehkan');
         }
     }, []);
 
@@ -104,9 +104,9 @@ export const ContractUploadModal: React.FC<ContractUploadModalProps> = ({ isOpen
 
             // Show appropriate message based on validation
             if (result.validation?.wasForced) {
-                toast.warning('PDF uploaded with limited extraction. Please fill in the details manually.');
+                toast.warning('PDF terunggah, tetapi data yang terbaca terbatas. Silakan lengkapi detailnya secara manual.');
             } else {
-                toast.success('PDF extracted successfully! Please review the data.');
+                toast.success('PDF berhasil dibaca! Silakan periksa datanya.');
             }
         } catch (error: any) {
             clearInterval(progressInterval);
@@ -143,10 +143,10 @@ export const ContractUploadModal: React.FC<ContractUploadModalProps> = ({ isOpen
                     endDate: formData.endDate || undefined,
                 },
             });
-            toast.success('Contract saved successfully');
+            toast.success('Kontrak berhasil disimpan');
             handleClose();
         } catch (error) {
-            toast.error('Failed to save contract');
+            toast.error('Gagal menyimpan kontrak');
         }
     };
 

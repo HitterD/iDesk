@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
-import { generateNextTicketNumber, formatTicketNumber, divisionCode, departmentDivision, withTicketNumberRetry } from './ticket-number-generator';
+import { generateNextTicketNumber, formatTicketNumber, divisionCode, departmentDivision, withTicketNumberRetry, dateSegment } from './ticket-number-generator';
 
 describe('ticket-number-generator (PROD-19 shared, locked generator)', () => {
     const day = new Date(2026, 8, 2, 10, 0);
@@ -110,5 +110,12 @@ describe('ticket-number-generator (PROD-19 shared, locked generator)', () => {
             expect(create).toHaveBeenCalledTimes(1);
             expect(logger.error).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('dateSegment', () => {
+    it('uses the WIB date, so a ticket at 01:00 WIB is numbered for that day, not the previous UTC day', () => {
+        expect(dateSegment(new Date('2026-09-01T18:00:00Z'))).toBe('020926'); // 01:00 WIB on 2 Sep
+        expect(dateSegment(new Date('2026-09-02T16:59:59Z'))).toBe('020926'); // 23:59 WIB on 2 Sep
     });
 });

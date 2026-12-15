@@ -22,12 +22,12 @@ export const AcknowledgeButton: React.FC<AcknowledgeButtonProps> = ({
     const handleAcknowledge = () => {
         acknowledge(contract.id, {
             onSuccess: () => {
-                toast.success('Contract acknowledged', {
+                toast.success('Kontrak dikonfirmasi', {
                     description: 'You will no longer receive reminders for this contract.',
                 });
             },
             onError: (error: any) => {
-                toast.error('Failed to acknowledge', {
+                toast.error('Gagal mengonfirmasi', {
                     description: error?.response?.data?.message || 'Please try again.',
                 });
             },
@@ -37,12 +37,12 @@ export const AcknowledgeButton: React.FC<AcknowledgeButtonProps> = ({
     const handleUnacknowledge = () => {
         unacknowledge(contract.id, {
             onSuccess: () => {
-                toast.success('Acknowledgment removed', {
+                toast.success('Konfirmasi dibatalkan', {
                     description: 'You will resume receiving reminders for this contract.',
                 });
             },
             onError: (error: any) => {
-                toast.error('Failed to remove acknowledgment', {
+                toast.error('Gagal membatalkan konfirmasi', {
                     description: error?.response?.data?.message || 'Please try again.',
                 });
             },

@@ -29,55 +29,53 @@ export const getErrorFromResponse = (err: unknown, currentAttempts: number): Log
     if (!err.response) {
       return {
         type: 'error',
-        message: 'Unable to connect to server',
-        details: 'Terjadi kendala pada sistem (Something went wrong). Silakan coba beberapa saat lagi.',
+        message: 'Tidak dapat terhubung ke server',
+        details: 'Periksa koneksi jaringan Anda, lalu coba beberapa saat lagi.',
       };
     }
 
     if (errorCode) {
       switch (errorCode) {
+        // The server answers the same for an unknown account and a wrong password.
         case 'USER_NOT_FOUND':
-          return { type: 'error', message: 'Account not found', details: 'NIK atau email tidak terdaftar dalam sistem iDesk.', errorCode };
-        case 'WRONG_PASSWORD': {
-          const remainingAttempts = MAX_LOGIN_ATTEMPTS - currentAttempts - 1;
+        case 'WRONG_PASSWORD':
           return {
             type: 'error',
-            message: 'Incorrect password',
-            details: remainingAttempts > 0
-              ? `${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`
-              : 'This is your last attempt!',
+            message: 'Email/NIK atau password salah',
+            details: 'Periksa kembali data login Anda. Akun dikunci sementara setelah 10 kali gagal.',
             errorCode,
           };
-        }
+        case 'ACCOUNT_LOCKED':
+          return { type: 'warning', message: 'Akun dikunci sementara', details: 'Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.', errorCode };
         case 'ACCOUNT_DISABLED':
-          return { type: 'error', message: 'Account suspended', details: 'Please contact the system administrator.', errorCode };
+          return { type: 'error', message: 'Akun dinonaktifkan', details: 'Silakan hubungi administrator sistem.', errorCode };
       }
     }
 
     switch (status) {
       case 400:
-        return { type: 'error', message: 'Invalid request', details: Array.isArray(message) ? message.join(', ') : message };
+        return { type: 'error', message: 'Permintaan tidak valid', details: Array.isArray(message) ? message.join(', ') : message };
       case 401: {
         const remainingAttempts = Math.max(0, MAX_LOGIN_ATTEMPTS - currentAttempts - 1);
         return {
           type: 'error',
-          message: (message as string) || 'Incorrect password',
+          message: (message as string) || 'Email/NIK atau password salah',
           details: remainingAttempts > 0
-            ? `${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`
-            : 'This is your last attempt!',
+            ? `Sisa ${remainingAttempts} percobaan.`
+            : 'Ini percobaan terakhir Anda.',
         };
       }
       case 403:
-        return { type: 'error', message: 'Access denied', details: 'Clearance required.' };
+        return { type: 'error', message: 'Akses ditolak', details: 'Anda tidak memiliki izin.' };
       case 423:
-        return { type: 'warning', message: 'Security lock active', details: 'Too many attempts. Wait 15 minutes.' };
+        return { type: 'warning', message: 'Akun dikunci sementara', details: 'Terlalu banyak percobaan. Tunggu 15 menit.' };
       case 429:
-        return { type: 'warning', message: 'Rate limit exceeded', details: `Wait ${RATE_LIMIT_WINDOW_SECONDS} seconds.` };
+        return { type: 'warning', message: 'Terlalu banyak percobaan', details: `Tunggu ${RATE_LIMIT_WINDOW_SECONDS} detik.` };
       case 500: case 502: case 503:
-        return { type: 'error', message: 'Server unavailable', details: 'System offline. Try again later.' };
+        return { type: 'error', message: 'Server tidak tersedia', details: 'Sistem sedang tidak dapat diakses. Coba lagi nanti.' };
       default:
-        return { type: 'error', message: (message as string) || 'Login failed', details: 'An unexpected error occurred.' };
+        return { type: 'error', message: (message as string) || 'Login gagal', details: 'Terjadi kesalahan yang tidak terduga.' };
     }
   }
-  return { type: 'error', message: 'Authentication Error', details: 'System malfunction. Please retry.' };
+  return { type: 'error', message: 'Login gagal', details: 'Terjadi kesalahan sistem. Silakan coba lagi.' };
 };

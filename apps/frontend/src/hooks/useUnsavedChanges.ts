@@ -12,6 +12,26 @@
 import { useEffect, useCallback, useState, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
+const DEFAULT_UNSAVED_MESSAGE = 'Ada perubahan yang belum disimpan. Yakin ingin meninggalkan halaman ini?';
+
+/**
+ * Ask the browser to confirm closing or reloading the tab while `isDirty` is true.
+ * Safe with the legacy BrowserRouter: it only listens to beforeunload and never touches history.
+ */
+export function useBeforeUnloadGuard(isDirty: boolean, message: string = DEFAULT_UNSAVED_MESSAGE): void {
+    useEffect(() => {
+        if (!isDirty) return;
+        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+            // Most modern browsers ignore custom messages, but setting returnValue triggers the dialog.
+            e.returnValue = message;
+            return message;
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [isDirty, message]);
+}
+
 interface UseUnsavedChangesOptions {
     /** Whether there are unsaved changes */
     isDirty: boolean;
@@ -34,7 +54,7 @@ interface UseUnsavedChangesReturn {
 
 export function useUnsavedChanges({
     isDirty,
-    message = 'You have unsaved changes. Are you sure you want to leave?',
+    message = DEFAULT_UNSAVED_MESSAGE,
     onConfirmLeave,
 }: UseUnsavedChangesOptions): UseUnsavedChangesReturn {
     const [isBlocked, setIsBlocked] = useState(false);
@@ -49,20 +69,7 @@ export function useUnsavedChanges({
     }, [isDirty]);
 
     // Handle browser close/refresh with beforeunload
-    useEffect(() => {
-        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-            if (isDirty) {
-                e.preventDefault();
-                // Most modern browsers ignore custom messages
-                // but setting returnValue triggers the dialog
-                e.returnValue = message;
-                return message;
-            }
-        };
-
-        window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }, [isDirty, message]);
+    useBeforeUnloadGuard(isDirty, message);
 
     // Intercept navigation using history popstate
     useEffect(() => {

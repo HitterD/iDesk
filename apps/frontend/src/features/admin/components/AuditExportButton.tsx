@@ -3,6 +3,7 @@ import { Download, FileSpreadsheet, FileText, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import api from '../../../lib/api';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
 
 interface AuditExportButtonProps {
     filters?: {
@@ -39,16 +40,16 @@ export function AuditExportButton({ filters }: AuditExportButtonProps) {
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement('a');
             link.href = url;
-            link.setAttribute('download', `audit-logs-${new Date().toISOString().split('T')[0]}.csv`);
+            link.setAttribute('download', `audit-logs-${format(new Date(), 'yyyy-MM-dd')}.csv`);
             document.body.appendChild(link);
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
 
-            toast.success('CSV exported successfully');
+            toast.success('CSV berhasil diekspor');
         } catch (error) {
             console.error('Export failed:', error);
-            toast.error('Failed to export CSV');
+            toast.error('Gagal mengekspor CSV');
         } finally {
             setIsExporting(false);
             setIsOpen(false);
@@ -66,16 +67,16 @@ export function AuditExportButton({ filters }: AuditExportButtonProps) {
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement('a');
             link.href = url;
-            link.setAttribute('download', `audit-logs-${new Date().toISOString().split('T')[0]}.xlsx`);
+            link.setAttribute('download', `audit-logs-${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
             document.body.appendChild(link);
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
 
-            toast.success('Excel file exported successfully');
+            toast.success('File Excel berhasil diekspor');
         } catch (error) {
             console.error('Export failed:', error);
-            toast.error('Failed to export Excel file');
+            toast.error('Gagal mengekspor file Excel');
         } finally {
             setIsExporting(false);
             setIsOpen(false);

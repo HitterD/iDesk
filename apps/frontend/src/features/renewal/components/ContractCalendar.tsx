@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Calendar } from 'lucide-react';
 import { RenewalContract, ContractStatus } from '../types/renewal.types';
 import { cn } from '@/lib/utils';
+import { format } from 'date-fns';
 
 interface ContractCalendarProps {
     contracts: RenewalContract[];
@@ -89,7 +90,7 @@ export const ContractCalendar: React.FC<ContractCalendarProps> = ({
         const map = new Map<string, RenewalContract[]>();
         contracts.forEach(contract => {
             if (contract.endDate) {
-                const dateKey = new Date(contract.endDate).toISOString().split('T')[0];
+                const dateKey = String(contract.endDate).slice(0, 10);
                 const existing = map.get(dateKey) || [];
                 existing.push(contract);
                 map.set(dateKey, existing);
@@ -108,7 +109,7 @@ export const ContractCalendar: React.FC<ContractCalendarProps> = ({
         const prevMonthDays = getDaysInMonth(viewYear, viewMonth - 1);
         for (let i = monthStart - 1; i >= 0; i--) {
             const date = new Date(viewYear, viewMonth - 1, prevMonthDays - i);
-            const dateKey = date.toISOString().split('T')[0];
+            const dateKey = format(date, 'yyyy-MM-dd');
             days.push({
                 date,
                 contracts: contractsByDate.get(dateKey) || [],
@@ -120,7 +121,7 @@ export const ContractCalendar: React.FC<ContractCalendarProps> = ({
         // Current month
         for (let day = 1; day <= daysInMonth; day++) {
             const date = new Date(viewYear, viewMonth, day);
-            const dateKey = date.toISOString().split('T')[0];
+            const dateKey = format(date, 'yyyy-MM-dd');
             const isToday = date.toDateString() === today.toDateString();
             days.push({
                 date,
@@ -134,7 +135,7 @@ export const ContractCalendar: React.FC<ContractCalendarProps> = ({
         const remainingDays = 42 - days.length; // 6 rows * 7 days
         for (let i = 1; i <= remainingDays; i++) {
             const date = new Date(viewYear, viewMonth + 1, i);
-            const dateKey = date.toISOString().split('T')[0];
+            const dateKey = format(date, 'yyyy-MM-dd');
             days.push({
                 date,
                 contracts: contractsByDate.get(dateKey) || [],

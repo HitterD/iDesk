@@ -4,7 +4,7 @@ import { X, Upload, FileSpreadsheet, CheckCircle, AlertCircle, Loader2, Download
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import Papa from 'papaparse';
-import { read, utils } from 'xlsx';
+import { readSpreadsheetRows, rowsToObjects } from '@/lib/readSpreadsheet';
 import api from '../../../lib/api';
 import { cn } from '@/lib/utils';
 import { VALID_ROLES, VALID_SITES, validateRow, type ParsedRow, type RowValidation } from './importUsersValidation';
@@ -51,11 +51,11 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
             setSummary(data);
             setStep('result');
             queryClient.invalidateQueries({ queryKey: ['users'] });
-            toast.success('Import process completed');
+            toast.success('Proses impor selesai');
         },
         onError: (error: any) => {
             console.error('Import failed:', error);
-            toast.error(error.response?.data?.message || 'Failed to import users');
+            toast.error(error.response?.data?.message || 'Gagal mengimpor pengguna');
         },
     });
 
@@ -66,31 +66,25 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
 
         // Validate file type
         if (!file.name.endsWith('.csv') && !file.name.endsWith('.xlsx')) {
-            setParseError('Invalid file type. Please upload a CSV or XLSX file.');
+            setParseError('Tipe file tidak valid. Unggah file CSV atau XLSX.');
             return;
         }
 
         // Validate file size
         if (file.size > MAX_FILE_SIZE) {
-            setParseError(`File too large. Maximum size is ${MAX_FILE_SIZE / 1024 / 1024}MB.`);
+            setParseError(`File terlalu besar. Ukuran maksimal ${MAX_FILE_SIZE / 1024 / 1024}MB.`);
             return;
         }
 
         setSelectedFile(file);
         setIsParsing(true);
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = new Uint8Array(e.target?.result as ArrayBuffer);
-                const workbook = read(data, { type: 'array' });
-                const firstSheetName = workbook.SheetNames[0];
-                const worksheet = workbook.Sheets[firstSheetName];
-                const json = utils.sheet_to_json<ParsedRow>(worksheet, { defval: '' });
-                
+        readSpreadsheetRows(file)
+            .then((rows) => {
+                const json = rowsToObjects<ParsedRow & Record<string, string>>(rows);
+
                 if (json.length === 0) {
-                    setParseError('File is empty or has no valid data rows.');
-                    setIsParsing(false);
+                    setParseError('File kosong atau tidak memiliki baris data yang valid.');
                     return;
                 }
 
@@ -98,17 +92,11 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
                 const validatedRows = json.map((row) => validateRow(row));
                 setPreviewData(validatedRows);
                 setStep('preview');
-                setIsParsing(false);
-            } catch (error: any) {
-                setParseError(`Failed to parse file: ${error.message}`);
-                setIsParsing(false);
-            }
-        };
-        reader.onerror = () => {
-            setParseError('Failed to read file');
-            setIsParsing(false);
-        };
-        reader.readAsArrayBuffer(file);
+            })
+            .catch((error: unknown) => {
+                setParseError(`Gagal membaca file: ${error instanceof Error ? error.message : String(error)}`);
+            })
+            .finally(() => setIsParsing(false));
     }, []);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -162,9 +150,9 @@ export const ImportUsersDialog: React.FC<ImportUsersDialogProps> = ({ isOpen, on
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
-            toast.success('Template downloaded');
+            toast.success('Template diunduh');
         } catch (error) {
-            toast.error('Failed to download template');
+            toast.error('Gagal mengunduh template');
         }
     };
 

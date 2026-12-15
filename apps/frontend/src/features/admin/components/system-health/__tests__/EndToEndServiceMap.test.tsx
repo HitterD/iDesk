@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { EndToEndServiceMap } from '../EndToEndServiceMap';
+import { MOCK_TRACES } from '../mockTraceData';
 
 // Mock sonner toast
 vi.mock('sonner', () => ({
@@ -13,7 +14,7 @@ vi.mock('sonner', () => ({
 
 describe('EndToEndServiceMap (Datadog APM Style)', () => {
     it('renders trace breadcrumb, status badge, and sample traces', () => {
-        render(<EndToEndServiceMap health={null} />);
+        render(<EndToEndServiceMap health={null} realTraces={MOCK_TRACES} />);
 
         // Breadcrumbs & live status
         expect(screen.getByText('Traces')).toBeInTheDocument();
@@ -27,7 +28,7 @@ describe('EndToEndServiceMap (Datadog APM Style)', () => {
     });
 
     it('renders all 5 tiers of the End-to-End Service Map', () => {
-        render(<EndToEndServiceMap health={null} />);
+        render(<EndToEndServiceMap health={null} realTraces={MOCK_TRACES} />);
 
         expect(screen.getByText(/1\. Client Edge/i)).toBeInTheDocument();
         expect(screen.getByText(/2\. API Gateway/i)).toBeInTheDocument();
@@ -37,7 +38,7 @@ describe('EndToEndServiceMap (Datadog APM Style)', () => {
     });
 
     it('renders service node cards with status codes and latency metrics', () => {
-        render(<EndToEndServiceMap health={null} />);
+        render(<EndToEndServiceMap health={null} realTraces={MOCK_TRACES} />);
 
         // Primary nodes
         expect(screen.getByText('iDesk Web Portal')).toBeInTheDocument();
@@ -47,7 +48,7 @@ describe('EndToEndServiceMap (Datadog APM Style)', () => {
     });
 
     it('opens TraceExceptionDrawer when clicking inspect button', () => {
-        render(<EndToEndServiceMap health={null} />);
+        render(<EndToEndServiceMap health={null} realTraces={MOCK_TRACES} />);
 
         // Initially drawer is not visible
         expect(screen.queryByText('End-to-End Transaction Details')).not.toBeInTheDocument();
@@ -62,7 +63,7 @@ describe('EndToEndServiceMap (Datadog APM Style)', () => {
     });
 
     it('switches to error trace and shows exception details when clicking an incident trace', () => {
-        render(<EndToEndServiceMap health={null} />);
+        render(<EndToEndServiceMap health={null} realTraces={MOCK_TRACES} />);
 
         // Click incident trace
         const errorTraceBtn = screen.getByRole('button', { name: /POST \/api\/v1\/tickets\/forward/i });
@@ -74,5 +75,13 @@ describe('EndToEndServiceMap (Datadog APM Style)', () => {
         expect(screen.getByText(/Failed Method/i)).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: /Call Stack/i })).toBeInTheDocument();
         expect(screen.getAllByText(/Langkah Perbaikan/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('shows an empty state instead of simulated traces when the backend sent none', () => {
+        render(<EndToEndServiceMap health={null} />);
+
+        expect(screen.getByText('Belum ada trace')).toBeInTheDocument();
+        expect(screen.queryByText('POST /api/v1/tickets/forward')).not.toBeInTheDocument();
+        expect(screen.getByText('Belum ada insiden')).toBeInTheDocument();
     });
 });

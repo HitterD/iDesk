@@ -91,12 +91,12 @@ export const ClientProfilePage: React.FC = () => {
             return res.data;
         },
         onSuccess: (data) => {
-            toast.success('Profile updated successfully');
+            toast.success('Profil berhasil diperbarui');
             queryClient.invalidateQueries({ queryKey: ['my-profile'] });
             updateUser(data);
         },
         onError: () => {
-            toast.error('Failed to update profile');
+            toast.error('Gagal memperbarui profil');
         },
     });
 
@@ -109,12 +109,12 @@ export const ClientProfilePage: React.FC = () => {
             return res.data;
         },
         onSuccess: (data) => {
-            toast.success('Avatar updated successfully');
+            toast.success('Foto profil berhasil diperbarui');
             queryClient.invalidateQueries({ queryKey: ['my-profile'] });
             updateUser(data);
         },
         onError: () => {
-            toast.error('Failed to upload avatar');
+            toast.error('Gagal mengunggah foto profil');
         },
     });
 
@@ -136,13 +136,13 @@ export const ClientProfilePage: React.FC = () => {
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Password changed successfully');
+            toast.success('Password berhasil diubah');
             setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
         },
         onError: (error: any) => {
             const raw: string = error.response?.data?.message || '';
             const friendly = typeof raw === 'string' ? translatePasswordPolicyError(raw) : null;
-            const msg = friendly || (Array.isArray(raw) ? raw[0] : raw) || 'Failed to change password';
+            const msg = friendly || (Array.isArray(raw) ? raw[0] : raw) || 'Gagal mengubah password';
             toast.error(msg as string);
         },
     });
@@ -155,7 +155,7 @@ export const ClientProfilePage: React.FC = () => {
     const handlePasswordSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-            toast.error('Passwords do not match');
+            toast.error('Konfirmasi password tidak cocok');
             return;
         }
         const local = validatePasswordLocal(passwordForm.newPassword);
@@ -173,8 +173,8 @@ export const ClientProfilePage: React.FC = () => {
         <div className={cn("mx-auto space-y-6 transition-[max-width] duration-200", activeTab === 'notifications' ? "max-w-4xl" : "max-w-2xl")}>
             {/* Header */}
             <div>
-                <h1 className="text-2xl font-bold text-slate-800 dark:text-white">Profile Settings</h1>
-                <p className="text-slate-500 dark:text-slate-400 text-sm">Manage your account settings</p>
+                <h1 className="text-2xl font-bold text-slate-800 dark:text-white">Pengaturan Profil</h1>
+                <p className="text-slate-500 dark:text-slate-400 text-sm">Kelola pengaturan akun Anda</p>
             </div>
 
             {/* Profile Card */}
@@ -191,7 +191,7 @@ export const ClientProfilePage: React.FC = () => {
                         }}
                         role="button"
                         tabIndex={0}
-                        aria-label="Change avatar"
+                        aria-label="Ganti foto profil"
                     >
                         <UserAvatar useCurrentUser size="xl" showFallbackIcon />
                         <div className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
@@ -216,7 +216,7 @@ export const ClientProfilePage: React.FC = () => {
                             onClick={handleAvatarClick}
                             className="text-xs text-primary hover:text-primary/80 font-medium mt-1"
                         >
-                            Change Avatar
+                            Ganti Foto
                         </button>
                     </div>
                 </div>
@@ -232,7 +232,7 @@ export const ClientProfilePage: React.FC = () => {
                     >
                         <span className="flex items-center gap-2">
                             <User className="w-4 h-4" />
-                            Profile
+                            Profil
                         </span>
                     </button>
                     <button
@@ -268,7 +268,7 @@ export const ClientProfilePage: React.FC = () => {
                     >
                         <span className="flex items-center gap-2">
                             <Palette className="w-4 h-4" />
-                            Appearance
+                            Tampilan
                         </span>
                     </button>
                     <button
@@ -304,7 +304,7 @@ export const ClientProfilePage: React.FC = () => {
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                                 <span className="flex items-center gap-2">
                                     <User className="w-4 h-4" />
-                                    Full Name
+                                    Nama Lengkap
                                 </span>
                             </label>
                             <input
@@ -346,7 +346,7 @@ export const ClientProfilePage: React.FC = () => {
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                                 <span className="flex items-center gap-2">
                                     <Phone className="w-4 h-4" />
-                                    Phone Number
+                                    Nomor Telepon
                                 </span>
                             </label>
                             <input
@@ -362,7 +362,7 @@ export const ClientProfilePage: React.FC = () => {
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                                 <span className="flex items-center gap-2">
                                     <Building className="w-4 h-4" />
-                                    Job Title
+                                    Jabatan
                                 </span>
                             </label>
                             <input
@@ -370,7 +370,7 @@ export const ClientProfilePage: React.FC = () => {
                                 value={profileForm.jobTitle}
                                 onChange={(e) => setProfileForm({ ...profileForm, jobTitle: e.target.value })}
                                 className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none text-slate-800 dark:text-white"
-                                placeholder="e.g. Software Engineer"
+                                placeholder="mis. Staf Administrasi"
                             />
                         </div>
 
@@ -382,12 +382,12 @@ export const ClientProfilePage: React.FC = () => {
                             {updateProfileMutation.isPending ? (
                                 <>
                                     <div className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin"></div>
-                                    Saving...
+                                    Menyimpan...
                                 </>
                             ) : (
                                 <>
                                     <Save className="w-4 h-4" />
-                                    Save Changes
+                                    Simpan Perubahan
                                 </>
                             )}
                         </button>
@@ -399,7 +399,7 @@ export const ClientProfilePage: React.FC = () => {
                     <form onSubmit={handlePasswordSubmit} className="space-y-4">
                         <div>
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                                Current Password
+                                Password Saat Ini
                             </label>
                             <input
                                 type="password"
@@ -412,7 +412,7 @@ export const ClientProfilePage: React.FC = () => {
 
                         <div>
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                                New Password
+                                Password Baru
                             </label>
                             <input
                                 type="password"
@@ -435,7 +435,7 @@ export const ClientProfilePage: React.FC = () => {
 
                         <div>
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                                Confirm New Password
+                                Konfirmasi Password Baru
                             </label>
                             <input
                                 type="password"
@@ -454,12 +454,12 @@ export const ClientProfilePage: React.FC = () => {
                             {changePasswordMutation.isPending ? (
                                 <>
                                     <div className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin"></div>
-                                    Changing...
+                                    Mengubah...
                                 </>
                             ) : (
                                 <>
                                     <Lock className="w-4 h-4" />
-                                    Change Password
+                                    Ubah Password
                                 </>
                             )}
                         </button>
@@ -470,7 +470,7 @@ export const ClientProfilePage: React.FC = () => {
                 {activeTab === 'appearance' && (
                     <div className="space-y-4">
                         <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
-                            Choose your preferred theme for the application
+                            Pilih tema tampilan aplikasi
                         </p>
                         <div className="grid grid-cols-2 gap-4">
                             <button
@@ -484,8 +484,8 @@ export const ClientProfilePage: React.FC = () => {
                                     <Moon className="w-5 h-5" />
                                 </div>
                                 <div>
-                                    <p className="font-bold text-slate-800 dark:text-white">Dark Mode</p>
-                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">High contrast theme</p>
+                                    <p className="font-bold text-slate-800 dark:text-white">Mode Gelap</p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tema kontras tinggi</p>
                                 </div>
                             </button>
                             <button
@@ -499,8 +499,8 @@ export const ClientProfilePage: React.FC = () => {
                                     <Sun className="w-5 h-5" />
                                 </div>
                                 <div>
-                                    <p className="font-bold text-slate-800 dark:text-white">Light Mode</p>
-                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Clean, bright interface</p>
+                                    <p className="font-bold text-slate-800 dark:text-white">Mode Terang</p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tampilan terang dan bersih</p>
                                 </div>
                             </button>
                         </div>

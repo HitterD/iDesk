@@ -41,9 +41,9 @@ export function useZoomSocket(accountId?: string) {
 
         // Show toast for visibility
         if (data.action === 'created') {
-            toast.info('New booking added to calendar', { icon: ic(CalendarPlus) });
+            toast.info('Booking baru ditambahkan ke kalender', { icon: ic(CalendarPlus) });
         } else if (data.action === 'cancelled') {
-            toast.info('Booking cancelled', { icon: ic(CalendarX2) });
+            toast.info('Booking dibatalkan', { icon: ic(CalendarX2) });
         }
     }, [queryClient]);
 
@@ -51,7 +51,7 @@ export function useZoomSocket(accountId?: string) {
     const handleSettingsUpdate = useCallback(() => {
         queryClient.invalidateQueries({ queryKey: ['zoom-settings'] });
         queryClient.invalidateQueries({ queryKey: ['zoom-accounts'] });
-        toast.info('Settings updated', { icon: ic(Settings) });
+        toast.info('Pengaturan diperbarui', { icon: ic(Settings) });
     }, [queryClient]);
 
     // Handle booking created (for specific account)

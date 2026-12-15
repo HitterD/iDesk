@@ -27,6 +27,10 @@ import { FALLBACK_SCHEDULE } from '../workload/install-day.util';
 import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { activeTicketWhere, computeLiveWorkloads } from '../workload/live-workload.util';
 import { CacheService } from '../../shared/core/cache/cache.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+
+/** Emitted when a user's existing sessions must stop working (deactivation, role change). */
+export const USER_SESSIONS_REVOKE_EVENT = 'user.sessions.revoke';
 
 const OPERATIONAL_AGENT_ROLES = [
     UserRole.AGENT,
@@ -64,7 +68,22 @@ export class UserCrudService implements OnModuleInit {
         private readonly businessHours?: BusinessHoursService,
         @Optional()
         private readonly cacheService?: CacheService,
+        @Optional()
+        private readonly eventEmitter?: EventEmitter2,
     ) { }
+
+    /**
+     * Cut off every refresh session of these users so a deactivated or re-roled
+     * account cannot keep minting tokens. Clears the legacy DB hash here and
+     * asks the auth module (listener) to drop Redis-backed sessions.
+     */
+    private async revokeSessions(userIds: string[]): Promise<void> {
+        if (userIds.length === 0) return;
+        await this.userRepo.update({ id: In(userIds) }, { hashedRefreshToken: null });
+        for (const userId of userIds) {
+            this.eventEmitter?.emit(USER_SESSIONS_REVOKE_EVENT, { userId });
+        }
+    }
 
     async onModuleInit() {
         try {
@@ -235,6 +254,7 @@ export class UserCrudService implements OnModuleInit {
 
     async updateRole(userId: string, role: UserRole): Promise<User> {
         await this.userRepo.update(userId, { role });
+        await this.revokeSessions([userId]);
         const user = await this.userRepo.findOne({ where: { id: userId } });
         if (!user) {
             throw new NotFoundException('User not found');
@@ -663,6 +683,9 @@ export class UserCrudService implements OnModuleInit {
         });
         const updatedUser = await this.userRepo.findOne({ where: { id: userId }, relations: ['department'] });
         if (!updatedUser) throw new Error('Failed to retrieve updated user');
+        if (isRoleChange || (updateData.isActive === false && user.isActive !== false)) {
+            await this.revokeSessions([userId]);
+        }
 
         // Audit log for user update
         this.auditService.logAsync({
@@ -688,6 +711,7 @@ export class UserCrudService implements OnModuleInit {
 
         await this.userRepo.update(userId, { isActive });
         await this.cacheService?.delAsync(`pageAccess:${userId}`).catch(() => undefined);
+        if (!isActive) await this.revokeSessions([userId]);
         const updatedUser = await this.userRepo.findOne({ where: { id: userId }, relations: ['department'] });
         if (!updatedUser) throw new Error('Failed to retrieve updated user');
 
@@ -762,6 +786,7 @@ export class UserCrudService implements OnModuleInit {
         if (this.cacheService) {
             await Promise.all(userIds.map((id) => this.cacheService!.delAsync(`pageAccess:${id}`).catch(() => undefined)));
         }
+        if (!isActive) await this.revokeSessions(userIds);
 
         return {
             success: true,

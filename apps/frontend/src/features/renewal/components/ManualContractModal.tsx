@@ -33,10 +33,10 @@ export const ManualContractModal: React.FC<ManualContractModalProps> = ({ isOpen
                 startDate: formData.startDate || undefined,
                 endDate: formData.endDate || undefined,
             });
-            toast.success('Contract created successfully');
+            toast.success('Kontrak berhasil dibuat');
             handleClose();
         } catch (error) {
-            toast.error('Failed to create contract');
+            toast.error('Gagal membuat kontrak');
         }
     };
 

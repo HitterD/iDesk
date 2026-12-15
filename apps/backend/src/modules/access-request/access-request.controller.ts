@@ -1,4 +1,5 @@
 import {
+    BadRequestException,
     Controller,
     Get,
     Post,
@@ -15,6 +16,12 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
+import { randomBytes } from 'crypto';
+import { unlink } from 'fs/promises';
+import { validateFileMagicBytes } from '../../shared/core/validators/magic-bytes.validator';
+
+const SIGNED_FORM_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
+const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiConsumes } from '@nestjs/swagger';
 import { AccessRequestService } from './access-request.service';
 import { CreateAccessRequestDto, VerifyAccessRequestDto, CreateAccessCredentialsDto, RejectAccessRequestDto } from './dto';
@@ -88,19 +95,33 @@ export class AccessRequestController {
         storage: diskStorage({
             destination: './uploads/access-forms',
             filename: (req, file, cb) => {
-                const randomName = Array(32).fill(null).map(() => (Math.round(Math.random() * 16)).toString(16)).join('');
-                cb(null, `${randomName}${extname(file.originalname)}`);
+                cb(null, `${randomBytes(16).toString('hex')}${extname(file.originalname).toLowerCase()}`);
             },
         }),
+        limits: { fileSize: SIGNED_FORM_MAX_BYTES, files: 1 },
+        fileFilter: (req, file, cb) => {
+            const ok = SIGNED_FORM_EXTENSIONS.includes(extname(file.originalname || '').toLowerCase());
+            cb(ok ? null : new BadRequestException('Formulir harus berupa PDF, JPG, atau PNG'), ok);
+        },
     }))
-    uploadSignedForm(
+    async uploadSignedForm(
         @Param('id', ParseUUIDPipe) id: string,
         @UploadedFile() file: Express.Multer.File,
         @Request() req: any,
     ) {
+        if (!file) throw new BadRequestException('Berkas formulir wajib diunggah');
+        if (!validateFileMagicBytes(file)) {
+            await unlink(file.path).catch(() => undefined);
+            throw new BadRequestException('Isi berkas tidak sesuai dengan jenisnya');
+        }
         const actor = { role: req.user.role, siteId: req.user.siteId ?? null, userId: req.user.userId };
         const filePath = `/uploads/access-forms/${file.filename}`;
-        return this.accessRequestService.uploadSignedForm(id, filePath, actor);
+        try {
+            return await this.accessRequestService.uploadSignedForm(id, filePath, actor);
+        } catch (err) {
+            await unlink(file.path).catch(() => undefined);
+            throw err;
+        }
     }
 
     @Patch(':id/verify')

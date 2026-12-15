@@ -121,7 +121,7 @@ export default function SynologyBackupSettings() {
                 setActiveRestoreConfigId(configRes.data[0].id);
             }
         } catch (error) {
-            toast.error('Failed to load backup data');
+            toast.error('Gagal memuat data backup');
         } finally {
             setLoading(false);
         }

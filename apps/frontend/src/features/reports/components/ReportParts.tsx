@@ -52,11 +52,11 @@ export function monthRange(month: number, year: number): { startDate: string; en
 }
 
 export type QuickRange = '7' | '14' | '30' | 'month';
-/** Same date format as DATE_PRESETS (toISOString day), so "30 hari" matches the production default range. */
-const presetDay = (d: Date): string => d.toISOString().split('T')[0];
+/** Same local yyyy-MM-dd format as DATE_PRESETS, so "30 hari" matches the production default range. */
+const presetDay = (d: Date): string => localIsoDate(d);
 export function quickRange(q: QuickRange, now: Date = new Date()): { startDate: string; endDate: string } {
     if (q === 'month') return { startDate: presetDay(new Date(now.getFullYear(), now.getMonth(), 1)), endDate: presetDay(now) };
-    // Same arithmetic as DATE_PRESETS ("Last 30 days" = today − 30), so the production default range lights "30 hari".
+    // Same arithmetic as DATE_PRESETS ("30 hari terakhir" = today − 30), so the production default range lights "30 hari".
     const start = new Date(now);
     start.setDate(start.getDate() - Number(q));
     return { startDate: presetDay(start), endDate: presetDay(now) };

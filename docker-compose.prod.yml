@@ -57,6 +57,9 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://192.168.2.136:3080,https://idesk.santos.co.id}
       WS_CORS_ORIGIN: ${WS_CORS_ORIGIN:-http://192.168.2.136:3080,https://idesk.santos.co.id}
       TRUST_PROXY: ${TRUST_PROXY:-true}
+      # Jumlah reverse proxy tepercaya di depan backend (nginx frontend = 1).
+      # Menentukan IP klien untuk rate limit; jangan biarkan X-Forwarded-For dipercaya bebas.
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       REDIS_ENABLED: "true"
       REDIS_HOST: redis
@@ -65,6 +68,9 @@ services:
       ZOOM_ACCOUNT_ID: ${ZOOM_ACCOUNT_ID:-}
       ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID:-}
       ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET:-}
+      # Akun viewer NAS untuk jelajah folder e-form (wajib; tidak ada nilai cadangan di kode).
+      SYNOLOGY_VIEWER_USER: ${SYNOLOGY_VIEWER_USER:-}
+      SYNOLOGY_VIEWER_PASS: ${SYNOLOGY_VIEWER_PASS:-}
       HRIS_GATEWAY_BASE_URL: ${HRIS_GATEWAY_BASE_URL:-}
       HRIS_GATEWAY_API_KEY: ${HRIS_GATEWAY_API_KEY:-}
       HRIS_LOGIN_VERIFY_ENABLED: ${HRIS_LOGIN_VERIFY_ENABLED:-false}

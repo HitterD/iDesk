@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { SoundSettingsPage } from '../SoundSettingsPage';
 import api from '@/lib/api';
+import { useAuth } from '@/stores/useAuth';
 
 vi.mock('@/lib/api', () => ({
     default: {
@@ -56,6 +57,16 @@ describe('SoundSettingsPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         (api.get as any).mockResolvedValue({ data: mockSounds });
+        useAuth.setState({ user: { id: 'admin-1', role: 'ADMIN' } as any, isAuthenticated: true });
+    });
+
+    it('hides choosing, deleting and uploading sounds for non-admins, since sounds are shared', async () => {
+        useAuth.setState({ user: { id: 'user-1', role: 'USER' } as any, isAuthenticated: true });
+        render(<SoundSettingsPage />);
+
+        await waitFor(() => expect(screen.getByText('My Custom Chime')).toBeInTheDocument());
+        expect(screen.queryByText('Pilih Suara')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Upload & Simpan/i)).not.toBeInTheDocument();
     });
 
     it('renders sound preferences header and sounds table with database lowercase event types', async () => {

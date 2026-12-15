@@ -107,3 +107,13 @@ kb-landing-desktop.png
 
 # Local Redis snapshots (may hold session data)
 dump.rdb
+
+# Runtime data and local secrets (audit 2026-12)
+redis-data/
+apps/backend/storage/
+*-env-config.txt
+# Internal documents live on Drive/NAS, not in git
+*.pdf
+*.docx
+*.xlsx
+!apps/**/fixtures/**

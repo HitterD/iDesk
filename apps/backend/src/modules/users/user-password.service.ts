@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -23,6 +24,7 @@ export class UserPasswordService {
         @InjectRepository(User)
         private readonly userRepo: Repository<User>,
         private readonly auditService: AuditService,
+        @Optional() private readonly eventEmitter?: EventEmitter2,
     ) {}
 
     async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{ success: boolean }> {
@@ -86,7 +88,10 @@ export class UserPasswordService {
 
         assertPasswordPolicy(newPassword, user);
         const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-        await this.userRepo.update(userId, { password: hashedPassword, mustChangePassword: true });
+        // Clearing the stored refresh hash ends legacy sessions right away; the event also clears
+        // Redis-held sessions, so whoever was signed in has to sign in with the new password.
+        await this.userRepo.update(userId, { password: hashedPassword, mustChangePassword: true, hashedRefreshToken: null });
+        this.eventEmitter?.emit('user.sessions.revoke', { userId });
 
         // Audit log for password reset
         this.auditService.logAsync({

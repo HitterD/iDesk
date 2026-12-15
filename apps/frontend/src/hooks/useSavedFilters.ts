@@ -70,13 +70,13 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
         isDefault?: boolean
     ) => {
         if (savedFilters.length >= maxFilters) {
-            toast.error(`Maximum of ${maxFilters} saved filters allowed`);
+            toast.error(`Maksimal ${maxFilters} filter tersimpan`);
             return null;
         }
 
         const existingNames = savedFilters.map(f => f.name.toLowerCase());
         if (existingNames.includes(name.toLowerCase())) {
-            toast.error('A filter with this name already exists');
+            toast.error('Filter dengan nama ini sudah ada');
             return null;
         }
 
@@ -98,7 +98,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
         const newFilters = [...updatedFilters, newFilter];
         setSavedFilters(newFilters);
         persistFilters(newFilters);
-        toast.success(`Filter "${name}" saved`);
+        toast.success(`Filter "${name}" disimpan`);
         
         return newFilter;
     }, [savedFilters, maxFilters, persistFilters]);
@@ -110,7 +110,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
     ) => {
         const index = savedFilters.findIndex(f => f.id === id);
         if (index === -1) {
-            toast.error('Filter not found');
+            toast.error('Filter tidak ditemukan');
             return false;
         }
 
@@ -129,7 +129,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
 
         setSavedFilters(updatedFilters);
         persistFilters(updatedFilters);
-        toast.success('Filter updated');
+        toast.success('Filter diperbarui');
         
         return true;
     }, [savedFilters, persistFilters]);
@@ -138,7 +138,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
     const deleteFilter = useCallback((id: string) => {
         const filter = savedFilters.find(f => f.id === id);
         if (!filter) {
-            toast.error('Filter not found');
+            toast.error('Filter tidak ditemukan');
             return false;
         }
 
@@ -150,7 +150,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
             setCurrentFilter(null);
         }
         
-        toast.success(`Filter "${filter.name}" deleted`);
+        toast.success(`Filter "${filter.name}" dihapus`);
         return true;
     }, [savedFilters, currentFilter, persistFilters]);
 
@@ -158,7 +158,7 @@ export function useSavedFilters(options: UseSavedFiltersOptions = {}) {
     const applyFilter = useCallback((filter: SavedFilter | null) => {
         setCurrentFilter(filter);
         if (filter) {
-            toast.success(`Applied filter: ${filter.name}`);
+            toast.success(`Filter diterapkan: ${filter.name}`);
         }
     }, []);
 

@@ -14,6 +14,22 @@ const clearSessionResources = () => {
     queryClient.clear();
 };
 
+/** Per-user browser data that must not survive a sign-out on a shared PC. */
+const USER_SCOPED_STORAGE_PREFIXES = ['ticket-draft-', 'kb-recent-searches'];
+
+const clearUserScopedStorage = () => {
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && USER_SCOPED_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) keys.push(key);
+        }
+        keys.forEach((key) => localStorage.removeItem(key));
+    } catch { /* storage unavailable */ }
+};
+
+const KNOWN_ROLES: readonly string[] = ['ADMIN', 'MANAGER', 'AGENT', 'AGENT_OPERATIONAL_SUPPORT', 'AGENT_ORACLE', 'AGENT_WEB_DEV', 'AGENT_MOBILE_DEV', 'AGENT_ADMIN', 'HC_ADMIN', 'PROCUREMENT_ADMIN', 'USER'];
+
 interface User {
     id: string;
     email: string;
@@ -49,7 +65,8 @@ interface AuthState {
     isRestoringSession: boolean;
     sessionRejected: boolean;
     login: (user: User, expiresAt?: string | null) => void;
-    logout: () => void;
+    /** keepDrafts: a forced sign-out (expired session) keeps this user's drafts so nothing typed is lost. */
+    logout: (options?: { keepDrafts?: boolean }) => void;
     updateUser: (user: Partial<User>) => void;
     setExpiresAt: (expiresAt: string | null) => void;
     setJustLoggedIn: (val: boolean) => void;
@@ -75,11 +92,13 @@ export const useAuth = create<AuthState>()(
                 const nextExpiresAt = typeof expiresAt === 'string' && expiresAt ? expiresAt : null;
                 set({ user, isAuthenticated: true, expiresAt: nextExpiresAt, justLoggedIn: true, generation: get().generation + 1, sessionId: crypto.randomUUID(), restoreError: null, sessionRejected: false });
             },
-            logout: () => {
+            logout: (options) => {
                 set({ user: null, isAuthenticated: false, expiresAt: null, justLoggedIn: false, generation: get().generation + 1, sessionId: null, restoreError: null });
                 disconnectSocket();
                 // Every sign-out path (expiry included), so the next person on this PC gets no toasts of this account.
                 void dropLocalPushSubscription();
+                // A logout synced from another tab leaves storage alone: that tab already cleared it.
+                if (!options?.keepDrafts && !receivingStorage) clearUserScopedStorage();
                 try {
                     queryClient.cancelQueries();
                     queryClient.clear();
@@ -117,7 +136,7 @@ export const useAuth = create<AuthState>()(
                         if (!state || typeof state.isAuthenticated !== 'boolean') return null;
                         if (state.isAuthenticated && (!state.user || typeof state.user.id !== 'string' ||
                             typeof state.user.email !== 'string' || typeof state.user.fullName !== 'string' ||
-                            !['ADMIN', 'MANAGER', 'AGENT', 'AGENT_OPERATIONAL_SUPPORT', 'AGENT_ORACLE', 'AGENT_WEB_DEV', 'AGENT_MOBILE_DEV', 'AGENT_ADMIN', 'USER'].includes(state.user.role))) return null;
+                            !KNOWN_ROLES.includes(state.user.role))) return null;
                         if (state.expiresAt != null && (typeof state.expiresAt !== 'string' || !Number.isFinite(Date.parse(state.expiresAt)))) return null;
                         if (state.sessionId != null && typeof state.sessionId !== 'string') return null;
                         if (state.refreshRevision !== undefined && (!Number.isSafeInteger(state.refreshRevision) || state.refreshRevision < 0)) return null;
@@ -134,7 +153,8 @@ export const useAuth = create<AuthState>()(
 // Register store handlers to api interceptor to safely avoid circular require()
 try {
     (api as any)?.registerAuthHandlers?.({
-        logout: () => useAuth.getState().logout(),
+        // Forced by an expired session: keep the user's drafts (they are scoped to their id).
+        logout: () => useAuth.getState().logout({ keepDrafts: true }),
         setExpiresAt: (expiresAt: string | null) => useAuth.getState().setExpiresAt(expiresAt),
         isAuthenticated: () => useAuth.getState().isAuthenticated,
         generation: () => useAuth.getState().generation,
@@ -233,7 +253,7 @@ if (typeof window !== 'undefined') {
                 if (storedState.isAuthenticated && (!storedState.user ||
                     typeof storedState.user.id !== 'string' || !storedState.user.id ||
                     typeof storedState.user.email !== 'string' || typeof storedState.user.fullName !== 'string' ||
-                    !['ADMIN', 'MANAGER', 'AGENT', 'AGENT_OPERATIONAL_SUPPORT', 'AGENT_ORACLE', 'AGENT_WEB_DEV', 'AGENT_MOBILE_DEV', 'AGENT_ADMIN', 'USER'].includes(storedState.user.role))) return;
+                    !KNOWN_ROLES.includes(storedState.user.role))) return;
                 if (!storedState.isAuthenticated) {
                     if (useAuth.getState().isAuthenticated) useAuth.getState().logout();
                 } else {

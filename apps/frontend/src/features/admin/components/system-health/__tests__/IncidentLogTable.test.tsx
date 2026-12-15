@@ -54,7 +54,7 @@ describe('IncidentLogTable', () => {
         vi.clearAllMocks();
     });
 
-    it('renders header, incident count, and root cause analysis from seed logs', () => {
+    it('renders header, incident count, and root cause analysis from live error traces', () => {
         render(
             <IncidentLogTable
                 incidents={[]}
@@ -71,6 +71,13 @@ describe('IncidentLogTable', () => {
     });
 
     it('filters log items when clicking date filter buttons (Hari Ini vs Kemarin)', () => {
+        const now = new Date();
+        const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
+        const base = { relativeTime: '', severity: 'critical', service: 'svc', message: 'm', rootCause: 'r', remediation: 'x', resolved: false };
+        localStorage.setItem('idesk_system_health_incident_logs', JSON.stringify([
+            { ...base, id: 'real-today', timestamp: '10:00:00', isoDate: now.toISOString(), errorType: 'TodayError' },
+            { ...base, id: 'real-yesterday', timestamp: '10:00:00', isoDate: yesterday.toISOString(), errorType: 'YesterdayError' },
+        ]));
         render(
             <IncidentLogTable
                 incidents={[]}
@@ -79,31 +86,20 @@ describe('IncidentLogTable', () => {
             />
         );
 
-        // Initially "Semua Tanggal" is active
-        expect(screen.getByText(/QueryFailedError: LockTimeoutException/i)).toBeInTheDocument();
-        expect(screen.getByText(/PostgreSQLConnectionPoolExhausted/i)).toBeInTheDocument();
+        expect(screen.getByText(/TodayError/i)).toBeInTheDocument();
+        expect(screen.getByText(/YesterdayError/i)).toBeInTheDocument();
 
-        // Click "Hari Ini" filter
-        const todayButton = screen.getByRole('button', { name: /^Hari Ini/i });
-        fireEvent.click(todayButton);
+        fireEvent.click(screen.getByRole('button', { name: /^Hari Ini/i }));
+        expect(screen.getByText(/TodayError/i)).toBeInTheDocument();
+        expect(screen.queryByText(/YesterdayError/i)).not.toBeInTheDocument();
 
-        // Today items visible, yesterday items filtered out
-        expect(screen.getByText(/QueryFailedError: LockTimeoutException/i)).toBeInTheDocument();
-        expect(screen.queryByText(/PostgreSQLConnectionPoolExhausted/i)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /^Kemarin/i }));
+        expect(screen.getByText(/YesterdayError/i)).toBeInTheDocument();
+        expect(screen.queryByText(/TodayError/i)).not.toBeInTheDocument();
 
-        // Click "Kemarin" filter
-        const yesterdayButton = screen.getByRole('button', { name: /^Kemarin/i });
-        fireEvent.click(yesterdayButton);
-
-        // Yesterday items visible, today items filtered out
-        expect(screen.getByText(/PostgreSQLConnectionPoolExhausted/i)).toBeInTheDocument();
-        expect(screen.queryByText(/QueryFailedError: LockTimeoutException/i)).not.toBeInTheDocument();
-
-        // Click back to "Semua Tanggal"
-        const allDatesButton = screen.getByRole('button', { name: /^Semua Tanggal/i });
-        fireEvent.click(allDatesButton);
-        expect(screen.getByText(/QueryFailedError: LockTimeoutException/i)).toBeInTheDocument();
-        expect(screen.getByText(/PostgreSQLConnectionPoolExhausted/i)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /^Semua Tanggal/i }));
+        expect(screen.getByText(/TodayError/i)).toBeInTheDocument();
+        expect(screen.getByText(/YesterdayError/i)).toBeInTheDocument();
     });
 
     it('filters log items when searching by keyword', () => {
@@ -139,7 +135,7 @@ describe('IncidentLogTable', () => {
         expect(onSelectTraceMock).toHaveBeenCalled();
     });
 
-    it('clears all logs and can reset to default seed', () => {
+    it('shows an empty state and seeds no demo incidents', () => {
         render(
             <IncidentLogTable
                 incidents={[]}
@@ -148,16 +144,42 @@ describe('IncidentLogTable', () => {
             />
         );
 
-        // Clear all
-        const clearBtn = screen.getByTitle('Bersihkan seluruh log');
-        fireEvent.click(clearBtn);
+        expect(screen.getByText('Belum ada insiden')).toBeInTheDocument();
+        expect(screen.queryByText(/PostgreSQLConnectionPoolExhausted/i)).not.toBeInTheDocument();
+        expect(localStorage.getItem('idesk_system_health_incident_logs')).toBe('[]');
+    });
 
-        expect(screen.getByText(/Tidak ada log insiden yang cocok dengan filter tanggal/i)).toBeInTheDocument();
+    it('drops demo incidents seeded by earlier builds', () => {
+        localStorage.setItem('idesk_system_health_incident_logs', JSON.stringify([
+            { id: 'inc-today-01', timestamp: '09:15:30', isoDate: new Date().toISOString(), relativeTime: '', severity: 'critical', service: 'ticketing-engine', errorType: 'SeededError', message: 'm', rootCause: 'r', remediation: 'x' },
+        ]));
+        render(
+            <IncidentLogTable
+                incidents={[]}
+                errorTraces={[]}
+                onSelectTrace={vi.fn()}
+            />
+        );
 
-        // Reset to default seed via header reset button
-        const resetBtn = screen.getByTitle('Reset data acuan insiden (Hari Ini & Kemarin)');
-        fireEvent.click(resetBtn);
+        expect(screen.queryByText(/SeededError/i)).not.toBeInTheDocument();
+        expect(screen.getByText('Belum ada insiden')).toBeInTheDocument();
+    });
 
-        expect(screen.getByText(/QueryFailedError: LockTimeoutException/i)).toBeInTheDocument();
+    it('clears all logs', () => {
+        localStorage.setItem('idesk_system_health_incident_logs', JSON.stringify([
+            { id: 'real-1', timestamp: '10:00:00', isoDate: new Date().toISOString(), relativeTime: '', severity: 'critical', service: 'svc', errorType: 'RealError', message: 'm', rootCause: 'r', remediation: 'x' },
+        ]));
+        render(
+            <IncidentLogTable
+                incidents={[]}
+                errorTraces={[]}
+                onSelectTrace={vi.fn()}
+            />
+        );
+
+        expect(screen.getByText(/RealError/i)).toBeInTheDocument();
+        fireEvent.click(screen.getByTitle('Bersihkan seluruh log'));
+        expect(screen.queryByText(/RealError/i)).not.toBeInTheDocument();
+        expect(screen.getByText('Belum ada insiden')).toBeInTheDocument();
     });
 });
