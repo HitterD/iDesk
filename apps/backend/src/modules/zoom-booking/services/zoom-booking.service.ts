@@ -8,6 +8,7 @@ import {
     Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { Repository, Between, In, LessThanOrEqual, MoreThanOrEqual, DataSource, Not, IsNull } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
@@ -91,6 +92,11 @@ export function addDaysToDateStr(dateStr: string, days: number): string {
     const d = new Date(`${dateStr}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().slice(0, 10);
+}
+
+/** Today's WIB calendar date at 00:00 UTC, the same form `new Date('YYYY-MM-DD')` gives for a booking date. */
+function wibTodayAsUtcDate(): Date {
+    return new Date(`${localDateKey(new Date(), DEFAULT_TIMEZONE)}T00:00:00Z`);
 }
 
 @Injectable()
@@ -666,10 +672,10 @@ export class ZoomBookingService {
             throw new BadRequestException('Maksimal 50 jadwal berulang dalam satu pembuatan.');
         }
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        // Booking dates are calendar dates parsed as UTC midnight; "today" must be the WIB date in the same form.
+        const today = wibTodayAsUtcDate();
         const maxDate = new Date(today);
-        maxDate.setDate(maxDate.getDate() + settings.advanceBookingDays);
+        maxDate.setUTCDate(maxDate.getUTCDate() + settings.advanceBookingDays);
 
         // Pre-validate all dates against calendar boundaries
         for (const dateStr of datesToBook) {
@@ -2209,8 +2215,7 @@ export class ZoomBookingService {
         const errors: string[] = [];
         let syncedSeriesCount = 0;
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const today = wibTodayAsUtcDate();
 
         const activeRecurringBookings = await this.bookingRepo.find({
             where: {

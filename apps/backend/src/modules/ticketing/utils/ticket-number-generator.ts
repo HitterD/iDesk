@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { EntityManager, QueryFailedError } from 'typeorm';
 import { DEPARTMENT_CODE_PATTERN } from '../../users/dto/create-department.dto';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 
 /**
  * Shared daily ticket-number generator.
@@ -65,12 +66,10 @@ export async function withTicketNumberRetry<T>(logger: Logger, create: () => Pro
     }
 }
 
-/** `DDMMYY` segment of a ticket number. */
+/** `DDMMYY` segment of a ticket number, by the WIB calendar (the process clock runs in UTC). */
 export function dateSegment(now: Date): string {
-    const day = now.getDate().toString().padStart(2, '0');
-    const month = (now.getMonth() + 1).toString().padStart(2, '0');
-    const year = now.getFullYear().toString().slice(-2);
-    return `${day}${month}${year}`;
+    const [year, month, day] = localDateKey(now, DEFAULT_TIMEZONE).split('-');
+    return `${day}${month}${year.slice(-2)}`;
 }
 
 /** Builds a full ticket number from its parts. */
