@@ -137,15 +137,18 @@ export function getTrustedClientIp(request: Request): string {
  * Direct socket/address IP, ignoring all forwarding headers.
  */
 function extractDirectClientIp(request: Request): string {
-    // 1. Express request.ip (set from the socket when Express trust proxy is off)
-    if (request.ip) {
-        const normalized = normalizeIp(request.ip);
+    // 1. Direct socket address. Checked before request.ip on purpose: when
+    //    Express `trust proxy` is enabled, request.ip is derived from the
+    //    client-controlled X-Forwarded-For header, which would let a forged
+    //    header pick a fresh rate-limit bucket on every request.
+    if (request.socket?.remoteAddress) {
+        const normalized = normalizeIp(request.socket.remoteAddress);
         if (isValidIp(normalized)) return normalized;
     }
 
-    // 2. Direct socket address
-    if (request.socket?.remoteAddress) {
-        const normalized = normalizeIp(request.socket.remoteAddress);
+    // 2. Express request.ip (only when no socket address is available, e.g. tests)
+    if (request.ip) {
+        const normalized = normalizeIp(request.ip);
         if (isValidIp(normalized)) return normalized;
     }
 

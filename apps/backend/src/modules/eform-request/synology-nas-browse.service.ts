@@ -26,8 +26,19 @@ export const SYNOLOGY_SERVERS_CONFIG: NasServerMetadata[] = [
   { id: 'SPJ', name: 'Synology Sepanjang (SPJ)', location: 'Sepanjang', host: '192.168.2.16', port: 30001 },
 ];
 
-const NAS_VIEWER_USER = process.env.SYNOLOGY_VIEWER_USER || 'ict';
-const NAS_VIEWER_PASS = process.env.SYNOLOGY_VIEWER_PASS || 'P@ssw0rd_G00d@D4y';
+/**
+ * Akun viewer NAS wajib diisi lewat env (SYNOLOGY_VIEWER_USER / SYNOLOGY_VIEWER_PASS).
+ * Tidak ada nilai cadangan di kode: kalau env kosong, fitur jelajah NAS dimatikan.
+ */
+function getNasViewerCredentials(): { username: string; password: string } | null {
+  const username = process.env.SYNOLOGY_VIEWER_USER?.trim();
+  const password = process.env.SYNOLOGY_VIEWER_PASS;
+  if (!username || !password) return null;
+  return { username, password };
+}
+
+const NAS_CREDENTIALS_MISSING_MESSAGE =
+  'Akun viewer NAS belum dikonfigurasi (SYNOLOGY_VIEWER_USER / SYNOLOGY_VIEWER_PASS).';
 
 @Injectable()
 export class SynologyNasBrowseService implements OnModuleInit {
@@ -188,6 +199,13 @@ export class SynologyNasBrowseService implements OnModuleInit {
    */
   private async executeBackgroundCrawl(server: NasServerMetadata) {
     this.logger.log(`Starting background NAS crawler for ${server.id} (${server.host}:${server.port})...`);
+    const credentials = getNasViewerCredentials();
+    if (!credentials) {
+      this.logger.warn(`Skip NAS crawl for ${server.id}: ${NAS_CREDENTIALS_MISSING_MESSAGE}`);
+      const snap = this.snapshotCache.get(server.id);
+      if (snap) snap.isSyncing = false;
+      return;
+    }
     const maxDepth = 5;
     const allFolders: NasFolderCacheItem[] = [];
     const seenPaths = new Set<string>();
@@ -203,8 +221,8 @@ export class SynologyNasBrowseService implements OnModuleInit {
         const res = await this.synologyService.listFolders({
           synologyHost: server.host,
           synologyPort: server.port,
-          synologyUsername: NAS_VIEWER_USER,
-          synologyPassword: NAS_VIEWER_PASS,
+          synologyUsername: credentials.username,
+          synologyPassword: credentials.password,
           path: current.path === '/' ? undefined : current.path,
         });
 
@@ -315,14 +333,18 @@ export class SynologyNasBrowseService implements OnModuleInit {
     }
 
     // Fallback: Panggil live Synology dan picu background sync otomatis
+    const credentials = getNasViewerCredentials();
+    if (!credentials) {
+      throw new BadRequestException(NAS_CREDENTIALS_MISSING_MESSAGE);
+    }
     try {
       this.logger.log(`Live fallback listing for server ${server.id} path: ${targetPath}`);
 
       const result = await this.synologyService.listFolders({
         synologyHost: server.host,
         synologyPort: server.port,
-        synologyUsername: NAS_VIEWER_USER,
-        synologyPassword: NAS_VIEWER_PASS,
+        synologyUsername: credentials.username,
+        synologyPassword: credentials.password,
         path: targetPath === '/' ? undefined : targetPath,
       });
 

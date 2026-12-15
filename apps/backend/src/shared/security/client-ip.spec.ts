@@ -21,6 +21,12 @@ describe('getTrustedClientIp', () => {
         expect(getTrustedClientIp(request('10.0.0.2', '203.0.113.5'))).toBe('10.0.0.2');
     });
 
+    it('ignores a forged X-Forwarded-For that Express trust proxy copied into req.ip', () => {
+        delete process.env.TRUSTED_PROXY_COUNT;
+        const req = { socket: { remoteAddress: '10.0.0.2' }, ip: '198.51.100.7', headers: { 'x-forwarded-for': '198.51.100.7' } };
+        expect(getTrustedClientIp(req as any)).toBe('10.0.0.2');
+    });
+
     it('uses client address through configured proxy count', () => {
         process.env.TRUSTED_PROXY_COUNT = '1';
         expect(getTrustedClientIp(request('10.0.0.2', '203.0.113.5'))).toBe('203.0.113.5');

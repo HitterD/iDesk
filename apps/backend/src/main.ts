@@ -44,7 +44,10 @@ async function bootstrap() {
 
     // Trust proxy: allow Express to trust upstream reverse proxies (Nginx, Synology NAS, Docker network)
     // to correctly extract client IP from X-Forwarded-* headers and req.ip
-    app.set('trust proxy', true);
+    // Trust exactly the configured number of proxy hops (bundled nginx = 1).
+    // `true` would trust every X-Forwarded-For entry, so req.ip could be forged.
+    const trustedProxyHops = Number(process.env.TRUSTED_PROXY_COUNT);
+    app.set('trust proxy', Number.isInteger(trustedProxyHops) && trustedProxyHops > 0 ? trustedProxyHops : 1);
 
     // Enable API Versioning for backward compatibility
     app.enableVersioning({
