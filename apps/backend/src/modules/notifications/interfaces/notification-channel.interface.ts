@@ -55,6 +55,8 @@ export interface DeliveryResult {
     channel: DeliveryChannel;
     messageId?: string;
     error?: string;
+    /** Deliberately not sent (e.g. the user's iPop Notifier already alerts them): handled, so never retried. */
+    skipped?: boolean;
     timestamp: Date;
 }
 

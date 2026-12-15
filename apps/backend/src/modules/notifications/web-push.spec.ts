@@ -66,7 +66,7 @@ describe('Web Push VAPID keys', () => {
 describe('PushSubscriptionController', () => {
     it('stores the subscription for the signed-in user (the JWT user carries userId, not id)', async () => {
         const push = { subscribe: jest.fn(async () => ({ id: 'sub-1' })) };
-        const controller = new PushSubscriptionController(push as never);
+        const controller = new PushSubscriptionController(push as never, {} as never);
         const subscription = { endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } };
 
         await controller.subscribe({ user: { userId: 'user-1' }, headers: { 'user-agent': 'Chrome' } }, { subscription } as never);
@@ -78,7 +78,7 @@ describe('PushSubscriptionController', () => {
 describe('PushSubscriptionController test push', () => {
     it('sends a test toast to the signed-in user and reports why it did not arrive', async () => {
         const push = { send: jest.fn(async () => ({ success: false, error: 'No active push subscriptions for user' })) };
-        const controller = new PushSubscriptionController(push as never);
+        const controller = new PushSubscriptionController(push as never, {} as never);
 
         await expect(controller.sendTest({ user: { userId: 'user-1' } })).resolves.toEqual({
             delivered: false, error: 'No active push subscriptions for user',

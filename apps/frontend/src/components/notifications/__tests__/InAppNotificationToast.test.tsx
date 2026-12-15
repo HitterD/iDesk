@@ -13,6 +13,8 @@ const mockSocket = {
     }),
 };
 const mockForwardToDesktopNotifier = vi.fn();
+const mockPlaySound = vi.fn();
+let mockNotifierOnline = false;
 
 vi.mock('react-router-dom', async () => {
     const actual = await vi.importActual('react-router-dom');
@@ -28,8 +30,9 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('@/lib/api', () => ({ default: { post: vi.fn().mockResolvedValue({}) } }));
 vi.mock('@/hooks/useSoundNotification', () => ({
-    useSoundNotification: () => ({ playSound: vi.fn() }),
+    useSoundNotification: () => ({ playSound: mockPlaySound }),
 }));
+vi.mock('@/hooks/useIpopNotifierOnline', () => ({ useIpopNotifierOnline: () => mockNotifierOnline }));
 vi.mock('framer-motion', () => ({
     AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     motion: {
@@ -91,5 +94,33 @@ describe('InAppNotificationToast desktop forwarding suppression for open tickets
 
         expect(screen.getByText('Catatan internal baru')).toBeInTheDocument();
         expect(mockForwardToDesktopNotifier).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('InAppNotificationToast sound while the iPop Notifier is online', () => {
+    const payload = { id: 'notif-3', type: 'TICKET_ASSIGNED', title: 'Tiket ditugaskan', message: 'Untuk Anda', isRead: false };
+
+    beforeEach(() => {
+        listeners.clear();
+        vi.clearAllMocks();
+        mockNotifierOnline = false;
+        window.history.pushState({}, '', '/tickets/list');
+    });
+
+    it('plays the sound when the Notifier is not online', () => {
+        render(<InAppNotificationToast />);
+        emitSocket('notification:user-1', payload);
+
+        expect(screen.getByText('Tiket ditugaskan')).toBeInTheDocument();
+        expect(mockPlaySound).toHaveBeenCalledWith('ASSIGNED');
+    });
+
+    it('still shows the toast but stays silent when the Notifier is online', () => {
+        mockNotifierOnline = true;
+        render(<InAppNotificationToast />);
+        emitSocket('notification:user-1', payload);
+
+        expect(screen.getByText('Tiket ditugaskan')).toBeInTheDocument();
+        expect(mockPlaySound).not.toHaveBeenCalled();
     });
 });

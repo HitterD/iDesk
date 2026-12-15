@@ -361,6 +361,8 @@ app.MapPost("/api/idesk/webhook", async (HttpRequest req, IConfiguration cfg) =>
 | `IPOP_CLIENT_ID` | e.g. `ipop` |
 | `IPOP_CLIENT_SECRET` | random, at least 32 chars, shared with iPop only |
 | `IPOP_WEBHOOK_URL` | iPop webhook URL; leave empty to disable callbacks |
+| `IPOP_BASE_URL` | iPop base URL (e.g. `https://ipop.santos.co.id`), used for the Notifier presence lookup (section 8); empty = off |
+| `IPOP_NOTIFIER_PRESENCE_ENABLED` | `false` turns the presence lookup off; default on when `IPOP_BASE_URL` and the credentials above are set |
 
 ## 7. Zoom bookings -> iPop calendar
 
@@ -458,3 +460,27 @@ switch (evt.GetProperty("event").GetString())
         break;
 }
 ```
+
+## 8. iPop Notifier presence (iDesk -> iPop)
+
+iPop Notifier already shows iDesk ticket events on the desktop (from the webhook in section 5). To avoid a double toast,
+iDesk asks iPop whether a user's Notifier is online:
+
+- While it is **online**, iDesk sends no Web Push (browser/OS toast) to that user. The in-app toast in an open iDesk tab
+  still appears, but without sound. The "Notifikasi uji" button in the notification settings still sends its test toast.
+- While it is **offline**, or when the lookup fails, iDesk behaves as before (fail-open). A skipped push is reported as handled (`skipped`), not as a failure, so it is never retried or logged as an error.
+
+```
+POST {IPOP_BASE_URL}/api/idesk/notifier-presence
+Content-Type: application/json
+x-ipop-client-id, x-ipop-timestamp, x-ipop-signature   (same HMAC as section 1, over the exact body)
+
+{"email":"person@santos.co.id"}
+```
+
+Answer `200 {"online":true|false}`. Any other status (401/400/413/429/503...), a network error, an answer that is not
+`{"online":true}`, or no answer within 1.5 seconds counts as "not online". A whole check (waiting for a free slot plus the
+request) is capped at 2 seconds. iDesk caches the answer per user for
+30 seconds (failures too) and runs at most 4 lookups in parallel, so a burst stays far below iPop's 120/min per-IP limit.
+
+The client is the single file `apps/backend/src/modules/notifications/ipop-notifier-presence.service.ts`.
