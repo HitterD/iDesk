@@ -1,18 +1,55 @@
+import { Logger } from '@nestjs/common';
 import { MigrationInterface, QueryRunner } from 'typeorm';
 import { DEFAULT_SLA_CONFIGS } from '../modules/sla-config/sla-defaults';
+import { RESOLUTION_NOTE_MAX_LENGTH } from '../modules/ticketing/entities/ticket.entity';
+
+const TRUNCATION_SUFFIX = '...';
+const BACKFILL_NOTE_PREFIX_LENGTH = RESOLUTION_NOTE_MAX_LENGTH - TRUNCATION_SUFFIX.length;
 
 /**
  * BIGIS #51:
- * 1. Upsert the 4 priority rows in `sla_configs` to the approved working-hour defaults
+ * 1. Log previous `sla_configs` values, ensure unique priority index, and upsert
+ *    the 4 priority rows in `sla_configs` to the approved working-hour defaults
  *    (LOW 10 HK / 2 HK, MEDIUM 7 HK / 2 HK, HIGH 4 HK / 1 HK, CRITICAL 4 HK / 4 jam; all businessHoursOnly = true).
  *    Existing ticket `slaTarget` values are intentionally NOT recalculated.
  * 2. Add nullable `tickets.resolutionNote` (text) and backfill historical resolved/closed tickets
- *    from systemEvent reason/notes (or resolved reply text); tickets without a recorded note stay NULL.
+ *    from systemEvent reason/notes (or resolved reply text), truncating oversized notes to
+ *    RESOLUTION_NOTE_MAX_LENGTH; tickets without a recorded note stay NULL.
  */
 export class SlaPriorityDefaultsAndResolutionNote1794950000000 implements MigrationInterface {
     name = 'SlaPriorityDefaultsAndResolutionNote1794950000000';
+    private readonly logger = new Logger(SlaPriorityDefaultsAndResolutionNote1794950000000.name);
 
     public async up(queryRunner: QueryRunner): Promise<void> {
+        const previousConfigs = await queryRunner.query(`
+            SELECT "priority", "resolutionTimeMinutes", "responseTimeMinutes", "businessHoursOnly"
+            FROM "sla_configs"
+            ORDER BY "priority"
+        `);
+        this.logger.log(
+            `Existing sla_configs before BIGIS #51 upsert: ${JSON.stringify(previousConfigs ?? [])}`,
+        );
+
+        await queryRunner.query(`
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_index i
+                    JOIN pg_class c ON c.oid = i.indrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+                    WHERE n.nspname = current_schema()
+                      AND c.relname = 'sla_configs'
+                      AND i.indisunique
+                      AND array_length(i.indkey, 1) = 1
+                      AND a.attname = 'priority'
+                ) THEN
+                    CREATE UNIQUE INDEX "UQ_sla_configs_priority" ON "sla_configs" ("priority");
+                END IF;
+            END $$;
+        `);
+
         const valuesSql = DEFAULT_SLA_CONFIGS
             .map((cfg) => `('${cfg.priority}', ${cfg.resolutionTimeMinutes}, ${cfg.responseTimeMinutes}, ${cfg.businessHoursOnly})`)
             .join(',\n                ');
@@ -34,7 +71,11 @@ export class SlaPriorityDefaultsAndResolutionNote1794950000000 implements Migrat
 
         await queryRunner.query(`
             UPDATE "tickets" t
-            SET "resolutionNote" = src.note
+            SET "resolutionNote" = CASE
+                WHEN CHAR_LENGTH(src.note) > ${RESOLUTION_NOTE_MAX_LENGTH}
+                    THEN LEFT(src.note, ${BACKFILL_NOTE_PREFIX_LENGTH}) || '${TRUNCATION_SUFFIX}'
+                ELSE src.note
+            END
             FROM (
                 SELECT DISTINCT ON (m."ticketId")
                     m."ticketId",
