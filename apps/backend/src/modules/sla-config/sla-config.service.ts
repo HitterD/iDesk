@@ -2,14 +2,14 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SlaConfig } from '../../modules/ticketing/entities/sla-config.entity';
-import { TicketPriority } from '../../modules/ticketing/entities/ticket.entity';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { CacheService } from '../../shared/core/cache/cache.service';
+import { DEFAULT_SLA_CONFIGS, SLA_CONFIG_CACHE_KEY } from './sla-defaults';
 
 @Injectable()
 export class SlaConfigService implements OnModuleInit {
-    private static readonly CACHE_KEY = 'sla-config:all';
+    private static readonly CACHE_KEY = SLA_CONFIG_CACHE_KEY;
     private static readonly CACHE_TTL = 60; // 1 min — SLA is hot, but rarely changes
 
     constructor(
@@ -23,11 +23,7 @@ export class SlaConfigService implements OnModuleInit {
         // Seed default SLA configs if not exists
         const count = await this.slaConfigRepo.count();
         if (count === 0) {
-            await this.slaConfigRepo.save([
-                { priority: TicketPriority.LOW, resolutionTimeMinutes: 48 * 60, responseTimeMinutes: 24 * 60 },
-                { priority: TicketPriority.MEDIUM, resolutionTimeMinutes: 24 * 60, responseTimeMinutes: 8 * 60 },
-                { priority: TicketPriority.HIGH, resolutionTimeMinutes: 8 * 60, responseTimeMinutes: 4 * 60 },
-            ]);
+            await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS.map((cfg) => ({ ...cfg })));
         }
     }
 
@@ -66,12 +62,7 @@ export class SlaConfigService implements OnModuleInit {
 
     async resetDefaults(userId?: string) {
         await this.slaConfigRepo.clear();
-        await this.slaConfigRepo.save([
-            { priority: TicketPriority.LOW, resolutionTimeMinutes: 48 * 60, responseTimeMinutes: 24 * 60 },
-            { priority: TicketPriority.MEDIUM, resolutionTimeMinutes: 24 * 60, responseTimeMinutes: 8 * 60 },
-            { priority: TicketPriority.HIGH, resolutionTimeMinutes: 8 * 60, responseTimeMinutes: 4 * 60 },
-            { priority: TicketPriority.CRITICAL, resolutionTimeMinutes: 2 * 60, responseTimeMinutes: 1 * 60, businessHoursOnly: false },
-        ]);
+        await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS.map((cfg) => ({ ...cfg })));
 
         if (userId) {
             this.auditService.logAsync({

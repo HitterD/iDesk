@@ -83,6 +83,10 @@ export enum HandlingTeam {
 
 /** Longest vendor note a PIC can save (column length and DTO limit). */
 export const VENDOR_NOTE_MAX_LENGTH = 300;
+/** Minimum length for resolution notes when transitioning a ticket to RESOLVED. */
+export const RESOLUTION_NOTE_MIN_LENGTH = 10;
+/** Longest resolution note stored from the dialog. */
+export const RESOLUTION_NOTE_MAX_LENGTH = 1000;
 
 @Entity('tickets')
 @Index(['status', 'priority']) // Composite index for filtering
@@ -261,6 +265,10 @@ export class Ticket {
 
     @Column({ type: 'timestamp', nullable: true })
     resolvedAt: Date | null;
+
+    /** Summary of technical action / resolution recorded when the ticket moves to RESOLVED. */
+    @Column({ type: 'text', nullable: true })
+    resolutionNote: string | null;
 
     /** Requester must confirm or dispute before this; the auto-close cron closes it afterwards. */
     @Column({ type: 'timestamp', nullable: true })
