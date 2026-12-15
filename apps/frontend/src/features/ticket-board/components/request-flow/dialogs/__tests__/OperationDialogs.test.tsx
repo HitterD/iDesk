@@ -91,10 +91,10 @@ describe('ArrivalDialog', () => {
 });
 
 describe('fulfillReady', () => {
-    it('credentials need a username and a password; no credentials needs a note of 3+ characters', () => {
+    it('credentials need a username and a password; no credentials needs a note of 10+ characters', () => {
         expect(fulfillReady({ mode: 'CREDENTIALS', username: 'a', password: '', note: '' })).toBe(false);
         expect(fulfillReady({ mode: 'CREDENTIALS', username: 'a', password: 'b', note: '' })).toBe(true);
-        expect(fulfillReady({ mode: 'NO_CREDENTIALS', username: '', password: '', note: 'ok' })).toBe(false);
+        expect(fulfillReady({ mode: 'NO_CREDENTIALS', username: '', password: '', note: '123456789' })).toBe(false);
         expect(fulfillReady({ mode: 'NO_CREDENTIALS', username: '', password: '', note: 'Folder ditambahkan' })).toBe(true);
     });
 });

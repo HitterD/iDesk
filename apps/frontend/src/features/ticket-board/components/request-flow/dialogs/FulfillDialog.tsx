@@ -6,7 +6,7 @@ import { FlowDialog } from './FlowDialog';
 export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
 export interface FulfillForm { mode: FulfillMode; username: string; password: string; note: string }
 
-const NOTE_MIN = 3;
+const NOTE_MIN = 10;
 /** Access IT activates in place, with no username and password to hand over. */
 const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 

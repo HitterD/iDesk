@@ -98,7 +98,8 @@ describe('FulfillDialog', () => {
     expect(screen.queryByLabelText('Akses berakhir pada')).not.toBeInTheDocument();
     expect(btn).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'ab' } });
+    expect(screen.getByText(/Alasan penutupan \* \(minimal 10 karakter\)/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: '123456789' } });
     expect(btn).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText('Alasan penutupan'), { target: { value: 'Bukti tanda tangan belum diterima.' } });

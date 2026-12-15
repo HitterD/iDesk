@@ -26,7 +26,7 @@ export type FulfillMode = 'CREDENTIALS' | 'NO_CREDENTIALS';
 export const FULFILL_MODES: readonly FulfillMode[] = ['CREDENTIALS', 'NO_CREDENTIALS'];
 export const FULFILL_FIELD_MAX = 255;
 export const FULFILL_NOTE_MAX = 2000;
-export const FULFILL_NOTE_MIN = 3;
+export const FULFILL_NOTE_MIN = 10;
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
