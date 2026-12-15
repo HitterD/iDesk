@@ -11,6 +11,8 @@ export const NOTIFIER_PRESENCE_PATH = '/api/idesk/notifier-presence';
 /** iPop must answer fast: a slow lookup would delay every push, so past this it counts as "not online". */
 export const NOTIFIER_PRESENCE_TIMEOUT_MS = 1_500;
 export const NOTIFIER_PRESENCE_CACHE_SECONDS = 30;
+/** Ceiling for a whole `isOnline` call (waiting for a free slot + the request); past it the answer is "not online". */
+export const NOTIFIER_PRESENCE_DEADLINE_MS = 2_000;
 /** One event can hit many users; iPop rate-limits per IP (120/min), so only a few lookups run at once. */
 export const NOTIFIER_PRESENCE_MAX_PARALLEL = 4;
 
@@ -47,16 +49,26 @@ export class IpopNotifierPresenceService {
         const cached = await this.cache?.getAsync<boolean>(cacheKey).catch(() => null);
         if (typeof cached === 'boolean') return cached;
 
-        const online = await this.lookupOnce(userId);
-        await this.cache?.setAsync(cacheKey, online, NOTIFIER_PRESENCE_CACHE_SECONDS).catch(() => undefined);
-        return online;
+        return this.withDeadline(this.lookupOnce(userId, cacheKey));
+    }
+
+    /** The answer, or `false` once the deadline passes; the lookup itself carries on and still fills the cache. */
+    private withDeadline(lookup: Promise<boolean>): Promise<boolean> {
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), NOTIFIER_PRESENCE_DEADLINE_MS); });
+        return Promise.race([lookup, expired]).finally(() => clearTimeout(timer));
     }
 
     /** Concurrent callers for the same user share one lookup. */
-    private lookupOnce(userId: string): Promise<boolean> {
+    private lookupOnce(userId: string, cacheKey: string): Promise<boolean> {
         let pending = this.inFlight.get(userId);
         if (!pending) {
-            pending = this.withSlot(() => this.lookup(userId)).finally(() => this.inFlight.delete(userId));
+            pending = this.withSlot(() => this.lookup(userId))
+                .then(async (online) => {
+                    await this.cache?.setAsync(cacheKey, online, NOTIFIER_PRESENCE_CACHE_SECONDS).catch(() => undefined);
+                    return online;
+                })
+                .finally(() => this.inFlight.delete(userId));
             this.inFlight.set(userId, pending);
         }
         return pending;

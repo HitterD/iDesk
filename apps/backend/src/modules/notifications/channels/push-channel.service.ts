@@ -113,10 +113,12 @@ export class PushChannelService implements INotificationChannel, OnApplicationBo
 
         // The iPop Notifier already shows this event on the user's desktop; a browser toast on top would be a double.
         if (payload.data?.type !== PUSH_TEST_TYPE && (await this.notifierPresence?.isOnline(payload.recipient))) {
+            // Counts as handled (success + skipped), not a failure: no retry, no error log, no alarm.
             return {
-                success: false,
+                success: true,
+                skipped: true,
                 channel: this.channelType,
-                error: 'iPop Notifier is online; Web Push skipped',
+                messageId: 'skipped:ipop-notifier-online',
                 timestamp,
             };
         }

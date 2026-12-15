@@ -4,6 +4,7 @@ import { PushSubscriptionController } from './push-subscription.controller';
 import {
     IpopNotifierPresenceService,
     NOTIFIER_PRESENCE_CACHE_SECONDS,
+    NOTIFIER_PRESENCE_DEADLINE_MS,
     NOTIFIER_PRESENCE_MAX_PARALLEL,
     NOTIFIER_PRESENCE_PATH,
 } from './ipop-notifier-presence.service';
@@ -109,6 +110,43 @@ describe('IpopNotifierPresenceService', () => {
         expect(peak).toBe(NOTIFIER_PRESENCE_MAX_PARALLEL);
     });
 
+    it('gives up after the deadline for many recipients when iPop hangs, so every push goes out', async () => {
+        jest.useFakeTimers();
+        try {
+            jest.spyOn(global, 'fetch').mockImplementation(() => new Promise<Response>(() => undefined));
+            const { service } = presenceService();
+            const ids = Array.from({ length: NOTIFIER_PRESENCE_MAX_PARALLEL * 5 }, (_, i) => `user-${i}`);
+
+            const answers = Promise.all(ids.map((id) => service.isOnline(id)));
+            await jest.advanceTimersByTimeAsync(NOTIFIER_PRESENCE_DEADLINE_MS);
+
+            await expect(answers).resolves.toEqual(ids.map(() => false));
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it('still caches the real answer of a lookup that finished after the deadline', async () => {
+        jest.useFakeTimers();
+        try {
+            let finish!: (res: Response) => void;
+            jest.spyOn(global, 'fetch').mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+            const { service, cache } = presenceService();
+
+            const first = service.isOnline('user-1');
+            await jest.advanceTimersByTimeAsync(NOTIFIER_PRESENCE_DEADLINE_MS);
+            await expect(first).resolves.toBe(false);
+
+            finish({ ok: true, status: 200, json: async () => ({ online: true }) } as Response);
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(cache.setAsync).toHaveBeenCalledWith('ipop:notifier-presence:user-1', true, NOTIFIER_PRESENCE_CACHE_SECONDS);
+            await expect(service.isOnline('user-1')).resolves.toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it('does not call iPop for a user without an email', async () => {
         const fetchSpy = answerWith({ online: true });
         await expect(presenceService(ENV, null).service.isOnline('user-1')).resolves.toBe(false);
@@ -147,14 +185,14 @@ describe('Web Push while the iPop Notifier is online', () => {
         notificationId: 'n-1', recipient: 'user-1', title: 'Tiket baru', body: 'Isi', data: { type, link: '/tickets/1' },
     });
 
-    it('skips the push when the Notifier is online', async () => {
+    it('skips the push when the Notifier is online, as handled (not a failure that gets retried)', async () => {
         const { service, repo } = channel(true);
         await service.onApplicationBootstrap();
 
         const result = await service.send(payload());
 
-        expect(result.success).toBe(false);
-        expect(result.error).toMatch(/iPop Notifier is online/);
+        expect(result).toEqual(expect.objectContaining({ success: true, skipped: true }));
+        expect(result.error).toBeUndefined();
         expect(webpush.sendNotification).not.toHaveBeenCalled();
         expect(repo.find).not.toHaveBeenCalled();
     });
