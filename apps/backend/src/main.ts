@@ -278,23 +278,25 @@ async function bootstrap() {
         memLevel: 8,       // Memory level for compression (1-9)
     }));
 
-    // Swagger Documentation
-    const config = new DocumentBuilder()
-        .setTitle('iDesk API')
-        .setDescription('The iDesk Helpdesk API documentation.')
-        .setVersion('1.0')
-        .addBearerAuth()
-        .addTag('Auth', 'Authentication endpoints')
-        .addTag('Tickets', 'Ticket management endpoints')
-        .addTag('Users', 'User management endpoints')
-        .addTag('Uploads', 'File upload endpoints')
-        .addTag('Notifications', 'Notification endpoints')
-        .addTag('Reports', 'Reporting endpoints')
-        .addTag('Knowledge Base', 'Knowledge base articles')
-        .addTag('Renewal Contracts', 'Contract renewal management')
-        .build();
-    const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup('api/docs', app, document);
+    // Swagger Documentation: off in production unless ENABLE_SWAGGER=true
+    if (!isProd || process.env.ENABLE_SWAGGER === 'true') {
+        const config = new DocumentBuilder()
+            .setTitle('iDesk API')
+            .setDescription('The iDesk Helpdesk API documentation.')
+            .setVersion('1.0')
+            .addBearerAuth()
+            .addTag('Auth', 'Authentication endpoints')
+            .addTag('Tickets', 'Ticket management endpoints')
+            .addTag('Users', 'User management endpoints')
+            .addTag('Uploads', 'File upload endpoints')
+            .addTag('Notifications', 'Notification endpoints')
+            .addTag('Reports', 'Reporting endpoints')
+            .addTag('Knowledge Base', 'Knowledge base articles')
+            .addTag('Renewal Contracts', 'Contract renewal management')
+            .build();
+        const document = SwaggerModule.createDocument(app, config);
+        SwaggerModule.setup('api/docs', app, document);
+    }
 
     // Start server and configure timeouts
     const port = Number(process.env.PORT || 5050);

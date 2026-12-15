@@ -1,4 +1,5 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import { UsersService } from '../../users/users.service';
 import { RefreshSessionStore } from '../infrastructure/refresh-session.store';
 import { RefreshConsumeResult } from './refresh-session.types';
@@ -17,6 +18,8 @@ export class RefreshTokenReuseException extends UnauthorizedException {
 
 @Injectable()
 export class SessionService {
+    private readonly logger = new Logger(SessionService.name);
+
     constructor(
         private readonly usersService: UsersService,
         private readonly refreshSessionStore: RefreshSessionStore,
@@ -59,7 +62,23 @@ export class SessionService {
             user = await this.usersService.getUserIfRefreshTokenMatches(token, claims.sub);
         }
         if (!user) throw new UnauthorizedException('Invalid refresh token');
+        // A deactivated account must not keep minting tokens with an old refresh token.
+        if (user.isActive === false) {
+            await this.invalidateUser(user.id);
+            throw new UnauthorizedException('Account is disabled');
+        }
         return user;
+    }
+
+    /** Users module asks for this on deactivation and role change. */
+    @OnEvent('user.sessions.revoke', { async: true })
+    async handleRevokeEvent(payload: { userId?: string }): Promise<void> {
+        if (!payload?.userId) return;
+        try {
+            await this.invalidateUser(payload.userId);
+        } catch (err) {
+            this.logger.error(`Failed to revoke sessions for ${payload.userId}: ${(err as Error).message}`);
+        }
     }
 
     async invalidateUser(userId: string): Promise<void> {

@@ -122,7 +122,7 @@ describe('BentoLoginPage integration', () => {
     await user.type(screen.getByLabelText('NIK / Email'), 'admin@example.com');
     await user.type(screen.getByLabelText('Password'), 'wrong');
     await user.click(screen.getByRole('button', { name: /^masuk$/i }));
-    expect(await screen.findByText(/incorrect password/i)).toBeInTheDocument();
+    expect(await screen.findByText(/email\/nik atau password salah/i)).toBeInTheDocument();
   });
 
   it('displays error from API on 423 lockout', async () => {
@@ -139,7 +139,7 @@ describe('BentoLoginPage integration', () => {
     await user.type(screen.getByLabelText('NIK / Email'), 'admin@example.com');
     await user.type(screen.getByLabelText('Password'), 'wrong');
     await user.click(screen.getByRole('button', { name: /^masuk$/i }));
-    expect(await screen.findByText(/security lock active/i)).toBeInTheDocument();
+    expect(await screen.findByText(/akun dikunci sementara/i)).toBeInTheDocument();
   });
 
   it('disables submit button while loading', async () => {
@@ -184,7 +184,7 @@ describe('BentoLoginPage integration', () => {
     await user.type(screen.getByLabelText('Password'), 'wrongpassword');
     await user.click(screen.getByRole('button', { name: /^masuk$/i }));
 
-    expect(await screen.findByText(/incorrect password/i)).toBeInTheDocument();
+    expect(await screen.findByText(/email\/nik atau password salah/i)).toBeInTheDocument();
 
     // Clear password and try submitting again to hit 429
     await user.clear(screen.getByLabelText('Password'));
@@ -193,7 +193,7 @@ describe('BentoLoginPage integration', () => {
 
     expect(await screen.findByText(/terlalu banyak percobaan/i)).toBeInTheDocument();
     expect(screen.getByText(/tunggu 30 detik/i)).toBeInTheDocument();
-    expect(screen.getByText(/incorrect password/i)).toBeInTheDocument();
+    expect(screen.getByText(/email\/nik atau password salah/i)).toBeInTheDocument();
   });
 
   it('restores rate limit countdown from localStorage when page mounts or identifier changes', async () => {

@@ -142,6 +142,16 @@ export class AuthService {
         }
     }
 
+    /** Owner of a still-valid refresh cookie, or null. Lets logout revoke a session whose access token already expired. */
+    userIdFromRefreshToken(token: unknown): string | null {
+        if (typeof token !== 'string' || !token) return null;
+        try {
+            return this.tokenService.verifyRefreshToken(token).sub;
+        } catch {
+            return null;
+        }
+    }
+
     async logout(user: { userId: string } | null | undefined, request?: Request) {
         if (user?.userId) {
             await this.sessionService.invalidateUser(user.userId);

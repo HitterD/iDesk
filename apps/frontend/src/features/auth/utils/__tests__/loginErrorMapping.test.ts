@@ -10,73 +10,42 @@ const makeAxiosErr = (status: number | undefined, data: LoginErrorBody = {}) => 
 });
 
 describe('getErrorFromResponse', () => {
-  it('returns "Unable to connect to server" when no response', () => {
+  it('reports a connection problem when there is no response', () => {
     const result = getErrorFromResponse(makeAxiosErr(undefined), 0);
-    expect(result.message).toBe('Unable to connect to server');
+    expect(result.message).toBe('Tidak dapat terhubung ke server');
     expect(result.type).toBe('error');
   });
 
-  it('maps USER_NOT_FOUND errorCode', () => {
-    const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'USER_NOT_FOUND' }), 0);
-    expect(result).toEqual({
-      type: 'error',
-      message: 'Account not found',
-      details: 'NIK atau email tidak terdaftar dalam sistem iDesk.',
-      errorCode: 'USER_NOT_FOUND',
-    });
+  it('answers USER_NOT_FOUND and WRONG_PASSWORD the same way (no account enumeration)', () => {
+    const notFound = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'USER_NOT_FOUND' }), 0);
+    const wrong = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'WRONG_PASSWORD' }), 2);
+    expect(notFound.message).toBe('Email/NIK atau password salah');
+    expect(wrong.message).toBe(notFound.message);
+    expect(wrong.details).toBe(notFound.details);
   });
 
-  it('maps WRONG_PASSWORD with attempts remaining', () => {
-    const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'WRONG_PASSWORD' }), 2);
-    expect(result).toEqual({
-      type: 'error',
-      message: 'Incorrect password',
-      details: '2 attempts remaining.',
-      errorCode: 'WRONG_PASSWORD',
-    });
-  });
-
-  it('maps WRONG_PASSWORD last attempt', () => {
-    const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'WRONG_PASSWORD' }), 4);
-    expect(result.details).toContain('last attempt');
+  it('maps ACCOUNT_LOCKED', () => {
+    const result = getErrorFromResponse(makeAxiosErr(429, { errorCode: 'ACCOUNT_LOCKED' }), 0);
+    expect(result).toMatchObject({ type: 'warning', message: 'Akun dikunci sementara', errorCode: 'ACCOUNT_LOCKED' });
   });
 
   it('maps ACCOUNT_DISABLED', () => {
     const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'ACCOUNT_DISABLED' }), 0);
-    expect(result.message).toBe('Account suspended');
+    expect(result.message).toBe('Akun dinonaktifkan');
   });
 
   it('maps 423 status', () => {
     const result = getErrorFromResponse(makeAxiosErr(423, { message: 'Locked' }), 0);
-    expect(result).toEqual({
-      type: 'warning',
-      message: 'Security lock active',
-      details: 'Too many attempts. Wait 15 minutes.',
-    });
+    expect(result).toEqual({ type: 'warning', message: 'Akun dikunci sementara', details: 'Terlalu banyak percobaan. Tunggu 15 menit.' });
   });
 
   it('maps 429 status', () => {
     const result = getErrorFromResponse(makeAxiosErr(429, {}), 0);
-    expect(result).toEqual({
-      type: 'warning',
-      message: 'Rate limit exceeded',
-      details: 'Wait 60 seconds.',
-    });
+    expect(result).toEqual({ type: 'warning', message: 'Terlalu banyak percobaan', details: 'Tunggu 60 detik.' });
   });
 
-  it('maps 500 status', () => {
-    const result = getErrorFromResponse(makeAxiosErr(500, {}), 0);
-    expect(result.message).toBe('Server unavailable');
-  });
-
-  it('maps 502 status', () => {
-    const result = getErrorFromResponse(makeAxiosErr(502, {}), 0);
-    expect(result.message).toBe('Server unavailable');
-  });
-
-  it('maps 503 status', () => {
-    const result = getErrorFromResponse(makeAxiosErr(503, {}), 0);
-    expect(result.message).toBe('Server unavailable');
+  it.each([500, 502, 503])('maps %i status', (status) => {
+    expect(getErrorFromResponse(makeAxiosErr(status, {}), 0).message).toBe('Server tidak tersedia');
   });
 
   it('maps 400 with array message', () => {
@@ -84,27 +53,25 @@ describe('getErrorFromResponse', () => {
     expect(result.details).toBe('field1, field2');
   });
 
-  it('maps 401 with custom message', () => {
-    const result = getErrorFromResponse(makeAxiosErr(401, { message: 'Token expired' }), 0);
+  it('maps 401 with custom message and remaining attempts', () => {
+    const result = getErrorFromResponse(makeAxiosErr(401, { message: 'Token expired' }), 2);
     expect(result.message).toBe('Token expired');
+    expect(result.details).toBe('Sisa 2 percobaan.');
   });
 
   it('maps 403 status', () => {
-    const result = getErrorFromResponse(makeAxiosErr(403, {}), 0);
-    expect(result.message).toBe('Access denied');
+    expect(getErrorFromResponse(makeAxiosErr(403, {}), 0).message).toBe('Akses ditolak');
   });
 
-  it('falls back to "Authentication Error" for non-AxiosError', () => {
-    const result = getErrorFromResponse(new Error('boom'), 0);
-    expect(result).toEqual({
+  it('falls back for non-Axios errors', () => {
+    expect(getErrorFromResponse(new Error('boom'), 0)).toEqual({
       type: 'error',
-      message: 'Authentication Error',
-      details: 'System malfunction. Please retry.',
+      message: 'Login gagal',
+      details: 'Terjadi kesalahan sistem. Silakan coba lagi.',
     });
   });
 
   it('falls back to default for unknown status', () => {
-    const result = getErrorFromResponse(makeAxiosErr(418, { message: 'teapot' }), 0);
-    expect(result.message).toBe('teapot');
+    expect(getErrorFromResponse(makeAxiosErr(418, { message: 'teapot' }), 0).message).toBe('teapot');
   });
 });

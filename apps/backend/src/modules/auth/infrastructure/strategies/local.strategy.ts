@@ -1,6 +1,7 @@
 import { Strategy } from 'passport-local';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable, UnauthorizedException, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, UnauthorizedException, HttpException, HttpStatus, Optional } from '@nestjs/common';
+import { CacheService } from '../../../../shared/core/cache/cache.service';
 import { AuthService } from '../../application/auth.service';
 import { ValidatedUser } from '../../application/auth-user.types';
 
@@ -18,29 +19,57 @@ class LoginException extends HttpException {
     }
 }
 
+/** Failed sign-ins allowed per account before it is locked for LOCKOUT_WINDOW_SECONDS. */
+export const MAX_FAILED_LOGINS = 10;
+export const LOCKOUT_WINDOW_SECONDS = 15 * 60;
+const GENERIC_LOGIN_MESSAGE = 'Email/NIK atau password salah';
+
+class AccountLockedException extends HttpException {
+    constructor() {
+        super(
+            {
+                statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                message: 'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.',
+                errorCode: 'ACCOUNT_LOCKED',
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+        );
+    }
+}
+
 @Injectable()
 export class LocalStrategy extends PassportStrategy(Strategy) {
-    constructor(private authService: AuthService) {
+    constructor(private authService: AuthService, @Optional() private readonly cache?: CacheService) {
         super({
             usernameField: 'email', // We use email as username
         });
     }
 
+    private failureKey(identifier: string): string {
+        return `auth:login-fail:${(identifier || '').trim().toLowerCase()}`;
+    }
+
     async validate(email: string, pass: string): Promise<ValidatedUser> {
+        // Per-account lockout: per-IP throttling alone does not stop a spread-out
+        // password-guessing attack against one account.
+        const key = this.failureKey(email);
+        const failures = (await this.cache?.getAsync<number>(key)) ?? 0;
+        if (failures >= MAX_FAILED_LOGINS) {
+            throw new AccountLockedException();
+        }
+
         const result = await this.authService.validateUserWithDetails(email, pass);
 
         if (!result.success) {
+            if (result.errorCode === 'USER_NOT_FOUND' || result.errorCode === 'WRONG_PASSWORD') {
+                await this.cache?.setAsync(key, failures + 1, LOCKOUT_WINDOW_SECONDS);
+            }
             switch (result.errorCode) {
+                // Same answer for an unknown account and a wrong password, so the
+                // login form cannot be used to find out which emails/NIKs exist.
                 case 'USER_NOT_FOUND':
-                    throw new LoginException(
-                        'No account found with this email address',
-                        'USER_NOT_FOUND'
-                    );
                 case 'WRONG_PASSWORD':
-                    throw new LoginException(
-                        'Incorrect password. Please try again',
-                        'WRONG_PASSWORD'
-                    );
+                    throw new LoginException(GENERIC_LOGIN_MESSAGE, 'WRONG_PASSWORD');
                 case 'ACCOUNT_DISABLED':
                     throw new LoginException(
                         'Your account has been disabled. Contact administrator',
@@ -55,6 +84,7 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
             throw new UnauthorizedException('Login failed');
         }
 
+        if (failures > 0) await this.cache?.delAsync(key);
         return result.user;
     }
 }
