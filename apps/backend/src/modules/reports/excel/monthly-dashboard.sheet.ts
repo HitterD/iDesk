@@ -3,6 +3,7 @@ import {
     EXCEL_COLORS,
     EXCEL_STYLES,
     allThinBorders,
+    applyCellStyle,
     drawCorporateExcelHeader,
     drawExecutiveInsightsSection,
     drawExecutiveKpiCards,
@@ -127,9 +128,9 @@ function drawSummaryMatrix(sheet: ExcelJS.Worksheet, startRow: number, opts: Mon
         sheet.getCell(`A${rNum}`).value = r[0];
         sheet.getCell(`B${rNum}`).value = r[1];
         sheet.getCell(`C${rNum}`).value = r[2];
-        Object.assign(sheet.getCell(`A${rNum}`), { style: EXCEL_STYLES.metricLabel });
-        Object.assign(sheet.getCell(`B${rNum}`), { style: EXCEL_STYLES.cellCenter });
-        Object.assign(sheet.getCell(`C${rNum}`), { style: EXCEL_STYLES.cell });
+        applyCellStyle(sheet.getCell(`A${rNum}`), EXCEL_STYLES.metricLabel);
+        applyCellStyle(sheet.getCell(`B${rNum}`), EXCEL_STYLES.cellCenter);
+        applyCellStyle(sheet.getCell(`C${rNum}`), EXCEL_STYLES.cell);
         sheet.mergeCells(`C${rNum}:F${rNum}`);
         sheet.getRow(rNum).height = 20;
         if (idx % 2 === 0) {
@@ -173,10 +174,10 @@ function drawSlaTargetTable(
             ? (cfg.businessHoursOnly !== false ? `Jam Kerja (1 HK = ${Math.round(workMinutesPerDay / 60)} jam)` : '24/7 Kalender')
             : 'Belum dikonfigurasi';
 
-        Object.assign(sheet.getCell(`A${curRow}`), { style: EXCEL_STYLES.metricLabel });
-        Object.assign(sheet.getCell(`B${curRow}`), { style: EXCEL_STYLES.cellCenter });
-        Object.assign(sheet.getCell(`C${curRow}`), { style: EXCEL_STYLES.cellCenter });
-        Object.assign(sheet.getCell(`D${curRow}`), { style: EXCEL_STYLES.cell });
+        applyCellStyle(sheet.getCell(`A${curRow}`), EXCEL_STYLES.metricLabel);
+        applyCellStyle(sheet.getCell(`B${curRow}`), EXCEL_STYLES.cellCenter);
+        applyCellStyle(sheet.getCell(`C${curRow}`), EXCEL_STYLES.cellCenter);
+        applyCellStyle(sheet.getCell(`D${curRow}`), EXCEL_STYLES.cell);
         sheet.mergeCells(`D${curRow}:F${curRow}`);
         sheet.getRow(curRow).height = 20;
         if (idx % 2 === 0) {
@@ -218,11 +219,11 @@ function drawSlaComplianceTable(
         sheet.getCell(`E${curRow}`).value = fmtPct(row.complianceRate);
         sheet.getCell(`F${curRow}`).value = fmtPct(row.firstResponseRate);
 
-        Object.assign(sheet.getCell(`A${curRow}`), { style: isTotal ? EXCEL_STYLES.metricLabel : EXCEL_STYLES.cell });
-        ['B', 'C', 'D', 'E', 'F'].forEach((c) => Object.assign(sheet.getCell(`${c}${curRow}`), { style: EXCEL_STYLES.cellCenter }));
+        applyCellStyle(sheet.getCell(`A${curRow}`), isTotal ? EXCEL_STYLES.metricLabel : EXCEL_STYLES.cell);
+        ['B', 'C', 'D', 'E', 'F'].forEach((c) => applyCellStyle(sheet.getCell(`${c}${curRow}`), EXCEL_STYLES.cellCenter));
         if (isTotal) {
             ['B', 'C', 'D', 'E', 'F'].forEach((c) => {
-                sheet.getCell(`${c}${curRow}`).font = { ...EXCEL_STYLES.cell.font!, bold: true };
+                sheet.getCell(`${c}${curRow}`).font = { ...EXCEL_STYLES.cell.font!, bold: true, color: { argb: EXCEL_COLORS.text } };
                 sheet.getCell(`${c}${curRow}`).border = allThinBorders;
             });
             sheet.getCell(`A${curRow}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.primaryLight } };
