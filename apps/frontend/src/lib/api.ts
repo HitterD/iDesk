@@ -29,12 +29,16 @@ const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 
 // === 4.4.2 Implement Retry with Exponential Backoff ===
+// Dev request logging stays off under vitest: a test that leaves a request unmocked can make these
+// logs fire after its file has finished, which vitest reports as an unhandled teardown error.
+const logRequests = import.meta.env.DEV && import.meta.env.MODE !== 'test';
+
 axiosRetry(api, {
     retries: 3,
     retryDelay: axiosRetry.exponentialDelay,
     retryCondition: shouldRetryRequest,
     onRetry: (retryCount, error) => {
-        if (import.meta.env.DEV) {
+        if (logRequests) {
             console.warn(`Retry attempt ${retryCount} for ${error.config?.url}`);
         }
     },
@@ -65,7 +69,7 @@ api.interceptors.request.use(
         }
 
         // Dev-only request logging (4.4.1)
-        if (import.meta.env.DEV) {
+        if (logRequests) {
             console.group(`${config.method?.toUpperCase()} ${config.url} [${requestId}]`);
             if (config.params) console.log('Params:', config.params);
             if (config.data && !(config.data instanceof FormData) && !config.url?.includes('/auth/')) console.log('Data:', config.data);
@@ -154,7 +158,7 @@ function forceLogout(): void {
 api.interceptors.response.use(
     (response) => {
         // Dev-only response logging (4.4.1)
-        if (import.meta.env.DEV) {
+        if (logRequests) {
             console.log(`${response.config.method?.toUpperCase()} ${response.config.url} - ${response.status}`);
         }
         if (response.config?.url?.includes('/auth/login')) {
@@ -174,7 +178,7 @@ api.interceptors.response.use(
         const { response } = error;
 
         // Dev-only error logging
-        if (import.meta.env.DEV) {
+        if (logRequests) {
             console.error(`${originalRequest?.method?.toUpperCase()} ${originalRequest?.url} - ${response?.status || 'Network Error'}`);
         }
 
