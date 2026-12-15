@@ -6,6 +6,8 @@ import { generateExecutiveInsights } from '../utils/executive-insights.util';
 import { metricRate, rankAgents, summarizeAgentMetrics } from '../utils/report-metrics.util';
 import { DAILY_TREND_CAPTION, REPORT_COHORT } from './report-pdf-canvas';
 import { SignoffLayout, defaultSignoff } from './report-signoff';
+import { drawMonthlySlaPdfSections, type MonthlySlaPdfData } from '../pdf/monthly-summary.section';
+import { drawAgentPerformanceTable } from '../pdf/agent-performance.section';
 import {
     BarRow,
     Cell,
@@ -80,14 +82,20 @@ const shortDocId = () => Date.now().toString().slice(-6);
 export class PDFGeneratorService {
     private readonly logger = new Logger(PDFGeneratorService.name);
 
-    private open(res: Response, filename?: string): { doc: any; canvas: ReportCanvas } {
-        const doc = new PDFDocument({ margin: PAGE.margin, size: 'A4', bufferPages: true, info: { Producer: 'iDesk', Creator: 'iDesk IT Helpdesk' } });
+    private open(res: Response, filename?: string, landscape = false): { doc: any; canvas: ReportCanvas } {
+        const doc = new PDFDocument({
+            margin: PAGE.margin,
+            size: 'A4',
+            ...(landscape ? { layout: 'landscape' as const } : {}),
+            bufferPages: true,
+            info: { Producer: 'iDesk', Creator: 'iDesk IT Helpdesk' },
+        });
         if (filename) {
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
         }
         doc.pipe(res);
-        return { doc, canvas: new ReportCanvas(doc, this.logger) };
+        return { doc, canvas: new ReportCanvas(doc, this.logger, { landscape }) };
     }
 
     private close(doc: any, canvas: ReportCanvas): void {
@@ -97,7 +105,17 @@ export class PDFGeneratorService {
 
     async generateMonthlySummaryPDF(
         res: Response,
-        stats: { month: number; year: number; totalTickets: number; resolvedTickets: number; openTickets: number; cancelledTickets?: number; eligibleTickets?: number; resolutionRate?: number | null; avgResolutionTimeHours: string | number | null },
+        stats: {
+            month: number;
+            year: number;
+            totalTickets: number;
+            resolvedTickets: number;
+            openTickets: number;
+            cancelledTickets?: number;
+            eligibleTickets?: number;
+            resolutionRate?: number | null;
+            avgResolutionTimeHours: string | number | null;
+        } & MonthlySlaPdfData,
         options: PDFReportOptions,
     ): Promise<void> {
         const { doc, canvas } = this.open(res, `monthly-report-${stats.month}-${stats.year}.pdf`);
@@ -108,6 +126,7 @@ export class PDFGeneratorService {
         const avgHours = stats.avgResolutionTimeHours == null ? null : Number(stats.avgResolutionTimeHours);
         const cancelled = stats.cancelledTickets ?? 0;
         const rate = stats.resolutionRate !== undefined ? stats.resolutionRate : metricRate(resolved, stats.eligibleTickets ?? total - cancelled);
+        const slaTotal = stats.slaSummary?.totals;
 
         canvas.header({
             title: 'Laporan Ringkasan Bulanan',
@@ -116,14 +135,16 @@ export class PDFGeneratorService {
             docNo: options.docNo || `REP-MTH-${stats.year}${String(stats.month).padStart(2, '0')}`,
         });
         canvas.kpis([
-            { label: 'Total tiket', value: fmtInt(total), note: `${monthName} ${stats.year}` },
-            { label: 'Selesai', value: fmtInt(resolved), note: `${fmtPct(rate)} dari tiket tidak dibatalkan`, tone: toneForRate(rate) },
-            { label: 'Masih terbuka', value: fmtInt(open), note: open > 0 ? 'Perlu ditindaklanjuti' : 'Tidak ada antrean', tone: open > 0 ? 'warn' : 'good' },
-            { label: 'Rata-rata penyelesaian', value: fmtHours(avgHours), note: 'per tiket' },
+            { label: 'Total tiket', value: fmtInt(total), note: `${cancelled} dibatalkan · ${open} terbuka` },
+            { label: 'Selesai', value: fmtInt(resolved), note: `${fmtPct(rate)} dari tiket aktif/selesai`, tone: toneForRate(rate) },
+            slaTotal
+                ? { label: 'Kepatuhan SLA', value: fmtPct(slaTotal.complianceRate), note: `${slaTotal.met}/${slaTotal.evaluated} memenuhi target`, tone: toneForRate(slaTotal.complianceRate) }
+                : { label: 'Masih terbuka', value: fmtInt(open), note: open > 0 ? 'Perlu ditindaklanjuti' : 'Tidak ada antrean', tone: open > 0 ? 'warn' : 'good' },
+            { label: 'Rata-rata penyelesaian', value: fmtHours(avgHours), note: 'per tiket selesai' },
         ]);
         canvas.highlights(generateExecutiveInsights({
             periodLabel: `${monthName} ${stats.year}`, totalTickets: total, resolvedTickets: resolved, openTickets: open,
-            resolutionRate: rate, avgResolutionTimeHours: avgHours,
+            resolutionRate: rate, slaComplianceRate: slaTotal?.complianceRate, avgResolutionTimeHours: avgHours,
         }));
 
         canvas.section('Komposisi tiket');
@@ -150,12 +171,19 @@ export class PDFGeneratorService {
             ],
         );
 
+        drawMonthlySlaPdfSections(canvas, {
+            slaConfigs: stats.slaConfigs,
+            slaSummary: stats.slaSummary,
+            breachedTickets: stats.breachedTickets,
+            cancelledDetails: stats.cancelledDetails,
+        });
+
         canvas.signOff(options.signoff ?? defaultSignoff(options.author || 'IT Service Desk', 'IT Operations Manager'));
         this.close(doc, canvas);
     }
 
     async generateAgentPerformancePDF(res: Response, metrics: AgentMetrics[], options: PDFReportOptions): Promise<void> {
-        const { doc, canvas } = this.open(res, `agent-performance-${Date.now()}.pdf`);
+        const { doc, canvas } = this.open(res, `agent-performance-${Date.now()}.pdf`, true);
         const agents = rankAgents(metrics);
         const summary = summarizeAgentMetrics(agents);
         const { totalAssigned: assigned, totalResolved: resolved, resolutionRate: avgRate, slaComplianceRate: avgSla, topAgent: best } = summary;
@@ -177,23 +205,7 @@ export class PDFGeneratorService {
             topPerformer: best ? { name: best.agentName, resolutionRate: best.resolutionRate, count: best.totalResolved } : undefined,
         }));
 
-        canvas.section('Kinerja per teknisi', 'Urut dari tiket selesai terbanyak. Respon = waktu respon awal, Durasi = rata-rata waktu penyelesaian.');
-        canvas.table(
-            [
-                { header: 'Teknisi', width: 3.2 }, { header: 'Tugas', width: 0.9, align: 'right' }, { header: 'Selesai', width: 0.95, align: 'right' },
-                { header: '% Selesai', width: 1.1, align: 'right' }, { header: 'Respon', width: 1, align: 'right' },
-                { header: 'Durasi', width: 1, align: 'right' }, { header: 'SLA', width: 0.9, align: 'right' },
-            ],
-            agents.map((m) => [
-                { text: m.agentName, bold: true },
-                { text: fmtInt(m.totalAssigned) },
-                { text: fmtInt(m.totalResolved) },
-                rateCell(m.resolutionRate),
-                { text: fmtMinutes(m.avgResponseTimeMinutes) },
-                { text: fmtMinutes(m.avgResolutionTimeMinutes) },
-                rateCell(m.slaComplianceRate),
-            ]),
-        );
+        drawAgentPerformanceTable(canvas, agents);
 
         canvas.signOff(options.signoff ?? defaultSignoff(options.author || 'IT Service Lead', 'Head of ICT'));
         this.close(doc, canvas);

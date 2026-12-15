@@ -161,17 +161,28 @@ const CONTINUED_SUFFIX = ' (lanjutan)';
 const VOWEL = /[aeiouAEIOU]/;
 const LETTER = /[a-zA-Z]/;
 /** Horizontal room a header loses to padding: right-aligned headers only need the right padding plus a little. */
-const headerRoom = (c: Column) => c.width - (c.align === 'right' ? 12 : 16);
+const headerRoom = (c: Column) => c.width - (c.width < 60 ? 8 : c.align === 'right' ? 12 : 16);
 
 /** One report document: tracks the write position and starts new pages when content would overflow. */
 export class ReportCanvas {
+    private readonly pageW: number;
+    private readonly pageH: number;
+    private readonly contentW: number;
+    private readonly footerY: number;
+    private readonly contentBottom: number;
     private y: number = PAGE.margin;
 
-    constructor(private readonly doc: any, private readonly logger: Logger) {}
+    constructor(private readonly doc: any, private readonly logger: Logger, options: { landscape?: boolean } = {}) {
+        this.pageW = options.landscape ? PAGE.height : PAGE.width;
+        this.pageH = options.landscape ? PAGE.width : PAGE.height;
+        this.contentW = this.pageW - PAGE.margin * 2;
+        this.footerY = this.pageH - 34;
+        this.contentBottom = this.footerY - 10;
+    }
 
     /** Starts a new page when `height` more points would not fit. */
     ensure(height: number): void {
-        if (this.y + height <= CONTENT_BOTTOM) return;
+        if (this.y + height <= this.contentBottom) return;
         this.doc.addPage();
         this.y = PAGE.margin;
     }
@@ -278,24 +289,24 @@ export class ReportCanvas {
         this.line('iDesk  |  IT Helpdesk', x + 36, top + 16, 220);
 
         const metaW = 210;
-        const metaX = PAGE.width - PAGE.margin - metaW;
+        const metaX = this.pageW - PAGE.margin - metaW;
         this.font(false, 8, INK.secondary);
         this.line(`No. ${info.docNo}`, metaX, top + 1, metaW, 'right');
         this.line(`Dicetak ${fmtDateTime(new Date())}`, metaX, top + 12, metaW, 'right');
         this.font(true, 7.5, INK.red);
         this.line('INTERNAL', metaX, top + 23, metaW, 'right');
 
-        doc.moveTo(x, top + 40).lineTo(x + CONTENT_W, top + 40).lineWidth(0.6).strokeColor(INK.line).stroke();
+        doc.moveTo(x, top + 40).lineTo(x + this.contentW, top + 40).lineWidth(0.6).strokeColor(INK.line).stroke();
 
         let y = top + 54;
         this.font(true, 20, INK.text);
-        doc.text(info.title, x, y, { width: CONTENT_W });
-        y += doc.heightOfString(info.title, { width: CONTENT_W }) + 4;
+        doc.text(info.title, x, y, { width: this.contentW });
+        y += doc.heightOfString(info.title, { width: this.contentW }) + 4;
         this.font(true, 11, INK.brand);
-        this.line(info.period, x, y, CONTENT_W);
+        this.line(info.period, x, y, this.contentW);
         y += 16;
         this.font(false, 9, INK.secondary);
-        this.line(`Cakupan: ${info.scope}`, x, y, CONTENT_W);
+        this.line(`Cakupan: ${info.scope}`, x, y, this.contentW);
         this.y = y + 26;
     }
 
@@ -303,11 +314,11 @@ export class ReportCanvas {
     section(title: string, caption?: string, keep = 0): void {
         this.ensure((caption ? 44 : 32) + keep);
         this.font(true, 12, INK.text);
-        this.line(title, PAGE.margin, this.y, CONTENT_W);
+        this.line(title, PAGE.margin, this.y, this.contentW);
         this.y += 16;
         if (caption) {
             this.font(false, 8.5, INK.secondary);
-            this.line(caption, PAGE.margin, this.y, CONTENT_W);
+            this.line(caption, PAGE.margin, this.y, this.contentW);
             this.y += 13;
         }
         this.y += 6;
@@ -317,7 +328,7 @@ export class ReportCanvas {
         const { doc } = this;
         const gap = 10;
         const h = 68;
-        const w = (CONTENT_W - gap * (cards.length - 1)) / cards.length;
+        const w = (this.contentW - gap * (cards.length - 1)) / cards.length;
         this.ensure(h + 16);
         cards.forEach((card, i) => {
             const x = PAGE.margin + i * (w + gap);
@@ -348,7 +359,7 @@ export class ReportCanvas {
         if (lines.length === 0) return;
         const { doc } = this;
         const pad = 14;
-        const textW = CONTENT_W - pad * 2 - 12;
+        const textW = this.contentW - pad * 2 - 12;
         const texts = lines.map(humanizeSentence);
         this.font(false, 9.5, INK.text);
         const heights = texts.map((t) => doc.heightOfString(t, { width: textW, lineGap: 2 }));
@@ -356,7 +367,7 @@ export class ReportCanvas {
         this.ensure(h + 16);
 
         const accent = tone === 'amber' ? INK.amber : INK.brand;
-        doc.roundedRect(PAGE.margin, this.y, CONTENT_W, h, 8).fill(tone === 'amber' ? '#FFF6E5' : INK.brandSoft);
+        doc.roundedRect(PAGE.margin, this.y, this.contentW, h, 8).fill(tone === 'amber' ? '#FFF6E5' : INK.brandSoft);
         this.font(true, 8.5, accent);
         doc.text(title, PAGE.margin + pad, this.y + pad, { characterSpacing: 0.6, lineBreak: false });
         let y = this.y + pad + 16;
@@ -373,7 +384,7 @@ export class ReportCanvas {
     barGroups(groups: { title: string; rows: BarRow[] }[]): void {
         const { doc } = this;
         const gap = 18;
-        const w = (CONTENT_W - gap * (groups.length - 1)) / groups.length;
+        const w = (this.contentW - gap * (groups.length - 1)) / groups.length;
         const rowH = 25;
         const tallest = Math.max(1, ...groups.map((g) => g.rows.length));
         this.ensure(18 + tallest * rowH + 10);
@@ -413,7 +424,7 @@ export class ReportCanvas {
         if (!groups.length) return;
         const { doc } = this;
         const gap = 18;
-        const w = (CONTENT_W - gap * (groups.length - 1)) / groups.length;
+        const w = (this.contentW - gap * (groups.length - 1)) / groups.length;
         const rowH = 22;
         const headerH = 18;
         const padBottom = 10;
@@ -421,7 +432,7 @@ export class ReportCanvas {
         this.ensure(headerH + Math.min(tallest, 3) * rowH + padBottom);
         let start = 0;
         while (start < tallest) {
-            const avail = CONTENT_BOTTOM - (this.y + headerH + padBottom);
+            const avail = this.contentBottom - (this.y + headerH + padBottom);
             const fitRows = Math.max(1, Math.floor(avail / rowH));
             const end = Math.min(tallest, start + fitRows);
             const top = this.y;
@@ -460,7 +471,7 @@ export class ReportCanvas {
     note(text: string): void {
         const { doc } = this;
         this.font(false, 8, INK.secondary);
-        const lines = this.wrap(text, CONTENT_W);
+        const lines = this.wrap(text, this.contentW);
         // Room for the note, a two-line table header and the first rows.
         this.ensure(lines.length * 11 + NOTE_KEEP_WITH_TABLE);
         lines.forEach((line, i) => doc.text(line, PAGE.margin, this.y + i * 11, { lineBreak: false }));
@@ -475,18 +486,18 @@ export class ReportCanvas {
         const pad = 14;
         const h = pad * 2 + 16 + lines.length * 14 + 18;
         this.ensure(h + 16);
-        doc.roundedRect(PAGE.margin, this.y, CONTENT_W, h, 8).lineWidth(0.8).strokeColor(INK.line).stroke();
+        doc.roundedRect(PAGE.margin, this.y, this.contentW, h, 8).lineWidth(0.8).strokeColor(INK.line).stroke();
         this.font(true, 8.5, INK.secondary);
         doc.text(title, PAGE.margin + pad, this.y + pad, { characterSpacing: 0.6, lineBreak: false });
         let y = this.y + pad + 16;
         lines.forEach((line) => {
             this.font(false, 10, INK.text);
-            this.line(line, PAGE.margin + pad, y, CONTENT_W - pad * 2);
+            this.line(line, PAGE.margin + pad, y, this.contentW - pad * 2);
             y += 14;
         });
         doc.circle(PAGE.margin + pad + 3.5, y + 6, 3.5).fill(TONE_COLOR[status.tone]);
         this.font(true, 11, TONE_COLOR[status.tone]);
-        this.line(status.text, PAGE.margin + pad + 12, y, CONTENT_W - pad * 2 - 12);
+        this.line(status.text, PAGE.margin + pad + 12, y, this.contentW - pad * 2 - 12);
         this.y += h + 16;
     }
 
@@ -494,7 +505,7 @@ export class ReportCanvas {
     bulletList(lines: string[]): void {
         const { doc } = this;
         const indent = 12;
-        const width = CONTENT_W - indent;
+        const width = this.contentW - indent;
         lines.forEach((text) => {
             this.font(false, 9.5, INK.text);
             const wrapped = this.wrap(text, width);
@@ -512,10 +523,10 @@ export class ReportCanvas {
         // Keep the heading with its table header and first rows (no orphan heading at the page bottom).
         this.ensure(16 + 22 + 22 * 2);
         this.font(true, 10, INK.text);
-        this.line(text, PAGE.margin, this.y, CONTENT_W - 140);
+        this.line(text, PAGE.margin, this.y, this.contentW - 140);
         if (note) {
             this.font(false, 8.5, INK.secondary);
-            this.line(note, PAGE.margin + CONTENT_W - 140, this.y + 1, 140, 'right');
+            this.line(note, PAGE.margin + this.contentW - 140, this.y + 1, 140, 'right');
         }
         this.y += 16;
     }
@@ -531,7 +542,7 @@ export class ReportCanvas {
         const { doc } = this;
         const gap = 10;
         const h = 46;
-        const w = (CONTENT_W - gap * (perRow - 1)) / perRow;
+        const w = (this.contentW - gap * (perRow - 1)) / perRow;
         for (let i = 0; i < stats.length; i += perRow) {
             this.ensure(h + gap);
             stats.slice(i, i + perRow).forEach((stat, j) => {
@@ -554,10 +565,11 @@ export class ReportCanvas {
     table(columns: Column[], rows: Cell[][], emptyText = 'Tidak ada data pada periode ini.', continuedHeading?: string): void {
         const { doc } = this;
         const totalW = columns.reduce((sum, c) => sum + c.width, 0);
-        const cols = columns.map((c) => ({ ...c, width: (c.width * CONTENT_W) / totalW }));
+        const cols = columns.map((c) => ({ ...c, width: (c.width * this.contentW) / totalW }));
         const minRowH = 22;
         const lineH = 11;
         const rowPad = 11;
+        const cellPad = (w: number) => (w < 60 ? 4 : 8);
         // Headers never get cut: a header too wide for its column wraps (one line keeps the usual 22 pt row).
         const headSize = this.headerSize(cols);
         // Every header line is drawn (headerSize shrinks the font until each header fits HEADER_MAX_LINES).
@@ -565,11 +577,13 @@ export class ReportCanvas {
         const headH = 12 + Math.max(...headLines.map((lines) => lines.length)) * HEADER_LINE_H;
 
         const drawHead = () => {
-            doc.roundedRect(PAGE.margin, this.y, CONTENT_W, headH, 5).fill(INK.fill);
+            doc.roundedRect(PAGE.margin, this.y, this.contentW, headH, 5).fill(INK.fill);
             let x = PAGE.margin;
             this.font(true, headSize, INK.secondary);
             cols.forEach((c, ci) => {
-                headLines[ci].forEach((text, li) => this.line(text, x + c.width - 8 - headerRoom(c), this.y + 7 + li * HEADER_LINE_H, headerRoom(c), c.align));
+                const room = headerRoom(c);
+                const xPos = c.width < 60 ? x + 4 : x + c.width - 8 - room;
+                headLines[ci].forEach((text, li) => this.line(text, xPos, this.y + 7 + li * HEADER_LINE_H, room, c.align));
                 x += c.width;
             });
             this.y += headH;
@@ -579,18 +593,19 @@ export class ReportCanvas {
         drawHead();
         if (rows.length === 0) {
             this.font(false, 9, INK.tertiary);
-            this.line(emptyText, PAGE.margin + 8, this.y + 7, CONTENT_W - 16);
+            this.line(emptyText, PAGE.margin + 8, this.y + 7, this.contentW - 16);
             this.y += minRowH + 12;
             return;
         }
         rows.forEach((row) => {
             // Cells wrap onto extra lines instead of being cut; the row grows to the tallest cell.
             const cellLines = row.map((cell, ci) => {
-                this.font(Boolean(cell.bold), 9, cell.color ?? INK.text);
-                return this.wrap(cell.text, cols[ci].width - 16);
+                const pad = cellPad(cols[ci].width);
+                this.font(Boolean(cell.bold), cols[ci].width < 55 ? 8 : 9, cell.color ?? INK.text);
+                return this.wrap(cell.text, cols[ci].width - pad * 2);
             });
             const rowH = Math.max(minRowH, rowPad + Math.max(...cellLines.map((l) => l.length)) * lineH);
-            if (this.y + rowH > CONTENT_BOTTOM) {
+            if (this.y + rowH > this.contentBottom) {
                 doc.addPage();
                 this.y = PAGE.margin;
                 if (continuedHeading) this.subheading(`${continuedHeading}${CONTINUED_SUFFIX}`);
@@ -599,11 +614,12 @@ export class ReportCanvas {
             let x = PAGE.margin;
             row.forEach((cell, ci) => {
                 const c = cols[ci];
-                this.font(Boolean(cell.bold), 9, cell.color ?? INK.text);
-                cellLines[ci].forEach((text, li) => this.line(text, x + 8, this.y + 7 + li * lineH, c.width - 16, c.align));
+                const pad = cellPad(c.width);
+                this.font(Boolean(cell.bold), c.width < 55 ? 8 : 9, cell.color ?? INK.text);
+                cellLines[ci].forEach((text, li) => this.line(text, x + pad, this.y + 7 + li * lineH, c.width - pad * 2, c.align));
                 x += c.width;
             });
-            doc.moveTo(PAGE.margin, this.y + rowH).lineTo(PAGE.margin + CONTENT_W, this.y + rowH).lineWidth(0.5).strokeColor(INK.line).stroke();
+            doc.moveTo(PAGE.margin, this.y + rowH).lineTo(PAGE.margin + this.contentW, this.y + rowH).lineWidth(0.5).strokeColor(INK.line).stroke();
             this.y += rowH;
         });
         this.y += 16;
@@ -623,12 +639,12 @@ export class ReportCanvas {
             this.font(false, 8.5, INK.secondary);
             this.line(label, x + 12, this.y + 1, 80);
         };
-        legend(PAGE.margin + CONTENT_W - 190, INK.brand, DAILY_CREATED_LABEL);
-        legend(PAGE.margin + CONTENT_W - 95, INK.green, DAILY_DONE_LABEL);
+        legend(PAGE.margin + this.contentW - 190, INK.brand, DAILY_CREATED_LABEL);
+        legend(PAGE.margin + this.contentW - 95, INK.green, DAILY_DONE_LABEL);
 
         const top = this.y + 18;
         const plotX = PAGE.margin + axisW;
-        const plotW = CONTENT_W - axisW;
+        const plotW = this.contentW - axisW;
         const max = Math.max(1, ...days.map((d) => Math.max(d.created || 0, d.resolved || 0)));
         const step = Math.max(1, Math.ceil(max / 4));
         const axisMax = step * 4;
@@ -661,7 +677,7 @@ export class ReportCanvas {
         if (rows.length === 0) return;
         const heights = rows.map((row) => SIGNOFF_BASE_H + (row.some((s) => s.role) ? SIGNOFF_EXTRA_LINE : 0) + (row.some((s) => s.showDate) ? SIGNOFF_EXTRA_LINE : 0));
         const total = heights.reduce((sum, h) => sum + h, 0);
-        const fitsOnPage = total <= CONTENT_BOTTOM - PAGE.margin;
+        const fitsOnPage = total <= this.contentBottom - PAGE.margin;
         if (fitsOnPage) this.ensure(total);
         this.y += 4;
         rows.forEach((row, i) => {
@@ -673,7 +689,7 @@ export class ReportCanvas {
 
     private signOffRow(row: SignoffSlot[], columns: number): void {
         const { doc } = this;
-        const slotW = (CONTENT_W - SIGNOFF_GAP * (columns - 1)) / columns;
+        const slotW = (this.contentW - SIGNOFF_GAP * (columns - 1)) / columns;
         const boxW = slotW * 0.85;
         row.forEach((slot, i) => {
             const slotX = PAGE.margin + i * (slotW + SIGNOFF_GAP);
@@ -707,13 +723,13 @@ export class ReportCanvas {
             const savedBottom = doc.page.margins.bottom;
             doc.page.margins.bottom = 0; // the footer sits in the margin; never trigger an automatic page break
             if (marks.banner) this.banner(marks.banner);
-            doc.moveTo(PAGE.margin, FOOTER_Y).lineTo(PAGE.width - PAGE.margin, FOOTER_Y).lineWidth(0.5).strokeColor(INK.line).stroke();
+            doc.moveTo(PAGE.margin, this.footerY).lineTo(this.pageW - PAGE.margin, this.footerY).lineWidth(0.5).strokeColor(INK.line).stroke();
             this.font(false, 7.5, INK.tertiary);
-            this.line('PT Santos Jaya Abadi  |  iDesk IT Helpdesk  |  Dokumen internal', PAGE.margin, FOOTER_Y + 7, CONTENT_W - 130);
-            this.line(`Halaman ${i + 1} dari ${range.count}`, PAGE.width - PAGE.margin - 120, FOOTER_Y + 7, 120, 'right');
+            this.line('PT Santos Jaya Abadi  |  iDesk IT Helpdesk  |  Dokumen internal', PAGE.margin, this.footerY + 7, this.contentW - 130);
+            this.line(`Halaman ${i + 1} dari ${range.count}`, this.pageW - PAGE.margin - 120, this.footerY + 7, 120, 'right');
             if (marks.footerNote) {
                 this.font(true, 7.5, INK.red);
-                this.line(marks.footerNote, PAGE.margin, FOOTER_Y + 17, CONTENT_W);
+                this.line(marks.footerNote, PAGE.margin, this.footerY + 17, this.contentW);
             }
             doc.page.margins.bottom = savedBottom;
         }
@@ -721,8 +737,8 @@ export class ReportCanvas {
 
     /** Red band in the top margin (above the page header and content). */
     private banner(text: string): void {
-        this.doc.rect(PAGE.margin, BANNER.y, CONTENT_W, BANNER.h).fill(INK.red);
+        this.doc.rect(PAGE.margin, BANNER.y, this.contentW, BANNER.h).fill(INK.red);
         this.font(true, 9, '#FFFFFF');
-        this.line(text, PAGE.margin, BANNER.y + 5, CONTENT_W, 'center');
+        this.line(text, PAGE.margin, BANNER.y + 5, this.contentW, 'center');
     }
 }

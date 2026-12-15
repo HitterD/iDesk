@@ -1,24 +1,24 @@
-import { Injectable, OnModuleInit, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, OnModuleInit, BadRequestException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SlaConfig } from './entities/sla-config.entity';
-import { TicketPriority } from './entities/ticket.entity';
-
-const DEFAULT_SLA_CONFIGS = [
-    { priority: 'LOW', resolutionTimeMinutes: 2880, responseTimeMinutes: 480 }, // 2 days resolution, 8h response
-    { priority: 'MEDIUM', resolutionTimeMinutes: 1440, responseTimeMinutes: 240 }, // 1 day resolution, 4h response
-    { priority: 'HIGH', resolutionTimeMinutes: 480, responseTimeMinutes: 60 }, // 8h resolution, 1h response
-    { priority: 'CRITICAL', resolutionTimeMinutes: 120, responseTimeMinutes: 15, businessHoursOnly: false }, // 2h resolution, 15min response, 24/7
-];
+import { DEFAULT_SLA_CONFIGS, SLA_CONFIG_CACHE_KEY } from '../sla-config/sla-defaults';
+import { CacheService } from '../../shared/core/cache/cache.service';
 
 @Injectable()
 export class SlaConfigService implements OnModuleInit {
     constructor(
         @InjectRepository(SlaConfig)
         private readonly slaConfigRepo: Repository<SlaConfig>,
+        @Optional()
+        private readonly cacheService?: CacheService,
     ) { }
 
     private readonly logger = new Logger(SlaConfigService.name);
+
+    private async invalidateCache(): Promise<void> {
+        await this.cacheService?.delAsync(SLA_CONFIG_CACHE_KEY).catch(() => undefined);
+    }
 
     async onModuleInit() {
         await this.seedDefaults();
@@ -27,7 +27,8 @@ export class SlaConfigService implements OnModuleInit {
     async seedDefaults() {
         const count = await this.slaConfigRepo.count();
         if (count === 0) {
-            await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS);
+            await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS.map((cfg) => ({ ...cfg })));
+            await this.invalidateCache();
             this.logger.log('Seeded default SLA configurations');
         }
     }
@@ -39,7 +40,9 @@ export class SlaConfigService implements OnModuleInit {
         return configs.sort((a, b) => {
             const aIndex = priorityOrder.indexOf(a.priority);
             const bIndex = priorityOrder.indexOf(b.priority);
-            return aIndex - bIndex;
+            const rankA = aIndex === -1 ? 99 : aIndex;
+            const rankB = bIndex === -1 ? 99 : bIndex;
+            return rankA - rankB;
         });
     }
 
@@ -59,6 +62,7 @@ export class SlaConfigService implements OnModuleInit {
             updateData.businessHoursOnly = data.businessHoursOnly;
         }
         await this.slaConfigRepo.update(id, updateData);
+        await this.invalidateCache();
         const config = await this.slaConfigRepo.findOne({ where: { id } });
         if (!config) throw new Error('SLA Config not found');
         return config;
@@ -75,18 +79,22 @@ export class SlaConfigService implements OnModuleInit {
             responseTimeMinutes: responseTimeMinutes || 60,
             businessHoursOnly,
         });
-        return this.slaConfigRepo.save(config);
+        const saved = await this.slaConfigRepo.save(config);
+        await this.invalidateCache();
+        return saved;
     }
 
     async resetToDefaults(): Promise<SlaConfig[]> {
         // Delete all existing configs
         await this.slaConfigRepo.clear();
         // Create defaults
-        await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS);
+        await this.slaConfigRepo.save(DEFAULT_SLA_CONFIGS.map((cfg) => ({ ...cfg })));
+        await this.invalidateCache();
         return this.findAll();
     }
 
     async delete(id: string): Promise<void> {
         await this.slaConfigRepo.delete(id);
+        await this.invalidateCache();
     }
 }

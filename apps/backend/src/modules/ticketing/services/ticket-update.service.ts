@@ -2,7 +2,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenEx
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, In, DataSource, EntityManager } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Ticket, TicketStatus, HandlingTeam, TICKET_INACTIVE_STATUSES } from '../entities/ticket.entity';
+import { Ticket, TicketStatus, HandlingTeam, RESOLUTION_NOTE_MIN_LENGTH, TICKET_INACTIVE_STATUSES } from '../entities/ticket.entity';
 import { SlaConfig } from '../entities/sla-config.entity';
 import { TicketMessage } from '../entities/ticket-message.entity';
 import { User } from '../../users/entities/user.entity';
@@ -36,6 +36,7 @@ import {
     applyBulkStatusSla,
     applyPriorityChange as applyPriorityChangeHelper,
     applyStatusTransition as applyStatusTransitionHelper,
+    normalizeResolutionNote,
 } from './ticket-sla-transition.helper';
 import {
     createAndEmitSystemMessage,
@@ -77,11 +78,13 @@ export class TicketUpdateService {
     ) { }
 
     async updateTicket(
-        ticketId: string, ticketUpdate: Partial<Ticket> & { vendorVisitRequest?: string; vendorNoteRequest?: string }, userId: string,
+        ticketId: string,
+        ticketUpdate: Partial<Ticket> & { vendorVisitRequest?: string; vendorNoteRequest?: string; resolutionNoteRequest?: string },
+        userId: string,
         takeoverOpts: TakeoverOptions = {},
     ): Promise<Ticket> {
-        // Not columns: the requested vendor appointment and note only matter to the WAITING_VENDOR transition.
-        const { vendorVisitRequest, vendorNoteRequest, ...updateData } = ticketUpdate;
+        // Not columns: request-only transition payloads handled during status changes.
+        const { vendorVisitRequest, vendorNoteRequest, resolutionNoteRequest, ...updateData } = ticketUpdate;
         // P1 fix: status transition, priority change, slaTarget recompute, and
         // ticket save were separate awaits. A crash mid-sequence left the
         // ticket in a half-mutated state. Now atomic via dataSource.transaction.
@@ -125,7 +128,7 @@ export class TicketUpdateService {
             if (updateData.status && updateData.status !== ticket.status) {
                 await applyStatusTransitionHelper(
                     ticket, oldStatus, updateData.status, changes, user, manager, this.slaDeps,
-                    { visitAt: vendorVisitRequest, note: vendorNoteRequest },
+                    { visitAt: vendorVisitRequest, note: vendorNoteRequest, resolutionNote: resolutionNoteRequest },
                 );
             }
             const takeover = decision ? applyTakeoverDecision(ticket, user, decision, changes) : null;
@@ -140,7 +143,9 @@ export class TicketUpdateService {
             return { savedTicket, user, changes, oldStatus, takeover, before };
         });
 
-        const activity = systemEvent(user, diffActivity(before, snapshotTicket(savedTicket)), takeover?.reason ?? null);
+        const activityReason = takeover?.reason
+            ?? (savedTicket.status === TicketStatus.RESOLVED && oldStatus !== TicketStatus.RESOLVED ? savedTicket.resolutionNote : null);
+        const activity = systemEvent(user, diffActivity(before, snapshotTicket(savedTicket)), activityReason);
         await this.postUpdateActions(savedTicket, user, changes, oldStatus, ticketId, userId, activity);
         if (takeover) {
             await recordStatusTakeover(this.takeoverDeps, savedTicket, user, takeover.previous, takeover.reason);
@@ -473,11 +478,21 @@ export class TicketUpdateService {
 
     async bulkUpdate(
         ticketIds: string[],
-        updateData: { status?: TicketStatus; priority?: string; assigneeId?: string; category?: string; reason?: string } & TakeoverOptions,
+        updateData: { status?: TicketStatus; priority?: string; assigneeId?: string; category?: string; reason?: string; vendorNote?: string; resolutionNote?: string } & TakeoverOptions,
         userId: string,
     ): Promise<{ updated: number; failed: string[] }> {
         if (updateData.status === TicketStatus.CLOSED) {
             throw new BadRequestException(AGENT_CLOSE_FORBIDDEN_MESSAGE);
+        }
+        const trimmedVendorNote = updateData.vendorNote?.trim() || null;
+        if (updateData.status === TicketStatus.WAITING_VENDOR && !trimmedVendorNote) {
+            throw new BadRequestException('Catatan vendor wajib diisi saat status diubah ke WAITING_VENDOR');
+        }
+        const validatedResolutionNote = updateData.status === TicketStatus.RESOLVED
+            ? normalizeResolutionNote(updateData.resolutionNote)
+            : null;
+        if (updateData.status === TicketStatus.RESOLVED && !validatedResolutionNote) {
+            throw new BadRequestException(`Catatan resolusi wajib diisi minimal ${RESOLUTION_NOTE_MIN_LENGTH} karakter`);
         }
 
         const user = await this.userRepo.findOne({ where: { id: userId } });
@@ -549,7 +564,15 @@ export class TicketUpdateService {
                             continue;
                         }
                         changes.push(`Status: ${ticket.status} → ${updateData.status}`);
-                        await applyBulkStatusSla(ticket, ticket.status, updateData.status, queryRunner.manager, userId, this.slaDeps);
+                        await applyBulkStatusSla(
+                            ticket,
+                            ticket.status,
+                            updateData.status,
+                            queryRunner.manager,
+                            userId,
+                            this.slaDeps,
+                            { vendorNote: trimmedVendorNote ?? undefined, resolutionNote: validatedResolutionNote ?? undefined },
+                        );
                         ticket.status = updateData.status;
                         const decision = takeoverPlan.decisions.get(ticket.id);
                         const takeover = decision ? applyTakeoverDecision(ticket, user, decision, changes) : null;

@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsString, IsOptional, MaxLength, MinLength, IsBoolean, IsDateString, Matches, IsUUID } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsString, IsOptional, MaxLength, MinLength, IsBoolean, IsDateString, Matches, IsUUID, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TicketPriority, TicketSource, TicketType } from '../entities/ticket.entity';
@@ -100,8 +100,11 @@ export class CreateTicketDto {
     // === Critical Priority Fields ===
 
     @ApiPropertyOptional({ example: 'Server produksi down, menghambat seluruh operasional', description: 'Required when priority is CRITICAL' })
-    @IsString()
-    @IsOptional()
+    @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+    @ValidateIf((o: CreateTicketDto) => o.priority === TicketPriority.CRITICAL || (typeof o.criticalReason === 'string' && o.criticalReason.length > 0))
+    @IsString({ message: 'Alasan prioritas Blocker wajib diisi' })
+    @IsNotEmpty({ message: 'Alasan prioritas Blocker wajib diisi' })
+    @Matches(/\S/, { message: 'Alasan prioritas Blocker wajib diisi' })
     @MaxLength(500)
     @Sanitize()
     criticalReason?: string;

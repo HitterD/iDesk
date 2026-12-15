@@ -7,10 +7,18 @@ import { formatSlaSpan, workingDayMinutes } from './utils/slaDuration';
 const MS_PER_MINUTE = 60_000;
 const SLA_CLOCK_STALE_MS = 10 * MS_PER_MINUTE;
 
+/** SLA resolution/first-response duration targets for a priority from `sla_configs`. */
+export interface SlaTargetSpec {
+    resolutionTimeMinutes: number;
+    responseTimeMinutes: number;
+    businessHoursOnly?: boolean;
+}
+
 /** Server payload of GET /business-hours/sla-clock (also embedded in the TV board data). */
 export interface SlaClockInfo {
     schedule: BusinessSchedule;
     businessHoursOnly: Record<string, boolean>;
+    targets?: Record<string, SlaTargetSpec>;
 }
 
 export interface SlaCountdown {

@@ -5,6 +5,7 @@ import { TicketPill } from '@/components/ui/ticket-pill';
 import { format } from 'date-fns';
 import { SlaAdjustment } from './ticket-detail/types';
 import { offHoursLabel, slaCountdown, useSlaClock, type SlaClockInfo } from '@/lib/slaCountdown';
+import { addBusinessMinutes } from '@/lib/businessHours';
 import {
     describeWorkingHours, formatSlaSpan, formatSlaTarget, formatSlaTargetFull, MS_PER_MINUTE, workingDayMinutes,
 } from '@/lib/utils/slaDuration';
@@ -54,7 +55,6 @@ export interface TargetDateCellProps {
 /** Amber once this much working time is left. */
 const DUE_SOON_MS = 4 * 60 * MS_PER_MINUTE;
 const CLOCK_TICK_MS = 60_000;
-const DEFAULT_SLA_MINUTES: Record<string, number> = { CRITICAL: 120, HIGH: 240, MEDIUM: 480, LOW: 1440 };
 
 type SlaTone = 'ok' | 'soon' | 'late' | 'pause';
 
@@ -113,11 +113,17 @@ export const TargetDateCell: React.FC<TargetDateCellProps> = ({
     };
     const nonSla = isNonSlaTicket(nonSlaInput);
 
-    // Determine target date: either explicit slaTarget or derived from createdAt + priority (regular IT tickets only)
+    // Determine target date: explicit slaTarget from API, else computed strictly from sla_configs via useSlaClock()
     let targetDate = nonSla ? undefined : (ticket?.slaTarget ?? slaTarget);
     if (!nonSla && !targetDate && effectiveCreatedAt && Number.isFinite(Date.parse(effectiveCreatedAt)) && effectivePriority && effectivePriority !== 'HARDWARE_INSTALLATION') {
-        const minutes = DEFAULT_SLA_MINUTES[effectivePriority] || DEFAULT_SLA_MINUTES.MEDIUM;
-        targetDate = new Date(new Date(effectiveCreatedAt).getTime() + minutes * MS_PER_MINUTE).toISOString();
+        const config = slaClock?.targets?.[effectivePriority];
+        if (config && slaClock?.schedule) {
+            const start = new Date(effectiveCreatedAt);
+            const projected = config.businessHoursOnly !== false
+                ? addBusinessMinutes(start, config.resolutionTimeMinutes, slaClock.schedule)
+                : new Date(start.getTime() + config.resolutionTimeMinutes * MS_PER_MINUTE);
+            targetDate = projected.toISOString();
+        }
     }
 
     const ticking = !nonSla && Boolean(targetDate) && !['RESOLVED', 'CLOSED', 'CANCELLED', 'WAITING_VENDOR'].includes(effectiveStatus) && !effectiveIsHw;

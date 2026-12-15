@@ -126,8 +126,8 @@ describe('RequestFulfillFlowService.fulfill', () => {
     it('fulfil without credentials needs a note', async () => {
         const { service, manager, credentials, stepper } = setup(context({ formType: EFormType.SYNOLOGY_NAS }));
         await expect(service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', signatureData: SIGNATURE } as FulfillDto))
-            .rejects.toThrow(new BadRequestException('Catatan wajib diisi (minimal 3 karakter)'));
-        await expect(service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'ok', signatureData: SIGNATURE } as FulfillDto))
+            .rejects.toThrow(new BadRequestException('Catatan wajib diisi (minimal 10 karakter)'));
+        await expect(service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: '123456789', signatureData: SIGNATURE } as FulfillDto))
             .rejects.toBeInstanceOf(BadRequestException);
         expect(stepper.tellWithin).not.toHaveBeenCalled();
 

@@ -10,7 +10,7 @@ import '../request-flow-handover.css';
 export interface InstallItem { id: string; name: string; quantity: number; recipient: string; /** False for accessories: the asset code is optional. Defaults to true. */ assetTracked?: boolean; /** True when the unit may be reported as having no asset code. */ codeWaivable?: boolean }
 
 const CODE_MIN = 4;
-const NOTES_MIN = 5;
+const NOTES_MIN = 10;
 const PHOTO_BYTES_MAX = 5 * 1024 * 1024;
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -84,7 +84,7 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
     ));
     const touched = codes.map((code) => code !== '');
     const trimmedNotes = notes.trim();
-    const notesValid = !withoutRequester || trimmedNotes.length >= NOTES_MIN;
+    const notesValid = trimmedNotes.length >= NOTES_MIN;
     const photoReady = Boolean(withoutRequester || photoUrl);
     const signatureReady = Boolean(withoutRequester || (signature && (signature.useSavedSignature || signature.signatureData)));
     const canSubmit = errors.every((error) => error === null) && notesValid && photoReady && signatureReady && !uploading;
@@ -178,15 +178,15 @@ export function InstallDoneDialog({ open, onClose, signerName, items, complete, 
                 ))}
             </div>
             <label className="req-dialog__field">
-                <span>{withoutRequester ? `Keterangan penyelesaian * (minimal ${NOTES_MIN} karakter)` : 'Keterangan penyelesaian (opsional)'}</span>
+                <span>Keterangan penyelesaian * (minimal {NOTES_MIN} karakter)</span>
                 <textarea
                     aria-label="Keterangan penyelesaian"
                     placeholder="Jelaskan kondisi pemasangan atau serah terima..."
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
                 />
-                {withoutRequester && notes.length > 0 && !notesValid && (
-                    <small className="req-dialog__hint">Minimal {NOTES_MIN} karakter</small>
+                {notes.length > 0 && !notesValid && (
+                    <small className="req-dialog__hint">Minimal {NOTES_MIN} karakter ({trimmedNotes.length}/{NOTES_MIN})</small>
                 )}
             </label>
             <label className="req-dialog__field">

@@ -48,6 +48,7 @@ export interface TellInput {
     /** Only with target IN_PROGRESS: take a RESOLVED ticket back (the requester reported an issue). */
     reopenResolved?: boolean;
     reason?: string | null;
+    resolutionNote?: string | null;
     signatureSource?: TicketSignatureSource;
     savedForNext?: boolean;
     handoverDetails?: {
@@ -141,6 +142,7 @@ export class RequestFlowStepper {
             actorId: input.actorId,
             target: input.target,
             ...(input.reopenResolved ? { reopenResolved: true as const } : {}),
+            ...(input.resolutionNote ? { resolutionNote: input.resolutionNote } : {}),
             text: input.text,
             event: ctx.hardware
                 ? {

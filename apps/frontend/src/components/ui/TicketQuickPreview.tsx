@@ -35,7 +35,7 @@ export interface TicketPreviewData {
     description?: string;
     status: string;
     priority: string;
-    criticalReason?: string;
+    criticalReason?: string | null;
     category?: string;
     source?: 'WEB' | 'TELEGRAM' | 'EMAIL' | string;
     /** Connected app that filed it (source API), e.g. 'EBBK'. */

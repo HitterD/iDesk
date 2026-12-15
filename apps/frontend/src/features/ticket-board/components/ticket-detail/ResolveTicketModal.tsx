@@ -25,6 +25,7 @@ const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE_MB = 10;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+export const RESOLUTION_NOTE_MIN = 10;
 
 export const ResolveTicketModal: React.FC<ResolveTicketModalProps> = ({ isOpen, onClose, ticket, onConfirm, isLoading = false }) => {
     const [resolutionNote, setResolutionNote] = useState('');
@@ -88,8 +89,8 @@ export const ResolveTicketModal: React.FC<ResolveTicketModalProps> = ({ isOpen, 
         event?.preventDefault();
         if (isLoading) return;
         const note = resolutionNote.trim();
-        if (!note && !files.length) {
-            const message = 'Harap isi penjelasan tindakan yang dilakukan untuk menyelesaikan tiket';
+        if (note.length < RESOLUTION_NOTE_MIN) {
+            const message = `Catatan resolusi wajib diisi minimal ${RESOLUTION_NOTE_MIN} karakter`;
             setError(message);
             toast.error(message);
             textareaRef.current?.focus();
@@ -97,7 +98,7 @@ export const ResolveTicketModal: React.FC<ResolveTicketModalProps> = ({ isOpen, 
         }
         try {
             setError(null);
-            await onConfirm(note || 'Tiket telah diselesaikan.', files);
+            await onConfirm(note, files);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Gagal menyelesaikan tiket. Coba lagi.');
         }
@@ -108,7 +109,7 @@ export const ResolveTicketModal: React.FC<ResolveTicketModalProps> = ({ isOpen, 
             onEscapeKeyDown={(event) => {
                 if (activeLightboxUrl) { event.preventDefault(); setActiveLightboxUrl(null); }
             }}>
-            <form className="ticket-action-inner ticket-action-simple" onSubmit={handleFormSubmit}
+            <form className="ticket-action-inner ticket-action-simple" noValidate onSubmit={handleFormSubmit}
                 onKeyDown={(event) => {
                     event.stopPropagation();
                     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -125,13 +126,20 @@ export const ResolveTicketModal: React.FC<ResolveTicketModalProps> = ({ isOpen, 
                     onDragLeave={(event) => { event.preventDefault(); setIsDragging(false); }}
                     onDrop={(event) => { event.preventDefault(); setIsDragging(false); if (!isLoading) addFiles(event.dataTransfer.files); }}>
                     <div className="ticket-action-field">
-                        <label htmlFor="ticket-resolution-note">Solusi <span>(wajib, atau lampirkan bukti)</span></label>
+                        <label htmlFor="ticket-resolution-note">
+                            Catatan resolusi <span aria-hidden="true" className="ticket-action-required">*</span>{' '}
+                            <span>(wajib, minimal {RESOLUTION_NOTE_MIN} karakter)</span>
+                        </label>
                         <textarea ref={textareaRef} id="ticket-resolution-note" value={resolutionNote}
+                            required aria-required="true"
                             onChange={(event) => { setResolutionNote(event.target.value); setError(null); }}
                             onPaste={handlePaste} disabled={isLoading} rows={5}
                             aria-invalid={Boolean(error)} aria-describedby={error ? 'ticket-resolution-error' : undefined}
                             data-dragging={isDragging}
                             placeholder="Jelaskan tindakan teknis atau solusi yang telah dilakukan untuk menyelesaikan tiket ini..." />
+                        <span className="ticket-action-help ticket-action-count">
+                            {resolutionNote.trim().length} / min. {RESOLUTION_NOTE_MIN} karakter
+                        </span>
                         {error && <p id="ticket-resolution-error" role="alert">{error}</p>}
                     </div>
                     <div className="ticket-action-field">

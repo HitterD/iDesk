@@ -12,6 +12,7 @@ import { PDFGeneratorService } from './generators/pdf-generator.service';
 import { ManagerReportExcelBuilder } from './generators/manager-report-excel.builder';
 import { ScheduledReportsService } from './generators/scheduled-reports.service';
 import { AuditModule } from '../audit/audit.module';
+import { SlaConfigModule } from '../sla-config/sla-config.module';
 import { SystemSettings } from '../settings/entities/system-settings.entity';
 import { ReportSignoffService } from './services/report-signoff.service';
 
@@ -33,6 +34,7 @@ import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-r
             ScheduledReportExecution,
         ]),
         AuditModule,
+        SlaConfigModule,
     ],
     controllers: [
         ReportsController,

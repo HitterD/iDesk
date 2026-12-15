@@ -21,6 +21,7 @@ import {
     applyOracleFilter,
     applyRequestKindFilter,
     applyStatusFilter,
+    applyTicketQueueOrdering,
     applyTicketTextSearch,
     canSpanAllTeams,
     computeHasUnreadChat,
@@ -101,8 +102,8 @@ export class TicketQueryService {
             .leftJoinAndSelect('ticket.assignedTo', 'assignedTo')
             .leftJoinAndSelect('ticket.site', 'site')
             .leftJoinAndSelect('ticket.forwardedFromSite', 'forwardedFromSite')
-            .orderBy('ticket.createdAt', 'DESC')
             .take(500);
+        applyTicketQueueOrdering(query, 'createdAt', 'ticket.createdAt', 'DESC');
 
         queue = effectiveQueue(queue, role);
         if (queue === 'oracle') {
@@ -256,7 +257,8 @@ export class TicketQueryService {
             createdAt: 'ticket.createdAt', updatedAt: 'ticket.updatedAt', status: 'ticket.status',
             priority: 'ticket.priority', title: 'ticket.title', ticketNumber: 'ticket.ticketNumber', site: 'site.code',
         };
-        qb.orderBy(sortColumns[sortBy] ?? sortColumns.createdAt, sortOrder === 'ASC' ? 'ASC' : 'DESC');
+        const safeSortField = sortColumns[sortBy] ? sortBy : 'createdAt';
+        applyTicketQueueOrdering(qb, safeSortField, sortColumns[safeSortField], sortOrder === 'ASC' ? 'ASC' : 'DESC');
         qb.skip((page - 1) * limit).take(limit);
 
         const [data, total] = await qb.getManyAndCount();
@@ -470,7 +472,8 @@ export class TicketQueryService {
             createdAt: 'ticket.createdAt', updatedAt: 'ticket.updatedAt', priority: 'ticket.priority',
             status: 'ticket.status', ticketNumber: 'ticket.ticketNumber', targetDate: 'ticket.targetDate',
         };
-        qb.orderBy(validSortColumns[sortBy] || 'ticket.createdAt', sortOrder);
+        const safeSortField = validSortColumns[sortBy] ? sortBy : 'createdAt';
+        applyTicketQueueOrdering(qb, safeSortField, validSortColumns[safeSortField], sortOrder);
         qb.skip((page - 1) * limit).take(limit);
 
         const [tickets, total] = await qb.getManyAndCount();

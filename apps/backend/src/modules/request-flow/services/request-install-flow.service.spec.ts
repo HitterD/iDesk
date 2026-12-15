@@ -92,7 +92,13 @@ function setup(ctx: FlowContext, openSchedules = 1, installedItemIds: string[] =
     return { service, manager, assets, schedules, hardware, documents, stepper, finishAnnounce };
 }
 
-const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({ assets, signatureData: SIGNATURE, photoUrl: '/uploads/install/a.jpg', ...over });
+const dto = (assets: { itemId: string; code: string }[], over: object = {}) => ({
+    assets,
+    signatureData: SIGNATURE,
+    photoUrl: '/uploads/install/a.jpg',
+    notes: 'Perangkat sudah terpasang dan diuji coba normal.',
+    ...over,
+});
 
 describe('RequestInstallFlowService.installDone from "Resolved" (complete)', () => {
     it('skips the requester confirmation: request completed, FIN revision, skip recorded, ticket RESOLVED', async () => {
@@ -307,10 +313,13 @@ describe('RequestInstallFlowService.installDone', () => {
         );
         const req = { ip: '10.20.30.40' } as any;
 
-        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], photoUrl: '/uploads/install/a.jpg', useSavedSignature: true, signatureSource: 'saved' } as any, req);
+        await svc.installDone(IT, TID, { assets: [{ itemId: 'a', code: 'AST-0001' }], photoUrl: '/uploads/install/a.jpg', notes: 'Unit terpasang dengan TTD tersimpan', useSavedSignature: true, signatureSource: 'saved' } as any, req);
 
         expect(userSignatures.prepareSigningSnapshot).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1', useSavedSignature: true }));
-        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({ signatureSource: 'saved' }));
+        expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
+            signatureSource: 'saved',
+            resolutionNote: 'Unit terpasang dengan TTD tersimpan',
+        }));
         expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'it-1',
             request: req,

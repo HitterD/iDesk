@@ -161,6 +161,10 @@ export class TicketCreateService {
             createTicketDto.ticketType,
         );
 
+        const trimmedCriticalReason = createTicketDto.criticalReason?.trim() || null;
+        if (createTicketDto.priority === TicketPriority.CRITICAL && !trimmedCriticalReason) {
+            throw new BadRequestException('Alasan prioritas Blocker wajib diisi');
+        }
         const ticket = this.ticketRepo.create({
             title: createTicketDto.title,
             description: createTicketDto.description,
@@ -177,7 +181,7 @@ export class TicketCreateService {
             // The site that handles the requester's site (Sukodono → Sepanjang); routing, auto-assign
             // and notifications all follow it. The requester keeps access as the ticket's owner.
             siteId: await this.handlingSite.handlingSiteId(user.siteId),
-            criticalReason: createTicketDto.criticalReason || null,
+            criticalReason: trimmedCriticalReason,
             externalSource: external?.source ?? null,
             externalRef: external?.ref ?? null,
             ...(requesterDevice ? await requesterDevice(user.id) : null),

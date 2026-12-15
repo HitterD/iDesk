@@ -538,8 +538,13 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const filteredTickets = useMemo(() => {
         let result = [...tickets];
 
-        // 1. Sort newest to oldest (createdAt descending)
-        result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        // 1. Active Blocker (CRITICAL) tickets float to the top, then newest to oldest
+        const isActiveBlocker = (t: Ticket) =>
+            t.priority === 'CRITICAL' && !['RESOLVED', 'CLOSED', 'CANCELLED'].includes(t.status);
+        result.sort((a, b) => {
+            const rank = Number(isActiveBlocker(b)) - Number(isActiveBlocker(a));
+            return rank !== 0 ? rank : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
 
         // 2. Quick filter pills
         if (scope === 'assigned_to_me') result = result.filter(t => t.assignedTo?.id === user?.id);

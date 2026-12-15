@@ -53,7 +53,11 @@ describe('useTicketListMutations RESOLVED & 409 handling', () => {
         });
 
         expect(callOrder).toEqual(['patch', 'post']);
-        expect(api.patch).toHaveBeenCalledWith('/tickets/t-1/status', { status: 'RESOLVED' }, { skipToast: true });
+        expect(api.patch).toHaveBeenCalledWith(
+            '/tickets/t-1/status',
+            { status: 'RESOLVED', resolutionNote: 'Sudah beres' },
+            { skipToast: true },
+        );
         expect(api.post).toHaveBeenCalledWith('/tickets/t-1/reply', expect.any(FormData), expect.anything());
     });
 

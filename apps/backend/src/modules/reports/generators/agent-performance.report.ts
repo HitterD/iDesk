@@ -7,12 +7,22 @@ import { DEV_HANDLING_TEAMS, ReportTeam, applyTeamFilter } from '../utils/report
 import { MetricCounts, metricRate, rankAgents, reportMetricSql } from '../utils/report-metrics.util';
 import { nonSlaTicketSql } from '../../ticketing/utils/non-sla-ticket.util';
 
+export interface PrioritySlaBreakdown {
+    evaluated: number;
+    compliant: number;
+    rate: number | null;
+}
+
 export interface AgentMetrics extends MetricCounts {
     agentId: string;
     agentName: string;
     resolutionRate: number | null;
     avgResponseTimeMinutes: number | null;
     avgResolutionTimeMinutes: number | null;
+    firstResponseEvaluated?: number;
+    firstResponseCompliant?: number;
+    firstResponseComplianceRate?: number | null;
+    slaByPriority?: Record<string, PrioritySlaBreakdown>;
     ticketsByPriority: Record<string, number>;
 }
 
@@ -48,11 +58,15 @@ export class AgentPerformanceReport {
             .addSelect(`COUNT(${sql.slaEvaluation})`, 'slaEvaluated')
             .addSelect(`SUM(CASE WHEN (${sql.slaEvaluation}) = 1 THEN 1 ELSE 0 END)`, 'slaCompliant')
             .addSelect(`SUM(CASE WHEN (${sql.slaEvaluation}) = 0 THEN 1 ELSE 0 END)`, 'slaBreached')
+            .addSelect(`COUNT(${sql.firstResponseEvaluation})`, 'firstResponseEvaluated')
+            .addSelect(`SUM(CASE WHEN (${sql.firstResponseEvaluation}) = 1 THEN 1 ELSE 0 END)`, 'firstResponseCompliant')
             .groupBy('ticket.assignedToId').addGroupBy('user.fullName')
             .getRawMany();
         const priorities = await this.scopedQuery(dateRange, asOf, options)
             .select('ticket.assignedToId', 'agentId').addSelect('ticket.priority', 'priority')
             .addSelect('COUNT(*)', 'count')
+            .addSelect(`COUNT(${sql.slaEvaluation})`, 'slaEvaluated')
+            .addSelect(`SUM(CASE WHEN (${sql.slaEvaluation}) = 1 THEN 1 ELSE 0 END)`, 'slaCompliant')
             .groupBy('ticket.assignedToId').addGroupBy('ticket.priority').getRawMany();
         const metrics = rows.map(row => this.toMetrics(row, priorities));
         this.logger.debug(`Generated performance report for ${metrics.length} agents`);
@@ -82,6 +96,19 @@ export class AgentPerformanceReport {
         const totalAssigned = count('totalAssigned');
         const responseSamples = count('responseSamples');
         const resolutionSamples = count('resolutionSamples');
+        const frEval = count('firstResponseEvaluated');
+        const frCompliant = count('firstResponseCompliant');
+        const agentPriorities = priorities.filter(p => p.agentId === row.agentId);
+        const slaByPriority: Record<string, PrioritySlaBreakdown> = {};
+        for (const p of agentPriorities) {
+            const pEval = Number(p.slaEvaluated) || 0;
+            const pComp = Number(p.slaCompliant) || 0;
+            slaByPriority[p.priority] = {
+                evaluated: pEval,
+                compliant: pComp,
+                rate: metricRate(pComp, pEval),
+            };
+        }
         return {
             agentId: row.agentId, agentName: row.agentName || 'Unknown',
             totalAssigned, totalResolved: count('totalResolved'),
@@ -92,7 +119,11 @@ export class AgentPerformanceReport {
             slaComplianceRate: metricRate(count('slaCompliant'), count('slaEvaluated')),
             avgResponseTimeMinutes: responseSamples ? count('responseTotalMinutes') / responseSamples : null,
             avgResolutionTimeMinutes: resolutionSamples ? count('resolutionTotalMinutes') / resolutionSamples : null,
-            ticketsByPriority: Object.fromEntries(priorities.filter(p => p.agentId === row.agentId).map(p => [p.priority, Number(p.count)])),
+            firstResponseEvaluated: frEval,
+            firstResponseCompliant: frCompliant,
+            firstResponseComplianceRate: metricRate(frCompliant, frEval),
+            slaByPriority,
+            ticketsByPriority: Object.fromEntries(agentPriorities.map(p => [p.priority, Number(p.count)])),
         };
     }
 }

@@ -5,7 +5,7 @@ import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.d
 export const ASSET_CODE_MIN = 4;
 export const ASSET_CODE_MAX = 128;
 export const PHOTO_URL_MAX = 500;
-export const INSTALL_NOTE_MIN = 5;
+export const INSTALL_NOTE_MIN = 10;
 export const INSTALL_NOTE_MAX = 2000;
 /** Handover photo must point to an uploaded image under `/uploads/` (no traversal or external links). */
 export const PHOTO_URL = /^\/uploads\/(?!.*\.\.)[A-Za-z0-9/_-]+\.(?:jpe?g|png|gif|webp)$/i;
@@ -62,7 +62,6 @@ export class InstallDoneDto {
     withoutRequester?: boolean;
 
     @Transform(trim)
-    @ValidateIf((o: InstallDoneDto) => Boolean(o.withoutRequester) || (typeof o.notes === 'string' && o.notes.length > 0))
     @IsString({ message: 'Keterangan penyelesaian wajib diisi' })
     @MinLength(INSTALL_NOTE_MIN, { message: `Keterangan penyelesaian minimal ${INSTALL_NOTE_MIN} karakter` })
     @MaxLength(INSTALL_NOTE_MAX)

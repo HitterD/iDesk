@@ -35,7 +35,7 @@ describe('ResolveTicketModal Component', () => {
 
         expect(screen.getByRole('dialog', { name: 'Selesaikan tiket' })).toBeInTheDocument();
         expect(screen.getByText('Printer Epson L3110 Paper Jam')).toBeInTheDocument();
-        expect(screen.getByRole('textbox', { name: /Solusi/ })).toBeInTheDocument();
+        expect(screen.getByRole('textbox', { name: /Catatan resolusi/ })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: /Gunakan template/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Lampirkan' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Selesaikan tiket' })).toHaveClass('ticket-action-complete');
@@ -60,14 +60,19 @@ describe('ResolveTicketModal Component', () => {
         expect(textarea.value).toContain('Masalah berhasil diperbaiki');
     });
 
-    it('keeps production attachment-only submission and removable file list', () => {
+    it('rejects attachment-only or short note (< 10 chars) and keeps removable file list', () => {
         const onConfirm = vi.fn();
         render(<ResolveTicketModal isOpen ticket={mockTicket} onClose={vi.fn()} onConfirm={onConfirm} />);
         const file = new File(['pdf'], 'bukti.pdf', { type: 'application/pdf' });
         fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
         expect(screen.getByRole('list', { name: 'Lampiran terpilih' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Selesaikan tiket' }));
-        expect(onConfirm).toHaveBeenCalledWith('Tiket telah diselesaikan.', [file]);
+        expect(onConfirm).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent(/minimal 10 karakter/i);
+
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Kabel diganti dan dites normal.' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Selesaikan tiket' }));
+        expect(onConfirm).toHaveBeenCalledWith('Kabel diganti dan dites normal.', [file]);
         fireEvent.click(screen.getByRole('button', { name: 'Hapus bukti.pdf' }));
         expect(screen.queryByRole('list', { name: 'Lampiran terpilih' })).not.toBeInTheDocument();
     });
@@ -159,7 +164,7 @@ describe('ResolveTicketModal Component', () => {
         const onClose = vi.fn();
         const onConfirm = vi.fn();
         render(<ResolveTicketModal isOpen onClose={onClose} ticket={mockTicket} onConfirm={onConfirm} isLoading />);
-        expect(screen.getByRole('textbox', { name: /Solusi/ })).toBeInTheDocument();
+        expect(screen.getByRole('textbox', { name: /Catatan resolusi/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Tutup dialog' })).toBeDisabled();
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });

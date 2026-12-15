@@ -165,10 +165,47 @@ export function applyOracleFilter(qb: SelectQueryBuilder<Ticket>, role: UserRole
     }
 }
 
-const DEFAULT_SLA_MINUTES: Record<string, number> = { CRITICAL: 120, HIGH: 240, MEDIUM: 480, LOW: 1440 };
+export const ACTIVE_BLOCKER_FIRST_SQL =
+    "CASE WHEN ticket.priority = 'CRITICAL' AND ticket.status IN ('TODO', 'IN_PROGRESS', 'WAITING_VENDOR') THEN 0 ELSE 1 END";
+
+export const PRIORITY_RANK_SQL =
+    "CASE ticket.priority WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0 END";
+
+type OrderableQueryBuilder = {
+    orderBy: (sort: string, order?: 'ASC' | 'DESC') => unknown;
+    addOrderBy?: (sort: string, order?: 'ASC' | 'DESC') => unknown;
+    addSelect?: (selection: string, alias?: string) => unknown;
+};
+
+export function applyTicketQueueOrdering(
+    qb: OrderableQueryBuilder,
+    sortField: string,
+    sortExpr: string,
+    sortOrder: 'ASC' | 'DESC',
+): void {
+    const addOrderBy = qb.addOrderBy;
+    const addSelect = qb.addSelect;
+    if (typeof addOrderBy !== 'function' || typeof addSelect !== 'function') {
+        qb.orderBy(sortExpr, sortOrder);
+        return;
+    }
+    if (sortField === 'priority') {
+        addSelect.call(qb, PRIORITY_RANK_SQL, 'priority_rank');
+        qb.orderBy('priority_rank', sortOrder);
+        addOrderBy.call(qb, 'ticket.createdAt', 'DESC');
+        return;
+    }
+    if (sortField === 'createdAt') {
+        addSelect.call(qb, ACTIVE_BLOCKER_FIRST_SQL, 'blocker_rank');
+        qb.orderBy('blocker_rank', 'ASC');
+        addOrderBy.call(qb, sortExpr, sortOrder);
+        return;
+    }
+    qb.orderBy(sortExpr, sortOrder);
+}
 
 /**
- * Display target for tickets whose resolution clock has not stored one yet.
+ * Display target for tickets whose resolution clock has not stored one yet, read solely from `sla_configs`.
  * Hardware & E-Form tickets have no SLA so this always returns null for them.
  */
 export function ensureSlaTarget(ticket: Ticket & { requestKind?: unknown; isNonSla?: boolean }, sla?: SlaSnapshot): Date | null {
@@ -176,9 +213,8 @@ export function ensureSlaTarget(ticket: Ticket & { requestKind?: unknown; isNonS
     if (ticket.slaTarget) return ticket.slaTarget;
     if (ticket.priority && ticket.createdAt && (ticket.priority as any) !== 'HARDWARE_INSTALLATION') {
         const config = sla?.configs.get(ticket.priority);
-        const mins = config?.resolutionTimeMinutes ?? DEFAULT_SLA_MINUTES[ticket.priority] ?? 480;
-        if (sla) return addSlaMinutes(new Date(ticket.createdAt), mins, isBusinessHoursOnly(config), sla.schedule);
-        return new Date(new Date(ticket.createdAt).getTime() + mins * 60000);
+        if (!config) return null;
+        return addSlaMinutes(new Date(ticket.createdAt), config.resolutionTimeMinutes, isBusinessHoursOnly(config), sla!.schedule);
     }
     return null;
 }
@@ -370,9 +406,8 @@ export async function queryDevQueuePage(
     const safeSortBy = validSortFields.includes(sortBy) ? sortBy : 'createdAt';
     const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
-    qb.orderBy(`ticket.${safeSortBy}`, safeSortOrder)
-        .skip((page - 1) * limit)
-        .take(limit);
+    applyTicketQueueOrdering(qb, safeSortBy, `ticket.${safeSortBy}`, safeSortOrder);
+    qb.skip((page - 1) * limit).take(limit);
 
     const [data, total] = await qb.getManyAndCount();
     const totalPages = Math.ceil(total / limit);

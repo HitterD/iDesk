@@ -351,7 +351,7 @@ describe('BentoTicketDetailPage request ticket', () => {
         await user.click(screen.getByRole('button', { name: /^Selesaikan tiket$/ }));
 
         await waitFor(() => expect(callOrder).toEqual(['patch', 'post']));
-        expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED' }, expect.anything());
+        expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED', resolutionNote: 'Selesai diperbaiki' }, expect.anything());
     });
 
     it.each(['done', 'rejected'] as const)('request ticket in ended phase (%s): picking Resolved opens ResolveTicketModal and runs PATCH then reply', async (endedPhase) => {
@@ -385,7 +385,7 @@ describe('BentoTicketDetailPage request ticket', () => {
         await user.click(screen.getByRole('button', { name: /^Selesaikan tiket$/ }));
 
         await waitFor(() => expect(callOrder).toEqual(['patch', 'post']));
-        expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED' }, expect.anything());
+        expect(vi.mocked(api.patch)).toHaveBeenCalledWith(`/tickets/${initialTicket.id}/status`, { status: 'RESOLVED', resolutionNote: 'Tutup tiket' }, expect.anything());
     });
 
     it('request ticket in confirm phase: picking Resolved still shows waiting-confirmation toast without PATCH or reply', async () => {

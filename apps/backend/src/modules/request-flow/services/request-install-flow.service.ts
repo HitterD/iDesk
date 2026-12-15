@@ -84,7 +84,7 @@ export class RequestInstallFlowService {
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         const withoutRequester = Boolean(dto.withoutRequester);
         const notes = dto.notes?.trim() ?? '';
-        if (withoutRequester && notes.length < INSTALL_NOTE_MIN) throw new BadRequestException(MESSAGES.notesRequired);
+        if (notes.length < INSTALL_NOTE_MIN) throw new BadRequestException(MESSAGES.notesRequired);
 
         const photoUrl = !withoutRequester || dto.photoUrl?.trim()
             ? await this.assertValidUploadedPhoto(dto.photoUrl)
@@ -196,11 +196,12 @@ export class RequestInstallFlowService {
                 phase: 'INSTALLED',
                 target: TicketStatus.RESOLVED,
                 text,
+                resolutionNote: notes,
                 ...(withoutRequester ? { reason: notes } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
                 handoverDetails: {
                     ...(directHandover ? { directHandover: true } : {}),
-                    ...(withoutRequester ? { withoutRequester: true, notes } : {}),
+                    ...(withoutRequester ? { withoutRequester: true, notes } : notes ? { notes } : {}),
                     ...(photoUrl ? { photoUrl } : {}),
                     recipientName: request.recipientName ?? ctx.requesterName,
                     items: handoverItems,

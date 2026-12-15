@@ -235,7 +235,13 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
     it('POST /request-flow/:ticketId/install-done keeps requester confirmation on direct handover even when complete: true', async () => {
         const res = await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg', complete: true })
+            .send({
+                assets: [{ itemId: ITEM_ID, code: 'AST-0001' }],
+                signatureData: SIGNATURE,
+                photoUrl: '/uploads/install/proof.jpg',
+                notes: 'Perangkat diserahkan langsung dan dites normal.',
+                complete: true,
+            })
             .expect(200);
 
         expect(res.body).toEqual({ status: RequestStatus.AWAITING_USER_CONFIRMATION, assets: 1 });
@@ -244,36 +250,37 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
     });
 
     it('POST /request-flow/:ticketId/install-done rejects external links, spoofed PNG bytes, non-IT_STOCK direct handover, and non-ICT roles', async () => {
+        const baseNotes = 'Perangkat sudah terpasang dengan baik di ruang server.';
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: 'https://evil.example.com/a.jpg' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: 'https://evil.example.com/a.jpg', notes: baseNotes })
             .expect(400);
 
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/spoof.png' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/spoof.png', notes: baseNotes })
             .expect(400);
 
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/trunc.jpg' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/trunc.jpg', notes: baseNotes })
             .expect(400);
 
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/missing.jpg' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/missing.jpg', notes: baseNotes })
             .expect(400);
 
         flowCtx.flow.hardwareSource = 'ANNUAL_BUDGET' as any;
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg', notes: baseNotes })
             .expect(409);
 
         actor = { ...actor, role: UserRole.USER };
         await request(app.getHttpServer())
             .post(`/request-flow/${TICKET_ID}/install-done`)
-            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg' })
+            .send({ assets: [{ itemId: ITEM_ID, code: 'AST-0001' }], signatureData: SIGNATURE, photoUrl: '/uploads/install/proof.jpg', notes: baseNotes })
             .expect(403);
     });
 
