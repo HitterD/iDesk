@@ -40,7 +40,7 @@ describe('InstallDoneDialog', () => {
         expect(screen.getAllByText(/Laptop/).length).toBeGreaterThan(0);
     });
 
-    it('cannot be sent with empty or duplicate codes, without photo, or without the signature', async () => {
+    it('cannot be sent with empty or duplicate codes, short/missing notes, without photo, or without signature', async () => {
         render(<InstallDoneDialog open onClose={vi.fn()} signerName="Yudi" items={items} onSubmit={vi.fn()} />);
         const send = screen.getByRole('button', { name: 'Selesaikan pemasangan' });
         const fields = screen.getAllByRole('textbox', { name: /Kode aset/ });
@@ -51,25 +51,29 @@ describe('InstallDoneDialog', () => {
         fireEvent.change(fields[2], { target: { value: 'AST-003' } });
         expect(send).toBeDisabled();
         expect(screen.getAllByText('Kode ganda')).toHaveLength(2);
-        // Valid unique codes + signature, still blocked until mandatory handover photo is uploaded:
+        // Valid unique codes + signature + photo, still blocked until 10+ char note is entered:
         fireEvent.change(fields[1], { target: { value: 'AST-002' } });
         expect(send).toBeDisabled();
         fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
         await screen.findByText(/Foto terlampir/);
+        expect(send).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'Unit sudah dipasang dan diuji coba normal.' } });
         expect(send).toBeEnabled();
     });
 
-    it('sends every unit with its own code, photo, and signature', async () => {
+    it('sends every unit with its own code, notes, photo, and signature', async () => {
         const onSubmit = vi.fn(async () => undefined);
         render(<InstallDoneDialog open onClose={vi.fn()} signerName="Yudi" items={items} onSubmit={onSubmit} />);
         const fields = screen.getAllByRole('textbox', { name: /Kode aset/ });
         ['AST-001', 'AST-002', 'AST-003'].forEach((code, index) => fireEvent.change(fields[index], { target: { value: code } }));
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'Unit terpasang lengkap di meja masing-masing.' } });
         fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
         await screen.findByText(/Foto terlampir/);
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         fireEvent.click(screen.getByRole('button', { name: 'Selesaikan pemasangan' }));
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
             assets: [{ itemId: 'i-1', code: 'AST-001' }, { itemId: 'i-1', code: 'AST-002' }, { itemId: 'i-2', code: 'AST-003' }],
+            notes: 'Unit terpasang lengkap di meja masing-masing.',
             signatureData: 'data:image/png;base64,AAAA',
             signatureSource: 'draw',
             saveForNext: true,
@@ -91,12 +95,14 @@ describe('InstallDoneDialog', () => {
         expect(screen.getByText('Langkah jadwal dilewati')).toBeInTheDocument();
 
         fireEvent.change(screen.getByLabelText('Kode aset Monitor'), { target: { value: 'AST-009' } });
+        fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'Monitor diserahkan langsung di meja user.' } });
         fireEvent.change(screen.getByLabelText('Foto serah terima'), { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
         await screen.findByText(/Foto terlampir/);
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         fireEvent.click(screen.getByRole('button', { name: 'Serahkan & selesaikan' }));
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
             assets: [{ itemId: 'i-2', code: 'AST-009' }],
+            notes: 'Monitor diserahkan langsung di meja user.',
             signatureData: 'data:image/png;base64,AAAA',
             signatureSource: 'draw',
             saveForNext: true,
@@ -104,7 +110,7 @@ describe('InstallDoneDialog', () => {
         }));
     });
 
-    it('withoutRequester mode requires asset codes and notes (>= 5 chars) while photo and signature are optional', async () => {
+    it('withoutRequester mode requires asset codes and notes (>= 10 chars) while photo and signature are optional', async () => {
         const onSubmit = vi.fn(async () => undefined);
         render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={[items[1]]} onSubmit={onSubmit} />);
         expect(screen.getByRole('dialog', { name: 'Selesaikan tanpa respons pemohon' })).toBeInTheDocument();
@@ -116,7 +122,7 @@ describe('InstallDoneDialog', () => {
 
         fireEvent.change(screen.getByLabelText('Kode aset Monitor'), { target: { value: 'AST-010' } });
         fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'abcd' } });
-        expect(screen.getByText('Minimal 5 karakter')).toBeInTheDocument();
+        expect(screen.getByText(/Minimal 10 karakter/)).toBeInTheDocument();
         expect(send).toBeDisabled();
 
         fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'Pemohon sulit dihubungi, unit dipasang di meja kerja.' } });
@@ -135,7 +141,7 @@ describe('InstallDoneDialog', () => {
         render(<InstallDoneDialog open withoutRequester onClose={vi.fn()} signerName="Yudi" items={[accessory]} onSubmit={onSubmit} />);
         const send = screen.getByRole('button', { name: 'Selesaikan tanpa respons' });
         expect(send).toBeDisabled();
-        expect(screen.getByRole('status', { name: 'Yang masih kurang' })).toHaveTextContent('Keterangan penyelesaian minimal 5 karakter');
+        expect(screen.getByRole('status', { name: 'Yang masih kurang' })).toHaveTextContent('Keterangan penyelesaian minimal 10 karakter');
         fireEvent.change(screen.getByLabelText('Keterangan penyelesaian'), { target: { value: 'sudah diberikan casing' } });
         fireEvent.click(screen.getByText('Simpan tanda tangan'));
         expect(send).toBeEnabled();

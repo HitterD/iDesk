@@ -118,7 +118,15 @@ export const useTicketListMutations = (agents: any[], options?: UseTicketListMut
             takeover?: TakeoverOptions;
         }) => {
             // skipToast: the takeover 409 and final-step 409 are handled in onError; PATCH runs before reply.
-            await api.patch(`/tickets/${ticketId}/status`, { status, ...takeover }, { skipToast: true });
+            await api.patch(
+                `/tickets/${ticketId}/status`,
+                {
+                    status,
+                    ...(resolutionNote?.trim() ? { resolutionNote: resolutionNote.trim() } : {}),
+                    ...takeover,
+                },
+                { skipToast: true },
+            );
 
             if (status === 'RESOLVED') {
                 const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';

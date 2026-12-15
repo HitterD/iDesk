@@ -7,6 +7,8 @@ import {
 } from '@/components/ui/tooltip';
 import { Clock, AlertTriangle, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useSlaClock } from '@/lib/slaCountdown';
+import { describeWorkingHours, formatSlaSpan, MS_PER_MINUTE, workingDayMinutes } from '@/lib/utils/slaDuration';
 
 export interface PriorityGuideline {
     priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -20,7 +22,6 @@ export interface PriorityGuideline {
     };
     kapanDipakai: string;
     contoh: string[];
-    slaDefault: string;
     requiresJustification?: boolean;
 }
 
@@ -41,7 +42,6 @@ export const PRIORITY_GUIDELINES: Record<string, PriorityGuideline> = {
             'Tampilan aplikasi kurang rapi / salah ketik / font kecil',
             'Permintaan mouse cadangan / aksesoris non-urgen',
         ],
-        slaDefault: '24 - 48 Jam',
     },
     MEDIUM: {
         priority: 'MEDIUM',
@@ -59,7 +59,6 @@ export const PRIORITY_GUIDELINES: Record<string, PriorityGuideline> = {
             'Satu aplikasi lambat atau force-close sesekali',
             'Permintaan reset password / setup akun standar',
         ],
-        slaDefault: '8 - 12 Jam',
     },
     HIGH: {
         priority: 'HIGH',
@@ -77,7 +76,6 @@ export const PRIORITY_GUIDELINES: Record<string, PriorityGuideline> = {
             'Jaringan internet satu ruangan/departemen putus',
             'Sistem operasional inti (ERP/POS) mengalami error fungsi utama',
         ],
-        slaDefault: '2 - 4 Jam',
     },
     CRITICAL: {
         priority: 'CRITICAL',
@@ -95,7 +93,6 @@ export const PRIORITY_GUIDELINES: Record<string, PriorityGuideline> = {
             'Server utama / database pusat down',
             'Sistem transaksi keuangan / billing berhenti beroperasi',
         ],
-        slaDefault: '30 - 60 Menit',
         requiresJustification: true,
     },
 };
@@ -117,10 +114,24 @@ export const PriorityHoverTip: React.FC<PriorityHoverTipProps> = ({
     slaTimeText,
     delayDuration = 100,
 }) => {
+    const slaClock = useSlaClock();
     const guideline = PRIORITY_GUIDELINES[priority];
     if (!guideline) {
         return <>{children}</>;
     }
+
+    const targetSpec = slaClock?.targets?.[priority];
+    const dayMinutes = slaClock && targetSpec?.businessHoursOnly !== false
+        ? workingDayMinutes(slaClock.schedule)
+        : null;
+    const resolutionText = slaTimeText
+        ? slaTimeText
+        : targetSpec
+            ? `SLA ${formatSlaSpan(targetSpec.resolutionTimeMinutes * MS_PER_MINUTE, dayMinutes)}`
+            : 'SLA —';
+    const responseText = !slaTimeText && targetSpec
+        ? `Respon ${formatSlaSpan(targetSpec.responseTimeMinutes * MS_PER_MINUTE, dayMinutes)}`
+        : null;
 
     return (
         <TooltipProvider delayDuration={delayDuration}>
@@ -132,8 +143,8 @@ export const PriorityHoverTip: React.FC<PriorityHoverTipProps> = ({
                     sideOffset={8}
                     className="z-50 w-72 md:w-80 p-3.5 bg-slate-900 text-white border border-slate-700/80 rounded-2xl shadow-2xl space-y-2.5 text-left pointer-events-none animate-in fade-in zoom-in-95 duration-150"
                 >
-                    {/* Header: Badge + SLA */}
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    {/* Header: Badge + Live SLA Chips from /business-hours/sla-clock */}
+                    <div className="space-y-1.5 border-b border-slate-800 pb-2">
                         <div className="flex items-center gap-2">
                             <span className={cn('w-2 h-2 rounded-full', guideline.color.dot, guideline.priority === 'CRITICAL' && 'animate-ping')} />
                             <span className="font-bold text-xs uppercase tracking-wider text-slate-100">
@@ -141,9 +152,16 @@ export const PriorityHoverTip: React.FC<PriorityHoverTipProps> = ({
                             </span>
                             <span className="text-[10px] text-slate-400 font-medium">({guideline.sublabel})</span>
                         </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400 font-semibold bg-slate-800/90 px-2 py-0.5 rounded-md">
-                            <Clock className="w-3 h-3 text-slate-400" />
-                            <span>{slaTimeText || guideline.slaDefault}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] text-slate-200 font-semibold bg-slate-800/90 px-2 py-0.5 rounded-md">
+                                <Clock className="w-3 h-3 text-slate-400" />
+                                {resolutionText}
+                            </span>
+                            {responseText && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-cyan-200 font-semibold bg-slate-800/90 px-2 py-0.5 rounded-md">
+                                    {responseText}
+                                </span>
+                            )}
                         </div>
                     </div>
 
@@ -179,6 +197,12 @@ export const PriorityHoverTip: React.FC<PriorityHoverTipProps> = ({
                             <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                             <span>Wajib sertakan alasan/justifikasi urgensi saat memilih.</span>
                         </div>
+                    )}
+
+                    {slaClock?.schedule && (
+                        <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+                            {describeWorkingHours(slaClock.schedule)}
+                        </p>
                     )}
                 </TooltipContent>
             </Tooltip>

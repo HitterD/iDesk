@@ -43,7 +43,14 @@ export function useTicketDetailActions(
 
         setIsResolving(true);
         try {
-            await api.patch(`/tickets/${id}/status`, { status: 'RESOLVED' }, { skipToast: true });
+            await api.patch(
+                `/tickets/${id}/status`,
+                {
+                    status: 'RESOLVED',
+                    ...(resolutionNote?.trim() ? { resolutionNote: resolutionNote.trim() } : {}),
+                },
+                { skipToast: true },
+            );
 
             const noteText = resolutionNote?.trim() || 'Masalah pada tiket ini telah berhasil diselesaikan.';
             const statementContent = `✅ Tiket Dinyatakan Selesai (Resolved)\n\n📌 Tindakan & Solusi:\n${noteText}`;

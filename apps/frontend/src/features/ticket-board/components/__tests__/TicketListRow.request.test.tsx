@@ -22,7 +22,9 @@ afterEach(cleanup);
 
 const base: TicketRowData = {
     id: 't-1', ticketNumber: '221126-QC-0035', title: 'Akses VPN', description: 'x', category: 'GENERAL', status: 'IN_PROGRESS',
-    priority: 'MEDIUM', source: 'WEB', isOverdue: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    priority: 'MEDIUM', source: 'WEB', isOverdue: false,
+    slaTarget: new Date(Date.now() + 8 * 3_600_000).toISOString(),
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     user: { id: 'u-1', fullName: 'Andi', department: { name: 'QC' } },
 };
 
@@ -215,10 +217,10 @@ describe('TicketListRow request tickets', () => {
         const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
         await user.click(statusTriggers[statusTriggers.length - 1]);
         await user.click(screen.getByRole('option', { name: 'Resolved' }));
-        await user.type(screen.getByPlaceholderText(/Jelaskan tindakan teknis/), 'Selesai');
+        await user.type(screen.getByPlaceholderText(/Jelaskan tindakan teknis/), 'Selesai diperbaiki');
         await user.click(screen.getByRole('button', { name: /^Selesaikan tiket$/ }));
 
-        expect(onUpdateStatus).toHaveBeenCalledWith('t-1', 'RESOLVED', 'Selesai', []);
+        expect(onUpdateStatus).toHaveBeenCalledWith('t-1', 'RESOLVED', 'Selesai diperbaiki', []);
     });
 
     it('request ticket in confirm phase: picking Resolved shows waiting-confirmation toast without calling onUpdateStatus', async () => {

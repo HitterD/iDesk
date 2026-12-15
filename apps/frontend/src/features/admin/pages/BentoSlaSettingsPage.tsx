@@ -22,7 +22,7 @@ interface SlaConfig {
     priority: string;
     resolutionTimeMinutes: number;
     responseTimeMinutes: number;
-    /** False = counts around the clock (24/7), e.g. CRITICAL. */
+    /** False = counts 24/7 calendar time; default priorities use business hours. */
     businessHoursOnly?: boolean;
 }
 
@@ -431,12 +431,11 @@ const SlaCard: React.FC<SlaCardProps> = ({
 
     // Opsi preset dinamis berbasis jam kerja
     const resolutionPresets = useMemo(() => [
-        { label: '2 Jam', days: 0, hours: 2, minutes: 0 },
         { label: '4 Jam', days: 0, hours: 4, minutes: 0 },
         { label: `1 Hari Kerja (${workHoursPerDay}j)`, days: 1, hours: 0, minutes: 0 },
-        { label: '2 Hari Kerja', days: 2, hours: 0, minutes: 0 },
-        { label: '3 Hari Kerja', days: 3, hours: 0, minutes: 0 },
-        { label: '5 Hari Kerja', days: 5, hours: 0, minutes: 0 },
+        { label: '4 Hari Kerja', days: 4, hours: 0, minutes: 0 },
+        { label: '7 Hari Kerja', days: 7, hours: 0, minutes: 0 },
+        { label: '10 Hari Kerja', days: 10, hours: 0, minutes: 0 },
     ], [workHoursPerDay]);
 
     const responsePresets = useMemo(() => [
@@ -566,6 +565,12 @@ const SlaCard: React.FC<SlaCardProps> = ({
                         </span>
                     </span>
                 </label>
+
+                {config.priority === 'CRITICAL' && (
+                    <div className="p-3 rounded-2xl bg-bad/5 border border-bad/20 text-[11px] text-ink-2">
+                        <strong className="text-bad-ink font-semibold">Aturan Blocker:</strong> Wajib sertakan alasan/justifikasi saat membuat tiket. Tiket Blocker aktif otomatis tampil di antrean teratas dengan badge <strong>Prioritas</strong>.
+                    </div>
+                )}
             </div>
         </div>
     );
@@ -603,7 +608,7 @@ const SlaGuidanceBanner: React.FC<SlaGuidanceBannerProps> = ({
                             </span>
                         </h3>
                         <p className="text-[11px] text-ink-2">
-                            Timer SLA hanya aktif pada jam operasional kerja (akhir pekan dan hari libur nasional otomatis tidak dihitung).
+                            Semua prioritas — termasuk Blocker — dihitung dalam jam operasional kerja (akhir pekan dan hari libur nasional otomatis dilewati).
                         </p>
                     </div>
                 </div>

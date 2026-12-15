@@ -58,6 +58,7 @@ export interface TicketRowData {
     category: string;
     status: 'TODO' | 'IN_PROGRESS' | 'WAITING_VENDOR' | 'RESOLVED' | 'CLOSED' | 'CANCELLED';
     priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | 'HARDWARE_INSTALLATION';
+    criticalReason?: string | null;
     source: 'WEB' | 'TELEGRAM' | 'EMAIL' | 'IPOP' | 'API';
     /** Connected app that filed it (source API), e.g. 'EBBK'. */
     externalSource?: string | null;
@@ -348,7 +349,11 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                         {ticket.isParticipant && <span className="queue-src"><Users aria-hidden="true" />Partisipan</span>}
                         {teamTag}
                         {showOverdue && <span className="queue-flag"><TriangleAlert aria-hidden="true" />Overdue</span>}
-                        {showCriticalIndicator && !showOverdue && <span className="queue-flag"><Flame aria-hidden="true" />{PRIORITY_CONFIG.CRITICAL.shortLabel}</span>}
+                        {showCriticalIndicator && (
+                            <span className="queue-flag" title={ticket.criticalReason || PRIORITY_CONFIG.CRITICAL.label}>
+                                <Flame aria-hidden="true" />Prioritas
+                            </span>
+                        )}
                         {unreadChip}
                     </div>
                     <TicketRowActions layout="card" {...rowActions} className="queue-mcard-acts"
@@ -444,6 +449,11 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
                     <div className="queue-tk">
                         <div className="queue-tk-id">
                             <span>#{displayNumber}</span>
+                            {showCriticalIndicator && (
+                                <span className="queue-flag" title={ticket.criticalReason || PRIORITY_CONFIG.CRITICAL.label}>
+                                    <Flame aria-hidden="true" />Prioritas
+                                </span>
+                            )}
                             {ticket.requestKind && <RequestTypeTag kind={ticket.requestKind} />}
                             <ExternalSourceBadge source={ticket.source} externalSource={ticket.externalSource} />
                             {hardwareLink}

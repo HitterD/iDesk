@@ -252,11 +252,12 @@ describe('TicketListRow critical indicators', () => {
         expect(container.querySelectorAll('span.rounded-full[aria-hidden="true"].bg-red-500')).toHaveLength(0);
     });
 
-    it.each(['TODO', 'IN_PROGRESS', 'WAITING_VENDOR'] as const)('shows flame for %s critical ticket', (status) => {
+    it.each(['TODO', 'IN_PROGRESS', 'WAITING_VENDOR'] as const)('shows flame and Prioritas badge for %s critical ticket', (status) => {
         const { container } = renderCriticalTicket(status);
         expect(container.querySelectorAll('.lucide-flame').length).toBeGreaterThanOrEqual(2);
-        // Mobile card flag reads the priority's own label, matching the desktop chip.
-        expect(container.querySelector('.queue-flag')).toHaveTextContent('Blocker');
+        const flags = container.querySelectorAll('.queue-flag');
+        expect(flags.length).toBeGreaterThanOrEqual(1);
+        flags.forEach((flag) => expect(flag).toHaveTextContent('Prioritas'));
     });
 });
 
