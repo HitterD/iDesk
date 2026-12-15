@@ -27,6 +27,7 @@ function setup(messages: unknown[], ticketRow: unknown = ticket()) {
     const qb: any = {
         select: jest.fn(() => qb),
         where: jest.fn(() => qb),
+        andWhere: jest.fn(() => qb),
         take: jest.fn(() => qb),
         getMany: jest.fn(async () => messages),
     };
@@ -137,5 +138,26 @@ describe('TicketAttachmentAccessService.authenticate', () => {
         expect(service.authenticate({ cookies: { access_token: 't' }, headers: {} } as any)).toBeNull();
         jwt.verify.mockReturnValue({ ...claims, type: 'refresh' });
         expect(service.authenticate({ cookies: { access_token: 't' }, headers: {} } as any)).toBeNull();
+    });
+});
+
+describe('TicketAttachmentAccessService.authorize: folder-first lookup', () => {
+    it('checks the folder ticket first and skips the full scan when that grants access', async () => {
+        const { service, qb } = setup([message()]);
+        await service.authorize(viewer(UserRole.USER, 'owner'), REL);
+        expect(qb.andWhere).toHaveBeenCalledWith('msg.ticketId = :ticketId', { ticketId: TICKET_ID });
+        expect(qb.getMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('still finds access through another ticket that references the same file', async () => {
+        const OTHER = '99999999-2222-3333-4444-555555555555';
+        const { service, qb, ticketRepo } = setup([]);
+        qb.getMany
+            .mockResolvedValueOnce([message()])
+            .mockResolvedValueOnce([message(), message({ ticketId: OTHER })]);
+        ticketRepo.findOne.mockImplementation(async ({ where }: any) =>
+            where.id === OTHER ? ticket({ id: OTHER, userId: 'forwarded-owner' }) : ticket());
+        await expect(service.authorize(viewer(UserRole.USER, 'forwarded-owner'), REL))
+            .resolves.toMatchObject({ ok: true });
     });
 });

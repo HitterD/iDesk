@@ -118,7 +118,8 @@ export function createUploadsFileHandler(uploadRoot: string, access: AttachmentA
                 res.attachment(result.downloadName ?? fileName);
             }
             res.setHeader('X-Content-Type-Options', 'nosniff');
-            res.setHeader('Cache-Control', 'private, no-cache');
+            // Stored names are unique and never rewritten, so the browser may keep its own copy briefly.
+            res.setHeader('Cache-Control', 'private, max-age=300');
             res.sendFile(filePath);
         } catch (error) {
             next(error);

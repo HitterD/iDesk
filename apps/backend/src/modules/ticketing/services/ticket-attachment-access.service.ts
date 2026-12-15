@@ -80,9 +80,20 @@ export class TicketAttachmentAccessService {
         const parsed = parseTicketUploadPath(relPath);
         if (!parsed) return { ok: false, status: 404 };
 
+        // Files sit under their ticket's folder, so that ticket's messages are checked first (indexed). The full scan
+        // still runs when they do not grant access, because a forward or merge can point another ticket at the file.
+        if (UUID_RE.test(parsed.dir)) {
+            const inFolder = await this.findMessagesWithFile(parsed.fileName, parsed.dir);
+            const access = await this.decide(viewer, inFolder, parsed.fileName);
+            if (access?.ok) return access;
+        }
         const messages = await this.findMessagesWithFile(parsed.fileName);
         if (messages.length === 0) return this.authorizeOrphan(viewer, parsed.dir);
+        return (await this.decide(viewer, messages, parsed.fileName)) ?? { ok: false, status: 404 };
+    }
 
+    /** Access granted by any of `messages`; null when none of their tickets exists. */
+    private async decide(viewer: AttachmentViewer, messages: MatchedMessage[], fileName: string): Promise<AttachmentAccess | null> {
         let found = false;
         for (const message of messages) {
             const ticket = await this.loadTicket(message.ticketId);
@@ -91,10 +102,10 @@ export class TicketAttachmentAccessService {
             const access = this.accessOf(viewer, ticket);
             // A deleted message's files stay on disk for audit: only the handling team may still open them.
             if (access === 'handler' || (access === 'requester' && !message.isInternal && !message.deletedAt)) {
-                return { ok: true, downloadName: this.originalName(message, parsed.fileName) };
+                return { ok: true, downloadName: this.originalName(message, fileName) };
             }
         }
-        return { ok: false, status: found ? 403 : 404 };
+        return found ? { ok: false, status: 403 } : null;
     }
 
     /** A file no message points at (e.g. pre-dating attachment tracking): fall back to its folder's ticket. */
@@ -107,13 +118,13 @@ export class TicketAttachmentAccessService {
         return this.accessOf(viewer, ticket) ? { ok: true, downloadName: null } : { ok: false, status: 403 };
     }
 
-    private async findMessagesWithFile(fileName: string): Promise<MatchedMessage[]> {
-        const candidates = await this.messageRepo
+    private async findMessagesWithFile(fileName: string, ticketId?: string): Promise<MatchedMessage[]> {
+        const query = this.messageRepo
             .createQueryBuilder('msg')
             .select(['msg.id', 'msg.ticketId', 'msg.isInternal', 'msg.attachments', 'msg.attachmentInfo', 'msg.deletedAt'])
-            .where('msg.attachments LIKE :pattern', { pattern: `%/${escapeLike(fileName)}"%` })
-            .take(MAX_MATCHING_MESSAGES)
-            .getMany();
+            .where('msg.attachments LIKE :pattern', { pattern: `%/${escapeLike(fileName)}"%` });
+        if (ticketId) query.andWhere('msg.ticketId = :ticketId', { ticketId });
+        const candidates = await query.take(MAX_MATCHING_MESSAGES).getMany();
         // LIKE only narrows; confirm the exact stored name.
         return candidates.filter((m) => (m.attachments ?? []).some((p) => baseName(p) === fileName));
     }
