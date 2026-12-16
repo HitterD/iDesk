@@ -186,7 +186,7 @@ describe('CannedResponsesManager', () => {
   it('renders list of templates with actions', () => {
     renderWithQueryClient(<CannedResponsesManager />);
 
-    expect(screen.getByRole('heading', { name: 'Quick Reply' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Balasan cepat' })).toBeInTheDocument();
     expect(screen.getByText('Greeting')).toBeInTheDocument();
     expect(screen.getAllByText('/hi').length).toBeGreaterThan(0);
     expect(screen.getByText('Ticket Escalated')).toBeInTheDocument();

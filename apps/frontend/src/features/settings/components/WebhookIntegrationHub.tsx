@@ -273,7 +273,7 @@ await fetch('http://127.0.0.1:19876/notify', {
         <div className="space-y-6 animate-in fade-in duration-300">
             {/* 1. Header (mockup settings.html h()) */}
             <div>
-                <SetHead title="Desktop & Webhook Hub" sub="Push ke aplikasi desktop (SJA Notifier, Windows toast & popup) dan webhook dari portal internal (ERP, Kertas Kerja, Intranet)."
+                <SetHead title="Desktop & Webhook" sub="Push ke aplikasi desktop (SJA Notifier, Windows toast & popup) dan webhook dari portal internal (ERP, Kertas Kerja, Intranet)."
                     actions={<>
                         <Button variant="soft" onClick={checkLocalStatus} disabled={isCheckingHealth}>
                             <RefreshCw aria-hidden="true" className={isCheckingHealth ? 'animate-spin' : undefined} />

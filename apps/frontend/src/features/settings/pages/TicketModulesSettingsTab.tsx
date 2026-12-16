@@ -259,7 +259,7 @@ export const TicketModulesSettingsTab: React.FC = () => {
             {/* Header Banner */}
             <div className="set-head">
                 <div className="min-w-0">
-                    <h2 className="set-title">Modul Tiket</h2>
+                    <h2 className="set-title">Modul tiket</h2>
                     <p className="set-sub">Atur modul request, tim penanganan, kategori, hak akses peran, PIC default, dan form dinamis per modul.</p>
                 </div>
                 <button
@@ -267,7 +267,7 @@ export const TicketModulesSettingsTab: React.FC = () => {
                     className="idesk-btn is-primary"
                 >
                     <Plus className="w-4 h-4" />
-                    Tambah Modul Tiket
+                    Tambah modul
                 </button>
             </div>
 

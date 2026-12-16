@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import api from '../../../lib/api';
-import { SetField, SetHead, SetSubmit } from './SettingsParts';
-import { Button } from '@/components/ui/button';
+import { SetField, SetHead } from './SettingsParts';
+import { SetSaveBar, useReportUnsaved } from './SettingsUnsaved';
 import { PASSWORD_POLICY, RECOMMENDED_PASSWORD_LENGTH, getPasswordRequirements, translatePasswordPolicyError } from '@/lib/passwordPolicy';
 
 interface SecurityFormValues {
@@ -30,8 +31,34 @@ const getPasswordStrength = (pwd: string): { level: number; label: string; color
     return { level: 3, label: 'Kuat', color: 'var(--dash-green)' };
 };
 
+/**
+ * A password change ends every refresh session, this device included
+ * (AuthService.changePassword -> sessionService.invalidateUser), so say so plainly.
+ */
+export const PASSWORD_CHANGED_MESSAGE = 'Kata sandi diubah. Demi keamanan, semua perangkat termasuk yang ini akan diminta masuk lagi dengan kata sandi baru.';
+
+/** Password field with a show/hide button. */
+const PasswordInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
+    ({ invalid, className, ...props }, ref) => {
+        const [visible, setVisible] = useState(false);
+        return (
+            <div className="set-pass">
+                <input ref={ref} {...props} type={visible ? 'text' : 'password'} className={cn('mg-input', invalid && 'is-invalid', className)} />
+                <button type="button" className="set-pass-toggle" onClick={() => setVisible((v) => !v)}
+                    aria-label={visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} aria-pressed={visible}>
+                    {visible ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+            </div>
+        );
+    },
+);
+PasswordInput.displayName = 'PasswordInput';
+
 export const SecuritySettingsForm: React.FC = () => {
-    const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<SecurityFormValues>();
+    const { register, handleSubmit, reset, watch, formState: { errors, isDirty } } = useForm<SecurityFormValues>({
+        defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
+    });
+    useReportUnsaved(isDirty);
     const newPassword = watch('newPassword');
     const passwordStrength = getPasswordStrength(newPassword || '');
 
@@ -44,7 +71,7 @@ export const SecuritySettingsForm: React.FC = () => {
             return res.data;
         },
         onSuccess: () => {
-            toast.success('Kata sandi berhasil diubah');
+            toast.success(PASSWORD_CHANGED_MESSAGE, { duration: 8000 });
             reset();
         },
         onError: (error: any) => {
@@ -61,16 +88,16 @@ export const SecuritySettingsForm: React.FC = () => {
 
     return (
         <div>
-            <SetHead title="Security Settings" sub="Pastikan akun Anda menggunakan kata sandi yang kuat dan aman." />
+            <SetHead title="Keamanan" sub="Ganti kata sandi Anda. Setelah diganti, semua perangkat perlu masuk lagi." />
             <form onSubmit={handleSubmit(onSubmit)} className="set-narrow">
                 <div className="mg-formgrid is-one">
-                    <SetField label="Kata Sandi Saat Ini" htmlFor="sOld" error={errors.currentPassword?.message as string | undefined}>
-                        <input id="sOld" type="password" autoComplete="current-password" className={cn('mg-input', errors.currentPassword && 'is-invalid')}
+                    <SetField label="Kata sandi saat ini" htmlFor="sOld" error={errors.currentPassword?.message as string | undefined}>
+                        <PasswordInput id="sOld" autoComplete="current-password" invalid={Boolean(errors.currentPassword)}
                             {...register('currentPassword', { required: 'Kata sandi saat ini wajib diisi' })} placeholder="Masukkan kata sandi lama Anda" />
                     </SetField>
-                    <SetField label="Kata Sandi Baru" htmlFor="sNew" error={errors.newPassword?.message as string | undefined}
+                    <SetField label="Kata sandi baru" htmlFor="sNew" error={errors.newPassword?.message as string | undefined}
                         hint={newPassword ? `Kekuatan kata sandi: ${passwordStrength.label}` : `Minimal ${PASSWORD_POLICY.minLength} karakter, kombinasi huruf besar, huruf kecil, dan angka.`}>
-                        <input id="sNew" type="password" autoComplete="new-password" className={cn('mg-input', errors.newPassword && 'is-invalid')}
+                        <PasswordInput id="sNew" autoComplete="new-password" invalid={Boolean(errors.newPassword)}
                             {...register('newPassword', {
                                 required: 'Kata sandi baru wajib diisi',
                                 minLength: { value: PASSWORD_POLICY.minLength, message: `Kata sandi minimal ${PASSWORD_POLICY.minLength} karakter (disarankan ${RECOMMENDED_PASSWORD_LENGTH}+ agar lebih aman)` },
@@ -91,8 +118,8 @@ export const SecuritySettingsForm: React.FC = () => {
                             </ul>
                         )}
                     </SetField>
-                    <SetField label="Konfirmasi Kata Sandi Baru" htmlFor="sNew2" error={errors.confirmPassword?.message as string | undefined}>
-                        <input id="sNew2" type="password" autoComplete="new-password" className={cn('mg-input', errors.confirmPassword && 'is-invalid')}
+                    <SetField label="Ulangi kata sandi baru" htmlFor="sNew2" error={errors.confirmPassword?.message as string | undefined}>
+                        <PasswordInput id="sNew2" autoComplete="new-password" invalid={Boolean(errors.confirmPassword)}
                             {...register('confirmPassword', {
                                 required: 'Harap konfirmasi kata sandi Anda',
                                 validate: (val) => val === newPassword || 'Kata sandi tidak cocok'
@@ -100,9 +127,7 @@ export const SecuritySettingsForm: React.FC = () => {
                             placeholder="Ulangi kata sandi baru" />
                     </SetField>
                 </div>
-                <SetSubmit>
-                    <Button type="submit" variant="primary" disabled={mutation.isPending} loading={mutation.isPending}>Ubah Kata Sandi</Button>
-                </SetSubmit>
+                <SetSaveBar isDirty={isDirty} saving={mutation.isPending} onCancel={() => reset()} saveLabel="Ganti kata sandi" />
             </form>
         </div>
     );

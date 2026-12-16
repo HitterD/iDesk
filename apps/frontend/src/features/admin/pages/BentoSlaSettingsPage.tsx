@@ -842,7 +842,7 @@ export const BentoSlaSettingsPage: React.FC = () => {
     return (
         <div className="space-y-5 max-w-5xl">
             {/* Header Area (mockup settings.html "SLA Settings") */}
-            <SetHead title="SLA Settings" sub={`Target respon dan penyelesaian per prioritas, dihitung dalam jam kerja (${workHoursPerDay} jam/hari).`}
+            <SetHead title="SLA" sub={`Target respon dan penyelesaian per prioritas, dihitung dalam jam kerja (${workHoursPerDay} jam/hari).`}
                 actions={<span className="hl-live"><i />{configs.length} level prioritas aktif</span>} />
 
             {/* Guidance Banner */}

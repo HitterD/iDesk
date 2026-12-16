@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { SetHead } from '../components/SettingsParts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -214,39 +215,29 @@ export const SoundSettingsPage: React.FC = () => {
     );
 
     return (
-        <div className="space-y-6 max-w-5xl">
-            {/* Header Title */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="min-w-0">
-                    <h2 className="set-title">Sound Settings &amp; Notifications</h2>
-                    <p className="set-sub">Suara untuk tiket baru, balasan, dan SLA kritis: atur volume, dengarkan preview, pilih nada default, atau unggah audio sendiri.</p>
-                </div>
-                <Button
-                    variant="soft"
-                    size="sm"
-                    onClick={() => {
-                        clearCache();
-                        fetchSounds();
-                        toast.success('Cache suara disegarkan');
-                    }}
-                    className="self-start sm:self-auto"
-                >
-                    <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
-                    <span>Segarkan Suara</span>
-                </Button>
-            </div>
+        <div className="space-y-6">
+            <SetHead
+                title="Suara"
+                sub="Bunyi untuk tiket baru, balasan, dan SLA kritis. Atur volume, coba nadanya, atau pilih nada lain. Tersimpan otomatis."
+                actions={
+                    <Button variant="soft" size="sm" onClick={() => { clearCache(); fetchSounds(); toast.success('Daftar suara dimuat ulang'); }}>
+                        <RefreshCw className={cn('size-4', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
+                        <span>Muat ulang suara</span>
+                    </Button>
+                }
+            />
 
             {/* ── CARD 1: MASTER PREFERENCES ── */}
-            <Card className="rounded-3xl border-line bg-surface/70 backdrop-blur-xl shadow-sm overflow-hidden">
+            <Card className="set-card">
                 <CardHeader className="border-b border-line pb-4">
                     <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
                         <div className="size-8 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
                             {enabled ? <Volume2 className="size-4.5" /> : <VolumeX className="size-4.5" />}
                         </div>
-                        <span>Preferensi Master Audio</span>
+                        <span>Suara dan volume</span>
                     </CardTitle>
                     <CardDescription>
-                        Kontrol saklar suara dan volume pemutaran nada notifikasi di peramban Anda.
+                        Berlaku di browser ini.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="p-6 space-y-6">
@@ -254,7 +245,7 @@ export const SoundSettingsPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-fill border border-line">
                         <div className="space-y-0.5">
                             <Label className="text-sm font-bold text-ink">
-                                Aktifkan Notifikasi Suara
+                                Bunyikan notifikasi
                             </Label>
                             <p className="text-xs text-ink-2">
                                 Bunyikan nada dering saat ada tiket masuk, pesan baru, atau eskalasi SLA.
@@ -268,7 +259,7 @@ export const SoundSettingsPage: React.FC = () => {
                         <div className="flex items-center justify-between text-xs font-bold text-ink">
                             <span className="flex items-center gap-1.5">
                                 <Volume2 className="size-3.5 text-primary" />
-                                <span>Tingkat Volume: {Math.round(volume * 100)}%</span>
+                                <span>Volume: {Math.round(volume * 100)}%</span>
                             </span>
                             <Button
                                 variant="soft"
@@ -278,7 +269,7 @@ export const SoundSettingsPage: React.FC = () => {
                                 className="cursor-pointer"
                             >
                                 <Play className="size-3.5" />
-                                <span>Tes Suara Notifikasi</span>
+                                <span>Coba suara</span>
                             </Button>
                         </div>
                         <Slider
@@ -294,16 +285,16 @@ export const SoundSettingsPage: React.FC = () => {
             </Card>
 
             {/* ── CARD 2: NOTIFICATION SOUNDS LIBRARY ── */}
-            <Card className="rounded-3xl border-line bg-surface/70 backdrop-blur-xl shadow-sm overflow-hidden">
+            <Card className="set-card">
                 <CardHeader className="border-b border-line pb-4">
                     <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
                         <div className="size-8 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
                             <Music className="size-4.5" />
                         </div>
-                        <span>Pustaka Nada Dering Notifikasi</span>
+                        <span>Nada per jenis notifikasi</span>
                     </CardTitle>
                     <CardDescription>
-                        Pilih nada default atau kustom yang aktif untuk setiap jenis event pemberitahuan.
+                        Pilih nada yang dipakai untuk tiap jenis notifikasi.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -429,7 +420,7 @@ export const SoundSettingsPage: React.FC = () => {
                                                                 onClick={() => handleSetActive(eventType, sound.id)}
                                                                
                                                             >
-                                                                Pilih Suara
+                                                                Pakai suara ini
                                                             </Button>
                                                         )}
 
@@ -459,16 +450,16 @@ export const SoundSettingsPage: React.FC = () => {
 
             {/* ── CARD 3: UPLOAD CUSTOM SOUND (admin only) ── */}
             {canManage && (
-                <Card className="rounded-3xl border-line bg-surface/70 backdrop-blur-xl shadow-sm overflow-hidden">
+                <Card className="set-card">
                     <CardHeader className="border-b border-line pb-4">
                         <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
                             <div className="size-8 rounded-xl bg-ok/10 text-ok-ink flex items-center justify-center">
                                 <Upload className="size-4.5" />
                             </div>
-                            <span>Upload Custom Sound Manual</span>
+                            <span>Unggah suara sendiri</span>
                         </CardTitle>
                         <CardDescription>
-                            Unggah file suara Anda sendiri (Format: MP3, WAV, OGG, M4A, AAC — Maks. 5MB).
+                            Format MP3, WAV, OGG, M4A, atau AAC, maksimal 5 MB.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-6">
@@ -532,7 +523,7 @@ export const SoundSettingsPage: React.FC = () => {
                                     className="cursor-pointer"
                                 >
                                     <Upload className="size-3.5" />
-                                    <span>{uploading ? 'Mengunggah...' : 'Upload & Simpan'}</span>
+                                    <span>{uploading ? 'Mengunggah...' : 'Unggah dan simpan'}</span>
                                 </Button>
                             </div>
                         </form>

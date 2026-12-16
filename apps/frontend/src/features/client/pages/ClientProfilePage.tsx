@@ -20,6 +20,7 @@ interface UserProfile {
     fullName: string;
     phoneNumber?: string;
     jobTitle?: string;
+    employeeId?: string | null;
     department?: { id: string; name: string };
     avatarUrl?: string;
 }
@@ -87,7 +88,9 @@ export const ClientProfilePage: React.FC = () => {
     // Update profile mutation
     const updateProfileMutation = useMutation({
         mutationFn: async (data: typeof profileForm) => {
-            const res = await api.patch('/users/me', data);
+            // HRIS-linked accounts may only change their phone; name and job title are set by an admin.
+            const body = profile?.employeeId ? { phoneNumber: data.phoneNumber } : data;
+            const res = await api.patch('/users/me', body);
             return res.data;
         },
         onSuccess: (data) => {
@@ -95,10 +98,13 @@ export const ClientProfilePage: React.FC = () => {
             queryClient.invalidateQueries({ queryKey: ['my-profile'] });
             updateUser(data);
         },
-        onError: () => {
-            toast.error('Gagal memperbarui profil');
+        onError: (error: { response?: { data?: { message?: unknown } } }) => {
+            const message = error?.response?.data?.message;
+            toast.error(typeof message === 'string' ? message : 'Gagal memperbarui profil');
         },
     });
+    const isHrisLinked = Boolean(profile?.employeeId);
+    const lockedInputClass = 'cursor-not-allowed bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
 
     // Upload avatar mutation
     const uploadAvatarMutation = useMutation({
@@ -311,9 +317,16 @@ export const ClientProfilePage: React.FC = () => {
                                 type="text"
                                 value={profileForm.fullName}
                                 onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })}
-                                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none text-slate-800 dark:text-white"
+                                readOnly={isHrisLinked}
+                                aria-describedby={isHrisLinked ? 'client-hris-lock-hint' : undefined}
+                                className={cn('w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none text-slate-800 dark:text-white', isHrisLinked && lockedInputClass)}
                                 required
                             />
+                            {isHrisLinked && (
+                                <p id="client-hris-lock-hint" className="text-xs text-slate-400 mt-1">
+                                    Nama dan jabatan mengikuti data HRIS (NIK {profile?.employeeId}). Hubungi IT bila keliru.
+                                </p>
+                            )}
                         </div>
 
                         <div>
@@ -369,7 +382,9 @@ export const ClientProfilePage: React.FC = () => {
                                 type="text"
                                 value={profileForm.jobTitle}
                                 onChange={(e) => setProfileForm({ ...profileForm, jobTitle: e.target.value })}
-                                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none text-slate-800 dark:text-white"
+                                readOnly={isHrisLinked}
+                                aria-describedby={isHrisLinked ? 'client-hris-lock-hint' : undefined}
+                                className={cn('w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none text-slate-800 dark:text-white', isHrisLinked && lockedInputClass)}
                                 placeholder="mis. Staf Administrasi"
                             />
                         </div>

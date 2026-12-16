@@ -25,7 +25,8 @@ select.mg-input { padding-right: 30px; }
 .mg-input[readonly], .mg-input:disabled { color: hsl(var(--idesk-text-secondary)); cursor: default; }
 .mg-input.is-invalid { box-shadow: inset 0 0 0 1px hsl(var(--ticket-red) / .8); }
 .mg-input.mono { font-family: var(--font-mono); }
-.set-inline { display: flex; gap: 6px; min-width: 0; }
+.set-inline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.set-inline .set-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Profile identity row */
 .set-ident { display: flex; align-items: center; gap: 14px; padding: 0 0 16px; margin-bottom: 14px; border-bottom: .5px solid var(--td-line); }
@@ -87,4 +88,37 @@ select.mg-input { padding-right: 30px; }
 .sla-hue-border { border-color: color-mix(in srgb, var(--c) 30%, transparent); }
 .sla-hue-dot { background: var(--c); }
 .sla-hue-hover:hover { border-color: color-mix(in srgb, var(--c) 34%, transparent); }
+}
+@layer components {
+/* One save pattern: sticky bar at the bottom of the panel, shown only with unsaved changes. */
+.set-savebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding: 12px 0 0; border-top: .5px solid var(--td-line); }
+.set-savebar.is-dirty { position: sticky; bottom: 12px; z-index: 5; padding: 10px 12px; border: 0; border-radius: 14px;
+  background: hsl(var(--idesk-surface)); box-shadow: var(--shadow-md, 0 6px 20px rgb(0 0 0 / .12)), 0 0 0 .5px var(--td-line); }
+.set-savebar-msg { font-size: 12.5px; font-weight: 600; color: hsl(var(--idesk-text)); }
+/* Read-only value shown as plain text, not as an input that looks editable. */
+.set-value { display: flex; align-items: center; min-height: 38px; margin: 0; font-size: 13px; color: hsl(var(--idesk-text)); }
+.set-value.is-empty { color: var(--td-text-3); }
+.set-pass { position: relative; }
+.set-pass .mg-input { padding-right: 40px; }
+.set-pass-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--td-text-3); }
+.set-pass-toggle:hover { color: hsl(var(--idesk-text)); background: var(--td-fill); }
+.set-pass-toggle:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+@media (max-width: 860px) {
+  .set-savebar.is-dirty .idesk-btn { flex: 1 1 0; }
+  .set-savebar-msg { flex: 1 1 100%; }
+}
+}
+@layer components {
+.set-panel { max-width: 960px; min-width: 0; }
+.set-panel-section { margin-top: 28px; padding-top: 22px; border-top: .5px solid var(--td-line); scroll-margin-top: 80px; }
+.settings-nav-select { display: none; }
+.settings-nav-group { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 860px) {
+  .settings-nav-select { display: block; }
+  .settings-nav-group { display: none; }
+}
+}
+@layer components {
+/* Flat card used inside Settings panels (replaces the glassy bento cards). */
+.set-card { overflow: hidden; border-radius: 14px; border: .5px solid var(--td-line); background: hsl(var(--idesk-surface)); box-shadow: none; }
 }

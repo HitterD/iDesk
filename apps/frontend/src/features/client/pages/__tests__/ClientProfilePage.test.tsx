@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import api from '@/lib/api';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
@@ -82,5 +83,22 @@ describe('ClientProfilePage', () => {
         expect(screen.queryByRole('button', { name: /telegram/i })).not.toBeInTheDocument();
         expect(screen.getByText('Nama Lengkap')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /simpan perubahan/i })).toBeInTheDocument();
+    });
+
+    it('locks name and job title for an HRIS account and saves only the phone number', async () => {
+        const original = vi.mocked(api.get).getMockImplementation();
+        vi.mocked(api.get).mockImplementation((url: string) => url === '/users/me'
+            ? Promise.resolve({ data: { id: 'user-1', email: 'user.spj@idesk.com', fullName: 'User SPJ', phoneNumber: '0812', jobTitle: 'Staff', employeeId: '777' } })
+            : Promise.resolve({ data: {} }));
+        try {
+            renderWithRouter();
+            expect(await screen.findByText(/mengikuti data HRIS \(NIK 777\)/)).toBeInTheDocument();
+            expect(screen.getByDisplayValue('User SPJ')).toHaveAttribute('readonly');
+            expect(screen.getByDisplayValue('Staff')).toHaveAttribute('readonly');
+            fireEvent.click(screen.getByRole('button', { name: /simpan perubahan/i }));
+            await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/users/me', { phoneNumber: '0812' }));
+        } finally {
+            if (original) vi.mocked(api.get).mockImplementation(original);
+        }
     });
 });
