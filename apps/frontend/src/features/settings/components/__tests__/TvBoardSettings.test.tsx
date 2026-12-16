@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
 import { TvBoardSettings } from '../TvBoardSettings';
@@ -35,17 +35,17 @@ describe('TvBoardSettings', () => {
         expect(screen.getByText('Bawaan: Chime Assigned')).toBeInTheDocument();
     });
 
-    it('saves the board theme from the select', async () => {
+    it('saves the board theme from the segmented control', async () => {
         (api.get as any).mockResolvedValue({ data: [site] });
         (api.patch as any).mockResolvedValue({ data: { ...site, tvTheme: 'dark' } });
         render(<TvBoardSettings />);
 
-        const select = await screen.findByTestId('tv-theme-s1');
-        expect(select).toHaveValue('light');
-        fireEvent.change(select, { target: { value: 'dark' } });
+        const group = await screen.findByRole('radiogroup', { name: 'Tema board' });
+        expect(within(group).getByRole('radio', { name: 'Terang' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(within(group).getByRole('radio', { name: 'Gelap' }));
 
         await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/sites/s1', { tvTheme: 'dark' }));
-        await waitFor(() => expect(screen.getByTestId('tv-theme-s1')).toHaveValue('dark'));
+        await waitFor(() => expect(within(group).getByRole('radio', { name: 'Gelap' })).toHaveAttribute('aria-checked', 'true'));
     });
 
     it('clears the legacy slot when deleting an inherited sound', async () => {

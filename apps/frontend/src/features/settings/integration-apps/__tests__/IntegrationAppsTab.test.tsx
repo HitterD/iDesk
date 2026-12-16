@@ -26,10 +26,9 @@ describe('IntegrationAppsTab', () => {
 
     it('lists each app with what it is allowed to do', async () => {
         renderTab();
-        const card = (await screen.findByText('EBBK')).closest('li')!;
+        const card = (await screen.findByText('EBBK')).closest('[role="row"]') as HTMLElement;
         expect(within(card).getByText('Web Developer Request')).toBeInTheDocument();
-        expect(within(card).getByText('Buat tiket')).toBeInTheDocument();
-        expect(within(card).getByText('Lihat progres')).toBeInTheDocument();
+        expect(within(card).getByText('Buat tiket · Lihat progres')).toBeInTheDocument();
         expect(within(card).getByText('Tidak dipakai')).toBeInTheDocument();
         expect(within(card).getByText(/••••H1as/)).toBeInTheDocument();
     });
