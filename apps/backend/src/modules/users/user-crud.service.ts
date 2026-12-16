@@ -28,6 +28,22 @@ import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { activeTicketWhere, computeLiveWorkloads } from '../workload/live-workload.util';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+    buildUserSearchClause,
+    parseRoleList,
+    NIK_RANK_ALIAS,
+    type UserStatusFilter,
+} from './user-list-search.util';
+
+/** Filters shared by the user list, its role and site counts, and the agent stats. */
+interface UserListFilterOptions {
+    search?: string;
+    siteCode?: string;
+    role?: string;
+    /** Comma-separated roles (the agent tab asks for every agent role at once). */
+    roles?: string;
+    status?: UserStatusFilter;
+}
 
 /** Emitted when a user's existing sessions must stop working (deactivation, role change). */
 export const USER_SESSIONS_REVOKE_EVENT = 'user.sessions.revoke';
@@ -147,13 +163,12 @@ export class UserCrudService implements OnModuleInit {
 
     private applyUserListFilters(
         qb: SelectQueryBuilder<User>,
-        options: { search?: string; siteCode?: string; role?: string },
+        options: UserListFilterOptions,
         includeRole = true,
     ): void {
-        if (options.search) {
-            qb.andWhere('(user.fullName ILIKE :search OR user.email ILIKE :search)', {
-                search: `%${options.search}%`,
-            });
+        const searchClause = buildUserSearchClause(options.search);
+        if (searchClause) {
+            qb.andWhere(searchClause.condition, searchClause.params);
         }
         if (options.siteCode && options.siteCode !== 'ALL') {
             qb.andWhere('site.code = :siteCode', { siteCode: options.siteCode });
@@ -161,15 +176,19 @@ export class UserCrudService implements OnModuleInit {
         if (includeRole && options.role) {
             qb.andWhere('user.role = :role', { role: options.role });
         }
+        const roleList = includeRole ? parseRoleList(options.roles) : [];
+        if (roleList.length > 0) {
+            qb.andWhere('user.role IN (:...roleList)', { roleList });
+        }
+        if (options.status === 'active' || options.status === 'inactive') {
+            qb.andWhere('user.isActive = :isActive', { isActive: options.status === 'active' });
+        }
         qb.andWhere("user.email NOT LIKE :deletedPrefix", { deletedPrefix: 'deleted_%' });
     }
 
-    async findAll(options: {
+    async findAll(options: UserListFilterOptions & {
         page?: number;
         limit?: number;
-        search?: string;
-        siteCode?: string;
-        role?: string;
         sortBy?: string;
         sortOrder?: 'ASC' | 'DESC';
     } = {}) {
@@ -179,20 +198,31 @@ export class UserCrudService implements OnModuleInit {
             search,
             siteCode,
             role,
+            roles,
+            status,
             sortBy = 'fullName',
             sortOrder = 'ASC',
         } = options;
+        const filters: UserListFilterOptions = { search, siteCode, role, roles, status };
 
         const qb = this.userRepo
             .createQueryBuilder('user')
             .leftJoinAndSelect('user.department', 'department')
             .leftJoinAndSelect('user.site', 'site');
 
-        this.applyUserListFilters(qb, { search, siteCode, role });
+        this.applyUserListFilters(qb, filters);
 
         const validSortFields = ['fullName', 'email', 'createdAt', 'role'];
         const actualSortBy = validSortFields.includes(sortBy) ? sortBy : 'fullName';
-        qb.orderBy(`user.${actualSortBy}`, sortOrder);
+        const nikRankExpression = buildUserSearchClause(search)?.nikRankExpression;
+        if (nikRankExpression) {
+            // NIK search: the exact NIK first, then the other matches in NIK order.
+            qb.addSelect(nikRankExpression, NIK_RANK_ALIAS)
+                .orderBy(NIK_RANK_ALIAS, 'ASC')
+                .addOrderBy('user.employeeId', 'ASC');
+        } else {
+            qb.orderBy(`user.${actualSortBy}`, sortOrder);
+        }
 
         const skip = (page - 1) * limit;
         qb.skip(skip).take(limit);
@@ -202,7 +232,7 @@ export class UserCrudService implements OnModuleInit {
         const roleCountsQb = this.userRepo
             .createQueryBuilder('user')
             .leftJoin('user.site', 'site');
-        this.applyUserListFilters(roleCountsQb, { search, siteCode, role }, false);
+        this.applyUserListFilters(roleCountsQb, filters, false);
         const rawRoleCounts = await roleCountsQb
             .select('user.role', 'role')
             .addSelect('COUNT(*)', 'count')
@@ -215,7 +245,7 @@ export class UserCrudService implements OnModuleInit {
         const siteCountQb = this.userRepo
             .createQueryBuilder('user')
             .leftJoin('user.site', 'site');
-        this.applyUserListFilters(siteCountQb, { search, siteCode: undefined, role });
+        this.applyUserListFilters(siteCountQb, { ...filters, siteCode: undefined });
         const rawSiteCounts = await siteCountQb
             .select('site.code', 'siteCode')
             .addSelect('COUNT(*)', 'count')
