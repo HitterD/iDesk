@@ -11,6 +11,8 @@ import '@/components/management/management.css';
 import { ResEmpty, ResSearch, ResSkeletonRows, ResRow, ResTable } from '@/components/resources/ResourceParts';
 import type { AgentWorkloadDto } from '@/lib/api/workload.api';
 import { agentDashboardPath } from '@/lib/roleHome';
+import { FULL_POINTS, WAITING_VENDOR, WorkloadMeter, roleLabel, workloadLevel } from './workloadParts';
+import '../workload.css';
 
 export type FilterStatus = 'ALL' | 'STANDBY' | 'ACTIVE';
 export type SortOption = 'POINTS_ASC' | 'POINTS_DESC' | 'NAME_ASC' | 'TICKETS_DESC';
@@ -18,24 +20,9 @@ export type SortOption = 'POINTS_ASC' | 'POINTS_DESC' | 'NAME_ASC' | 'TICKETS_DE
 const SORT_LABELS: Readonly<Record<SortOption, string>> = {
     POINTS_ASC: 'Poin terendah', POINTS_DESC: 'Poin tertinggi', TICKETS_DESC: 'Tiket terbanyak', NAME_ASC: 'Nama A-Z',
 };
-const ROLE_LABELS: Readonly<Record<string, string>> = {
-    ADMIN: 'Admin', AGENT: 'Agent', AGENT_ADMIN: 'Agent Admin', AGENT_ORACLE: 'Oracle Specialist', AGENT_OPERATIONAL_SUPPORT: 'Ops Support', MANAGER: 'Manager',
-};
-/** Points at which the capacity meter is full (production thresholds: 0 / ≤3 / ≤6 / >6). */
-const FULL_POINTS = 8;
-const VISIBLE_TICKETS = 3;
-const COLS = 'minmax(220px,1.4fr) 130px minmax(200px,1.3fr) 80px minmax(180px,1.4fr) 120px';
-const COLS_ACTIONS = `${COLS} 72px`;
-
-interface Level { label: string; color: string; hint: string }
-const level = (points: number): Level => {
-    if (points === 0) return { label: 'Standby', color: DASH_COLORS.green, hint: 'Siap & prioritas utama menerima tiket baru berikutnya' };
-    if (points <= 3) return { label: 'Optimal', color: DASH_COLORS.blue, hint: 'Beban kerja seimbang dan dalam ritme penanganan ideal' };
-    if (points <= 6) return { label: 'Padat', color: DASH_COLORS.orange, hint: 'Beban cukup tinggi, fokus selesaikan tiket prioritas' };
-    return { label: 'Tinggi', color: DASH_COLORS.red, hint: 'Kapasitas maksimal, tiket baru dialihkan ke rekan lain' };
-};
-const titleCase = (v: string) => v.toLowerCase().replace(/\w/g, (c) => c.toUpperCase());
-const roleLabel = (role: string) => ROLE_LABELS[role] ?? titleCase(role.replace('AGENT_', '').replace(/_/g, ' '));
+const VISIBLE_TICKETS = 2;
+const COLS = 'minmax(220px,1.4fr) 120px minmax(190px,1.2fr) 76px minmax(180px,1.3fr) 120px';
+const COLS_MOBILE = 'minmax(0,1fr) auto';
 
 interface Metrics { totalAgents: number; standbyAgents: number; activeAgents: number; minPoints: number }
 
@@ -56,8 +43,6 @@ interface WorkloadTableProps {
     sortBy: SortOption;
     onSort: (v: SortOption) => void;
 }
-
-const WAITING_VENDOR = 'WAITING_VENDOR';
 
 /** Waiting-vendor tickets stay with their PIC but carry no workload points, so they read as paused. */
 const TicketChip: React.FC<{ t: AgentWorkloadDto['activeTickets'][number] }> = ({ t }) => {
@@ -82,7 +67,7 @@ const Tickets: React.FC<{ agent: AgentWorkloadDto }> = ({ agent }) => {
             {rest > 0 && (
                 <Popover>
                     <PopoverTrigger asChild>
-                        <button type="button" className="dash-bub" style={cssVars({ '--c': DASH_COLORS.gray })} aria-label={`${rest} tiket lainnya milik ${agent.agentName}`}>+{rest} lainnya</button>
+                        <button type="button" className="dash-bub" style={cssVars({ '--c': DASH_COLORS.gray })} aria-label={`${rest} tiket lainnya milik ${agent.agentName}`}>+{rest}</button>
                     </PopoverTrigger>
                     <PopoverContent className="w-80 p-3 rounded-xl">
                         <div className="flex items-center justify-between pb-2 mb-2 border-b border-[hsl(var(--border))] text-xs font-semibold">
@@ -107,6 +92,12 @@ const Tickets: React.FC<{ agent: AgentWorkloadDto }> = ({ agent }) => {
     );
 };
 
+/** The signed-in agent's own row comes first so they find themselves without scrolling. */
+const pinMeFirst = (rows: AgentWorkloadDto[], meId?: string): AgentWorkloadDto[] => {
+    const me = meId ? rows.find((r) => r.agentId === meId) : undefined;
+    return me ? [me, ...rows.filter((r) => r !== me)] : rows;
+};
+
 export const WorkloadTable: React.FC<WorkloadTableProps> = ({
     agents, rows, loading, metrics, currentUserId, showActions, isAdmin, recalculating, onRecalculate,
     searchTerm, onSearch, statusFilter, onStatus, sortBy, onSort,
@@ -114,7 +105,7 @@ export const WorkloadTable: React.FC<WorkloadTableProps> = ({
     const optimal = agents.filter((a) => (a.totalPoints || 0) > 0 && (a.totalPoints || 0) <= 3).length;
     const busy = agents.filter((a) => (a.totalPoints || 0) > 3).length;
     return (
-        <ResTable label="Distribusi beban" cols={showActions ? COLS_ACTIONS : COLS} colsMobile="minmax(0,1fr) auto"
+        <ResTable label="Distribusi beban" cols={COLS} colsMobile={COLS_MOBILE} className="wl-team"
             tools={(
                 <>
                     <h3>Distribusi Beban Rekan Tim ({agents.length} Agen)</h3>
@@ -147,7 +138,6 @@ export const WorkloadTable: React.FC<WorkloadTableProps> = ({
                 <>
                     <span>Agen Operasional</span><span>Peran</span><span>Beban Kerja &amp; Kapasitas</span><span>Evaluasi</span>
                     <span>Tiket Sedang Ditangani</span><span className="is-right">Penugasan Terakhir</span>
-                    {showActions && <span className="is-right">Aksi</span>}
                 </>
             ) : undefined}
             foot={(
@@ -164,12 +154,11 @@ export const WorkloadTable: React.FC<WorkloadTableProps> = ({
                     cta={searchTerm ? <Button variant="subtle" onClick={() => onSearch('')}>Reset filter</Button> : undefined}>
                     {searchTerm ? 'Coba ubah filter atau kata kunci.' : 'Belum ada agen operasional terdaftar di site ini.'}
                 </ResEmpty>
-            ) : rows.map((agent) => {
+            ) : pinMeFirst(rows, currentUserId).map((agent) => {
                 const points = agent.totalPoints || 0;
-                const lv = level(points);
+                const lv = workloadLevel(points);
                 const isMe = currentUserId === agent.agentId;
                 const isNext = points === metrics.minPoints && metrics.totalAgents > 1;
-                const pct = Math.min(points / FULL_POINTS, 1) * 100;
                 return (
                     <ResRow key={agent.agentId} className="is-static" data-me={isMe || undefined}>
                         <div className="queue-person">
@@ -186,33 +175,35 @@ export const WorkloadTable: React.FC<WorkloadTableProps> = ({
                         <span className="res-hide-m"><DashBub color={DASH_COLORS.gray}>{roleLabel(agent.role)}</DashBub></span>
                         <div className="res-meter-cell res-wide-m" title={`${lv.label}: ${lv.hint}`}>
                             <span>
-                                <b>{points}</b><span className="res-muted text-[11.5px]">pts</span>
-                                <DashBub color={lv.color}><span className="res-dot" aria-hidden="true" />{lv.label}</DashBub>
+                                <b>{points}</b><span className="res-muted text-[11.5px]">/ {FULL_POINTS} pts</span>
+                                <DashBub color={lv.color} ink={lv.ink}><span className="res-dot" aria-hidden="true" />{lv.label}</DashBub>
                             </span>
-                            <span className="dash-meter" style={cssVars({ '--c': lv.color })}><i style={cssVars({ '--p': `${pct}%` })} /></span>
+                            <WorkloadMeter points={points} />
                         </div>
                         <span className="res-cell is-num res-hide-m">{agent.appraisalPoints || 0}</span>
                         <div className="res-hide-m"><Tickets agent={agent} /></div>
-                        <span className="res-date res-hide-m">
-                            {agent.lastAssignedAt ? (
-                                <span title={formatDistanceToNow(new Date(agent.lastAssignedAt), { addSuffix: true, locale: idLocale })}>
-                                    {format(new Date(agent.lastAssignedAt), 'd MMM, HH.mm', { locale: idLocale })}
-                                </span>
-                            ) : '—'}
-                        </span>
-                        {showActions && (
-                            <div className="res-acts mg-row-acts">
-                                <Button asChild variant="subtle" size="icon">
-                                    <Link to={agentDashboardPath(agent.agentId)} title="Lihat dashboard agen" aria-label={`Lihat dashboard ${agent.agentName}`}><LayoutDashboard aria-hidden="true" /></Link>
-                                </Button>
-                                {isAdmin && (
-                                    <Button variant="subtle" size="icon" onClick={() => onRecalculate(agent.agentId)} loading={recalculating === agent.agentId}
-                                        title="Sinkronisasi ulang beban agen dari tiket aktif" aria-label={`Sinkronisasi ulang beban ${agent.agentName}`}>
-                                        {recalculating !== agent.agentId && <RefreshCw aria-hidden="true" />}
+                        <div className={showActions ? 'wl-when has-acts' : 'wl-when res-hide-m'}>
+                            <span className="res-date res-hide-m">
+                                {agent.lastAssignedAt ? (
+                                    <span title={formatDistanceToNow(new Date(agent.lastAssignedAt), { addSuffix: true, locale: idLocale })}>
+                                        {format(new Date(agent.lastAssignedAt), 'd MMM, HH.mm', { locale: idLocale })}
+                                    </span>
+                                ) : '—'}
+                            </span>
+                            {showActions && (
+                                <div className="res-acts mg-row-acts">
+                                    <Button asChild variant="subtle" size="icon">
+                                        <Link to={agentDashboardPath(agent.agentId)} title="Lihat dashboard agen" aria-label={`Lihat dashboard ${agent.agentName}`}><LayoutDashboard aria-hidden="true" /></Link>
                                     </Button>
-                                )}
-                            </div>
-                        )}
+                                    {isAdmin && (
+                                        <Button variant="subtle" size="icon" onClick={() => onRecalculate(agent.agentId)} loading={recalculating === agent.agentId}
+                                            title="Sinkronisasi ulang beban agen dari tiket aktif" aria-label={`Sinkronisasi ulang beban ${agent.agentName}`}>
+                                            {recalculating !== agent.agentId && <RefreshCw aria-hidden="true" />}
+                                        </Button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </ResRow>
                 );
             })}

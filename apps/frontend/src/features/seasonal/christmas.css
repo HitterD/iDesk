@@ -147,3 +147,11 @@ html.theme-xmas .xm-wish + p { margin-top: 2px; }
   .xm-santa.no-gap { display: none; }
   .xm-snow { opacity: .75; }
 }
+
+/* ---------- calm pages: Workload Operasional and Notification Center (design v3) ----------
+   These two pages are read and scanned all day, so they skip the frost and the snow caps. The falling
+   snow and the sheet cap are left out by BentoLayout on the same routes (CALM_ROUTE); the topbar keeps
+   its ornaments. */
+html.theme-xmas .xm-calm :is(.queue-field, .portal-search, .queue-stat, .portal-stat) { background-image: none; }
+html.theme-xmas .xm-calm .queue-field input { margin-right: 0; }
+html.theme-xmas .xm-calm :is(.queue-stat, .portal-stat)::before { display: none; }

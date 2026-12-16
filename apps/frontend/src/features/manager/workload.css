@@ -1,0 +1,86 @@
+/* Workload Operasional (design v3): the agent's own strip (profile + four numbers), their tickets as a
+   compact sortable table, and the team table with an 8-cell capacity meter, collapsed ticket chips,
+   hover actions and the agent's own row pinned on top. Uses the --dash-* and --td-* tokens. */
+@layer components {
+/* Personal strip */
+.wl-me { display: grid; grid-template-columns: minmax(240px, 1.3fr) minmax(240px, 1.5fr) repeat(3, minmax(130px, 1fr)); align-items: stretch;
+  margin-bottom: 12px; border-radius: 20px; background: hsl(var(--idesk-surface)); box-shadow: var(--dash-shadow-1); overflow: hidden; }
+.wl-me > * { min-width: 0; padding: 14px 18px; }
+.wl-me > * + * { border-left: .5px solid var(--td-line); }
+.wl-me-who { display: flex; align-items: center; gap: 12px; }
+.wl-me-avatar { position: relative; flex: none; }
+.wl-me-avatar .dash-avatar { width: 44px; height: 44px; font-size: 14px; }
+.wl-me-avatar > i { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--dash-green); box-shadow: 0 0 0 2px hsl(var(--idesk-surface)); }
+.wl-me-name { display: block; font: 650 15px/1.25 var(--font-display); letter-spacing: -.01em; color: hsl(var(--idesk-text)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-me-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 4px; }
+.wl-me-tags .dash-bub { height: 22px; padding: 0 8px; font-size: 11px; }
+.wl-me-who small { display: block; font-size: 11.5px; color: var(--td-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.wl-kpi { display: grid; gap: 6px; align-content: start; }
+.wl-kpi-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; color: hsl(var(--idesk-text-secondary)); }
+.wl-kpi-label svg { width: 14px; height: 14px; flex: none; }
+.wl-kpi-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.wl-kpi-row .dash-bub { height: 22px; padding: 0 8px; font-size: 11px; }
+.wl-kpi-value { font: 650 24px/1.1 var(--font-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: hsl(var(--idesk-text)); }
+.wl-kpi-value small { font: 500 12px var(--font-sans, inherit); letter-spacing: 0; color: var(--td-text-3); }
+.wl-kpi-text { font: 600 14px/1.3 var(--font-display); color: hsl(var(--idesk-text)); }
+.wl-kpi-sub { display: block; font-size: 11.5px; color: var(--td-text-3); }
+
+/* 8-cell capacity meter: one cell per point */
+.wl-cells { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; min-width: 64px; }
+.wl-cells > i { display: block; height: 6px; border-radius: 2px; background: var(--td-fill-2); transition: background-color var(--dur-2) var(--ease-out); }
+.wl-cells > i.is-on { background: var(--c); }
+.wl-scale { display: grid; grid-template-columns: 3fr 3fr 2fr; gap: 3px; font-size: 10.5px; color: var(--td-text-3); }
+.wl-scale > span { padding-top: 3px; border-top: 2px solid color-mix(in srgb, var(--c) 30%, transparent); }
+.wl-scale > span.is-on { color: var(--c); font-weight: 650; border-top-color: var(--c); }
+
+/* My tickets table */
+.wl-my-tickets { margin-bottom: 12px; }
+.wl-my-tickets .res-row { min-height: 46px; }
+.wl-sort { display: inline-flex; align-items: center; gap: 3px; margin-left: -4px; padding: 2px 4px; border-radius: 6px; font: inherit; color: inherit; }
+.wl-sort:hover { color: hsl(var(--idesk-text)); background: var(--dash-hover); }
+.wl-sort.is-on { color: hsl(var(--idesk-text)); }
+.wl-sort svg { width: 12px; height: 12px; }
+.wl-sort:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.wl-tno { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wl-tno a { font: 600 11.5px var(--font-mono); color: hsl(var(--idesk-sapphire)); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; }
+.wl-tno a:hover { text-decoration: underline; }
+.wl-tno a:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.wl-row-chev { width: 16px; height: 16px; color: var(--td-text-3); justify-self: end; transition: transform var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.res-row.is-link:hover .wl-row-chev { color: hsl(var(--idesk-text)); transform: translateX(2px); }
+.wl-more { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; }
+.wl-more svg { width: 14px; height: 14px; }
+
+/* Team table */
+.wl-team .res-meter-cell > span { gap: 6px; }
+.wl-team .res-meter-cell .dash-bub { height: 22px; padding: 0 8px; font-size: 11px; margin-left: auto; }
+.wl-team .res-row[data-me] { background: color-mix(in srgb, hsl(var(--idesk-sapphire)) 6%, hsl(var(--idesk-surface))); box-shadow: inset 3px 0 0 hsl(var(--idesk-sapphire)); }
+.wl-when { position: relative; display: grid; justify-items: end; min-width: 0; }
+.wl-when > .res-date { transition: opacity var(--dur-1) var(--ease-out); }
+.wl-when > .res-acts { position: absolute; inset: 50% 0 auto auto; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity var(--dur-1) var(--ease-out); }
+.wl-team .res-row:hover .wl-when > .res-acts, .wl-when:focus-within > .res-acts { opacity: 1; pointer-events: auto; }
+.wl-team .res-row:hover .wl-when.has-acts > .res-date, .wl-when.has-acts:focus-within > .res-date { opacity: 0; }
+
+@media (max-width: 1100px) {
+  .wl-me { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wl-me > * + * { border-left: 0; }
+  .wl-me > * { border-top: .5px solid var(--td-line); }
+  .wl-me > .wl-me-who { grid-column: 1 / -1; border-top: 0; }
+  .wl-me > :nth-child(odd):not(.wl-me-who) { border-left: .5px solid var(--td-line); }
+}
+@media (max-width: 860px) {
+  .wl-me { border-radius: 16px; }
+  .wl-me > * { padding: 12px 14px; }
+  .wl-kpi-value { font-size: 21px; }
+  .wl-when > .res-acts { position: static; transform: none; opacity: 1; pointer-events: auto; }
+  .wl-when > .res-date { display: none; }
+  .res-row > .wl-when { grid-row: 1; grid-column: 2; }
+}
+@media (hover: none) {
+  .wl-when > .res-acts { position: static; transform: none; opacity: 1; pointer-events: auto; }
+  .wl-when.has-acts > .res-date { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-cells > i, .wl-row-chev, .wl-when > * { transition: none !important; }
+}
+}
