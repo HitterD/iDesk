@@ -30,6 +30,11 @@ import { forEachWithConcurrency } from '../../../shared/core/utils/concurrency.u
 /** How many agents of a pool are emailed at the same time when a ticket is created. */
 export const NOTIFY_FANOUT_CONCURRENCY = 5;
 
+/** Statuses after which a ticket's older notifications are no longer news. */
+const CLOSED_TICKET_STATUSES: readonly TicketStatus[] = [TicketStatus.CLOSED, TicketStatus.CANCELLED];
+/** TicketUpdatedEvent.userId of scheduler updates. */
+const SYSTEM_ACTOR = 'system';
+
 @Injectable()
 export class TicketNotificationListener {
     private readonly logger = new Logger(TicketNotificationListener.name);
@@ -153,6 +158,7 @@ export class TicketNotificationListener {
             : undefined;
         // Requester-side notices are titled with the problem and signed by the PIC.
         const notice = { title: ticket.title, assigneeName: ticket.assignedTo?.fullName ?? null };
+        await this.settleTicketNotices(event.ticketId, event.userId, CLOSED_TICKET_STATUSES.includes(ticket.status));
 
         // 1. In-App Notification
         if (ticket.user) {
@@ -380,6 +386,9 @@ export class TicketNotificationListener {
             }
         }
 
+        // The sender just answered: whatever they had unread about this ticket is handled.
+        if (!event.message?.isSystemMessage) await this.settleTicketNotices(event.ticketId, event.senderId, false);
+
         // 2. In-app (+ SJA) "new message" for everyone in the conversation except the sender. Mentioned people
         //    already got "Anda disebut" for this message. Rows are grouped per ticket while unread, and email
         //    follows only if they stay unread (TicketChatEmailDigestService) - no email per message.
@@ -411,6 +420,23 @@ export class TicketNotificationListener {
             }
         } catch (error) {
             this.logger.error('Failed to send reply notification', error);
+        }
+    }
+
+    /**
+     * Follow-up clears the bell: the person who acted (replied, changed status) has handled what they had unread
+     * about the ticket; once the ticket is closed or cancelled nobody's older notices about it are news any more.
+     * Best effort: a failure here must never stop the notices that follow.
+     */
+    private async settleTicketNotices(ticketId: string, actorId: string | null | undefined, ticketClosed: boolean): Promise<void> {
+        try {
+            if (ticketClosed) {
+                await this.notificationService.markReadForEveryone({ ticketId });
+            } else if (actorId && actorId !== SYSTEM_ACTOR) {
+                await this.notificationService.markReadByTarget(actorId, { ticketId });
+            }
+        } catch (error) {
+            this.logger.warn(`Failed to mark ticket ${ticketId} notifications read: ${(error as Error).message}`);
         }
     }
 
@@ -484,6 +510,8 @@ export class TicketNotificationListener {
     @OnEvent('ticket.cancelled')
     async handleTicketCancelledEvent(event: TicketCancelledEvent) {
         this.logger.log(`Handling ticket.cancelled event for ticket ${event.ticketId}`);
+        // Before the cancellation notice below, so that notice is the one left unread.
+        await this.settleTicketNotices(event.ticketId, event.userId, true);
 
         try {
             const cancelledByOwner = event.userId === event.ticketOwnerId;

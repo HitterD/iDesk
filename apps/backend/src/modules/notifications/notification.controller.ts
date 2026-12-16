@@ -21,7 +21,7 @@ import * as path from 'path';
 import { NotificationService } from './notification.service';
 import { NotificationCenterService } from './notification-center.service';
 import { NotificationCategory } from './entities/notification.entity';
-import { SnoozeActionItemDto, UnsnoozeActionItemDto } from './dto/snooze-action-item.dto';
+import { OpenActionItemDto, SnoozeActionItemDto, UnsnoozeActionItemDto } from './dto/snooze-action-item.dto';
 import { MarkReadByTargetDto } from './dto/mark-read-by-target.dto';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
 import { signSjaRequest } from '../sja-adapter/sja-request-signer';
@@ -158,6 +158,21 @@ export class NotificationController {
             body.entityId,
             body.duration,
         );
+    }
+
+    @Post('action-items/opened')
+    @ApiOperation({ summary: 'Mark an action item as opened: off the badge until tomorrow 08:00 unless it is done before' })
+    @ApiResponse({ status: 200, description: 'Action item marked as opened.' })
+    async markActionItemOpened(@Request() req: any, @Body() body: OpenActionItemDto) {
+        return this.notificationCenterService.markActionItemOpened(req.user.userId, body.entityType, body.itemId);
+    }
+
+    @Delete('action-items/opened')
+    @ApiOperation({ summary: 'Put an opened action item back on the list' })
+    @ApiResponse({ status: 200, description: 'Action item back on the list.' })
+    async unmarkActionItemOpened(@Request() req: any, @Body() body: OpenActionItemDto) {
+        await this.notificationCenterService.unmarkActionItemOpened(req.user.userId, body.entityType, body.itemId);
+        return { success: true };
     }
 
     @Delete('action-items/snooze')

@@ -270,6 +270,71 @@ describe('NotificationService - chat message snippets', () => {
         }));
     });
 
+    it('brings an already-read reply row back as unread with the new message instead of adding a row', async () => {
+        const { service, repo } = build();
+        repo.update = jest.fn();
+        repo.findOne.mockResolvedValueOnce({ id: 'n-1', userId: 'u-1', ticketId: 't-1', title: '[#GEN-1] 4 pesan baru', isRead: true });
+
+        await service.notifyTicketReply('u-1', 't-1', 'GEN-1', 'Sari', 'halo', 'm-9');
+
+        expect(repo.create).not.toHaveBeenCalled();
+        expect(repo.update).toHaveBeenCalledWith({ id: 'n-1' }, expect.objectContaining({
+            title: '[#GEN-1] Pesan Baru dari Sari', isRead: false, referenceId: 'm-9',
+        }));
+    });
+
+    it('two replies sent at once still end up in one row', async () => {
+        const { service, repo } = build();
+        repo.update = jest.fn();
+        const rows: any[] = [];
+        repo.findOne.mockImplementation(async () => rows[rows.length - 1] ?? null);
+        repo.save.mockImplementation(async (x: any) => {
+            const saved = { id: `n-${rows.length + 1}`, ...x };
+            rows.push(saved);
+            return saved;
+        });
+        // create() also runs a referenceId dedup lookup; it must not find the reply row.
+        const originalFindOne = repo.findOne.getMockImplementation();
+        repo.findOne.mockImplementation(async (args: any) => (args?.where?.referenceId ? null : originalFindOne()));
+
+        await Promise.all([
+            service.notifyTicketReply('u-1', 't-1', 'GEN-1', 'Budi', 'satu', 'm-1'),
+            service.notifyTicketReply('u-1', 't-1', 'GEN-1', 'Budi', 'dua', 'm-2'),
+        ]);
+
+        expect(repo.save).toHaveBeenCalledTimes(1);
+        expect(repo.update).toHaveBeenCalledWith({ id: 'n-1' }, expect.objectContaining({ title: '[#GEN-1] 2 pesan baru' }));
+    });
+
+    it('marks everyone\'s unread notices of a ticket read, keeps unacknowledged critical ones, and tells each person', async () => {
+        const { service, qb } = build();
+        qb.returning = jest.fn(() => qb);
+        qb.execute.mockResolvedValueOnce({ affected: 3, raw: [{ userId: 'a' }, { userId: 'b' }, { userId: 'a' }] });
+        const gateway: any = (service as any).eventsGateway;
+
+        const affected = await service.markReadForEveryone({ ticketId: 't-1' });
+
+        expect(affected).toBe(3);
+        expect(qb.set).toHaveBeenCalledWith({ isRead: true });
+        expect(qb.andWhere).toHaveBeenCalledWith('NOT ("requiresAcknowledge" = true AND "acknowledgedAt" IS NULL)');
+        expect(qb.andWhere).toHaveBeenCalledWith('"ticketId" = :ticketId', { ticketId: 't-1' });
+        expect(gateway.server.to).toHaveBeenCalledWith('user:a');
+        expect(gateway.server.to).toHaveBeenCalledWith('user:b');
+        expect(gateway.server.to).toHaveBeenCalledTimes(2);
+    });
+
+    it('matches a hardware request\'s notices by its id and its step suffixes', async () => {
+        const { service, qb } = build();
+        qb.returning = jest.fn(() => qb);
+        qb.execute.mockResolvedValueOnce({ affected: 0, raw: [] });
+
+        await service.markReadForEveryone({ referenceId: 'hr_1' });
+
+        expect(qb.andWhere).toHaveBeenCalledWith('("referenceId" = :referenceId OR "referenceId" LIKE :referencePrefix)', {
+            referenceId: 'hr_1', referencePrefix: 'hr\\_1\\_%',
+        });
+    });
+
     it('replaces the snippet of a deleted message in stored notifications', async () => {
         const { service, qb } = build();
         await service.redactMessageSnippet({ messageId: 'm-1', ticketId: 't-1', ticketNumber: 'GEN-1', senderName: 'Budi', sentAt: new Date('2026-11-01T08:00:00Z') });

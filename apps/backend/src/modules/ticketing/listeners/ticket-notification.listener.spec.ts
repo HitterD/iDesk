@@ -25,6 +25,8 @@ describe('TicketNotificationListener', () => {
         notifyTicketResolved: jest.fn().mockResolvedValue(undefined),
         notifyTicketReply: jest.fn().mockResolvedValue(undefined),
         create: jest.fn().mockResolvedValue(undefined),
+        markReadByTarget: jest.fn().mockResolvedValue(0),
+        markReadForEveryone: jest.fn().mockResolvedValue(0),
     };
     const notificationCenterService = {
         emitActionItemsRefresh: jest.fn(),
@@ -409,6 +411,56 @@ describe('TicketNotificationListener', () => {
         const mention = mailDispatch.send.mock.calls.map((c: any[]) => c[0]).find((m: any) => m.template === 'mention-notification');
         expect(mention.context.link).toContain('/client/tickets/t-8');
         expect(mention.context.link).not.toContain('/admin/');
+    });
+
+    it('a reply marks what the sender had unread about the ticket as read', async () => {
+        await listener.handleTicketRepliedEvent(new TicketRepliedEvent(
+            't-8', 'TK-2026-0008', 'Laptop', 'IN_PROGRESS', 'u-1', 'ani@example.com', 'Ani', 'agent-1',
+            { id: 'm-5', content: 'sudah saya cek' } as any, 'agent-1', 'Budi', UserRole.AGENT, [],
+        ));
+
+        expect(notificationService.markReadByTarget).toHaveBeenCalledWith('agent-1', { ticketId: 't-8' });
+        expect(notificationService.markReadForEveryone).not.toHaveBeenCalled();
+    });
+
+    it('a system message (e.g. the resolution card) marks nothing as read', async () => {
+        await listener.handleTicketRepliedEvent(new TicketRepliedEvent(
+            't-8', 'TK-2026-0008', 'Laptop', 'RESOLVED', 'u-1', 'ani@example.com', 'Ani', 'agent-1',
+            { id: 'm-6', content: 'Tiket selesai', isSystemMessage: true } as any, 'agent-1', 'System', UserRole.AGENT, [],
+        ));
+
+        expect(notificationService.markReadByTarget).not.toHaveBeenCalled();
+    });
+
+    it('a status change marks the actor\'s notices read; the scheduler marks nothing', async () => {
+        const ticket: any = { id: 't-6', ticketNumber: 'TK-6', title: 'VPN', status: TicketStatus.IN_PROGRESS, user: { id: 'u-1' }, assignedToId: 'agent-1' };
+
+        await listener.handleTicketUpdatedEvent(new TicketUpdatedEvent('t-6', 'TK-6', 'agent-1', ['Status changed from TODO to IN_PROGRESS'], ticket));
+        expect(notificationService.markReadByTarget).toHaveBeenCalledWith('agent-1', { ticketId: 't-6' });
+
+        notificationService.markReadByTarget.mockClear();
+        await listener.handleTicketUpdatedEvent(new TicketUpdatedEvent('t-6', 'TK-6', 'system', ['SLA'], ticket));
+        expect(notificationService.markReadByTarget).not.toHaveBeenCalled();
+    });
+
+    it('closing or cancelling a ticket clears everyone\'s older notices about it', async () => {
+        const ticket: any = { id: 't-6', ticketNumber: 'TK-6', title: 'VPN', status: TicketStatus.CLOSED, user: { id: 'u-1' }, assignedToId: 'agent-1' };
+
+        await listener.handleTicketUpdatedEvent(new TicketUpdatedEvent('t-6', 'TK-6', 'system', ['Status changed from RESOLVED to CLOSED'], ticket, 'auto_unconfirmed'));
+        expect(notificationService.markReadForEveryone).toHaveBeenCalledWith({ ticketId: 't-6' });
+
+        notificationService.markReadForEveryone.mockClear();
+        await listener.handleTicketCancelledEvent(new TicketCancelledEvent('t-9', 'TK-9', 'Display', 'u-1', 'Ani', UserRole.USER, undefined, 'u-1', 'agent-1'));
+        expect(notificationService.markReadForEveryone).toHaveBeenCalledWith({ ticketId: 't-9' });
+    });
+
+    it('a failure to mark notices read never stops the notices that follow', async () => {
+        notificationService.markReadByTarget.mockRejectedValueOnce(new Error('db down'));
+        await listener.handleTicketRepliedEvent(new TicketRepliedEvent(
+            't-8', 'TK-2026-0008', 'Laptop', 'IN_PROGRESS', 'u-1', 'ani@example.com', 'Ani', 'agent-1',
+            { id: 'm-7', content: 'halo' } as any, 'u-1', 'Ani', UserRole.USER, [],
+        ));
+        expect(notificationService.notifyTicketReply).toHaveBeenCalledWith('agent-1', 't-8', 'TK-2026-0008', 'Ani', 'halo', 'm-7');
     });
 
     it('handleTicketCancelledEvent sends email to Assigned Agent when Requester cancels', async () => {

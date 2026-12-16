@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
     Loader2, RefreshCw, Settings, Settings2,
-    CheckCircle2, X, ListChecks, Check,
+    CheckCircle2, X, ListChecks, Check, ChevronDown,
 } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,8 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useActionItems } from '../../features/notifications/hooks/useActionItems';
 import { useReminderEngine } from '../../features/notifications/hooks/useReminderEngine';
 import { useCategorySettings } from '../../features/notifications/hooks/useCategorySettings';
+import { useOpenActionItem } from '../../features/notifications/hooks/useOpenActionItem';
+import type { ActionItem, ActionItemsResponse } from './types/action-item.types';
 import { useAuth } from '@/stores/useAuth';
 import api from '@/lib/api';
 import { portalEquivalent } from '@/lib/roleHome';
@@ -151,6 +153,101 @@ const QuickSettingsPanel = ({ onClose }: { onClose: () => void }) => {
     );
 };
 
+// ─── Subcomponent: Panel Header ───────────────────────────────────────────────
+interface PanelHeaderProps {
+    counts: ActionItemsResponse['counts'];
+    isRefreshing: boolean;
+    showSettings: boolean;
+    onRefresh: () => void;
+    onToggleSettings: () => void;
+    onClose?: () => void;
+    className: string;
+}
+
+const PanelHeader = ({ counts, isRefreshing, showSettings, onRefresh, onToggleSettings, onClose, className }: PanelHeaderProps) => (
+    <div className={`flex items-center justify-between px-4 border-b border-border shrink-0 ${className}`}>
+        <div className="flex items-center gap-2 min-w-0">
+            <ListChecks className="w-4 h-4 text-muted-foreground shrink-0" />
+            <span className="text-sm font-semibold text-card-foreground">Action Items</span>
+            {counts.total > 0 ? (
+                <div className="flex items-center gap-1.5 ml-1">
+                    {counts.critical > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                            {counts.critical} kritis
+                        </span>
+                    )}
+                    {counts.high > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            {counts.high} penting
+                        </span>
+                    )}
+                    {counts.normal > 0 && (
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">{counts.normal} lainnya</span>
+                    )}
+                </div>
+            ) : (
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 ml-1">Semua beres</span>
+            )}
+        </div>
+
+        <div className="flex items-center gap-1">
+            <button
+                onClick={onRefresh}
+                disabled={isRefreshing}
+                className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
+                title="Perbarui daftar"
+                aria-label="Perbarui daftar"
+            >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+                onClick={onToggleSettings}
+                className={`p-1.5 rounded-md transition-colors ${
+                    showSettings
+                        ? 'bg-fill text-card-foreground'
+                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill'
+                }`}
+                title="Pengaturan cepat"
+                aria-label="Pengaturan cepat"
+            >
+                <Settings2 className="w-3.5 h-3.5" />
+            </button>
+            {onClose && (
+                <button
+                    onClick={onClose}
+                    className="p-1.5 ml-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
+                    aria-label="Tutup"
+                >
+                    <X className="w-4 h-4" />
+                </button>
+            )}
+        </div>
+    </div>
+);
+
+// ─── Subcomponent: Set-aside section (opened or snoozed) ─────────────────────
+const SetAsideSection = ({ items, onItemClick }: { items: ActionItem[]; onItemClick: (item: ActionItem) => void }) => {
+    const [expanded, setExpanded] = useState(false);
+    if (items.length === 0) return null;
+    return (
+        <div className="border-t border-border">
+            <button
+                onClick={() => setExpanded(v => !v)}
+                aria-expanded={expanded}
+                className="w-full flex items-center justify-between px-4 py-2 text-[11px] font-medium text-muted-foreground hover:bg-fill transition-colors"
+            >
+                <span>Sudah dibuka / ditunda ({items.length})</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+            {expanded && items.map((item, i) => (
+                <ActionRow key={item.id} item={item} index={i} onClick={() => onItemClick(item)} />
+            ))}
+        </div>
+    );
+};
+
 // ─── Main ActionCommandCenter Component ──────────────────────────────────────
 export const ActionCommandCenter: React.FC = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -158,7 +255,8 @@ export const ActionCommandCenter: React.FC = () => {
     const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
     const [isRefreshing, setIsRefreshing] = useState(false);
 
-    const { items, activeItems, counts, isLoading, refetch } = useActionItems();
+    const { items, activeItems, setAsideItems = [], counts, isLoading, refetch } = useActionItems();
+    const { markOpened } = useOpenActionItem();
     useReminderEngine();
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -195,16 +293,17 @@ export const ActionCommandCenter: React.FC = () => {
         setIsRefreshing(false);
     }, [refetch]);
 
-    const handleItemClick = (link: string) => {
+    const handleItemClick = (item: ActionItem) => {
         setIsOpen(false);
+        // Opening it is "seen": it leaves the badge until tomorrow, and for good once the work is done.
+        if (!item.isSnoozed && !item.isOpened) markOpened(item);
         // Action item links are in staff-portal form; open the same page in this user's portal.
-        navigate(portalEquivalent(link, user?.role) ?? link);
+        navigate(portalEquivalent(item.link, user?.role) ?? item.link);
     };
 
-    // Filter items based on active category tab
-    const filteredItems = selectedCategory === 'ALL'
-        ? items
-        : items.filter(i => i.entityType === selectedCategory);
+    const inCategory = (i: ActionItem) => selectedCategory === 'ALL' || i.entityType === selectedCategory;
+    const filteredItems = activeItems.filter(inCategory);
+    const filteredSetAside = setAsideItems.filter(inCategory);
 
     // Active counts for trigger badge
     const activeCritical = activeItems.filter(i => i.urgency === 'CRITICAL').length;
@@ -233,7 +332,7 @@ export const ActionCommandCenter: React.FC = () => {
             );
         }
 
-        if (filteredItems.length === 0) {
+        if (filteredItems.length === 0 && filteredSetAside.length === 0) {
             return (
                 <div className="py-12 px-4 flex flex-col items-center gap-2 text-center">
                     <CheckCircle2 className="w-7 h-7 text-slate-300 dark:text-slate-600 stroke-[1.5]" />
@@ -243,7 +342,7 @@ export const ActionCommandCenter: React.FC = () => {
                         </p>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
                             {selectedCategory !== 'ALL'
-                                ? `Semua item di kategori ${selectedCategory} sudah selesai`
+                                ? `Tidak ada yang menunggu di ${ENTITY_CONFIG[selectedCategory as keyof typeof ENTITY_CONFIG]?.label ?? selectedCategory}`
                                 : 'Semua tiket, approval, dan jadwal Anda sudah selesai'}
                         </p>
                     </div>
@@ -252,28 +351,37 @@ export const ActionCommandCenter: React.FC = () => {
         }
 
         return (
-            <AnimatePresence initial={false}>
-                {filteredItems.map((item, i) => (
-                    <ActionRow
-                        key={item.id}
-                        item={item}
-                        index={i}
-                        onClick={() => handleItemClick(item.link)}
-                    />
-                ))}
-            </AnimatePresence>
+            <>
+                {filteredItems.length === 0 && (
+                    <div className="py-6 px-4 flex items-center justify-center gap-2 text-center">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                        <p className="text-xs text-muted-foreground">Tidak ada yang menunggu. Yang sudah dibuka ada di bawah.</p>
+                    </div>
+                )}
+                <AnimatePresence initial={false}>
+                    {filteredItems.map((item, i) => (
+                        <ActionRow
+                            key={item.id}
+                            item={item}
+                            index={i}
+                            onClick={() => handleItemClick(item)}
+                        />
+                    ))}
+                </AnimatePresence>
+                <SetAsideSection items={filteredSetAside} onItemClick={handleItemClick} />
+            </>
         );
     };
 
     const renderCategoryTabs = () => (
         <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border overflow-x-auto no-scrollbar bg-fill shrink-0">
             {tabs.map(tab => {
+                // Counts what still waits; a tab stays while it still has opened or snoozed items.
                 const count = tab.key === 'ALL'
-                    ? items.length
-                    : items.filter(i => i.entityType === tab.key).length;
-
-                // Don't show tab if 0 items (except 'ALL')
-                if (tab.key !== 'ALL' && count === 0) return null;
+                    ? activeItems.length
+                    : activeItems.filter(i => i.entityType === tab.key).length;
+                const hasAny = tab.key === 'ALL' || items.some(i => i.entityType === tab.key);
+                if (!hasAny) return null;
 
                 const isSelected = selectedCategory === tab.key;
                 return (
@@ -301,7 +409,9 @@ export const ActionCommandCenter: React.FC = () => {
             isMobileView ? 'pb-[max(1rem,env(safe-area-inset-bottom))]' : ''
         }`}>
             <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                {items.length > 0 ? `${items.length} item · auto-resolve aktif` : 'Real-time sync aktif'}
+                {activeTotal > 0
+                    ? `${activeTotal} menunggu tindakan · hilang sendiri setelah selesai`
+                    : 'Item yang dibuka muncul lagi besok bila belum selesai'}
             </p>
             <button
                 onClick={handleOpenSettings}
@@ -383,61 +493,15 @@ export const ActionCommandCenter: React.FC = () => {
                                     </div>
 
                                     {/* Panel Header */}
-                                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-fill shrink-0">
-                                        <div className="flex items-center gap-2">
-                                            <ListChecks className="w-4 h-4 text-muted-foreground" />
-                                            <span className="text-sm font-semibold text-card-foreground">
-                                                Action Items
-                                            </span>
-                                            {counts.total > 0 && (
-                                                <div className="flex items-center gap-1.5 ml-1">
-                                                    {counts.critical > 0 && (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                                            {counts.critical} kritis
-                                                        </span>
-                                                    )}
-                                                    {counts.high > 0 && (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                                            {counts.high} penting
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <div className="flex items-center gap-1">
-                                            <button
-                                                onClick={handleRefresh}
-                                                disabled={isRefreshing}
-                                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
-                                                title="Perbarui daftar"
-                                                aria-label="Perbarui daftar"
-                                            >
-                                                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-                                            </button>
-                                            <button
-                                                onClick={() => setShowSettings(v => !v)}
-                                                className={`p-1.5 rounded-md transition-colors ${
-                                                    showSettings
-                                                        ? 'bg-fill text-card-foreground'
-                                                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill'
-                                                }`}
-                                                title="Pengaturan cepat"
-                                                aria-label="Pengaturan cepat"
-                                            >
-                                                <Settings2 className="w-3.5 h-3.5" />
-                                            </button>
-                                            <button
-                                                onClick={() => setIsOpen(false)}
-                                                className="p-1.5 ml-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
-                                                aria-label="Tutup"
-                                            >
-                                                <X className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    </div>
+                                    <PanelHeader
+                                        className="py-2.5 bg-fill"
+                                        counts={counts}
+                                        isRefreshing={isRefreshing}
+                                        showSettings={showSettings}
+                                        onRefresh={handleRefresh}
+                                        onToggleSettings={() => setShowSettings(v => !v)}
+                                        onClose={() => setIsOpen(false)}
+                                    />
 
                                     {/* Quick Settings Drawer */}
                                     <AnimatePresence>
@@ -482,54 +546,14 @@ export const ActionCommandCenter: React.FC = () => {
                                 className="absolute right-0 mt-2 w-[420px] bg-card border border-border rounded-xl shadow-xl z-50 overflow-hidden flex flex-col"
                             >
                                 {/* Panel Header */}
-                                <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
-                                    <div className="flex items-center gap-2">
-                                        <ListChecks className="w-4 h-4 text-muted-foreground" />
-                                        <span className="text-sm font-semibold text-card-foreground">
-                                            Action Items
-                                        </span>
-                                        {counts.total > 0 && (
-                                            <div className="flex items-center gap-1.5 ml-1">
-                                                {counts.critical > 0 && (
-                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                                        {counts.critical} kritis
-                                                    </span>
-                                                )}
-                                                {counts.high > 0 && (
-                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                                        {counts.high} penting
-                                                    </span>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex items-center gap-1">
-                                        <button
-                                            onClick={handleRefresh}
-                                            disabled={isRefreshing}
-                                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill transition-colors"
-                                            title="Perbarui daftar"
-                                            aria-label="Perbarui daftar"
-                                        >
-                                            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-                                        </button>
-                                        <button
-                                            onClick={() => setShowSettings(v => !v)}
-                                            className={`p-1.5 rounded-md transition-colors ${
-                                                showSettings
-                                                    ? 'bg-fill text-card-foreground'
-                                                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-fill'
-                                            }`}
-                                            title="Pengaturan cepat"
-                                            aria-label="Pengaturan cepat"
-                                        >
-                                            <Settings2 className="w-3.5 h-3.5" />
-                                        </button>
-                                    </div>
-                                </div>
+                                <PanelHeader
+                                    className="py-3 bg-card"
+                                    counts={counts}
+                                    isRefreshing={isRefreshing}
+                                    showSettings={showSettings}
+                                    onRefresh={handleRefresh}
+                                    onToggleSettings={() => setShowSettings(v => !v)}
+                                />
 
                                 {/* Quick Settings Drawer */}
                                 <AnimatePresence>

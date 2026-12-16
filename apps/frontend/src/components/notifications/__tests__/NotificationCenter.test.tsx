@@ -14,6 +14,7 @@ const base = {
         { id: 'n1', type: 'SLA_BREACHED', category: 'CATEGORY_TICKET', title: 'SLA terlewati', message: '#181026 · Blocker', isRead: false, requiresAcknowledge: true, createdAt: now },
         { id: 'n2', type: 'ZOOM_BOOKING_REMINDER', category: 'CATEGORY_ZOOM', title: 'Meeting dimulai', message: 'Zoom 3', isRead: true, createdAt: now },
     ],
+    visibleNotifications: [] as Array<Record<string, unknown>>,
     categoryCounts: { CATEGORY_TICKET: 1, CATEGORY_RENEWAL: 0, CATEGORY_HARDWARE: 0, CATEGORY_ZOOM: 0, CATEGORY_EFORM: 0 },
     totalCategoryCounts: { CATEGORY_TICKET: 4, CATEGORY_RENEWAL: 0, CATEGORY_HARDWARE: 0, CATEGORY_ZOOM: 2, CATEGORY_EFORM: 0 },
     markAllAsReadMutation: { mutate: vi.fn(), isPending: false },
@@ -21,6 +22,7 @@ const base = {
     handleMarkAsRead: vi.fn(), handleDelete: vi.fn(), toggleSound: vi.fn(), handleViewDetails: vi.fn(),
     unacknowledgedCriticalCount: 1, handleAcknowledge: vi.fn(), isAcknowledgePending: false,
 };
+base.visibleNotifications = base.notifications.map(n => ({ ...n, groupIds: [n.id], unreadIds: n.isRead ? [] : [n.id] }));
 let state = { ...base };
 vi.mock('../../../features/notifications/hooks/useNotificationCenter', () => ({ useNotificationCenter: () => state }));
 
@@ -61,5 +63,21 @@ describe('NotificationCenter (round-2 layout)', () => {
         expect(bar).toHaveTextContent('1 dipilih');
         await userEvent.click(within(bar).getByRole('button', { name: /Hapus/ }));
         expect(base.handleBulkDelete).toHaveBeenCalled();
+    });
+
+    it('shows one row for several notifications about the same ticket, with how many are folded in', () => {
+        const reply = { id: 'r1', type: 'TICKET_REPLY', category: 'CATEGORY_TICKET', title: '[#GEN-1] 2 pesan baru', message: 'Sari: "ok"', ticketId: 't-1', isRead: false, createdAt: now };
+        state = { ...base, visibleNotifications: [{ ...reply, groupIds: ['r1', 'r0', 'r-1'], unreadIds: ['r1'] }] };
+        renderIt();
+        expect(screen.getAllByText('[#GEN-1] 2 pesan baru')).toHaveLength(1);
+        expect(screen.getByText('+2 sebelumnya')).toBeInTheDocument();
+    });
+
+    it('when everything is read, offers to show all', async () => {
+        state = { ...base, readFilter: 'unread', visibleNotifications: [] };
+        renderIt();
+        expect(screen.getByText('Semua sudah dibaca')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Lihat semua' }));
+        expect(base.setReadFilter).toHaveBeenCalledWith('all');
     });
 });

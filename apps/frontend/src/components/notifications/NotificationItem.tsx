@@ -18,6 +18,8 @@ interface NotificationItemProps {
     onViewDetails: (notification: Notification) => void;
     onAcknowledge?: (id: string) => void;
     isAcknowledgePending?: boolean;
+    /** Other notifications about the same ticket or request folded into this row. */
+    moreCount?: number;
 }
 
 /** Mockup notifications.html category hue + contextual action label. */
@@ -44,6 +46,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
     onViewDetails,
     onAcknowledge,
     isAcknowledgePending,
+    moreCount = 0,
 }) => {
     const needsAck = Boolean(notification.requiresAcknowledge && !notification.acknowledgedAt);
     const Icon = needsAck ? TriangleAlert : (NOTIFICATION_ICONS[notification.type] || NOTIFICATION_ICONS.SYSTEM);
@@ -61,7 +64,10 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
                 onClick={() => (isSelectionMode ? onSelect(notification.id) : onViewDetails(notification))}>
                 <b>{title}</b>
                 <small className="!whitespace-normal line-clamp-2">{notification.message}</small>
-                <small>{categoryLabel} · {formatTimeAgo(notification.createdAt)}</small>
+                <small>
+                    {categoryLabel} · {formatTimeAgo(notification.createdAt)}
+                    {moreCount > 0 && <span className="mg-notif-more">+{moreCount} sebelumnya</span>}
+                </small>
             </button>
             {needsAck && onAcknowledge && (
                 <button type="button" className="idesk-btn is-danger is-solid" onClick={() => onAcknowledge(notification.id)} disabled={isAcknowledgePending} aria-busy={isAcknowledgePending || undefined}>

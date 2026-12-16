@@ -62,9 +62,14 @@ export const VISIBLE_NOTE_SQL = `(n.type::text <> 'TICKET_NOTE' OR EXISTS (
 
 /** Upper bound for the unread list; the unread count endpoint reports the real total. */
 const MAX_UNREAD_LIST = 100;
+/** Replies to one ticket within this window share one notification row per person. */
+const REPLY_GROUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class NotificationService {
+    /** Per person+ticket queue for reply grouping; see withReplyLock. */
+    private readonly replyLocks = new Map<string, Promise<unknown>>();
+
     constructor(
         @InjectRepository(Notification)
         private readonly notificationRepo: Repository<Notification>,
@@ -279,6 +284,33 @@ export class NotificationService {
         const updated = result.affected ?? 0;
         if (updated > 0) this.emitRead(userId);
         return updated;
+    }
+
+    /**
+     * Marks everyone's unread notifications about a ticket or a referenced item (hardware request, e-form) as
+     * read. Used when the thing moved on (someone took it, it got a newer notice, or it closed), so the queue
+     * notices other staff got stop piling up. Critical notices still waiting for an acknowledgement stay.
+     */
+    async markReadForEveryone(target: { ticketId?: string; referenceId?: string }): Promise<number> {
+        if (!target.ticketId && !target.referenceId) return 0;
+        const query = this.notificationRepo
+            .createQueryBuilder()
+            .update(Notification)
+            .set({ isRead: true })
+            .where('"isRead" = false')
+            .andWhere('NOT ("requiresAcknowledge" = true AND "acknowledgedAt" IS NULL)');
+        if (target.ticketId) {
+            query.andWhere('"ticketId" = :ticketId', { ticketId: target.ticketId });
+        } else {
+            query.andWhere('("referenceId" = :referenceId OR "referenceId" LIKE :referencePrefix)', {
+                referenceId: target.referenceId,
+                referencePrefix: `${escapeLike(target.referenceId as string)}\\_%`,
+            });
+        }
+        const result = await query.returning('"userId"').execute();
+        const rows: Array<{ userId?: string }> = Array.isArray(result.raw) ? result.raw : [];
+        new Set(rows.map(row => row.userId).filter((id): id is string => Boolean(id))).forEach(id => this.emitRead(id));
+        return result.affected ?? rows.length;
     }
 
     /** Lets the user's other tabs and devices refresh their badge and lists. */
@@ -504,35 +536,58 @@ export class NotificationService {
             ? `${senderName}: "${cleanSnippet}"`
             : `${senderName} membalas tiket #${ticketNumber}`;
 
-        if (!(await this.channelsFor(userId, NotificationType.TICKET_REPLY)).inApp) return null;
-        // One row per ticket while it is unread: the next message updates it ("3 pesan baru") instead of
-        // adding a row per message to the bell.
-        const unread = await this.notificationRepo.findOne({
-            where: { userId, ticketId, type: NotificationType.TICKET_REPLY, isRead: false },
-            order: { createdAt: 'DESC' },
-        });
-        if (unread) {
-            const count = replyCountOf(unread.title) + 1;
-            return this.refreshGrouped(unread, {
-                title: `[#${ticketNumber}] ${count} pesan baru`,
-                message,
-                // The latest message, so deleting it still takes its snippet back.
-                ...(messageId ? { referenceId: messageId } : {}),
-            }, { ticketNumber, senderName });
-        }
+        const channels = await this.channelsFor(userId, NotificationType.TICKET_REPLY);
+        if (!channels.inApp) return null;
+        // One row per ticket and person: replies are serialised per key so two messages sent at once
+        // cannot both miss the row and add two.
+        return this.withReplyLock(`${userId}:${ticketId}`, async () => {
+            // The latest reply row of this ticket (read or not, within the window) takes the new message:
+            // unread -> "3 pesan baru"; already read -> back to unread with this message. The bell then
+            // shows one row per conversation instead of one row per message.
+            const latest = await this.notificationRepo.findOne({
+                where: {
+                    userId, ticketId, type: NotificationType.TICKET_REPLY,
+                    createdAt: MoreThan(new Date(Date.now() - REPLY_GROUP_WINDOW_MS)),
+                },
+                order: { createdAt: 'DESC' },
+            });
+            if (latest) {
+                const count = latest.isRead ? 1 : replyCountOf(latest.title) + 1;
+                return this.refreshGrouped(latest, {
+                    title: count > 1 ? `[#${ticketNumber}] ${count} pesan baru` : `[#${ticketNumber}] Pesan Baru dari ${senderName}`,
+                    message,
+                    isRead: false,
+                    // The latest message, so deleting it still takes its snippet back.
+                    ...(messageId ? { referenceId: messageId } : {}),
+                }, { ticketNumber, senderName }, { push: latest.isRead && channels.push });
+            }
 
-        return this.create({
-            userId,
-            type: NotificationType.TICKET_REPLY,
-            title: `[#${ticketNumber}] Pesan Baru dari ${senderName}`,
-            message,
-            ticketId,
-            // Unique per message, so the 24h referenceId dedup never merges two replies.
-            ...(messageId ? { referenceId: messageId } : {}),
-            link: `/tickets/${ticketId}`,
-            ticketNumber,
-            senderName,
+            return this.create({
+                userId,
+                type: NotificationType.TICKET_REPLY,
+                title: `[#${ticketNumber}] Pesan Baru dari ${senderName}`,
+                message,
+                ticketId,
+                // Unique per message, so the 24h referenceId dedup never merges two replies.
+                ...(messageId ? { referenceId: messageId } : {}),
+                link: `/tickets/${ticketId}`,
+                ticketNumber,
+                senderName,
+            });
         });
+    }
+
+    /** Runs `task` after any earlier task with the same key has finished (in this process). */
+    private async withReplyLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+        const previous = this.replyLocks.get(key) ?? Promise.resolve();
+        const run = previous.catch(() => undefined).then(task);
+        const tail = run.catch(() => undefined);
+        this.replyLocks.set(key, tail);
+        try {
+            return await run;
+        } finally {
+            if (this.replyLocks.get(key) === tail) this.replyLocks.delete(key);
+        }
     }
 
     /**
@@ -541,8 +596,9 @@ export class NotificationService {
      */
     private async refreshGrouped(
         existing: Notification,
-        changes: Pick<Notification, 'title' | 'message'> & { referenceId?: string },
+        changes: Pick<Notification, 'title' | 'message'> & { referenceId?: string; isRead?: boolean },
         display: NotificationDisplay,
+        options: { push?: boolean } = {},
     ): Promise<Notification> {
         // createdAt is a CreateDateColumn, which save() leaves alone; update() moves the row to the top.
         const createdAt = new Date();
@@ -553,6 +609,8 @@ export class NotificationService {
             this.eventsGateway.server.to(`user:${saved.userId}`).emit(`notification:${saved.userId}`, payload);
             this.eventsGateway.server.to(`user:${saved.userId}`).emit('notification:new', { userId: saved.userId, notification: payload });
         } catch (e) { logger.warn(`Socket emit failed: ${e instanceof Error ? e.message : 'unknown error'}`); }
+        // A row that was already read comes back as new: tell the browser too, like a new notification.
+        if (options.push) this.webPush?.dispatch(saved);
         try {
             await this.sjaAdapter.dispatchNotification(payload);
         } catch (e) { logger.warn(`SJA dispatch failed: ${e instanceof Error ? e.message : 'unknown error'}`); }

@@ -59,3 +59,43 @@ export const groupNotificationsByDate = (notifications: Notification[]): Record<
         return acc;
     }, {} as Record<string, Notification[]>);
 };
+
+/** One row on screen for several notifications about the same thing. */
+export type CollapsedNotification = Notification & {
+    /** Every notification the row stands for, newest first (the row's own id included). */
+    groupIds: string[];
+    /** Unread ones among them, so "mark read" clears the whole row. */
+    unreadIds: string[];
+};
+
+/**
+ * What a notification is about: the same ticket and kind (replies, updates), or the same hardware request /
+ * e-form (referenceId is "<id>" or "<id>_<step>"). Notifications that need an acknowledgement stay on their own.
+ */
+export const notificationSubjectKey = (n: Notification): string => {
+    if (n.requiresAcknowledge) return `id:${n.id}`;
+    if (n.ticketId) return `ticket:${n.ticketId}:${n.type}`;
+    if (n.referenceId) return `ref:${n.category}:${n.referenceId.split('_')[0]}`;
+    return `id:${n.id}`;
+};
+
+/** Collapses notifications about the same subject into its newest one; the list keeps its order. */
+export const collapseNotifications = (notifications: Notification[]): CollapsedNotification[] => {
+    const rows: CollapsedNotification[] = [];
+    const byKey = new Map<string, CollapsedNotification>();
+    for (const n of notifications) {
+        const key = notificationSubjectKey(n);
+        const row = byKey.get(key);
+        if (row) {
+            row.groupIds.push(n.id);
+            if (!n.isRead) row.unreadIds.push(n.id);
+            // The row reads as unread while any of its notifications is.
+            row.isRead = row.isRead && n.isRead;
+            continue;
+        }
+        const created: CollapsedNotification = { ...n, groupIds: [n.id], unreadIds: n.isRead ? [] : [n.id] };
+        byKey.set(key, created);
+        rows.push(created);
+    }
+    return rows;
+};

@@ -41,6 +41,18 @@ function buildDevTicketExists(
     return `EXISTS ${sub.getQuery()}`;
 }
 
+/** The requester has raised at least one ticket that still exists. */
+function buildAnyTicketExists(qb: SelectQueryBuilder<User>): string {
+    const sub = qb
+        .subQuery()
+        .select('1')
+        .from(Ticket, 'ticket')
+        .where('ticket.userId = "requester"."id"')
+        .andWhere('ticket.deletedAt IS NULL');
+
+    return `EXISTS ${sub.getQuery()}`;
+}
+
 function buildItSiteTicketExists(
     qb: SelectQueryBuilder<User>,
     siteId: string,
@@ -62,7 +74,10 @@ function buildItSiteTicketExists(
     return `EXISTS ${sub.getQuery()}`;
 }
 
-/** Server-side Pemohon lookup scoped to what the caller's role and queue may view. */
+/**
+ * Server-side Pemohon lookup scoped to what the caller's role and queue may view.
+ * Only people who have raised a ticket are listed: a Pemohon filter on someone with no tickets finds nothing.
+ */
 @Injectable()
 export class RequesterLookupService {
     constructor(
@@ -129,9 +144,7 @@ export class RequesterLookupService {
             if (options.siteId) {
                 qb.andWhere('requester.siteId = :siteId', { siteId: options.siteId });
             }
-            if (options.queue) {
-                qb.andWhere(buildDevTicketExists(qb, options.queue));
-            }
+            qb.andWhere(options.queue ? buildDevTicketExists(qb, options.queue) : buildAnyTicketExists(qb));
             return;
         }
 
@@ -142,7 +155,8 @@ export class RequesterLookupService {
 
         if (options.siteId) {
             const delegatedItExists = buildItSiteTicketExists(qb, options.siteId);
-            qb.andWhere(`(requester.siteId = :siteId OR ${delegatedItExists})`, {
+            const anyTicketExists = buildAnyTicketExists(qb);
+            qb.andWhere(`((requester.siteId = :siteId AND ${anyTicketExists}) OR ${delegatedItExists})`, {
                 siteId: options.siteId,
             });
         }
