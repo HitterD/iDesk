@@ -510,6 +510,8 @@ export const BentoTicketListPage: React.FC = () => {
     if (currentView === 'kanban') {
         return (
             <BentoTicketKanban
+                search={searchQuery}
+                onSearch={setSearchQuery}
                 queue="it-support"
                 currentView="kanban"
                 onToggleView={(view) => {

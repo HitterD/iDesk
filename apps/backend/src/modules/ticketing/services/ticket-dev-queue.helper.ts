@@ -10,6 +10,7 @@ import { addSlaMinutes, isBusinessHoursOnly, SlaSnapshot } from './sla-clock.ser
 import { applyTeamFilter, type ReportTeam } from '../../reports/utils/report-team-scope.util';
 import { applyPersonFilters } from '../utils/ticket-person-filter.util';
 import { findNonSlaTicketIds, isNonSlaTicketType, isSlaTicketSql, stripSlaFields } from '../utils/non-sla-ticket.util';
+import { applyTicketSearch } from '../utils/ticket-search.util';
 
 export const AGENT_ROLES_NON_ORACLE = [UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN] as const;
 export const ORACLE_FILTER_PARAMS = { oracleTeam: 'ORACLE_DEV' } as const;
@@ -138,16 +139,6 @@ export function effectiveQueue(queue: string | undefined, role: UserRole): strin
 // WAITING_VENDOR pauses the SLA clock, so it is never overdue. Non-SLA (Hardware/E-Form) tickets
 // are never overdue regardless of stale columns.
 export const OVERDUE_SQL = `ticket.status NOT IN (${TICKET_INACTIVE_STATUSES_SQL}) AND ticket.status <> 'WAITING_VENDOR' AND ticket."slaStartedAt" IS NOT NULL AND ticket."slaTarget" IS NOT NULL AND ticket."slaTarget" < NOW() AND ${isSlaTicketSql('ticket')}`;
-
-/**
- * Prefix tsquery from free text (`printer lt 2` -> `printer:* & lt:* & 2:*`). Tokens are
- * reduced to letters/digits first: raw input like `a(b` is a tsquery syntax error (500).
- * Returns an always-false query when nothing searchable is left.
- */
-export function toPrefixTsQuery(text: string): string {
-    const tokens = text.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
-    return tokens.length ? tokens.map((t) => `${t}:*`).join(' & ') : '!_';
-}
 
 export function isNonOracleAgent(role: UserRole): boolean {
     return (AGENT_ROLES_NON_ORACLE as readonly UserRole[]).includes(role);
@@ -359,21 +350,9 @@ export async function queryQueueStats(
     };
 }
 
-/** Shared free-text search across title, description, ticketNumber, and requester fullName. */
+/** Shared free-text search for every ticket queue (see `applyTicketSearch`). */
 export function applyTicketTextSearch(qb: SelectQueryBuilder<Ticket>, search?: string): void {
-    const searchTerm = search?.trim();
-    if (!searchTerm) return;
-    if (searchTerm.length <= 3 || /^\d{6}-/.test(searchTerm)) {
-        qb.andWhere(
-            '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket."ticketNumber" ILIKE :search OR user.fullName ILIKE :search)',
-            { search: `%${searchTerm}%` },
-        );
-        return;
-    }
-    qb.andWhere(
-        `(to_tsvector('indonesian', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ plainto_tsquery('indonesian', :search) OR ticket."ticketNumber" ILIKE :ticketSearch OR user.fullName ILIKE :ticketSearch)`,
-        { search: searchTerm, ticketSearch: `%${searchTerm}%` },
-    );
+    applyTicketSearch(qb, search);
 }
 
 export async function queryDevQueuePage(

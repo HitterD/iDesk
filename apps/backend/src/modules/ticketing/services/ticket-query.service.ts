@@ -16,6 +16,7 @@ import { loadMentionNames } from '../utils/mention-names.util';
 import { loadFlowListFields } from '../../request-flow/services/request-flow-list-fields';
 import { type ReportTeam } from '../../reports/utils/report-team-scope.util';
 import { findNonSlaTicketIds, isNonSlaTicket, isNonSlaTicketType, stripSlaFields } from '../utils/non-sla-ticket.util';
+import { applyTicketSearch } from '../utils/ticket-search.util';
 import {
     applyHandlingTeamFilter,
     applyOracleFilter,
@@ -36,7 +37,6 @@ import {
     queryDevQueuePage,
     queryQueueStats,
     REQUEST_CENTER_CATEGORIES,
-    toPrefixTsQuery,
     type DevQueue,
     type DevQueueOptions,
     type DevQueuePage,
@@ -55,7 +55,6 @@ export {
     isNonOracleAgent,
     OVERDUE_SQL,
     QUEUE_KEYS,
-    toPrefixTsQuery,
     type DevQueue,
     type DevQueueOptions,
     type QueueKey,
@@ -451,18 +450,7 @@ export class TicketQueryService {
             else qb.andWhere('ticket.assignedToId = :assignedToId', { assignedToId });
         }
 
-        if (search) {
-            const searchTerm = search.trim();
-            if (searchTerm.includes('-') || /^[A-Z0-9#-]+$/i.test(searchTerm)) {
-                qb.andWhere('ticket.ticketNumber ILIKE :exactSearch', { exactSearch: `%${searchTerm}%` });
-            } else {
-                const formattedQuery = toPrefixTsQuery(searchTerm);
-                qb.andWhere(
-                    `(to_tsvector('simple', COALESCE(ticket.title, '') || ' ' || COALESCE(ticket.description, '')) @@ to_tsquery('simple', :ftsQuery) OR ticket.ticketNumber ILIKE :fuzzySearch OR user.fullName ILIKE :fuzzySearch)`,
-                    { ftsQuery: formattedQuery, fuzzySearch: `%${searchTerm}%` },
-                );
-            }
-        }
+        applyTicketSearch(qb, search);
 
         if (startDate && endDate) {
             qb.andWhere('ticket.createdAt BETWEEN :startDate AND :endDate', { startDate: new Date(startDate), endDate: new Date(endDate) });

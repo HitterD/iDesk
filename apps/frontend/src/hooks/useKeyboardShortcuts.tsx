@@ -28,7 +28,7 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
     const defaultShortcuts: ShortcutConfig[] = [
         { key: 'd', ctrl: true, action: () => navigate('/dashboard'), description: 'Go to Dashboard' },
         { key: 't', ctrl: true, action: () => navigate('/tickets/list'), description: 'Go to Tickets' },
-        { key: 'k', ctrl: true, action: () => navigate('/kanban'), description: 'Go to Kanban' },
+        // Ctrl+K belongs to the header search (HeaderSearch); it used to open Kanban at the same time.
         { key: 'n', ctrl: true, shift: true, action: () => navigate('/tickets/create'), description: 'New Ticket' },
         { key: 's', ctrl: true, action: () => navigate('/settings'), description: 'Go to Settings' },
         { key: 'r', ctrl: true, action: () => navigate('/reports'), description: 'Go to Reports' },
@@ -50,7 +50,7 @@ export const useKeyboardShortcuts = (customShortcuts?: ShortcutConfig[]) => {
         const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
         
         // Allow specific shortcuts even in inputs
-        const allowInInput = event.key === 'Escape' || (event.ctrlKey && ['d', 't', 'k', 'n', 's', 'r'].includes(event.key.toLowerCase()));
+        const allowInInput = event.key === 'Escape' || (event.ctrlKey && ['d', 't', 'n', 's', 'r'].includes(event.key.toLowerCase()));
         
         if (isInput && !allowInInput) return;
 
@@ -87,7 +87,7 @@ export const KeyboardShortcutsHelp: React.FC<{ isOpen: boolean; onClose: () => v
     const shortcuts = [
         { keys: ['Ctrl', 'D'], description: 'Go to Dashboard' },
         { keys: ['Ctrl', 'T'], description: 'Go to Tickets' },
-        { keys: ['Ctrl', 'K'], description: 'Go to Kanban' },
+        { keys: ['Ctrl', 'K'], description: 'Cari tiket, artikel, atau menu' },
         { keys: ['Ctrl', 'Shift', 'N'], description: 'New Ticket' },
         { keys: ['Ctrl', 'S'], description: 'Go to Settings' },
         { keys: ['Ctrl', 'R'], description: 'Go to Reports' },

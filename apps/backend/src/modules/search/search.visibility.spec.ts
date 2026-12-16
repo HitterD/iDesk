@@ -128,7 +128,7 @@ describe('SearchService article visibility enforcement', () => {
         expect(vis[0].params).toEqual({ visibilities: [ArticleVisibility.PUBLIC, ArticleVisibility.INTERNAL] });
     });
 
-    it('parts the cache key with the visibilities so roles never share results', async () => {
+    it('parts the suggestion cache key with the visibilities so roles never share results', async () => {
         const articleRepo = makeRepo([]);
         const { service, cacheSet } = buildService(articleRepo);
 
@@ -138,8 +138,8 @@ describe('SearchService article visibility enforcement', () => {
         await service.getSuggestions('prin', 10, [ArticleVisibility.PUBLIC, ArticleVisibility.INTERNAL], ADMIN);
 
         const keys = cacheSet.mock.calls.map(c => c[0]);
-        expect(keys).toContain('search:{"q":"printer","scope":["articles"]}:public:ADMIN:all');
-        expect(keys).toContain('search:{"q":"printer","scope":["articles"]}:public,internal:ADMIN:all');
+        // Full search results are never cached (see 'never caches search results'); suggestions are.
+        expect(keys.some((key: string) => key.startsWith('search:'))).toBe(false);
         expect(keys).toContain('suggestions:prin:public:ADMIN:all');
         expect(keys).toContain('suggestions:prin:public,internal:ADMIN:all');
     });
@@ -201,13 +201,14 @@ describe('SearchService caller isolation', () => {
         expect(sqlOf(userRepo)).toContain('1 = 0');
     });
 
-    it('never shares a cache entry between two requesters', async () => {
-        const { service, cacheSet } = buildService(makeRepo([]));
+    it('never caches search results, so a ticket created a moment ago shows up and no caller sees another\'s', async () => {
+        const ticketRepo = makeRepo([]);
+        const { service, cacheSet } = buildService(makeRepo([]), { ticketRepo });
 
         await service.search({ q: 'x', scope: ['tickets'] }, [ArticleVisibility.PUBLIC], USER);
-        await service.search({ q: 'x', scope: ['tickets'] }, [ArticleVisibility.PUBLIC], { ...USER, userId: 'user-2' });
+        await service.search({ q: 'x', scope: ['tickets'] }, [ArticleVisibility.PUBLIC], USER);
 
-        const keys = cacheSet.mock.calls.map((c: any) => c[0]);
-        expect(new Set(keys).size).toBe(2);
+        expect(cacheSet).not.toHaveBeenCalled();
+        expect(ticketRepo.createQueryBuilder).toHaveBeenCalledTimes(2);
     });
 });

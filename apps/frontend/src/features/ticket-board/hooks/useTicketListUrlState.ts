@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from '../components/request-flow/requestKind';
 import { MAX_PERSON_FILTER_SELECTIONS } from '../components/person-filter/PersonFilterPopover';
 
@@ -45,7 +45,32 @@ export function useTicketListUrlState() {
     const [assignedToIds, setAssignedToIds] = useState<string[]>(() => parseList(searchParams.get(PARAM.assignees)));
     const [currentPage, setCurrentPage] = useState(() => parsePage(searchParams.get(PARAM.page)));
 
+    // The header search opens a list with only its own search in the URL (and a fresh marker in the
+    // navigation state): take that view as is, even when this list is already on screen.
+    const headerSearch = (useLocation().state as { headerSearch?: number } | null)?.headerSearch;
+    const appliedHeaderSearch = useRef(headerSearch);
+    const skipNextSync = useRef(false);
     useEffect(() => {
+        if (!headerSearch || headerSearch === appliedHeaderSearch.current) return;
+        appliedHeaderSearch.current = headerSearch;
+        skipNextSync.current = true;
+        setSearchQuery(searchParams.get(PARAM.search) ?? '');
+        setStatusFilter(searchParams.get(PARAM.status) ?? '');
+        setPriorityFilter(searchParams.get(PARAM.priority) ?? '');
+        setOverdueFilter(searchParams.get(PARAM.overdue) === '1');
+        setSelectedSites((searchParams.get(PARAM.sites) ?? '').split(',').filter(Boolean));
+        setRequestKind(requestKindFromParam(searchParams.get(PARAM.type)));
+        setRequesterIds(parseList(searchParams.get(PARAM.requesters)));
+        setAssignedToIds(parseList(searchParams.get(PARAM.assignees)));
+        setCurrentPage(parsePage(searchParams.get(PARAM.page)));
+    }, [headerSearch, searchParams]);
+
+    useEffect(() => {
+        // The state above is being replaced by the header search's URL; do not write the old one back.
+        if (skipNextSync.current) {
+            skipNextSync.current = false;
+            return;
+        }
         const next = new URLSearchParams(searchParams);
         const put = (key: string, value: string) => (value ? next.set(key, value) : next.delete(key));
         put(PARAM.search, searchQuery.trim() ? searchQuery : '');

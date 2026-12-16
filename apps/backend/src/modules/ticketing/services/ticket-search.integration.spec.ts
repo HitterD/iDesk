@@ -12,6 +12,7 @@ import { Site } from '../../sites/entities/site.entity';
 import { PermissionPreset } from '../../permissions/entities/permission-preset.entity';
 import { RequesterLookupService } from '../../users/requester-lookup.service';
 import { TicketQueryService } from './ticket-query.service';
+import { SearchService } from '../../search/search.service';
 
 const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -84,6 +85,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
         fn: (ctx: {
             ticketQuery: TicketQueryService;
             requesterLookup: RequesterLookupService;
+            search: SearchService;
             siteSpjId: string;
             siteKrwId: string;
             aniId: string;
@@ -116,6 +118,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             const ani = await userRepo.save(userRepo.create({
                 email: 'ani@spj.test',
                 fullName: 'Ani Lestari',
+                employeeId: 'SJA-77123',
                 role: UserRole.USER,
                 siteId: spj.id,
                 departmentId: deptFin.id,
@@ -190,6 +193,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                     handlingTeam: HandlingTeam.OPS_SUPPORT,
                     siteId: spj.id,
                     userId: bagas.id,
+                    assignedToId: citra.id,
                 }),
                 ticketRepo.create({
                     ticketNumber: '081226-FIN-0003',
@@ -251,10 +255,12 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                 { getOrSet: (_k: string, f: () => unknown) => f() } as any,
             );
             const requesterLookup = new RequesterLookupService(userRepo);
+            const search = new SearchService(ticketRepo, userRepo, {} as any, {} as any, {} as any, {} as any);
 
             return await fn({
                 ticketQuery,
                 requesterLookup,
+                search,
                 siteSpjId: spj.id,
                 siteKrwId: krw.id,
                 aniId: ani.id,
@@ -373,6 +379,38 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                 crossSite: false,
             });
             expect(siteLocked.map((u) => u.id).sort()).toEqual([aniId, dinaId].sort());
+        });
+    });
+    it('finds part of a word, words in any order, a pasted #number, and the requester by NIK, email or department', async () => {
+        await withSeeded(async ({ ticketQuery, siteSpjId }) => {
+            const numbers = async (search: string) => (await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, { search }))
+                .data.map((t) => t.ticketNumber).sort();
+
+            expect(await numbers('prin')).toEqual(['081226-FIN-0001', '081226-SKD-0005']);
+            expect(await numbers('macet printer')).toEqual(['081226-FIN-0001']);
+            expect(await numbers('#081226-FIN-0002')).toEqual(['081226-FIN-0002']);
+            expect(await numbers('FIN-0002')).toEqual(['081226-FIN-0002']);
+            expect(await numbers('77123')).toEqual(['081226-FIN-0001']);
+            expect(await numbers('bagas.santoso@spj')).toEqual(['081226-FIN-0002']);
+            expect(await numbers('finance')).toEqual(['081226-FIN-0001', '081226-FIN-0002']);
+            expect(await numbers('Citra')).toEqual(['081226-FIN-0002']); // PIC name
+            expect(await numbers('100%')).toEqual([]);
+        });
+    });
+
+    it('header search ranks the exact number first and finds people by NIK', async () => {
+        await withSeeded(async ({ search, siteSpjId, aniId }) => {
+            const agent = { userId: 'agent-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: siteSpjId };
+
+            const byNumber = await search.search({ q: '#081226-FIN-0001', scope: ['tickets'], limit: 6 }, [], agent);
+            expect(byNumber.tickets[0].ticketNumber).toBe('081226-FIN-0001');
+
+            const byWord = await search.search({ q: 'prin', scope: ['tickets'] }, [], agent);
+            expect(byWord.tickets.map((t) => t.ticketNumber).sort()).toEqual(['081226-FIN-0001', '081226-SKD-0005']);
+
+            const people = await search.search({ q: '77123', scope: ['users'] }, [], agent);
+            expect(people.users.map((u) => u.id)).toEqual([aniId]);
+            expect(people.users[0].employeeId).toBe('SJA-77123');
         });
     });
 });

@@ -47,6 +47,7 @@ import { useInspectorDrawerState, useIsNarrowInspector, useIsShortViewport } fro
 import type { CancelTicketPayload } from '../components/ticket-detail/CancelTicketDialog';
 import { useEscapeBackToList } from '../hooks/useEscapeBackToList';
 import { downloadRequestPdf, useTicketDetailActions } from './useTicketDetailActions';
+import { rememberRecentTicket } from '@/components/layout/search/searchHistory';
 
 export const BentoTicketDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -115,6 +116,11 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         // Socket is the primary channel; poll only while it's down so replies still arrive.
         refetchInterval: isConnected ? false : TICKET_OFFLINE_POLL_MS,
     });
+
+    // The header search lists the tickets opened lately before anything is typed.
+    useEffect(() => {
+        if (ticket?.id) rememberRecentTicket(user?.id, { id: ticket.id, ticketNumber: ticket.ticketNumber, title: ticket.title, status: ticket.status });
+    }, [user?.id, ticket?.id, ticket?.ticketNumber, ticket?.title, ticket?.status]);
 
     // Every picture and video of the ticket, oldest first; internal notes only for the handling team (as in the chat).
     const mediaViewer = useTicketMediaViewer(ticket?.messages, ticket?.viewerAccess === 'handler');
