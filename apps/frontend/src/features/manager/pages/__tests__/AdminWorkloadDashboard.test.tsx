@@ -35,7 +35,8 @@ describe('AdminWorkloadDashboard (round-2 layout)', () => {
         expect(screen.getByText('Total Akumulasi Poin')).toBeInTheDocument();
         expect(screen.getByText('Distribusi Beban Rekan Tim (2 Agen)')).toBeInTheDocument();
         expect(screen.getByText('Standby', { selector: '.dash-bub' })).toBeInTheDocument();
-        expect(screen.getByText('Tinggi', { selector: '.dash-bub' })).toBeInTheDocument();
+        expect(screen.getByText('Overload', { selector: '.dash-bub' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Beban 8 dari 8 poin, Overload' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '181026-PRO-0009' })).toHaveAttribute('href', '/tickets/t1');
         expect(screen.getByText('Belum ada')).toBeInTheDocument();
     });
@@ -61,7 +62,7 @@ describe('AdminWorkloadDashboard (round-2 layout)', () => {
         }
     });
 
-    it('marks waiting-vendor tickets inside the "+N lainnya" popover too', async () => {
+    it('shows two ticket chips and marks waiting-vendor tickets inside the "+N" popover', async () => {
         const chip = (id: string, status: string) => ({ id, ticketNumber: id, title: `Tiket ${id}`, priority: 'LOW', status, category: 'HARDWARE' });
         agents.push({ agentId: 'a4', agentName: 'Popover Agent', email: 'p@x.id', role: 'AGENT', totalPoints: 1, appraisalPoints: 0, lastAssignedAt: null, siteId: 's1', siteCode: 'SPJ', siteName: 'Sidoarjo',
             activeTicketsCount: 3, waitingVendorCount: 1,
@@ -69,7 +70,10 @@ describe('AdminWorkloadDashboard (round-2 layout)', () => {
         try {
             renderPage();
             await screen.findByText('Popover Agent');
-            await userEvent.click(screen.getByRole('button', { name: '1 tiket lainnya milik Popover Agent' }));
+            const more = screen.getByRole('button', { name: '2 tiket lainnya milik Popover Agent' });
+            expect(more).toHaveTextContent('+2');
+            expect(screen.queryByRole('link', { name: 'T-3' })).not.toBeInTheDocument();
+            await userEvent.click(more);
             const vendorItem = (await screen.findByText('Tiket V-9')).closest('a') as HTMLElement;
             expect(within(vendorItem).getByText('Tunggu vendor, tidak dihitung poin')).toBeInTheDocument();
             const workableItem = screen.getAllByText('Tiket T-1').map((el) => el.closest('a') as HTMLElement).find(Boolean)!;
@@ -100,5 +104,33 @@ describe('AdminWorkloadDashboard (round-2 layout)', () => {
         expect(within(row).getByRole('link', { name: 'Lihat dashboard Beny Saputra' })).toHaveAttribute('href', '/dashboard/agent/a2');
         expect(within(row).queryByRole('button', { name: /Sinkronisasi/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Pengaturan Bobot' })).not.toBeInTheDocument();
+    });
+
+    it('gives an operational agent their own strip, a sortable ticket table and their row pinned on top', async () => {
+        auth.user = { id: 'a2', role: 'AGENT', siteId: 's1' };
+        agents[1].activeTickets.push({ id: 't9', ticketNumber: '011126-LOW-0001', title: 'Mouse', priority: 'LOW', status: 'WAITING_VENDOR', category: 'HARDWARE' });
+        try {
+            renderPage();
+            const strip = await screen.findByRole('region', { name: 'Ringkasan beban Anda' });
+            expect(screen.getByRole('heading', { level: 1, name: 'Workload Operasional' })).toBeInTheDocument();
+            expect(within(strip).getByText('Beny Saputra')).toBeInTheDocument();
+            expect(within(strip).getByText('1 tunggu vendor, tidak dihitung poin')).toBeInTheDocument();
+
+            const mine = screen.getByRole('table', { name: 'Tiket sedang ditangani' });
+            const numbers = () => within(mine).getAllByRole('link').map((a) => a.textContent);
+            expect(numbers()).toEqual(['181026-PRO-0009', '011126-LOW-0001']);
+            await userEvent.click(within(mine).getByRole('button', { name: 'Prioritas' }));
+            expect(numbers()).toEqual(['011126-LOW-0001', '181026-PRO-0009']);
+            await userEvent.click(screen.getByRole('button', { name: 'Tunggu vendor 1' }));
+            expect(numbers()).toEqual(['011126-LOW-0001']);
+            expect(screen.getByRole('link', { name: /Buka Tiket Saya/ })).toHaveAttribute('href', '/tickets');
+
+            const team = screen.getByRole('table', { name: 'Distribusi beban' });
+            const firstRow = within(team).getAllByRole('row')[1];
+            expect(firstRow).toHaveAttribute('data-me', 'true');
+            expect(within(firstRow).getByText('Beny Saputra')).toBeInTheDocument();
+        } finally {
+            agents[1].activeTickets.pop();
+        }
     });
 });

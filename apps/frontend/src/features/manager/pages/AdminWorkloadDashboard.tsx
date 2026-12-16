@@ -5,6 +5,7 @@ import { workloadApi, AgentWorkloadDto } from '@/lib/api/workload.api';
 import { toast } from 'sonner';
 import { PriorityWeightsDialog } from '../components/PriorityWeightsDialog';
 import { AgentPersonalWorkloadCard } from '../components/AgentPersonalWorkloadCard';
+import { MyActiveTicketsTable } from '../components/MyActiveTicketsTable';
 import { WorkloadTable, type FilterStatus, type SortOption } from '../components/WorkloadTable';
 import { ResEmpty, ResHead } from '@/components/resources/ResourceParts';
 import { MgStat } from '@/components/management/MgmtParts';
@@ -175,7 +176,7 @@ export const AdminWorkloadDashboard: React.FC = () => {
     }
 
     return (
-        <div className="res-page mg-page">
+        <div className="res-page mg-page xm-calm">
             <ResHead icon={Gauge} tone="navy"
                 title={agentView ? 'Workload Operasional' : 'Workload Tim Agen'}
                 description={agentView
@@ -200,9 +201,10 @@ export const AdminWorkloadDashboard: React.FC = () => {
 
             {/* Personal workload card for operational agents */}
             {isAgentOps && (
-                <div className="mb-3">
+                <>
                     <AgentPersonalWorkloadCard workload={myPersonalWorkload} siteName={allAgents[0]?.siteName} loading={loading} />
-                </div>
+                    {myPersonalWorkload && <MyActiveTicketsTable tickets={myPersonalWorkload.activeTickets ?? []} />}
+                </>
             )}
 
             {(isAdmin || isManager) && (

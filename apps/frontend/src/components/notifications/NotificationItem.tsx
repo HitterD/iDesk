@@ -1,7 +1,8 @@
 import React from 'react';
 import { Check, CheckCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Notification, NotificationCategory } from './types/notification.types';
+import { Notification } from './types/notification.types';
+import { CATEGORY_UI, FALLBACK_UI } from './notificationUi';
 import { CATEGORY_CONFIG, NOTIFICATION_ICONS } from './constants/notification.constants';
 import { formatTimeAgo, stripEmoji } from './utils/notification.utils';
 import '@/features/dashboard/dashboard.css';
@@ -22,15 +23,6 @@ interface NotificationItemProps {
     moreCount?: number;
 }
 
-/** Mockup notifications.html category hue + contextual action label. */
-const CATEGORY_UI: Readonly<Record<NotificationCategory, { hue: string; action: string }>> = {
-    [NotificationCategory.CATEGORY_TICKET]: { hue: 'var(--dash-blue)', action: 'Buka Tiket' },
-    [NotificationCategory.CATEGORY_HARDWARE]: { hue: 'var(--dash-orange)', action: 'Tinjau Request' },
-    [NotificationCategory.CATEGORY_RENEWAL]: { hue: 'var(--dash-brown)', action: 'Cek Kontrak' },
-    [NotificationCategory.CATEGORY_ZOOM]: { hue: 'var(--dash-teal)', action: 'Buka Zoom' },
-    [NotificationCategory.CATEGORY_EFORM]: { hue: 'var(--res-mint, #00a88f)', action: 'Tinjau E-Form' },
-};
-const FALLBACK_UI = { hue: 'var(--dash-gray)', action: 'Buka' };
 
 /**
  * Mockup `.li.notif`: category bubble, title (unread dot), body, "Kategori · waktu", action + hover tools.

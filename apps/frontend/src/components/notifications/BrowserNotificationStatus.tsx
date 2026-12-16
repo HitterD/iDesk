@@ -14,10 +14,16 @@ const TEST_ERRORS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * `full`: a banner for every state. The Notification Center splits it: `pill` shows only the healthy
+ * state as a small header pill, `problems` shows only the states that need a step, as banners.
+ */
+export type BrowserNotificationStatusVariant = 'full' | 'pill' | 'problems';
+
+/**
  * Whether this browser shows iDesk notifications as OS toasts (Web Push), and the one step to fix it if not.
  * Works without the SJA desktop notifier, which stays an optional extra.
  */
-export const BrowserNotificationStatus: React.FC = () => {
+export const BrowserNotificationStatus: React.FC<{ variant?: BrowserNotificationStatusVariant }> = ({ variant = 'full' }) => {
     const queryClient = useQueryClient();
     const [support, setSupport] = useState(getNotificationSupport);
     const [busy, setBusy] = useState(false);
@@ -52,6 +58,20 @@ export const BrowserNotificationStatus: React.FC = () => {
         }
     };
 
+    const needsStep = support === 'insecure' || support === 'unsupported' || support === 'denied' || support === 'default'
+        || Boolean(status && (!status.isConfigured || !status.isSubscribed || !status.thisBrowser));
+    if (variant === 'pill') {
+        // Until the server answers, the state is unknown: show nothing rather than a wrong "aktif".
+        if (needsStep || !status) return null;
+        return (
+            <span className="nc-push-pill" role="status">
+                <i aria-hidden="true" />Notifikasi browser aktif
+                <button type="button" onClick={sendTest} disabled={busy} aria-busy={busy || undefined}>Kirim uji</button>
+            </span>
+        );
+    }
+    if (variant === 'problems' && !needsStep) return null;
+
     if (support === 'insecure') {
         return (
             <MgBanner tone="warn" icon={Lock} title="Notifikasi browser butuh HTTPS">
@@ -76,7 +96,7 @@ export const BrowserNotificationStatus: React.FC = () => {
     if (support === 'default' || (status && (!status.isConfigured || !status.isSubscribed || !status.thisBrowser))) {
         return (
             <MgBanner tone="warn" icon={BellOff} title="Notifikasi browser belum aktif"
-                actions={<Button variant="primary" onClick={connect} loading={busy}>{support === 'default' ? 'Izinkan notifikasi' : 'Sambungkan'}</Button>}>
+                actions={<Button variant={variant === 'full' ? 'primary' : 'soft'} onClick={connect} loading={busy}>{support === 'default' ? 'Izinkan notifikasi' : 'Sambungkan'}</Button>}>
                 Aktifkan agar tiket dan pesan baru muncul di layar meski tab iDesk tertutup.
             </MgBanner>
         );

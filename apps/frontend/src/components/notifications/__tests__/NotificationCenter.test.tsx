@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-vi.mock('../DesktopAppDownloadBanner', () => ({ DesktopAppDownloadBanner: () => null }));
-vi.mock('../BrowserNotificationStatus', () => ({ BrowserNotificationStatus: () => null }));
+vi.mock('../BrowserNotificationStatus', () => ({
+    BrowserNotificationStatus: ({ variant }: { variant?: string }) => <span data-testid={`push-${variant}`} />,
+}));
 const now = new Date().toISOString();
 const base = {
     activeTab: 'all', setActiveTab: vi.fn(), readFilter: 'all', setReadFilter: vi.fn(), searchQuery: '', setSearchQuery: vi.fn(),
@@ -32,12 +33,18 @@ const renderIt = () => render(<MemoryRouter><NotificationCenter /></MemoryRouter
 describe('NotificationCenter (round-2 layout)', () => {
     beforeEach(() => { state = { ...base, selectedIds: new Set() }; vi.clearAllMocks(); });
 
-    it('shows category stat cards with unread / total, critical banner and Hari ini group', () => {
+    it('shows the category nav with unread / total, critical banner and the day group with its count', async () => {
         renderIt();
         expect(screen.getByRole('heading', { level: 1, name: 'Notification Center' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Tiket: 1 belum dibaca dari 4' })).toBeInTheDocument();
+        const nav = screen.getByRole('navigation', { name: 'Kategori notifikasi' });
+        const tickets = within(nav).getByRole('button', { name: 'Tiket: 1 belum dibaca dari 4' });
+        expect(within(nav).getByRole('button', { name: 'Semua: 1 belum dibaca dari 6' })).toHaveAttribute('aria-current', 'true');
+        await userEvent.click(tickets);
+        expect(base.setActiveTab).toHaveBeenCalledWith('tickets');
+        expect(nav).toHaveTextContent('1 belum dibaca di semua kategori');
         expect(screen.getByRole('alert')).toHaveTextContent('1 notifikasi kritis belum dikonfirmasi');
         expect(screen.getByText('Hari ini')).toBeInTheDocument();
+        expect(screen.getByText('2 notifikasi')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Buka Zoom' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: /Riwayat Notifikasi/ })).toHaveAttribute('href', '/notifications/history');
     });
@@ -65,12 +72,23 @@ describe('NotificationCenter (round-2 layout)', () => {
         expect(base.handleBulkDelete).toHaveBeenCalled();
     });
 
+    it('has no SJA Desktop Notifier; browser status sits in the header as a pill, problems as a banner', () => {
+        renderIt();
+        expect(screen.queryByText(/SJA Desktop Notifier/)).not.toBeInTheDocument();
+        expect(screen.getByTestId('push-pill')).toBeInTheDocument();
+        expect(screen.getByTestId('push-problems')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Tandai semua dibaca/ })).toHaveClass('is-primary');
+    });
+
     it('shows one row for several notifications about the same ticket, with how many are folded in', () => {
         const reply = { id: 'r1', type: 'TICKET_REPLY', category: 'CATEGORY_TICKET', title: '[#GEN-1] 2 pesan baru', message: 'Sari: "ok"', ticketId: 't-1', isRead: false, createdAt: now };
         state = { ...base, visibleNotifications: [{ ...reply, groupIds: ['r1', 'r0', 'r-1'], unreadIds: ['r1'] }] };
         renderIt();
-        expect(screen.getAllByText('[#GEN-1] 2 pesan baru')).toHaveLength(1);
+        // The ticket number in the title becomes a chip; the rest stays the title.
+        expect(screen.getAllByText('2 pesan baru')).toHaveLength(1);
+        expect(screen.getByText('GEN-1', { selector: '.nc-tno' })).toBeInTheDocument();
         expect(screen.getByText('+2 sebelumnya')).toBeInTheDocument();
+        expect(screen.getByText('2 pesan baru').closest('.nc-row')).toHaveClass('is-stacked');
     });
 
     it('when everything is read, offers to show all', async () => {

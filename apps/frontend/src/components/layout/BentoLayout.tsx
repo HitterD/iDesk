@@ -20,6 +20,8 @@ import { ChristmasSheetCap, ChristmasSnow } from '@/features/seasonal/ChristmasD
 const LOGIN_FROM = { opacity: 0, y: 16, scale: 0.98 } as const;
 const LOGIN_TO = { opacity: 1, y: 0, scale: 1 } as const;
 const RESTORE_MAX_FRAMES = 30;
+/** Notification Center and the workload pages are scanned all day: no falling snow or sheet cap there. */
+const CALM_ROUTE = /^(\/manager)?\/(notifications|workloads)\/?$/;
 const LOGIN_TRANSITION = { duration: 0.4, ease: [0.16, 1, 0.3, 1], delay: 0.08 } as const;
 
 export const BentoLayout = () => {
@@ -28,6 +30,7 @@ export const BentoLayout = () => {
     const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
     const { isOpen: isCommandOpen, close: closeCommand } = useCommandPalette();
     const justLoggedIn = useAuth((state) => state.justLoggedIn);
+    const calmPage = CALM_ROUTE.test(location.pathname);
     const setJustLoggedIn = useAuth((state) => state.setJustLoggedIn);
 
     // Reset ephemeral justLoggedIn after entrance animation
@@ -163,7 +166,7 @@ export const BentoLayout = () => {
                     </motion.div>
 
                     {/* Main content area on the rounded sheet - conditionally remove padding and scroll for full-screen pages */}
-                    <ChristmasSheetCap />
+                    {!calmPage && <ChristmasSheetCap />}
                     <div className="idesk-sheet flex-1 flex flex-col min-h-0 overflow-clip print:block print:overflow-visible">
                     {(() => {
                         const isKanban = location.pathname === '/kanban';
@@ -239,7 +242,7 @@ export const BentoLayout = () => {
                 <CsiStartupPopup />
 
                 {/* December only: falling snow, under every overlay and never clickable */}
-                <ChristmasSnow />
+                {!calmPage && <ChristmasSnow />}
             </div>
         </>
     );

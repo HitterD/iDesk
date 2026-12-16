@@ -110,8 +110,8 @@ describe('Christmas theme (1–31 Dec)', () => {
     };
     afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-    const renderShell = () => render(
-        <MemoryRouter initialEntries={['/tickets/list']}>
+    const renderShell = (path = '/tickets/list') => render(
+        <MemoryRouter initialEntries={[path]}>
             <Routes><Route element={<BentoLayout />}><Route path="*" element={<div>List</div>} /></Route></Routes>
         </MemoryRouter>,
     );
@@ -123,6 +123,23 @@ describe('Christmas theme (1–31 Dec)', () => {
         const { container } = renderShell();
         expect(screen.getByTestId('xmas-snow')).toHaveAttribute('aria-hidden', 'true');
         expect(container.querySelector('.xm-sheet-cap')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it.each(['/notifications', '/workloads', '/manager/workloads'])('keeps %s calm: no falling snow or sheet cap', (path) => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 10, 8, 12));
+        stubCanvas();
+        const { container } = renderShell(path);
+        expect(screen.queryByTestId('xmas-snow')).not.toBeInTheDocument();
+        expect(container.querySelector('.xm-sheet-cap')).toBeNull();
+    });
+
+    it('still snows on the notification history page', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 10, 8, 12));
+        stubCanvas();
+        renderShell('/notifications/history');
+        expect(screen.getByTestId('xmas-snow')).toBeInTheDocument();
     });
 
     it('renders no decoration on 1 January', () => {
