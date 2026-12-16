@@ -139,7 +139,7 @@ export function ZoomSettingsPage() {
     return (
         <div className="space-y-5 pb-12">
             {/* Header */}
-            <SetHead title="Zoom Settings" sub="Akun Zoom perusahaan yang dapat dibooking, aturan booking, dan riwayat sinkronisasi."
+            <SetHead title="Zoom" sub="Akun Zoom perusahaan yang dapat dibooking, aturan booking, dan riwayat sinkronisasi."
                 actions={<>
                     <Button variant="soft" onClick={handleSyncMeetings} disabled={syncMeetings.isPending}>
                         <RefreshCw aria-hidden="true" className={cn(syncMeetings.isPending && "animate-spin")} />

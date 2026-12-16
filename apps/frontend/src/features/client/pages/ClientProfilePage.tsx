@@ -98,7 +98,7 @@ export const ClientProfilePage: React.FC = () => {
             queryClient.invalidateQueries({ queryKey: ['my-profile'] });
             updateUser(data);
         },
-        onError: (error: any) => {
+        onError: (error: { response?: { data?: { message?: unknown } } }) => {
             const message = error?.response?.data?.message;
             toast.error(typeof message === 'string' ? message : 'Gagal memperbarui profil');
         },

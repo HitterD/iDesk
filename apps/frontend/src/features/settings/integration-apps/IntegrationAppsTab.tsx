@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, KeyRound, Loader2, Pencil, Plug, Plus, Power, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { SetHead } from '../components/SettingsParts';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/utils/dateFormat';
 import {
@@ -42,13 +43,9 @@ export const IntegrationAppsTab: React.FC = () => {
 
     return (
         <div className="iapp">
-            <header className="iapp-head">
-                <div>
-                    <h2>Integrasi aplikasi</h2>
-                    <p>Aplikasi kantor lain (mis. EBBK) bisa membuat tiket atas nama NIK HRIS dan memantau progresnya lewat API, sama seperti iPop.</p>
-                </div>
-                <Button variant="primary" onClick={() => setEditing('new')}><Plus aria-hidden="true" />Tambah aplikasi</Button>
-            </header>
+            <SetHead title="Integrasi aplikasi"
+                sub="Aplikasi kantor lain (mis. EBBK) bisa membuat tiket atas nama NIK HRIS dan memantau progresnya lewat API, sama seperti iPop."
+                actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus aria-hidden="true" />Tambah aplikasi</Button>} />
 
             <div className="iapp-base">
                 <span>Base URL</span><code>{apiBaseUrl()}</code>

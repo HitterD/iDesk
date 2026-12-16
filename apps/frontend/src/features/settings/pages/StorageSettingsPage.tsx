@@ -10,7 +10,7 @@ export const StorageSettingsPage = () => {
 
     return (
         <div>
-            <SetHead title="Storage" sub="Lokasi penyimpanan lampiran, retensi file, dan backup Synology." />
+            <SetHead title="Penyimpanan" sub="Lokasi penyimpanan lampiran, retensi file, dan backup Synology." />
             <Tabs.Root value={activeTab} onValueChange={setActiveTab}>
                 <Tabs.List className="portal-seg dash-seg set-tabs" aria-label="Kategori storage">
                     <Tabs.Trigger value="retention" className="portal-seg-btn set-tab">

@@ -110,7 +110,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
             api.put('/notifications/preferences', data).then(r => r.data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['notification-preferences'] });
-            toast.success('Preferensi disimpan');
+            toast.success('Tersimpan', { id: 'notification-prefs-saved' });
         },
         onError: () => {
             toast.error('Gagal menyimpan preferensi');
@@ -172,19 +172,19 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
             const success = await subscribeToPush();
             if (success) {
                 toggleChannel('push', true);
-                toast.success('Push notification aktif');
+                toast.success('Notifikasi browser aktif');
             } else {
                 if (isPermissionDenied) {
-                    toast.error('Push notification diblokir. Izinkan di pengaturan browser.');
+                    toast.error('Notifikasi browser diblokir. Izinkan di pengaturan browser.');
                 } else {
-                    toast.error('Gagal mengaktifkan push notification');
+                    toast.error('Gagal mengaktifkan notifikasi browser');
                 }
             }
         } else {
             const success = await unsubscribeFromPush();
             if (success) {
                 toggleChannel('push', false);
-                toast.success('Push notification nonaktif');
+                toast.success('Notifikasi browser nonaktif');
             }
         }
     };
@@ -227,20 +227,20 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
 
     return (
         <div>
-            <SetHead title="Notification Preferences" sub="Pilih cara Anda menerima notifikasi." />
+            <SetHead title="Notifikasi" sub="Pilih cara Anda menerima notifikasi. Setiap perubahan tersimpan otomatis." />
             <DesktopAppDownloadBanner showAdminTools={showAdminTools} />
 
-            <SetSwitchRow title="In-App" sub="Tampilkan notifikasi di aplikasi" checked={preferences.inAppEnabled} onChange={(v) => toggleChannel('inApp', v)} />
+            <SetSwitchRow title="Di aplikasi" sub="Tampilkan notifikasi di iDesk" checked={preferences.inAppEnabled} onChange={(v) => toggleChannel('inApp', v)} />
             <SetSwitchRow title="Email" sub={preferences.emailAddress || 'Belum ada email terdaftar'} checked={preferences.emailEnabled} onChange={(v) => toggleChannel('email', v)} />
-            <SetRow title="Push browser" sub={getPushDescription()}>
+            <SetRow title="Notifikasi browser" sub={getPushDescription()}>
                 {isPushLoading ? <Loader2 className="w-4 h-4 animate-spin text-[var(--td-text-3)]" aria-label="Memproses" /> : null}
                 <MgSwitch checked={isPushSubscribed && preferences.pushEnabled} onChange={handlePushToggle} label="Push browser"
                     disabled={!isPushSupported || !isPushConfigured || isPushLoading} />
             </SetRow>
             {isPermissionDenied && (
-                <div className="res-note set-warn"><AlertCircle aria-hidden="true" /><span>Push notification diblokir. Izinkan di pengaturan browser.</span></div>
+                <div className="res-note set-warn"><AlertCircle aria-hidden="true" /><span>Notifikasi browser diblokir. Izinkan di pengaturan browser.</span></div>
             )}
-            <SetSwitchRow title="Digest Mode" sub="Gabungkan notifikasi menjadi ringkasan berkala" checked={preferences.digestEnabled} onChange={(v) => updateDigest({ digestEnabled: v })} />
+            <SetSwitchRow title="Ringkasan berkala" sub="Gabungkan notifikasi menjadi satu ringkasan" checked={preferences.digestEnabled} onChange={(v) => updateDigest({ digestEnabled: v })} />
             {preferences.digestEnabled && (
                 <div className="mg-setting set-sub-row">
                     <div><b>Frekuensi digest</b></div>
@@ -256,7 +256,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
                     )}
                 </div>
             )}
-            <SetSwitchRow title="Quiet Hours" sub={`Jeda notifikasi ${preferences.quietHoursStart || '22:00'}–${preferences.quietHoursEnd || '07:00'}`}
+            <SetSwitchRow title="Jam tenang" sub={`Jeda notifikasi ${preferences.quietHoursStart || '22:00'}–${preferences.quietHoursEnd || '07:00'}`}
                 checked={preferences.quietHoursEnabled} onChange={(v) => updateQuietHours({ quietHoursEnabled: v })} />
             {preferences.quietHoursEnabled && (
                 <div className="mg-setting set-sub-row">
@@ -268,14 +268,14 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
                         onChange={(e) => updateQuietHours({ quietHoursEnd: e.target.value })} />
                 </div>
             )}
-            <SetRow title="Action Reminders" sub="Seberapa sering mengingatkan item yang tertunda">
+            <SetRow title="Pengingat tugas" sub="Seberapa sering mengingatkan pekerjaan yang tertunda">
                 <SegmentedControl aria-label="Intensitas pengingat" className="dash-seg is-sm"
-                    options={[{ value: 'OFF', label: 'Off' }, { value: 'GENTLE', label: 'Gentle (1h)' }, { value: 'MODERATE', label: 'Moderate (30m)' }, { value: 'ASSERTIVE', label: 'Assertive (15m)' }]}
+                    options={[{ value: 'OFF', label: 'Mati' }, { value: 'GENTLE', label: 'Tiap 1 jam' }, { value: 'MODERATE', label: 'Tiap 30 menit' }, { value: 'ASSERTIVE', label: 'Tiap 15 menit' }]}
                     value={preferences.reminderIntensity} onValueChange={(v) => updateMutation.mutate({ reminderIntensity: v as NotificationPreference['reminderIntensity'] })} />
             </SetRow>
 
-            <section className="set-section" aria-label="Kategori Action Items">
-                <h3>Kategori Action Items</h3>
+            <section className="set-section" aria-label="Kategori tugas">
+                <h3>Kategori tugas</h3>
                 <p>Kategori yang dinonaktifkan tidak akan muncul di Action Command Center.</p>
                 {catLoading ? (
                     <div className="flex items-center gap-2 py-3 text-sm text-[var(--td-text-3)]"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />Memuat…</div>
@@ -292,15 +292,15 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ show
                 ) : null}
             </section>
 
-            <section className="set-section" aria-label="Notification Types">
-                <h3>Notification Types</h3>
+            <section className="set-section" aria-label="Per jenis notifikasi">
+                <h3>Per jenis notifikasi</h3>
                 <p>Atur kanal per jenis notifikasi. Kanal yang dimatikan di atas tidak bisa diubah per jenis.</p>
                 <div className="set-type-grid" role="table" aria-label="Kanal per jenis notifikasi">
-                    <div className="set-type-head" role="row"><span role="columnheader">Jenis</span><span role="columnheader">In-App</span><span role="columnheader">Email</span></div>
+                    <div className="set-type-head" role="row"><span role="columnheader">Jenis</span><span role="columnheader">Di aplikasi</span><span role="columnheader">Email</span></div>
                     {notificationTypes.map((type) => (
                         <div key={type.key} className="set-type-row" role="row">
                             <span role="cell"><b>{type.label}</b><small>{type.description}</small></span>
-                            <span role="cell"><input type="checkbox" className="mg-check" aria-label={`${type.label} In-App`}
+                            <span role="cell"><input type="checkbox" className="mg-check" aria-label={`${type.label} di aplikasi`}
                                 checked={getTypeSetting(preferences.typeSettings, type.key, 'inApp')}
                                 onChange={(e) => updateTypeSetting(type.key, 'inApp', e.target.checked)} disabled={!preferences.inAppEnabled} /></span>
                             <span role="cell"><input type="checkbox" className="mg-check" aria-label={`${type.label} Email`}

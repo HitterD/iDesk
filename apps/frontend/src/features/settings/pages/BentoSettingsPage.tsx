@@ -1,20 +1,23 @@
-import React, { lazy, Suspense } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
-import { User, Lock, Palette, Bell, Clock, Loader2, HardDrive, Shield, Video, Volume2, MonitorPlay, Mail, Zap, Boxes, Radio, Settings, Plug, PenLine } from 'lucide-react';
+import { Loader2, Settings } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { SetHead } from '../components/SettingsParts';
+import { useUnsavedRegistry } from '../components/SettingsUnsaved';
 import { ResHead } from '@/components/resources/ResourceParts';
+import { ConfirmDialog } from '@/features/admin/components/ConfirmDialog';
 import '@/components/management/management.css';
 import { useAuth } from '../../../stores/useAuth';
-import { ProfileSettingsForm } from '../components/ProfileSettingsForm';
+import { ProfileSettingsForm, type ProfileUser } from '../components/ProfileSettingsForm';
 import { SecuritySettingsForm } from '../components/SecuritySettingsForm';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { MySignatureSettings } from '../components/MySignatureSettings';
 import { CannedResponsesManager } from '../../../components/ui/CannedResponses';
 import { useTheme } from '../../../components/theme-provider';
+import { REDIRECT_MESSAGES, SOUND_SECTION_ID, resolveSettingsTab, visibleGroups, type SettingsTabId } from '../nav/settingsNav';
 
-// Lazy load SLA settings (admin only)
 const SlaSettingsTab = lazy(() => import('../../admin/pages/BentoSlaSettingsPage').then(m => ({ default: m.BentoSlaSettingsPage })));
 const TicketModulesSettingsTab = lazy(() => import('./TicketModulesSettingsTab').then(m => ({ default: m.TicketModulesSettingsTab })));
 const StorageSettingsTab = lazy(() => import('./StorageSettingsPage').then(m => ({ default: m.StorageSettingsPage })));
@@ -26,7 +29,6 @@ const MailSettingsTab = lazy(() => import('./MailSettingsPage').then(m => ({ def
 const WebhookIntegrationHubTab = lazy(() => import('../components/WebhookIntegrationHub'));
 const IntegrationAppsTab = lazy(() => import('../integration-apps/IntegrationAppsTab'));
 
-
 const TabFallback: React.FC = () => (
     <div className="flex items-center justify-center h-64" role="status" aria-live="polite">
         <Loader2 className="w-5 h-5 animate-spin text-[hsl(var(--idesk-sapphire))]" aria-hidden="true" />
@@ -34,218 +36,147 @@ const TabFallback: React.FC = () => (
     </div>
 );
 
+/** Scrolls to the section named in the URL hash once its (lazy) content has mounted. */
+const ScrollToHash: React.FC<{ id: string }> = ({ id }) => {
+    const { hash } = useLocation();
+    useEffect(() => {
+        if (hash === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    }, [hash, id]);
+    return null;
+};
+
+const THEMES = [
+    ['light', 'Terang', 'Bersih dan cerah untuk siang hari'],
+    ['dark', 'Gelap', 'Kontras tinggi, nyaman di malam hari'],
+] as const;
+
+const AppearanceSettings: React.FC = () => {
+    const { theme, setTheme } = useTheme();
+    return (
+        <>
+            <SetHead title="Tampilan" sub="Pilih tema yang nyaman untuk mata Anda. Tersimpan otomatis." />
+            <div className="mg-theme-cards set-narrow">
+                {THEMES.map(([value, name, sub]) => (
+                    <button key={value} type="button" onClick={() => setTheme(value)} aria-pressed={theme === value}
+                        className={cn('mg-theme-card', value === 'dark' && 'is-dark', theme === value && 'is-on')}>
+                        <span className="mg-pv" aria-hidden="true" />
+                        <span><b>{name}</b><small>{sub}</small></span>
+                    </button>
+                ))}
+            </div>
+        </>
+    );
+};
+
+const lazyPanel = (node: React.ReactNode) => <Suspense fallback={<TabFallback />}>{node}</Suspense>;
+
+const renderPanel = (tab: SettingsTabId, user: ProfileUser | null): React.ReactNode => {
+    switch (tab) {
+        case 'profile': return <ProfileSettingsForm user={user} />;
+        case 'security': return <SecuritySettingsForm />;
+        case 'signature': return <MySignatureSettings />;
+        case 'quick-replies': return <CannedResponsesManager />;
+        case 'notifications': return (
+            <>
+                <NotificationSettings />
+                <section id={SOUND_SECTION_ID} className="set-panel-section" aria-label="Suara">
+                    {lazyPanel(<><SoundSettingsTab /><ScrollToHash id={SOUND_SECTION_ID} /></>)}
+                </section>
+            </>
+        );
+        case 'appearance': return <AppearanceSettings />;
+        case 'ticket-modules': return lazyPanel(<TicketModulesSettingsTab />);
+        case 'sla': return lazyPanel(<SlaSettingsTab />);
+        case 'storage': return lazyPanel(<StorageSettingsTab />);
+        case 'ip-whitelist': return lazyPanel(<IpWhitelistSettingsTab />);
+        case 'mail': return lazyPanel(<MailSettingsTab />);
+        case 'zoom': return lazyPanel(<ZoomSettingsTab />);
+        case 'tv-board': return lazyPanel(<TvBoardSettingsTab />);
+        case 'desktop-webhook': return lazyPanel(<WebhookIntegrationHubTab />);
+        case 'integration-apps': return lazyPanel(<IntegrationAppsTab />);
+    }
+};
+
 export const BentoSettingsPage: React.FC = () => {
     const { user } = useAuth();
-    const { theme, setTheme } = useTheme();
+    const isAdmin = user?.role === 'ADMIN';
     const { tab: pathTab } = useParams<{ tab?: string }>();
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
+    const unsaved = useUnsavedRegistry();
+    const [pendingTab, setPendingTab] = useState<string | null>(null);
 
-    const queryTab = searchParams.get('tab');
-    const currentTab = pathTab || queryTab || 'profile';
+    const resolved = useMemo(() => resolveSettingsTab(pathTab || searchParams.get('tab'), isAdmin), [pathTab, searchParams, isAdmin]);
+    const currentTab = resolved.tab;
+    const groups = visibleGroups(isAdmin);
 
-    const handleTabChange = (newTab: string) => {
-        navigate(`/settings/${newTab}`, { replace: true });
+    // Fix the URL for old, unknown or forbidden tabs. Waits for the user so an admin is never bounced while loading.
+    useEffect(() => {
+        if (!user || !resolved.redirect) return;
+        navigate(`/settings/${resolved.tab}${resolved.anchor ? `#${resolved.anchor}` : ''}`, { replace: true });
+        if (resolved.reason) toast.info(REDIRECT_MESSAGES[resolved.reason], { id: 'settings-redirect' });
+    }, [user, resolved, navigate]);
+
+    const goTo = (tab: string) => navigate(`/settings/${tab}`, { replace: true });
+    const handleTabChange = (tab: string) => {
+        if (tab === currentTab) return;
+        if (unsaved.hasUnsaved) { setPendingTab(tab); return; }
+        goTo(tab);
+    };
+    const discardAndGo = () => {
+        if (pendingTab) { unsaved.clearAll(); goTo(pendingTab); }
+        setPendingTab(null);
     };
 
     return (
         <div className="res-page mg-page settings-page">
-            <ResHead icon={Settings} tone="slate" title="Settings" description="Kelola preferensi akun dan konfigurasi sistem" />
-            <div>
-                <Tabs.Root value={currentTab} onValueChange={handleTabChange} className="settings-layout">
-
-                    {/* Sidebar Navigation */}
-                    <div className="settings-nav">
-
-                        {/* Personal Settings Section */}
-                        <div className="space-y-1">
-                            <h3 className="settings-group">
-                                Personal
-                            </h3>
-                            <Tabs.List className="flex flex-col w-full gap-1">
-                                {[
-                                    { value: 'profile', icon: User, label: 'Profile' },
-                                    { value: 'quick-replies', icon: Zap, label: 'Quick Reply' },
-                                    { value: 'security', icon: Lock, label: 'Security' },
-                                    { value: 'notifications', icon: Bell, label: 'Notifications' },
-                                    { value: 'sound', icon: Volume2, label: 'Sound Settings' },
-                                    { value: 'appearance', icon: Palette, label: 'Appearance' },
-                                    { value: 'signature', icon: PenLine, label: 'Tanda tangan saya' },
-                                ].map((tab) => (
-                                    <Tabs.Trigger
-                                        key={tab.value}
-                                        value={tab.value}
-                                        className="settings-tab"
-                                    >
-                                        <div className="settings-tab-icon">
-                                            <tab.icon className="h-4 w-4" />
-                                        </div>
+            <ResHead icon={Settings} tone="slate" title="Pengaturan" description="Kelola akun, preferensi, dan konfigurasi sistem" />
+            <Tabs.Root value={currentTab} onValueChange={handleTabChange} className="settings-layout">
+                <nav className="settings-nav" aria-label="Menu pengaturan">
+                    <label className="settings-nav-select">
+                        <span className="sr-only">Pilih pengaturan</span>
+                        <select className="mg-input" value={currentTab} onChange={(e) => handleTabChange(e.target.value)} aria-label="Pilih pengaturan">
+                            {groups.map((group) => (
+                                <optgroup key={group.label} label={group.label}>
+                                    {group.tabs.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+                                </optgroup>
+                            ))}
+                        </select>
+                    </label>
+                    {groups.map((group) => (
+                        <div key={group.label} className="settings-nav-group">
+                            <h3 className="settings-group">{group.label}</h3>
+                            <Tabs.List className="flex flex-col w-full gap-1" aria-label={group.label}>
+                                {group.tabs.map((tab) => (
+                                    <Tabs.Trigger key={tab.id} value={tab.id} className="settings-tab">
+                                        <span className="settings-tab-icon" aria-hidden="true"><tab.icon className="h-4 w-4" /></span>
                                         {tab.label}
                                     </Tabs.Trigger>
                                 ))}
                             </Tabs.List>
                         </div>
+                    ))}
+                </nav>
 
-                        {/* Administration Settings Section */}
-                        {user?.role === 'ADMIN' && (
-                            <div className="space-y-1">
-                                <h3 className="settings-group">
-                                    Administration
-                                </h3>
-                                <Tabs.List className="flex flex-col w-full gap-1">
-                                    {[
-                                        { value: 'ticket-modules', icon: Boxes, label: 'Modul Tiket' },
-                                        { value: 'sla', icon: Clock, label: 'SLA Settings' },
-                                        { value: 'storage', icon: HardDrive, label: 'Storage' },
-                                        { value: 'ip-whitelist', icon: Shield, label: 'IP Whitelist' },
-                                        { value: 'zoom', icon: Video, label: 'Zoom Settings' },
-                                        { value: 'mail', icon: Mail, label: 'Email' },
-                                        { value: 'tv-board', icon: MonitorPlay, label: 'TV Board' },
-                                        { value: 'desktop-webhook', icon: Radio, label: 'Desktop & Webhook Hub' },
-                                        { value: 'integration-apps', icon: Plug, label: 'Integrasi Aplikasi' },
-                                    ].map((tab) => (
-                                        <Tabs.Trigger
-                                            key={tab.value}
-                                            value={tab.value}
-                                            className="settings-tab"
-                                        >
-                                            <div className="settings-tab-icon">
-                                                <tab.icon className="h-4 w-4" />
-                                            </div>
-                                            {tab.label}
-                                        </Tabs.Trigger>
-                                    ))}
-                                </Tabs.List>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Content Area */}
-                    <div className="settings-content dash-panel">
-                        {/* ... other tabs ... */}
-                        <Tabs.Content value="profile" className="settings-tab-panel">
-                            <div className="max-w-4xl">
-                                <ProfileSettingsForm user={user} />
-                            </div>
+                <div className="settings-content dash-panel">
+                    <unsaved.Provider>
+                        <Tabs.Content value={currentTab} className="settings-tab-panel">
+                            <div className="set-panel">{renderPanel(currentTab, user)}</div>
                         </Tabs.Content>
+                    </unsaved.Provider>
+                </div>
+            </Tabs.Root>
 
-                        <Tabs.Content value="quick-replies" className="settings-tab-panel">
-                            <div className="max-w-4xl">
-                                <CannedResponsesManager />
-                            </div>
-                        </Tabs.Content>
-
-                        <Tabs.Content value="security" className="settings-tab-panel">
-                            <div className="max-w-4xl">
-                                <SecuritySettingsForm />
-                            </div>
-                        </Tabs.Content>
-
-                        <Tabs.Content value="notifications" className="settings-tab-panel">
-                            <div className="max-w-4xl">
-                                <NotificationSettings />
-                            </div>
-                        </Tabs.Content>
-
-                        <Tabs.Content value="appearance" className="settings-tab-panel">
-                            <SetHead title="Theme Preference" sub="Pilih tampilan yang nyaman untuk mata Anda." />
-                            <div className="mg-theme-cards set-narrow">
-                                {([['light', 'Light Mode', 'Bersih dan terang'], ['dark', 'Dark Mode', 'Kontras tinggi, nyaman malam hari']] as const).map(([value, name, sub]) => (
-                                    <button key={value} type="button" onClick={() => setTheme(value)} aria-pressed={theme === value}
-                                        className={cn('mg-theme-card', value === 'dark' && 'is-dark', theme === value && 'is-on')}>
-                                        <span className="mg-pv" aria-hidden="true" />
-                                        <span><b>{name}</b><small>{sub}</small></span>
-                                    </button>
-                                ))}
-                            </div>
-                        </Tabs.Content>
-
-                        <Tabs.Content value="signature" className="settings-tab-panel">
-                            <div className="max-w-4xl">
-                                <MySignatureSettings />
-                            </div>
-                        </Tabs.Content>
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="sla" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <SlaSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="storage" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <StorageSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        <Tabs.Content value="sound" className="settings-tab-panel">
-                            <Suspense fallback={<TabFallback />}>
-                                <SoundSettingsTab />
-                            </Suspense>
-                        </Tabs.Content>
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="ip-whitelist" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <IpWhitelistSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="zoom" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <ZoomSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="mail" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <MailSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="tv-board" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <TvBoardSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="ticket-modules" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <TicketModulesSettingsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="integration-apps" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <IntegrationAppsTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-
-                        {user?.role === 'ADMIN' && (
-                            <Tabs.Content value="desktop-webhook" className="settings-tab-panel">
-                                <Suspense fallback={<TabFallback />}>
-                                    <WebhookIntegrationHubTab />
-                                </Suspense>
-                            </Tabs.Content>
-                        )}
-                    </div>
-                </Tabs.Root>
-            </div>
+            <ConfirmDialog
+                isOpen={pendingTab !== null}
+                onClose={() => setPendingTab(null)}
+                onConfirm={discardAndGo}
+                title="Buang perubahan?"
+                message="Ada perubahan di halaman ini yang belum disimpan. Kalau pindah sekarang, perubahan itu hilang."
+                confirmText="Buang dan pindah"
+                cancelText="Tetap di sini"
+                variant="warning"
+            />
         </div>
     );
 };

@@ -187,6 +187,33 @@ describe('BentoCreateTicketPage forms', () => {
         expect(screen.getByRole('button', { name: 'Kategori' })).toHaveTextContent('Software');
     });
 
+    it('fills the form from a report handed over by another page, without a draft', () => {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const prefill = { title: 'Perbaikan data profil: Test User (NIK 1)', description: 'Data saat ini:\n- NIK: 1' };
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={[{ pathname: '/tickets/create', search: '?type=service', state: { prefill } }]}>
+                    <Routes><Route path="/tickets/create" element={<BentoCreateTicketPage />} /></Routes>
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+        expect(document.getElementById('service-ticket-title')).toHaveValue(prefill.title);
+        expect(document.getElementById('service-ticket-description')).toHaveValue(prefill.description);
+    });
+
+    it('keeps a saved draft over a handed-over report', () => {
+        seedDraft('service', { title: 'Draf saya', description: 'Isi draf' });
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={[{ pathname: '/tickets/create', search: '?type=service', state: { prefill: { title: 'Dari profil' } } }]}>
+                    <Routes><Route path="/tickets/create" element={<BentoCreateTicketPage />} /></Routes>
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+        expect(document.getElementById('service-ticket-title')).toHaveValue('Draf saya');
+    });
+
     it('asks before a template replaces text the user typed', () => {
         renderPage('/client/create?type=service');
         fireEvent.change(document.getElementById('service-ticket-title')!, { target: { value: 'Judul saya sendiri' } });

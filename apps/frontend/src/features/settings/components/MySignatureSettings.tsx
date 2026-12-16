@@ -199,7 +199,7 @@ export const MySignatureSettings: React.FC = () => {
     <div className="space-y-4">
       <div className="set-head">
         <div className="min-w-0">
-          <h2 className="set-title">Tanda tangan saya</h2>
+          <h2 className="set-title">Tanda tangan</h2>
           <p className="set-sub">
             Satu tanda tangan tersimpan untuk semua persetujuan dan formulir Anda. Anda tetap bisa menggambar tangan setiap kali.
           </p>

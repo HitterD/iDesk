@@ -49,7 +49,7 @@ describe('MySignatureSettings', () => {
 
   it('shows upload cleanup preview and allows saving cleaned or original signature with permanent note', async () => {
     render(<MySignatureSettings />);
-    expect(screen.getByText('Tanda tangan saya')).toBeInTheDocument();
+    expect(screen.getByText('Tanda tangan')).toBeInTheDocument();
     expect(screen.getByText(/Dokumen yang sudah ditandatangani tidak berubah/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Unggah gambar/ }));

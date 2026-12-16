@@ -694,7 +694,7 @@ export const CannedResponseFormModal: React.FC<CannedResponseFormModalProps> = (
         <DialogHeader className="space-y-1">
           <DialogTitle className="text-xl font-bold text-ink flex items-center gap-2">
             <Zap className="w-5 h-5 text-brand" />
-            <span>{initialData ? 'Edit Template Quick Reply' : 'Buat Template Quick Reply Baru'}</span>
+            <span>{initialData ? 'Ubah balasan cepat' : 'Buat balasan cepat'}</span>
           </DialogTitle>
           <DialogDescription className="text-xs text-ink-2">
             Template ini akan tersimpan khusus untuk profil Anda dan dapat dipanggil dengan shortcut di kotak chat.
@@ -950,9 +950,9 @@ export const CannedResponsesManager: React.FC = () => {
       {/* Top Header & Actions (mockup settings.html "Quick Reply") */}
       <div className="set-head">
         <div className="min-w-0">
-          <h2 className="set-title">Quick Reply</h2>
+          <h2 className="set-title">Balasan cepat</h2>
           <p className="set-sub">
-            Balasan siap pakai di composer tiket (ikon petir). Panggil cepat dengan mengetik <code className="font-mono bg-fill px-1 py-0.5 rounded text-brand font-bold">/</code> di obrolan tiket.
+            Teks siap pakai untuk membalas tiket. Pakai lewat ikon petir di kotak balasan, atau ketik <code className="font-mono bg-fill px-1 py-0.5 rounded text-brand font-bold">/</code> di obrolan tiket.
           </p>
         </div>
 
@@ -961,10 +961,10 @@ export const CannedResponsesManager: React.FC = () => {
             type="button"
             onClick={() => setResetConfirmOpen(true)}
             className="idesk-btn is-soft"
-            title="Reset ke template default bawaan"
+            title="Kembalikan ke balasan bawaan"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-ink-3" />
-            <span>Reset Default</span>
+            <RotateCcw className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
+            <span>Kembalikan bawaan</span>
           </button>
 
           <button
@@ -972,33 +972,30 @@ export const CannedResponsesManager: React.FC = () => {
             onClick={handleCreateNew}
             className="idesk-btn is-primary"
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Template</span>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Tambah balasan</span>
           </button>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3 pointer-events-none" />
+        <label className="queue-field flex-1 max-w-md" htmlFor="quick-reply-search">
+          <Search aria-hidden="true" />
           <input
-            type="text"
+            id="quick-reply-search"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari template berdasarkan judul, isi, atau shortcut..."
-            className="w-full pl-9 pr-8 py-2 text-xs bg-surface border border-line rounded-xl outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand placeholder:text-ink-3 text-ink transition-all shadow-2xs"
+            placeholder="Cari judul, isi, atau shortcut..."
+            aria-label="Cari balasan cepat"
           />
           {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-3 hover:text-ink-2 rounded"
-            >
-              <X className="w-3.5 h-3.5" />
+            <button type="button" className="queue-field-clear" onClick={() => setSearch('')} aria-label="Hapus pencarian" title="Hapus pencarian">
+              <X aria-hidden="true" />
             </button>
           )}
-        </div>
+        </label>
 
         {/* Category Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -1043,9 +1040,9 @@ export const CannedResponsesManager: React.FC = () => {
             <Zap className="w-6 h-6" />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-ink">Belum Ada Template</h4>
+            <h4 className="text-sm font-bold text-ink">Belum ada balasan cepat</h4>
             <p className="text-xs text-ink-2 max-w-sm mx-auto mt-1">
-              Buat template balasan instan pribadi Anda agar dapat merespons tiket dengan jauh lebih cepat.
+              Simpan kalimat yang sering Anda pakai supaya bisa membalas tiket lebih cepat.
             </p>
           </div>
           <button
@@ -1054,7 +1051,7 @@ export const CannedResponsesManager: React.FC = () => {
             className="idesk-btn is-primary"
           >
             <Plus className="w-4 h-4" />
-            <span>Buat Template Pertama</span>
+            <span>Buat balasan pertama</span>
           </button>
         </div>
       ) : (

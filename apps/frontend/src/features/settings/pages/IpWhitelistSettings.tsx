@@ -192,17 +192,17 @@ export const IpWhitelistSettings: React.FC = () => {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="set-head">
                 <div className="min-w-0">
                     <h2 className="set-title">IP Whitelist</h2>
-                    <p className="set-sub">Batasi akses agent/admin ke jaringan tertentu.</p>
+                    <p className="set-sub">Batasi akses agent dan admin hanya dari jaringan tertentu.</p>
                 </div>
                 <button
                     onClick={() => openModal()}
                     className="idesk-btn is-primary"
                 >
-                    <Plus className="w-4 h-4" />
-                    Add Rule
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    Tambah aturan
                 </button>
             </div>
 

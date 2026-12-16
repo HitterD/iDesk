@@ -86,6 +86,9 @@ function getInitialTicketType(value: string | null): TicketType {
     return value && TICKET_TYPES.includes(value as TicketType) ? value as TicketType : 'none';
 }
 
+/** Text another page hands to a new ticket via router state (never the URL). A saved draft wins. */
+export interface TicketPrefill { title?: string; description?: string; category?: string }
+
 /** Option values stay the attribute's stored value (what the backend expects); IDs keep keys unique. */
 const toPickerOptions = (attrs: TicketAttribute[]) => attrs.map(attr => ({ value: attr.value, label: attr.value }));
 
@@ -93,6 +96,8 @@ export const BentoCreateTicketPage: React.FC = () => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const location = useLocation();
+    // e.g. Settings > Profil "Laporkan data salah"; read once, when the page opens.
+    const [initialPrefill] = useState(() => (location.state as { prefill?: TicketPrefill } | null)?.prefill);
     const queryClient = useQueryClient();
     const { user } = useAuth();
     const { data: myPermissions } = useMyPermissions();
@@ -203,10 +208,10 @@ export const BentoCreateTicketPage: React.FC = () => {
                 setHasDraft(true);
             } else {
                 setFormData({
-                    title: '',
-                    description: '',
+                    title: initialPrefill?.title ?? '',
+                    description: initialPrefill?.description ?? '',
                     priority: 'MEDIUM',
-                    category: '',
+                    category: initialPrefill?.category ?? '',
                     device: '',
                     software: '',
                     criticalReason: '',
@@ -219,7 +224,7 @@ export const BentoCreateTicketPage: React.FC = () => {
         }
         resetValidation();
         setSelectedTemplate(null);
-    }, [ticketType, user?.id]);
+    }, [ticketType, user?.id, initialPrefill]);
 
     // Auto-save draft per ticket type (debounced)
     const saveDraft = useCallback(() => {
