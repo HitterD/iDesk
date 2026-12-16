@@ -33,19 +33,23 @@ const renderChat = (t: TicketDetail) => render(
         <TicketChat ticket={t} isConnected onSendMessage={vi.fn(() => Promise.resolve())} onImageClick={vi.fn()} />
     </QueryClientProvider>,
 );
+const TARGETS = [
+    { id: 't-1', ticketNumber: 'TKT-2412', title: 'Folder home', status: 'IN_PROGRESS' },
+    { id: 't-2', ticketNumber: 'TKT-2419', title: 'Printer lantai 3', status: 'OPEN' },
+    { id: 't-3', ticketNumber: 'TKT-2398', title: 'Sudah ditutup', status: 'CLOSED' },
+];
 const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`) as HTMLElement;
 
 describe('TicketChat forward and stickers', () => {
     beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
     beforeEach(() => {
         vi.clearAllMocks();
-        api.get.mockImplementation((url: string) => Promise.resolve(url.endsWith('/mention-candidates')
-            ? { data: [{ id: 'u-9', fullName: 'Budi Santoso', avatarUrl: null }] }
-            : { data: { data: [
-                { id: 't-1', ticketNumber: 'TKT-2412', title: 'Folder home', status: 'IN_PROGRESS' },
-                { id: 't-2', ticketNumber: 'TKT-2419', title: 'Printer lantai 3', status: 'OPEN' },
-                { id: 't-3', ticketNumber: 'TKT-2398', title: 'Sudah ditutup', status: 'CLOSED' },
-            ] } }));
+        // Ticket search answers a page, mention lists and the rest (canned responses...) answer arrays.
+        api.get.mockImplementation((url: string) => {
+            if (url.endsWith('/mention-candidates')) return Promise.resolve({ data: [{ id: 'u-9', fullName: 'Budi Santoso', avatarUrl: null }] });
+            if (url === '/tickets/paginated') return Promise.resolve({ data: { data: TARGETS } });
+            return Promise.resolve({ data: [] });
+        });
         api.post.mockResolvedValue({ data: {} });
     });
 
