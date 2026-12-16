@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Clock } from 'lucide-react';
+import { Clock, Eye, RotateCcw } from 'lucide-react';
 import { ActionItem, SnoozeDuration } from './types/action-item.types';
 import { useSnoozeActionItem } from '../../features/notifications/hooks/useSnoozeActionItem';
+import { useOpenActionItem } from '../../features/notifications/hooks/useOpenActionItem';
 import { ENTITY_CONFIG, URGENCY_CONFIG, SNOOZE_OPTIONS } from './constants/action-item.constants';
+
+const URGENCY_ACCENT: Record<ActionItem['urgency'], string> = {
+    CRITICAL: 'bg-red-500',
+    HIGH: 'bg-amber-500',
+    NORMAL: 'bg-transparent',
+};
 
 function timeAgo(iso: string): string {
     const diff = Date.now() - new Date(iso).getTime();
@@ -15,6 +22,23 @@ function timeAgo(iso: string): string {
     return `${Math.floor(h / 24)} hr lalu`;
 }
 
+/** "14.30" today, "besok 08.00" tomorrow, otherwise the date too. */
+export function formatReturnTime(iso: string, now: Date = new Date()): string {
+    const at = new Date(iso);
+    const time = at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    const dayDiff = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+    if (dayDiff === 0) return time;
+    if (dayDiff === 1) return `besok ${time}`;
+    return `${at.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** Why the item is off the badge, or null while it still waits for action. */
+function setAsideLabel(item: ActionItem): string | null {
+    if (item.isSnoozed && item.snoozeUntil) return `Ditunda, muncul lagi ${formatReturnTime(item.snoozeUntil)}`;
+    if (item.isOpened && item.openedUntil) return `Sudah dibuka, muncul lagi ${formatReturnTime(item.openedUntil)} bila belum selesai`;
+    return null;
+}
+
 interface ActionRowProps {
     item: ActionItem;
     onClick: () => void;
@@ -23,24 +47,35 @@ interface ActionRowProps {
 
 export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) => {
     const { snooze, unsnooze, isSnoozing } = useSnoozeActionItem();
+    const { unmarkOpened } = useOpenActionItem();
     const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
+    const menuRef = useRef<HTMLDivElement>(null);
 
     const entityCfg = ENTITY_CONFIG[item.entityType] || ENTITY_CONFIG.TICKET;
     const urgencyCfg = URGENCY_CONFIG[item.urgency] || URGENCY_CONFIG.NORMAL;
+    const asideLabel = setAsideLabel(item);
+    const isSetAside = Boolean(item.isSnoozed || item.isOpened);
+
+    // Close the snooze menu on a click anywhere else.
+    useEffect(() => {
+        if (!showSnoozeMenu) return;
+        const close = (e: MouseEvent) => {
+            if (!menuRef.current?.contains(e.target as Node)) setShowSnoozeMenu(false);
+        };
+        document.addEventListener('mousedown', close);
+        return () => document.removeEventListener('mousedown', close);
+    }, [showSnoozeMenu]);
 
     const handleSnooze = (duration: SnoozeDuration) => {
         snooze({ entityType: item.entityType, entityId: item.entityId, duration });
         setShowSnoozeMenu(false);
     };
 
-    const handleUnsnooze = (e: React.MouseEvent) => {
+    const handleRestore = (e: React.MouseEvent) => {
         e.stopPropagation();
-        unsnooze({ entityType: item.entityType, entityId: item.entityId });
+        if (item.isSnoozed) unsnooze({ entityType: item.entityType, entityId: item.entityId });
+        else unmarkOpened(item);
     };
-
-    const snoozeLabel = item.snoozeUntil
-        ? `Ditunda s/d ${new Date(item.snoozeUntil).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`
-        : null;
 
     return (
         <motion.div
@@ -50,24 +85,24 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
             exit={{ opacity: 0 }}
             transition={{ delay: index * 0.02, duration: 0.15 }}
             onClick={onClick}
-            className={`group relative px-4 py-3 border-b border-border last:border-b-0 hover:bg-fill transition-colors cursor-pointer flex items-start gap-3 ${
-                item.isSnoozed ? 'opacity-60' : ''
+            data-set-aside={isSetAside || undefined}
+            className={`group relative pl-4 pr-3 py-3 border-b border-border last:border-b-0 hover:bg-fill transition-colors cursor-pointer flex items-start gap-3 ${
+                isSetAside ? 'bg-fill/40' : ''
             }`}
         >
-            {/* Entity Icon (Neutral Slate) */}
-            <div className="mt-0.5 text-slate-400 dark:text-slate-500 shrink-0 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors">
+            {/* Urgency accent: only what needs attention gets color */}
+            {!isSetAside && <span className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r ${URGENCY_ACCENT[item.urgency]}`} />}
+
+            <div className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                isSetAside ? 'bg-fill text-slate-300 dark:text-slate-600' : 'bg-fill text-slate-500 dark:text-slate-400 group-hover:text-primary'
+            } transition-colors`}>
                 {entityCfg.icon}
             </div>
 
-            {/* Content Area */}
             <div className="flex-1 min-w-0">
-                {/* Meta Header: Category, Urgency Indicator, Time */}
                 <div className="flex items-center gap-1.5 text-[11px] leading-none">
-                    <span className="font-medium text-muted-foreground">
-                        {entityCfg.label}
-                    </span>
-
-                    {item.urgency !== 'NORMAL' && (
+                    <span className="font-medium text-muted-foreground">{entityCfg.label}</span>
+                    {item.urgency !== 'NORMAL' && !isSetAside && (
                         <>
                             <span className="text-slate-300 dark:text-slate-600">·</span>
                             <span className={`inline-flex items-center gap-1 font-medium ${urgencyCfg.textColor}`}>
@@ -76,48 +111,40 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                             </span>
                         </>
                     )}
-
                     <span className="text-slate-300 dark:text-slate-600">·</span>
-                    <span className="text-slate-400 dark:text-slate-500">
-                        {timeAgo(item.createdAt)}
-                    </span>
+                    <span className="text-slate-400 dark:text-slate-500">{timeAgo(item.createdAt)}</span>
                 </div>
 
-                {/* Title */}
-                <h4 className="text-[13px] font-medium text-slate-900 dark:text-slate-100 leading-snug truncate mt-1 group-hover:text-primary transition-colors">
+                <h4 className={`text-[13px] leading-snug truncate mt-1 transition-colors ${
+                    isSetAside ? 'font-normal text-muted-foreground' : 'font-medium text-slate-900 dark:text-slate-100 group-hover:text-primary'
+                }`}>
                     {item.title}
                 </h4>
 
-                {/* Subtitle / Description */}
                 {item.description && (
-                    <p className="text-[12px] text-muted-foreground truncate mt-0.5">
-                        {item.description}
-                    </p>
+                    <p className="text-[12px] text-muted-foreground truncate mt-0.5">{item.description}</p>
                 )}
 
-                {/* Snooze Status Banner */}
-                {item.isSnoozed && snoozeLabel && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] bg-fill text-muted-foreground px-2 py-0.5 rounded-md">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        <span>{snoozeLabel}</span>
-                        <button
-                            onClick={handleUnsnooze}
-                            className="text-red-500 hover:text-red-600 dark:hover:text-red-400 font-medium ml-1 hover:underline"
-                        >
-                            Batalkan
-                        </button>
+                {asideLabel && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {item.isSnoozed ? <Clock className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
+                        <span className="truncate">{asideLabel}</span>
                     </div>
                 )}
             </div>
 
-            {/* Quick Actions (Right-aligned) */}
-            <div
-                className="flex items-center gap-1 shrink-0 self-center"
-                onClick={e => e.stopPropagation()}
-            >
-                {/* Snooze Button */}
-                {!item.isSnoozed && (
-                    <div className="relative">
+            <div className="flex items-center gap-1 shrink-0 self-center" onClick={e => e.stopPropagation()}>
+                {isSetAside ? (
+                    <button
+                        onClick={handleRestore}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-muted-foreground hover:text-card-foreground hover:bg-fill transition-colors"
+                        title="Kembalikan ke daftar aktif"
+                    >
+                        <RotateCcw className="w-3 h-3" />
+                        Tampilkan lagi
+                    </button>
+                ) : (
+                    <div className="relative" ref={menuRef}>
                         <button
                             onClick={() => setShowSnoozeMenu(v => !v)}
                             disabled={isSnoozing}
@@ -127,7 +154,6 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                         >
                             <Clock className="w-3.5 h-3.5" />
                         </button>
-
                         {showSnoozeMenu && (
                             <div className="absolute right-0 top-8 z-50 bg-card border border-border rounded-lg shadow-lg py-1 w-32 animate-in fade-in zoom-in-95">
                                 <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 border-b border-border/80 mb-0.5">
@@ -147,10 +173,13 @@ export const ActionRow: React.FC<ActionRowProps> = ({ item, onClick, index }) =>
                     </div>
                 )}
 
-                {/* Direct Action Button */}
                 <button
                     onClick={onClick}
-                    className="px-2.5 py-1 rounded-md text-xs font-medium bg-fill text-card-foreground hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-colors"
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                        isSetAside
+                            ? 'text-muted-foreground hover:bg-fill hover:text-card-foreground'
+                            : 'bg-fill text-card-foreground hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white'
+                    }`}
                 >
                     {item.entityType === 'ZOOM' ? 'Join' : 'Buka'}
                 </button>

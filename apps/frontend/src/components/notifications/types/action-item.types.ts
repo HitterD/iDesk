@@ -13,6 +13,9 @@ export interface ActionItem {
     createdAt: string;
     isSnoozed?: boolean;
     snoozeUntil?: string | null;
+    /** Opened from the panel: off the badge until `openedUntil`, then back if it is still pending. */
+    isOpened?: boolean;
+    openedUntil?: string | null;
 }
 
 export interface ActionItemsResponse {

@@ -81,6 +81,46 @@ function ticketLink(role: string, ticketId: string | null | undefined): string |
     return role === UserRole.USER ? `/client/tickets/${ticketId}` : `/tickets/${ticketId}`;
 }
 
+/** SLA has really run out: the clock runs (not waiting on the vendor) or it was already used up when paused. */
+const SLA_CLOCK_LAPSED_SQL = `(status <> 'WAITING_VENDOR' OR ("slaRemainingMinutes" IS NOT NULL AND "slaRemainingMinutes" <= 0))`;
+
+/** Install schedules that still count (not done, replaced or cancelled). */
+const LIVE_SCHEDULE_SQL = `s.status::text NOT IN ('DONE', 'RESCHEDULED', 'CANCELLED')`;
+
+/**
+ * Hardware work for this person (`userParam`): the PIC of its ticket, or the technician of a live install
+ * schedule. Work nobody has taken yet (no PIC, no technician) still shows to every processor of the site.
+ * Expects `hr` (hardware_requests) and `t` (its ticket, LEFT JOINed).
+ */
+function ownedHardwareWorkSql(userParam: string): string {
+    return `(t."assignedToId" = ${userParam}
+        OR EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = hr.id AND s."technicianId" = ${userParam} AND ${LIVE_SCHEDULE_SQL})
+        OR (t."assignedToId" IS NULL AND NOT EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = hr.id AND ${LIVE_SCHEDULE_SQL})))`;
+}
+
+const JAKARTA_DATE_TIME: Intl.DateTimeFormatOptions = {
+    timeZone: 'Asia/Jakarta', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+};
+
+/** What the hardware work waits for, in the words of the Action Items panel. */
+export function describeHardwareWork(status: string, scheduledStart: Date | string | null | undefined, now: Date): {
+    description: string;
+    urgency: ActionItemUrgency;
+} {
+    if (status === 'APPROVED') {
+        return { description: 'Disetujui · siapkan pengadaan atau jadwal pemasangan', urgency: ActionItemUrgency.HIGH };
+    }
+    const start = scheduledStart ? new Date(scheduledStart) : null;
+    if (start && !Number.isNaN(start.getTime())) {
+        const when = start.toLocaleString('id-ID', JAKARTA_DATE_TIME);
+        // A visit that is still ahead is planned work, not something to chase right now.
+        return start.getTime() > now.getTime()
+            ? { description: `Terjadwal ${when}`, urgency: ActionItemUrgency.NORMAL }
+            : { description: `Jadwal ${when} sudah lewat · tandai selesai atau jadwalkan ulang`, urgency: ActionItemUrgency.HIGH };
+    }
+    return { description: 'Belum ada jadwal pemasangan', urgency: ActionItemUrgency.HIGH };
+}
+
 export async function fetchActionItemData(
     entityManager: EntityManager,
     userId: string,
@@ -99,7 +139,7 @@ export async function fetchActionItemData(
     const hwSiteFilterSql = siteId ? ' AND hr."siteId" = $1' : '';
     const hwSiteFilterParams = siteId ? [siteId] : [];
     const eformSiteFilterSql = siteId ? ' AND ef."siteId" = $2' : '';
-    const ictEformSiteFilterSql = siteId ? ' AND ef."siteId" = $1' : '';
+    const ictEformSiteFilterSql = siteId ? ' AND ef."siteId" = $2' : '';
 
     const [
         slaBreachedTickets,
@@ -116,7 +156,7 @@ export async function fetchActionItemData(
         zoomBookings,
     ] = await Promise.all([
         isAgentOrAdmin ? entityManager.query(
-            `SELECT id, "ticketNumber", title, "createdAt", "updatedAt" FROM tickets WHERE "assignedToId" = $1 AND status NOT IN ('RESOLVED', 'CLOSED', 'CANCELLED') AND "slaTarget" < $2 AND "deletedAt" IS NULL AND ${isSlaTicketSql('tickets')} ORDER BY "slaTarget" ASC LIMIT 50`,
+            `SELECT id, "ticketNumber", title, "createdAt", "updatedAt" FROM tickets WHERE "assignedToId" = $1 AND status NOT IN ('RESOLVED', 'CLOSED', 'CANCELLED') AND "slaTarget" < $2 AND ${SLA_CLOCK_LAPSED_SQL} AND "deletedAt" IS NULL AND ${isSlaTicketSql('tickets')} ORDER BY "slaTarget" ASC LIMIT 50`,
             [userId, now],
         ).catch(() => []) : Promise.resolve([]),
         isAgentOrAdmin ? entityManager.query(
@@ -149,12 +189,17 @@ export async function fetchActionItemData(
             [userId],
         ).catch(() => []),
         isRequestProcessor ? entityManager.query(
-            `SELECT hr.id, hr."requestNumber", hr.status, hr."createdAt", rf."ticketId" AS "ticketId"
+            `SELECT hr.id, hr."requestNumber", hr.status, hr."createdAt", rf."ticketId" AS "ticketId",
+                    (SELECT s."scheduledStart" FROM installation_schedules s
+                      WHERE s."requestId" = hr.id AND s.status::text IN ('CONFIRMED', 'IN_PROGRESS')
+                      ORDER BY s."scheduledStart" ASC NULLS LAST LIMIT 1) AS "scheduledStart"
              FROM hardware_requests hr
              LEFT JOIN request_flows rf ON rf."hardwareRequestId" = hr.id
-             WHERE hr.status IN ('APPROVED', 'INSTALLATION')${hwSiteFilterSql}
+             LEFT JOIN tickets t ON t.id = COALESCE(rf."ticketId", hr."sourceTicketId")
+             WHERE hr.status IN ('APPROVED', 'INSTALLATION')
+               AND ${ownedHardwareWorkSql('$1')}${siteId ? ' AND hr."siteId" = $2' : ''}
              ORDER BY hr."createdAt" DESC LIMIT 50`,
-            hwSiteFilterParams,
+            siteId ? [userId, siteId] : [userId],
         ).catch(() => []) : Promise.resolve([]),
         entityManager.query(
             `SELECT ef.id, ef."formType", ef."createdAt", rf."ticketId" AS "ticketId"
@@ -170,10 +215,12 @@ export async function fetchActionItemData(
             `SELECT ef.id, ef."formType", ef.status, ef."createdAt", rf."ticketId" AS "ticketId"
              FROM eform_requests ef
              LEFT JOIN request_flows rf ON rf."eformRequestId" = ef.id
+             LEFT JOIN tickets t ON t.id = rf."ticketId"
              WHERE ((rf.id IS NOT NULL AND ef.status IN ('PENDING_REVIEW', 'PENDING_ICT'))
-                    OR (rf.id IS NULL AND ef.status = 'PENDING_ICT'))${ictEformSiteFilterSql}
+                    OR (rf.id IS NULL AND ef.status = 'PENDING_ICT'))
+               AND (t."assignedToId" IS NULL OR t."assignedToId" = $1)${ictEformSiteFilterSql}
              ORDER BY ef."createdAt" DESC LIMIT 50`,
-            hwSiteFilterParams,
+            siteId ? [userId, siteId] : [userId],
         ).catch(() => []) : Promise.resolve([]),
         entityManager.query(
             `SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
@@ -287,11 +334,14 @@ export function mapQueriesToActionItems(data: ActionItemQueryData, now: Date): A
         link: ticketLink(data.role, hw.ticketId) ?? `/hardware-requests/${hw.id}`, createdAt: hw.createdAt, isSnoozed: false,
     }));
 
-    data.agentHwInstallation?.forEach((hw: any) => items.push({
-        id: `hw-install-${hw.id}`, entityType: ActionItemEntityType.HARDWARE_REQUEST, title: `Instalasi Hardware: ${hw.requestNumber}`,
-        description: `Status: ${hw.status}`, urgency: ActionItemUrgency.HIGH, entityId: hw.id,
-        link: ticketLink(data.role, hw.ticketId) ?? `/hardware-requests/${hw.id}`, createdAt: hw.createdAt, isSnoozed: false,
-    }));
+    data.agentHwInstallation?.forEach((hw: any) => {
+        const work = describeHardwareWork(hw.status, hw.scheduledStart, now);
+        items.push({
+            id: `hw-install-${hw.id}`, entityType: ActionItemEntityType.HARDWARE_REQUEST, title: `Instalasi Hardware: ${hw.requestNumber}`,
+            description: work.description, urgency: work.urgency, entityId: hw.id,
+            link: ticketLink(data.role, hw.ticketId) ?? `/hardware-requests/${hw.id}`, createdAt: hw.createdAt, isSnoozed: false,
+        });
+    });
 
     data.pendingEform?.forEach((ef: any) => items.push({
         id: `ef-${ef.id}`, entityType: ActionItemEntityType.EFORM, title: 'E-Form Approval Pending',
@@ -341,6 +391,10 @@ export function mapQueriesToActionItems(data: ActionItemQueryData, now: Date): A
     return items;
 }
 
+/** Entity ids of "opened" rows in action_item_snooze: one per action item, not per entity. */
+export const OPENED_ENTITY_PREFIX = 'opened:';
+export const openedEntityId = (itemId: string): string => `${OPENED_ENTITY_PREFIX}${itemId}`;
+
 export function processAndFilterActionItems(
     items: ActionItemDto[],
     activeSnoozes: ActionItemSnooze[],
@@ -350,18 +404,23 @@ export function processAndFilterActionItems(
         activeSnoozes.map((s) => [`${s.entityType}:${s.entityId}`, s.snoozedUntil]),
     );
 
+    // Snoozed (by entity, "Tunda") wins over opened (by item, "Buka"): both take the item off the badge
+    // until the time runs out; an item that is no longer pending simply stops being returned (auto-resolve).
     const annotatedItems = items
         .filter((item) => categorySettings[item.entityType as string] !== false)
         .map((item) => {
             const snoozeUntil = snoozeMap.get(`${item.entityType}:${item.entityId}`);
+            const openedUntil = snoozeUntil ? undefined : snoozeMap.get(`${item.entityType}:${openedEntityId(item.id)}`);
             return {
                 ...item,
                 isSnoozed: !!snoozeUntil,
                 snoozeUntil: snoozeUntil?.toISOString(),
+                isOpened: !!openedUntil,
+                openedUntil: openedUntil?.toISOString(),
             };
         });
 
-    const activeItems = annotatedItems.filter((i) => !i.isSnoozed);
+    const activeItems = annotatedItems.filter((i) => !i.isSnoozed && !i.isOpened);
     const counts = {
         critical: activeItems.filter((i) => i.urgency === ActionItemUrgency.CRITICAL).length,
         high: activeItems.filter((i) => i.urgency === ActionItemUrgency.HIGH).length,

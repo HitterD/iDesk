@@ -9,11 +9,13 @@ import api from '../../lib/api';
 import { cn } from '@/lib/utils';
 import { NotificationType, Notification } from './types/notification.types';
 import { CATEGORY_CONFIG, NOTIFICATION_ICONS } from './constants/notification.constants';
-import { formatTimeAgo, stripEmoji } from './utils/notification.utils';
+import { collapseNotifications, formatTimeAgo, stripEmoji, type CollapsedNotification } from './utils/notification.utils';
 import { getNotificationCenterPath, getNotificationRedirectPath, UserRole } from './utils/notificationRouter';
 import { useNotificationsReadSync } from '@/features/notifications/hooks/useMarkNotificationsRead';
 import './notification-popover.css';
 
+/** Fetched to fill the preview after rows about the same ticket are folded together. */
+const FETCH_LIMIT = 30;
 const PREVIEW_LIMIT = 12;
 type Filter = 'all' | 'unread';
 
@@ -24,14 +26,15 @@ export const NotificationPopover: React.FC = () => {
     const { socket } = useSocket();
     const { user } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
-    const [filter, setFilter] = useState<Filter>('all');
+    // Unread first: the bell is for what still needs reading.
+    const [filter, setFilter] = useState<Filter>('unread');
     const userRole = (user?.role || 'ADMIN') as UserRole;
     useNotificationsReadSync();
 
-    const { data: notifications = [], isLoading } = useQuery<Notification[]>({
+    const { data: fetched = [], isLoading } = useQuery<Notification[]>({
         queryKey: ['notifications', 'popover', filter],
         queryFn: async () => {
-            const res = await api.get(`/notifications?limit=${PREVIEW_LIMIT}${filter === 'unread' ? '&isRead=false' : ''}`);
+            const res = await api.get(`/notifications?limit=${FETCH_LIMIT}${filter === 'unread' ? '&isRead=false' : ''}`);
             return res.data?.data ?? res.data ?? [];
         },
         enabled: !!user,
@@ -49,10 +52,20 @@ export const NotificationPopover: React.FC = () => {
     });
 
     const unreadCount = countData?.count || 0;
+    const notifications = collapseNotifications(fetched).slice(0, PREVIEW_LIMIT);
 
     const markAsReadMutation = useMutation({
         mutationFn: async (id: string) => {
             await api.patch(`/notifications/${id}/read`);
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        },
+    });
+
+    const markGroupMutation = useMutation({
+        mutationFn: async (ids: string[]) => {
+            await api.post('/notifications/bulk-read', { ids });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -88,8 +101,10 @@ export const NotificationPopover: React.FC = () => {
         };
     }, [socket, user, queryClient]);
 
-    const open = (notification: Notification) => {
-        if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+    const open = (notification: CollapsedNotification) => {
+        // Reading the row reads everything it stands for.
+        if (notification.unreadIds.length > 1) markGroupMutation.mutate(notification.unreadIds);
+        else if (notification.unreadIds.length === 1) markAsReadMutation.mutate(notification.unreadIds[0]);
         navigate(getNotificationRedirectPath(notification, userRole));
         setIsOpen(false);
     };
@@ -122,7 +137,7 @@ export const NotificationPopover: React.FC = () => {
                     </header>
 
                     <div className="np-seg" role="tablist" aria-label="Saring notifikasi">
-                        {(['all', 'unread'] as const).map((value) => (
+                        {(['unread', 'all'] as const).map((value) => (
                             <button key={value} type="button" role="tab" aria-selected={filter === value}
                                 className={cn(filter === value && 'is-active')} onClick={() => setFilter(value)}>
                                 {value === 'all' ? 'Semua' : 'Belum dibaca'}
@@ -138,6 +153,9 @@ export const NotificationPopover: React.FC = () => {
                                 <span><BellRing aria-hidden="true" /></span>
                                 <b>{filter === 'unread' ? 'Semua sudah dibaca' : 'Belum ada notifikasi'}</b>
                                 <small>Tiket dan pesan baru akan muncul di sini.</small>
+                                {filter === 'unread' && (
+                                    <button type="button" className="np-showall" onClick={() => setFilter('all')}>Lihat yang sudah dibaca</button>
+                                )}
                             </div>
                         ) : (
                             <ul>
@@ -145,6 +163,7 @@ export const NotificationPopover: React.FC = () => {
                                     const Icon = NOTIFICATION_ICONS[notification.type] || NOTIFICATION_ICONS[NotificationType.SYSTEM];
                                     const category = CATEGORY_CONFIG[notification.category]?.label ?? 'Sistem';
                                     const title = stripEmoji(notification.title);
+                                    const more = notification.groupIds.length - 1;
                                     return (
                                         <li key={notification.id}>
                                             <button type="button" className={cn('np-item', !notification.isRead && 'is-unread')}
@@ -153,7 +172,10 @@ export const NotificationPopover: React.FC = () => {
                                                 <span className="np-text">
                                                     <b>{title}</b>
                                                     <span>{notification.message}</span>
-                                                    <small>{category} · {formatTimeAgo(notification.createdAt)}</small>
+                                                    <small>
+                                                        {category} · {formatTimeAgo(notification.createdAt)}
+                                                        {more > 0 && <span className="np-more">+{more} sebelumnya</span>}
+                                                    </small>
                                                 </span>
                                                 {!notification.isRead && <i className="np-dot" aria-label="Belum dibaca" />}
                                             </button>

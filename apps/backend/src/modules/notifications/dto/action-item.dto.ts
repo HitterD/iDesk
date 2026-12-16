@@ -45,6 +45,13 @@ export class ActionItemDto {
 
     @ApiProperty({ required: false })
     snoozeUntil?: string;
+
+    /** Opened from the panel: off the badge until `openedUntil`, then back if it is still pending. */
+    @ApiProperty({ required: false })
+    isOpened?: boolean;
+
+    @ApiProperty({ required: false })
+    openedUntil?: string;
 }
 
 export class ActionItemsResponseDto {

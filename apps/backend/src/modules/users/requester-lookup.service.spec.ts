@@ -20,7 +20,7 @@ function build() {
 }
 
 describe('RequesterLookupService.searchRequesters', () => {
-    it('allows own-site users or delegated IT-ticket requesters, searches name/email/department, and caps limit at 50', async () => {
+    it('allows own-site users who raised a ticket or delegated IT-ticket requesters, searches name/email/department, and caps limit at 50', async () => {
         const { qb, subQb, service } = build();
         await service.searchRequesters({
             q: ' Finance ',
@@ -33,7 +33,7 @@ describe('RequesterLookupService.searchRequesters', () => {
         expect(subQb.andWhere).toHaveBeenCalledWith('ticket.siteId = :ticketSiteId', { ticketSiteId: 's1' });
         expect(subQb.andWhere).toHaveBeenCalledWith('(ticket."handlingTeam" = :opsTeam OR ticket."handlingTeam" IS NULL)', { opsTeam: 'OPS_SUPPORT' });
         expect(qb.andWhere).toHaveBeenCalledWith(
-            '(requester.siteId = :siteId OR EXISTS (SELECT 1 FROM tickets ticket))',
+            '((requester.siteId = :siteId AND EXISTS (SELECT 1 FROM tickets ticket)) OR EXISTS (SELECT 1 FROM tickets ticket))',
             { siteId: 's1' },
         );
         expect(qb.andWhere).toHaveBeenCalledWith(
@@ -89,8 +89,16 @@ describe('RequesterLookupService.searchRequesters', () => {
         });
         expect(subQb.andWhere).toHaveBeenCalledWith('ticket.siteId = :ticketSiteId', { ticketSiteId: 'site-spj' });
         expect(qb.andWhere).toHaveBeenCalledWith(
-            '(requester.siteId = :siteId OR EXISTS (SELECT 1 FROM tickets ticket))',
+            '((requester.siteId = :siteId AND EXISTS (SELECT 1 FROM tickets ticket)) OR EXISTS (SELECT 1 FROM tickets ticket))',
             { siteId: 'site-spj' },
         );
+    });
+
+    it('lists only people who raised a ticket on cross-site scope too', async () => {
+        const { qb, subQb, service } = build();
+        await service.searchRequesters({ role: UserRole.ADMIN, siteId: null, crossSite: true });
+        expect(subQb.where).toHaveBeenCalledWith('ticket.userId = "requester"."id"');
+        expect(subQb.andWhere).toHaveBeenCalledWith('ticket.deletedAt IS NULL');
+        expect(qb.andWhere).toHaveBeenCalledWith('EXISTS (SELECT 1 FROM tickets ticket)');
     });
 });

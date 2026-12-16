@@ -46,11 +46,14 @@ export const useActionItems = () => {
     }, [socket, user, queryClient]);
 
     const allItems = data?.items || [];
-    const activeItems = allItems.filter(i => !i.isSnoozed);
+    // Snoozed and opened items wait off the badge; they come back on their own if still pending.
+    const activeItems = allItems.filter(i => !i.isSnoozed && !i.isOpened);
+    const setAsideItems = allItems.filter(i => i.isSnoozed || i.isOpened);
 
     return {
         items: allItems,
         activeItems,
+        setAsideItems,
         counts: data?.counts || { critical: 0, high: 0, normal: 0, total: 0 },
         isLoading,
         isFetching,

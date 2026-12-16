@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
 import { Notification, NotificationCategory } from '../../../components/notifications/types/notification.types';
 import { getNotificationRedirectPath, UserRole } from '../../../components/notifications/utils/notificationRouter';
+import { collapseNotifications } from '../../../components/notifications/utils/notification.utils';
 import { useNotificationQueries } from './useNotificationQueries';
 import { useSocket } from '@/lib/socket';
 import { useSoundNotification } from '@/hooks/useSoundNotification';
@@ -22,7 +23,8 @@ export const useNotificationCenter = () => {
     const userRole = (user?.role || 'ADMIN') as UserRole;
 
     const [activeTab, setActiveTab] = useState<TabValue>('all');
-    const [readFilter, setReadFilter] = useState<FilterValue>('all');
+    // What still needs reading comes first; "Semua" is one tap away.
+    const [readFilter, setReadFilter] = useState<FilterValue>('unread');
     const [searchQuery, setSearchQuery] = useState('');
     const [isSelectionMode, setIsSelectionMode] = useState(false);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -116,6 +118,14 @@ export const useNotificationCenter = () => {
         );
     }, [notifications, searchQuery]);
 
+    // Notifications about the same ticket or request show as one row; actions on it apply to all of them.
+    const visibleNotifications = useMemo(() => collapseNotifications(filteredNotifications), [filteredNotifications]);
+    const rowById = useMemo(() => new Map(visibleNotifications.map(row => [row.id, row])), [visibleNotifications]);
+    const expandIds = useCallback(
+        (ids: Iterable<string>, pick: 'groupIds' | 'unreadIds') => Array.from(ids).flatMap(id => rowById.get(id)?.[pick] ?? [id]),
+        [rowById],
+    );
+
     const handleToggleSelect = useCallback((id: string, e?: React.MouseEvent) => {
         e?.stopPropagation();
         setSelectedIds(prev => {
@@ -127,15 +137,15 @@ export const useNotificationCenter = () => {
     }, []);
 
     const handleSelectAll = useCallback(() => {
-        if (selectedIds.size === filteredNotifications.length) {
+        if (selectedIds.size === visibleNotifications.length) {
             setSelectedIds(new Set());
         } else {
-            setSelectedIds(new Set(filteredNotifications.map(n => n.id)));
+            setSelectedIds(new Set(visibleNotifications.map(n => n.id)));
         }
-    }, [filteredNotifications, selectedIds.size]);
+    }, [visibleNotifications, selectedIds.size]);
 
     const handleBulkDelete = () => {
-        bulkDeleteMutation.mutate(Array.from(selectedIds), {
+        bulkDeleteMutation.mutate(expandIds(selectedIds, 'groupIds'), {
             onSuccess: () => {
                 setSelectedIds(new Set());
                 setIsSelectionMode(false);
@@ -144,25 +154,33 @@ export const useNotificationCenter = () => {
     }
 
     const handleBulkMarkAsRead = () => {
-        bulkMarkAsReadMutation.mutate(Array.from(selectedIds), {
+        bulkMarkAsReadMutation.mutate(expandIds(selectedIds, 'unreadIds'), {
             onSuccess: () => {
                 setSelectedIds(new Set());
             }
         });
     }
 
+    const markRowRead = (id: string) => {
+        const ids = expandIds([id], 'unreadIds');
+        if (ids.length > 1) bulkMarkAsReadMutation.mutate(ids);
+        else if (ids.length === 1) markAsReadMutation.mutate(ids[0]);
+    }
+
     const handleMarkAsRead = (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
-        markAsReadMutation.mutate(id);
+        markRowRead(id);
     }
 
     const handleDelete = (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
-        deleteNotificationMutation.mutate(id);
+        const ids = expandIds([id], 'groupIds');
+        if (ids.length > 1) bulkDeleteMutation.mutate(ids);
+        else deleteNotificationMutation.mutate(id);
     }
 
     const handleViewDetails = (notification: Notification) => {
-        if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+        if (!notification.isRead) markRowRead(notification.id);
         const path = getNotificationRedirectPath(notification, userRole);
         navigate(path);
     }
@@ -187,6 +205,7 @@ export const useNotificationCenter = () => {
         notifications,
         total,
         filteredNotifications,
+        visibleNotifications,
         isLoading,
         isFetching,
         categoryCounts,

@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ActionRow } from '../ActionRow';
+import { ActionRow, formatReturnTime } from '../ActionRow';
 import { ActionItem } from '../types/action-item.types';
 
 describe('ActionRow Component (De-slopped)', () => {
@@ -72,5 +72,22 @@ describe('ActionRow Component (De-slopped)', () => {
 
         expect(screen.getByRole('button', { name: 'Join' })).toBeInTheDocument();
         expect(screen.getByText('Zoom')).toBeInTheDocument();
+    });
+
+    it('an opened item says when it comes back and can be put back right away', () => {
+        const opened: ActionItem = { ...mockItem, isOpened: true, openedUntil: new Date(Date.now() + 3_600_000).toISOString() };
+        renderWithQuery(<ActionRow item={opened} onClick={vi.fn()} index={0} />);
+
+        expect(screen.getByText(/Sudah dibuka, muncul lagi .* bila belum selesai/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Tampilkan lagi/ })).toBeInTheDocument();
+        expect(screen.queryByTitle('Tunda reminder')).not.toBeInTheDocument();
+        // Its urgency is not shouted while it is set aside.
+        expect(screen.queryByText('Penting')).not.toBeInTheDocument();
+    });
+
+    it('formats when a set-aside item returns', () => {
+        const now = new Date('2026-12-16T10:00:00');
+        expect(formatReturnTime(new Date('2026-12-16T14:30:00').toISOString(), now)).toMatch(/^14[.:]30$/);
+        expect(formatReturnTime(new Date('2026-12-17T08:00:00').toISOString(), now)).toMatch(/^besok 08[.:]00$/);
     });
 });

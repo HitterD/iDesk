@@ -30,6 +30,7 @@ import {
     DEFAULT_CATEGORY_SETTINGS,
     fetchActionItemData,
     mapQueriesToActionItems,
+    openedEntityId,
     processAndFilterActionItems,
     resolveSnoozedUntil,
 } from './action-center-items.helper';
@@ -359,6 +360,26 @@ export class NotificationCenterService implements OnModuleInit {
     async unsnoozeActionItem(userId: string, entityType: string, entityId: string): Promise<void> {
         await this.snoozeRepo.delete({ userId, entityType, entityId });
         this.emitActionItemsRefresh(userId, entityType, entityId);
+    }
+
+    /**
+     * The person opened an action item from the panel: it leaves their badge and list until tomorrow 08:00.
+     * If it is still pending then, it comes back; once the work is done it is not returned at all.
+     */
+    async markActionItemOpened(userId: string, entityType: string, itemId: string): Promise<{ openedUntil: string }> {
+        const openedUntil = resolveSnoozedUntil('tomorrow');
+        await this.snoozeRepo.upsert(
+            { userId, entityType, entityId: openedEntityId(itemId), snoozedUntil: openedUntil },
+            { conflictPaths: ['userId', 'entityType', 'entityId'] },
+        );
+        this.emitActionItemsRefresh(userId, entityType, itemId);
+        return { openedUntil: openedUntil.toISOString() };
+    }
+
+    /** Puts an opened action item back on the list right away. */
+    async unmarkActionItemOpened(userId: string, entityType: string, itemId: string): Promise<void> {
+        await this.snoozeRepo.delete({ userId, entityType, entityId: openedEntityId(itemId) });
+        this.emitActionItemsRefresh(userId, entityType, itemId);
     }
 
     async getCategorySettings(userId: string): Promise<Record<string, boolean>> {

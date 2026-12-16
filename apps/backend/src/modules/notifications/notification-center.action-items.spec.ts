@@ -220,4 +220,85 @@ describe('NotificationCenterService Action Items', () => {
             expect.objectContaining({ id: 'hw-confirm-hw-1', link: '/client/tickets/tkt-hw-1' }),
         ]);
     });
+
+    it('does not call a ticket SLA-breached while its clock is paused for the vendor with time left', async () => {
+        entityManager.query.mockResolvedValue([]);
+        await service.getActionItems('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1');
+        const slaSql = entityManager.query.mock.calls.map((c: any[]) => c[0]).find((sql: string) => sql.includes('slaTarget'));
+        expect(slaSql).toContain(`(status <> 'WAITING_VENDOR' OR ("slaRemainingMinutes" IS NOT NULL AND "slaRemainingMinutes" <= 0))`);
+    });
+
+    it('shows hardware installs only to their PIC or technician, or to everyone while nobody has taken them', async () => {
+        entityManager.query.mockResolvedValue([]);
+        await service.getActionItems('tech-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1');
+        const call = entityManager.query.mock.calls.find((c: any[]) => c[0].includes("hr.status IN ('APPROVED', 'INSTALLATION')"));
+        expect(call[0]).toContain('t."assignedToId" = $1');
+        expect(call[0]).toContain('s."technicianId" = $1');
+        expect(call[0]).toContain('hr."siteId" = $2');
+        expect(call[1]).toEqual(['tech-1', 'site-1']);
+    });
+
+    it('describes what the install waits for; a visit still ahead is not urgent', async () => {
+        const later = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+        entityManager.query.mockImplementation((sql: string) => {
+            if (sql.includes("hr.status IN ('APPROVED', 'INSTALLATION')")) {
+                return Promise.resolve([
+                    { id: 'hw-a', requestNumber: 'HR-A', status: 'INSTALLATION', createdAt: FIXED_NOW, scheduledStart: later },
+                    { id: 'hw-b', requestNumber: 'HR-B', status: 'INSTALLATION', createdAt: FIXED_NOW, scheduledStart: null },
+                ]);
+            }
+            return Promise.resolve([]);
+        });
+
+        const result = await service.getActionItems('tech-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1');
+        const byId = Object.fromEntries(result.items.map((i: any) => [i.id, i]));
+        expect(byId['hw-install-hw-a']).toEqual(expect.objectContaining({ urgency: ActionItemUrgency.NORMAL, description: expect.stringContaining('Terjadwal') }));
+        expect(byId['hw-install-hw-b']).toEqual(expect.objectContaining({ urgency: ActionItemUrgency.HIGH, description: 'Belum ada jadwal pemasangan' }));
+        expect(result.items.some((i: any) => String(i.description).includes('Status:'))).toBe(false);
+    });
+
+    it('scopes E-Form provisioning to the PIC of its ticket (or nobody yet)', async () => {
+        entityManager.query.mockResolvedValue([]);
+        await service.getActionItems('ops-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1');
+        const call = entityManager.query.mock.calls.find((c: any[]) => c[0].includes("ef.status IN ('PENDING_REVIEW', 'PENDING_ICT')"));
+        expect(call[0]).toContain('(t."assignedToId" IS NULL OR t."assignedToId" = $1)');
+        expect(call[0]).toContain('ef."siteId" = $2');
+        expect(call[1]).toEqual(['ops-1', 'site-1']);
+    });
+
+    it('an opened item leaves the badge and is marked, other items stay', async () => {
+        entityManager.query.mockImplementation((sql: string) => {
+            if (sql.includes('"disputedAt" IS NOT NULL')) {
+                return Promise.resolve([
+                    { id: 't-3', ticketNumber: 'TK-003', title: 'VPN', disputedAt: FIXED_NOW },
+                    { id: 't-4', ticketNumber: 'TK-004', title: 'Mouse', disputedAt: FIXED_NOW },
+                ]);
+            }
+            return Promise.resolve([]);
+        });
+        const until = new Date(Date.now() + 60 * 60 * 1000);
+        snoozeRepo.find.mockResolvedValue([{ entityType: 'TICKET', entityId: 'opened:tkt-dispute-t-3', snoozedUntil: until }]);
+
+        const result = await service.getActionItems('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1');
+
+        expect(result.counts.total).toBe(1);
+        const opened = result.items.find((i: any) => i.id === 'tkt-dispute-t-3');
+        expect(opened).toEqual(expect.objectContaining({ isOpened: true, isSnoozed: false, openedUntil: until.toISOString() }));
+        expect(result.items.find((i: any) => i.id === 'tkt-dispute-t-4')).toEqual(expect.objectContaining({ isOpened: false }));
+        snoozeRepo.find.mockResolvedValue([]);
+    });
+
+    it('opening an item stores it per item until tomorrow 08:00 and refreshes the panel', async () => {
+        const { openedUntil } = await service.markActionItemOpened('agent-1', 'TICKET', 'tkt-sla-t-1');
+
+        expect(snoozeRepo.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({ userId: 'agent-1', entityType: 'TICKET', entityId: 'opened:tkt-sla-t-1' }),
+            { conflictPaths: ['userId', 'entityType', 'entityId'] },
+        );
+        expect(new Date(openedUntil).getTime()).toBeGreaterThan(Date.now());
+        expect(eventsGateway.server.emit).toHaveBeenCalledWith('action-items:refresh:agent-1', { entityType: 'TICKET', entityId: 'tkt-sla-t-1' });
+
+        await service.unmarkActionItemOpened('agent-1', 'TICKET', 'tkt-sla-t-1');
+        expect(snoozeRepo.delete).toHaveBeenCalledWith({ userId: 'agent-1', entityType: 'TICKET', entityId: 'opened:tkt-sla-t-1' });
+    });
 });

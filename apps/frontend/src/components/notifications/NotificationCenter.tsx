@@ -29,7 +29,7 @@ export const NotificationCenter: React.FC = () => {
         soundEnabled,
 
         // Data & Mutations
-        notifications,
+        visibleNotifications,
         total,
         isLoading,
         isFetching,
@@ -51,7 +51,8 @@ export const NotificationCenter: React.FC = () => {
         isAcknowledgePending,
     } = useNotificationCenter();
 
-    const groupedNotifications = useMemo(() => groupNotificationsByDate(notifications), [notifications]);
+    const groupedNotifications = useMemo(() => groupNotificationsByDate(visibleNotifications), [visibleNotifications]);
+    const moreCountOf = (id: string) => (visibleNotifications.find(row => row.id === id)?.groupIds.length ?? 1) - 1;
     
     const totalPages = Math.ceil(total / pageSize);
     const totalUnread = (categoryCounts?.CATEGORY_TICKET || 0) + 
@@ -163,10 +164,12 @@ export const NotificationCenter: React.FC = () => {
 
             {isLoading ? (
                 <div className="dash-panel mg-notif-panel"><ResSkeletonRows rows={5} /></div>
-            ) : notifications.length === 0 ? (
+            ) : visibleNotifications.length === 0 ? (
                 <div className="res-table">
-                    <ResEmpty icon={searchQuery ? Search : Inbox} title={searchQuery ? 'Tidak ada hasil' : 'Semua sudah dibaca!'}
-                        cta={searchQuery ? <Button variant="subtle" onClick={() => setSearchQuery('')}>Hapus pencarian</Button> : undefined}>
+                    <ResEmpty icon={searchQuery ? Search : Inbox} title={searchQuery ? 'Tidak ada hasil' : readFilter === 'unread' ? 'Semua sudah dibaca' : 'Belum ada notifikasi'}
+                        cta={searchQuery
+                            ? <Button variant="subtle" onClick={() => setSearchQuery('')}>Hapus pencarian</Button>
+                            : readFilter === 'unread' ? <Button variant="subtle" onClick={() => setReadFilter('all')}>Lihat semua</Button> : undefined}>
                         {searchQuery ? `Tidak ada notifikasi yang cocok dengan "${searchQuery}".` : 'Tidak ada notifikasi untuk filter ini.'}
                     </ResEmpty>
                 </div>
@@ -189,6 +192,7 @@ export const NotificationCenter: React.FC = () => {
                                             onViewDetails={handleViewDetails}
                                             onAcknowledge={handleAcknowledge}
                                             isAcknowledgePending={isAcknowledgePending}
+                                            moreCount={moreCountOf(notification.id)}
                                         />
                                     ))}
                                 </div>

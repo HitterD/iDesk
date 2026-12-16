@@ -42,6 +42,19 @@ export class InAppNotifierListener {
         await this.notif.create({ userId, ...payload });
     }
 
+    /**
+     * The request moved on: the notices everyone got about its earlier steps (queue notices for all operators,
+     * the requester's older status) are no longer news, so they stop counting as unread. Runs before the new
+     * notices of this step are sent. Notices that still wait for an acknowledgement stay.
+     */
+    private async settle(requestId: string): Promise<void> {
+        try {
+            await this.notif.markReadForEveryone({ referenceId: requestId });
+        } catch {
+            // Best effort: the new notices below matter more than clearing the old ones.
+        }
+    }
+
     /** Active staff in `roles` at the request's site plus cross-site staff; nobody when it has no site. */
     private async staffFor(r: { siteId?: string | null } | null | undefined, roles: string[], exclude: Array<string | null | undefined>): Promise<string[]> {
         const users = await this.notificationCenterService.findStaffAtSite(roles, r?.siteId ?? null);
@@ -65,6 +78,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.APPROVED)
     async onApproved(e: HrApproved) {
+        await this.settle(e.requestId);
         const r = await this.q.findById(e.requestId);
         if (!r) return;
         const procs = await this.staffFor(r as any, HW_OPERATORS, [e.actorId, e.requesterId]);
@@ -87,6 +101,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.REJECTED)
     async onRejected(e: HrRejected) {
+        await this.settle(e.requestId);
         const r = await this.q.findById(e.requestId);
         if (!r) return;
         await this.push(e.requesterId, {
@@ -102,6 +117,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.CANCELLED)
     async onCancelled(e: HrCancelled) {
+        await this.settle(e.requestId);
         if (e.fromStatus !== 'UNDER_REVIEW') return;
         // Load request to get siteId for scoping
         const r = await this.q.findById(e.requestId);
@@ -118,6 +134,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.PROCUREMENT_DONE)
     async onProcurementDone(e: HrProcurementDone) {
+        await this.settle(e.requestId);
         const r = await this.q.findById(e.requestId);
         if (!r) return;
         // A request-flow request is not "ready to schedule" yet: the goods still have to arrive.
@@ -150,6 +167,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.SCHEDULE_PROPOSED)
     async onScheduleProposed(e: HrScheduleProposed) {
+        await this.settle(e.requestId);
         const target = e.proposerId === e.technicianId ? e.requesterId : e.technicianId;
         await this.push(target, {
             title: 'Jadwal instalasi diusulkan',
@@ -163,6 +181,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.SCHEDULE_CONFIRMED)
     async onScheduleConfirmed(e: HrScheduleConfirmed) {
+        await this.settle(e.requestId);
         // The one who confirmed knows already.
         await Promise.all(others([e.requesterId, e.technicianId], e.confirmedBy ?? e.actorId).map(u => this.push(u, {
             title: 'Jadwal instalasi terkonfirmasi',
@@ -175,6 +194,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.SCHEDULE_RESCHEDULED)
     async onScheduleRescheduled(e: HrScheduleRescheduled) {
+        await this.settle(e.requestId);
         await Promise.all(others([e.requesterId, e.technicianId], e.actorId).map(u => this.push(u, {
             title: 'Jadwal instalasi diubah',
             message: e.reason ?? 'Mohon cek ulang jadwal',
@@ -189,6 +209,7 @@ export class InAppNotifierListener {
     // proposals and reschedule requests reached nobody.
     @OnEvent(HardwareEvents.ScheduleProposed)
     async onSlotsProposed(e: ScheduleProposedPayload) {
+        await this.settle(e.requestId);
         await this.push(e.ownerId, {
             title: 'Pilih jadwal pemasangan',
             message: 'Tim ICT mengusulkan slot waktu pemasangan. Mohon pilih yang sesuai.',
@@ -201,6 +222,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HardwareEvents.ScheduleConfirmed)
     async onSlotConfirmed(e: ScheduleConfirmedPayload) {
+        await this.settle(e.requestId);
         const r = await this.q.findById(e.requestId);
         // Whoever picked the slot (usually the owner) knows already.
         await Promise.all(others([r?.requesterId, e.technicianId], e.actorId ?? r?.requesterId).map(u => this.push(u, {
@@ -214,6 +236,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HardwareEvents.ScheduleRescheduleRequested)
     async onRescheduleRequested(e: ScheduleRescheduleRequestedPayload) {
+        await this.settle(e.requestId);
         await this.push(e.technicianId, {
             title: 'User minta jadwal ulang',
             message: e.reason ? `Alasan: ${e.reason}` : 'Mohon usulkan jadwal baru',
@@ -226,6 +249,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.INSTALL_STARTED)
     async onInstallStarted(e: HrInstallStarted) {
+        await this.settle(e.requestId);
         await this.push(e.requesterId, {
             title: 'Instalasi dimulai',
             message: 'Teknisi sedang memasang hardware Anda',
@@ -237,6 +261,7 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.INSTALL_COMPLETED)
     async onInstallCompleted(e: HrInstallCompleted) {
+        await this.settle(e.requestId);
         const r = await this.q.findById(e.requestId);
         if (!r) return;
 
@@ -277,6 +302,14 @@ export class InAppNotifierListener {
 
     @OnEvent(HR_EVT.COMMENTED)
     async onCommented(e: HrCommented) {
+        // Commenting is following up: the commenter's own unread notices about this request are handled.
+        if (e.actorId) {
+            try {
+                await this.notif.markReadByTarget(e.actorId, { referenceId: e.requestId });
+            } catch {
+                // Best effort, as in settle().
+            }
+        }
         const targets = e.subscribers.filter(u => u !== e.actorId);
         await Promise.all(targets.map(u => this.push(u, {
             title: 'Komentar baru',
