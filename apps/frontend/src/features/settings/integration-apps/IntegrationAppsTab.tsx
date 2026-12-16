@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { ChevronDown, KeyRound, Loader2, Pencil, Plug, Plus, Power, Trash2 } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { SetHead } from '../components/SettingsParts';
-import { cn } from '@/lib/utils';
+import { MgSwitch } from '@/components/management/MgmtParts';
+import { ConfirmDialog } from '@/features/admin/components/ConfirmDialog';
 import { formatRelativeTime } from '@/lib/utils/dateFormat';
+import { SetHead } from '../components/SettingsParts';
+import { SetEmpty, SetGroup, SetSeg, SetTable, SetTd, SetTr } from '../components/SettingsLayout';
 import {
     PERMISSION_LABEL, apiBaseUrl, useApiModules, useIntegrationAppMutations, useIntegrationApps,
     type IntegrationApp, type IntegrationAppInput, type IssuedSecret,
@@ -15,26 +17,48 @@ import { QuickStart } from './QuickStart';
 import './integration-apps.css';
 
 type Confirm = { kind: 'rotate' | 'delete'; app: IntegrationApp } | null;
+type Mut = ReturnType<typeof useIntegrationAppMutations>;
+
+const AppRow: React.FC<{ app: IntegrationApp; moduleName: (s: string) => string; update: Mut['update']; onEdit: () => void; onAsk: (c: Confirm) => void }> = ({ app, moduleName, update, onEdit, onAsk }) => (
+    <SetTr muted={!app.isActive}>
+        <SetTd label="Aplikasi" main>
+            <span className="set-two"><span>{app.name}</span>
+                <small><span className="set-mono">{app.clientId}</span> · secret ••••{app.secretHint} · {app.lastUsedAt ? `dipakai ${formatRelativeTime(app.lastUsedAt)}` : 'belum pernah dipakai'}</small></span>
+        </SetTd>
+        <SetTd label="Akses">
+            <span className="set-two"><span>{app.modules.map(moduleName).join(', ')}</span>
+                <small>{app.permissions.map((p) => PERMISSION_LABEL[p] ?? p).join(' · ')}</small></span>
+        </SetTd>
+        <SetTd label="Webhook">{app.webhookUrl ? <span className="set-mono truncate" title={app.webhookUrl}>{app.webhookUrl}</span> : <span className="text-ink-3">Tidak dipakai</span>}</SetTd>
+        <SetTd label="Aktif">
+            <MgSwitch checked={app.isActive} label={`${app.name} aktif`} disabled={update.isPending && update.variables?.id === app.id}
+                onChange={(v) => update.mutate({ id: app.id, isActive: v })} />
+        </SetTd>
+        <SetTd end>
+            <button type="button" className="res-icon-btn" aria-label={`Ubah ${app.name}`} title="Ubah" onClick={onEdit}><Pencil /></button>
+            <button type="button" className="res-icon-btn" aria-label={`Buat secret baru ${app.name}`} title="Buat secret baru" onClick={() => onAsk({ kind: 'rotate', app })}><KeyRound /></button>
+            <button type="button" className="res-icon-btn" aria-label={`Hapus ${app.name}`} title="Hapus" onClick={() => onAsk({ kind: 'delete', app })}><Trash2 /></button>
+        </SetTd>
+    </SetTr>
+);
 
 /** Settings > Integrasi aplikasi: office apps (EBBK, ...) that file and follow tickets through the API. */
 export const IntegrationAppsTab: React.FC = () => {
     const { data: apps = [], isLoading } = useIntegrationApps();
     const { data: modules = [] } = useApiModules();
-    const { create, update, rotate, remove } = useIntegrationAppMutations();
+    const muts = useIntegrationAppMutations();
+    const { create, update, rotate, remove } = muts;
     const [editing, setEditing] = useState<IntegrationApp | 'new' | null>(null);
     const [issued, setIssued] = useState<IssuedSecret | null>(null);
     const [confirm, setConfirm] = useState<Confirm>(null);
-    const [openGuide, setOpenGuide] = useState<string | null>(null);
+    const [guideId, setGuideId] = useState<string>('');
     const moduleName = (slug: string) => modules.find((m) => m.slug === slug)?.name ?? slug;
+    const guideApp = apps.find((a) => a.id === guideId) ?? apps[0];
 
     const save = (input: IntegrationAppInput) => {
-        if (editing === 'new') {
-            create.mutate(input, { onSuccess: (result) => { setEditing(null); setIssued(result); } });
-        } else if (editing) {
-            update.mutate({ id: editing.id, ...input }, { onSuccess: () => { setEditing(null); toast.success('Perubahan disimpan'); } });
-        }
+        if (editing === 'new') create.mutate(input, { onSuccess: (result) => { setEditing(null); setIssued(result); } });
+        else if (editing) update.mutate({ id: editing.id, ...input }, { onSuccess: () => { setEditing(null); toast.success('Perubahan disimpan'); } });
     };
-
     const runConfirm = () => {
         if (!confirm) return;
         if (confirm.kind === 'rotate') rotate.mutate(confirm.app.id, { onSuccess: (result) => { setConfirm(null); setIssued(result); } });
@@ -42,74 +66,32 @@ export const IntegrationAppsTab: React.FC = () => {
     };
 
     return (
-        <div className="iapp">
+        <div>
             <SetHead title="Integrasi aplikasi"
-                sub="Aplikasi kantor lain (mis. EBBK) bisa membuat tiket atas nama NIK HRIS dan memantau progresnya lewat API, sama seperti iPop."
+                sub="Aplikasi kantor lain, misalnya EBBK, bisa membuat tiket atas nama NIK HRIS dan memantau progresnya lewat API, sama seperti iPop."
                 actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus aria-hidden="true" />Tambah aplikasi</Button>} />
-
-            <div className="iapp-base">
-                <span>Base URL</span><code>{apiBaseUrl()}</code>
-            </div>
-
-            {isLoading ? (
-                <div className="iapp-empty"><Loader2 className="idesk-spin" aria-label="Memuat" /></div>
-            ) : apps.length === 0 ? (
-                <div className="iapp-empty">
-                    <span className="iapp-empty-ico"><Plug aria-hidden="true" /></span>
-                    <b>Belum ada aplikasi terhubung</b>
-                    <p>Tambahkan aplikasi, pilih modul & fitur yang boleh dipakai, lalu berikan Client ID dan secret ke developernya.</p>
-                    <Button variant="soft" onClick={() => setEditing('new')}><Plus aria-hidden="true" />Tambah aplikasi</Button>
-                </div>
-            ) : (
-                <ul className="iapp-list">
-                    {apps.map((app) => (
-                        <li key={app.id} className={cn('iapp-card', !app.isActive && 'is-off')}>
-                            <div className="iapp-card-top">
-                                <span className="iapp-avatar" aria-hidden="true">{app.name.slice(0, 2).toUpperCase()}</span>
-                                <div className="iapp-title">
-                                    <b>{app.name}</b>
-                                    <small><code>{app.clientId}</code> · secret ••••{app.secretHint} · {app.lastUsedAt ? `dipakai ${formatRelativeTime(app.lastUsedAt)}` : 'belum pernah dipakai'}</small>
-                                </div>
-                                <span className={cn('iapp-status', app.isActive ? 'is-on' : 'is-off')}>{app.isActive ? 'Aktif' : 'Nonaktif'}</span>
-                            </div>
-                            {app.description && <p className="iapp-desc">{app.description}</p>}
-                            <dl className="iapp-facts">
-                                <div><dt>Modul</dt><dd>{app.modules.map((m) => <span key={m} className="iapp-tag">{moduleName(m)}</span>)}</dd></div>
-                                <div><dt>Fitur</dt><dd>{app.permissions.map((p) => <span key={p} className="iapp-tag is-soft">{PERMISSION_LABEL[p] ?? p}</span>)}</dd></div>
-                                <div><dt>Webhook</dt><dd>{app.webhookUrl ? <code className="iapp-url">{app.webhookUrl}</code> : <span className="iapp-muted">Tidak dipakai</span>}</dd></div>
-                            </dl>
-                            <div className="iapp-actions">
-                                <Button variant="subtle" onClick={() => setOpenGuide(openGuide === app.id ? null : app.id)} aria-expanded={openGuide === app.id}>
-                                    Panduan cepat<ChevronDown aria-hidden="true" className={cn('iapp-chev', openGuide === app.id && 'is-open')} />
-                                </Button>
-                                <span className="iapp-spacer" />
-                                <Button variant="subtle" onClick={() => setEditing(app)}><Pencil aria-hidden="true" />Ubah</Button>
-                                <Button variant="subtle" onClick={() => setConfirm({ kind: 'rotate', app })}><KeyRound aria-hidden="true" />Secret baru</Button>
-                                <Button variant="subtle" loading={update.isPending && update.variables?.id === app.id}
-                                    onClick={() => update.mutate({ id: app.id, isActive: !app.isActive })}>
-                                    <Power aria-hidden="true" />{app.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                                </Button>
-                                <Button variant="danger" size="icon" onClick={() => setConfirm({ kind: 'delete', app })} aria-label={`Hapus ${app.name}`}>
-                                    <Trash2 aria-hidden="true" />
-                                </Button>
-                            </div>
-                            {confirm?.app.id === app.id && (
-                                <div className="iapp-confirm" role="alertdialog" aria-label="Konfirmasi">
-                                    <span>{confirm.kind === 'rotate'
-                                        ? `Buat secret baru? Secret lama langsung tidak berlaku sampai ${app.name} memakai yang baru.`
-                                        : `Hapus ${app.name}? Aplikasi tidak bisa memanggil API lagi. Tiket yang sudah dibuat tetap ada.`}</span>
-                                    <Button variant="soft" onClick={() => setConfirm(null)}>Batal</Button>
-                                    <Button variant="danger-solid" onClick={runConfirm} loading={rotate.isPending || remove.isPending}>
-                                        {confirm.kind === 'rotate' ? 'Ya, buat baru' : 'Ya, hapus'}
-                                    </Button>
-                                </div>
-                            )}
-                            {openGuide === app.id && <QuickStart app={app} />}
-                        </li>
-                    ))}
-                </ul>
+            <SetGroup flush title="Aplikasi terhubung" sub={<>Base URL <span className="set-mono">{apiBaseUrl()}</span></>}>
+                {isLoading ? <SetEmpty>Memuat aplikasi…</SetEmpty> : apps.length === 0 ? (
+                    <SetEmpty>Belum ada aplikasi. Tambahkan aplikasi, pilih modul dan fitur yang boleh dipakai, lalu berikan Client ID dan secret ke developernya.</SetEmpty>
+                ) : (
+                    <SetTable cols="minmax(200px,1.3fr) minmax(180px,1.2fr) minmax(120px,1fr) 64px 112px" head={['Aplikasi', 'Akses', 'Webhook', 'Aktif', '']} label="Aplikasi terhubung">
+                        {apps.map((app) => <AppRow key={app.id} app={app} moduleName={moduleName} update={update} onEdit={() => setEditing(app)} onAsk={setConfirm} />)}
+                    </SetTable>
+                )}
+            </SetGroup>
+            {guideApp && (
+                <SetGroup title="Panduan cepat" sub="Contoh siap salin untuk developer aplikasi."
+                    actions={apps.length > 1 && <SetSeg label="Aplikasi" value={guideApp.id} onChange={setGuideId} options={apps.map((a) => ({ value: a.id, label: a.name }))} />}>
+                    <QuickStart app={guideApp} />
+                </SetGroup>
             )}
-
+            <ConfirmDialog isOpen={confirm !== null} onClose={() => setConfirm(null)} onConfirm={runConfirm}
+                variant={confirm?.kind === 'delete' ? 'danger' : 'warning'} isLoading={rotate.isPending || remove.isPending}
+                title={confirm?.kind === 'rotate' ? `Buat secret baru untuk ${confirm.app.name}?` : `Hapus ${confirm?.app.name ?? ''}?`}
+                message={confirm?.kind === 'rotate'
+                    ? 'Secret lama langsung tidak berlaku. Aplikasi akan gagal memanggil API sampai developernya memasang secret baru.'
+                    : 'Aplikasi tidak bisa memanggil API lagi. Tiket yang sudah dibuat tetap ada.'}
+                confirmText={confirm?.kind === 'rotate' ? 'Buat secret baru' : 'Hapus'} cancelText="Batal" />
             <IntegrationAppDialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}
                 app={editing && editing !== 'new' ? editing : undefined} saving={create.isPending || update.isPending} onSubmit={save} />
             <SecretDialog issued={issued} onClose={() => setIssued(null)} />

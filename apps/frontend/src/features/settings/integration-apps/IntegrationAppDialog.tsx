@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { SetChecks, SetGroup, SetLine } from '../components/SettingsLayout';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import { APP_COLORS, colorForSource, type AppColor } from '@/components/ui/ExternalSourceBadge';
 import { PERMISSIONS, useApiModules, type AppPermission, type IntegrationApp, type IntegrationAppInput } from './api';
 
@@ -67,92 +66,57 @@ export const IntegrationAppDialog: React.FC<IntegrationAppDialogProps> = ({ open
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="iapp-dialog flex flex-col max-w-[600px] max-h-[90vh] min-h-0 overflow-hidden p-0 gap-0">
-                <form onSubmit={submit} className="flex flex-col min-h-0">
-                    <header className="iapp-dhead">
-                        <DialogTitle className="iapp-dtitle">{app ? `Ubah ${app.name}` : 'Tambah aplikasi'}</DialogTitle>
-                        <DialogDescription className="iapp-dsub">
-                            Aplikasi ini bisa membuat dan memantau tiket lewat API, hanya di modul dan fitur yang Anda centang.
-                        </DialogDescription>
-                    </header>
-
-                    <div className="iapp-dbody">
-                        <div className="iapp-grid">
-                            <label className="iapp-field">
-                                <span>Nama aplikasi</span>
-                                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="mis. EBBK" maxLength={100} autoFocus />
-                            </label>
-                            <label className="iapp-field">
-                                <span>Client ID</span>
-                                <input value={clientId} onChange={(e) => setClientId(e.target.value.toLowerCase())} placeholder="mis. ebbk"
-                                    maxLength={20} disabled={Boolean(app)} aria-invalid={Boolean(clientIdError)} className="font-mono" />
-                                <small className={cn(clientIdError && 'is-error')}>
-                                    {clientIdError || (app ? 'Tidak bisa diubah' : 'Dikirim di header x-idesk-client-id; juga label sumber tiket')}
-                                </small>
-                            </label>
-                        </div>
-
-                        <label className="iapp-field">
-                            <span>Keterangan <em>(opsional)</em></span>
-                            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="mis. Tiket Web Developer dari aplikasi E-BBK" maxLength={300} />
-                        </label>
-
-                        <fieldset className="iapp-field">
-                            <legend>Warna label di daftar tiket</legend>
-                            <div className="iapp-colors" role="radiogroup" aria-label="Warna label">
-                                <button type="button" role="radio" aria-checked={color === null} title="Otomatis"
-                                    className={cn('iapp-color is-auto', color === null && 'is-on')} onClick={() => setColor(null)}>
-                                    <span className="src-badge" data-src={colorForSource(clientId || name || 'app')}><i aria-hidden="true" />Otomatis</span>
-                                </button>
+            <DialogContent className="tm-dialog">
+                <DialogHeader>
+                    <DialogTitle>{app ? `Ubah ${app.name}` : 'Tambah aplikasi'}</DialogTitle>
+                    <DialogDescription>Aplikasi ini bisa membuat dan memantau tiket lewat API, hanya di modul dan fitur yang Anda centang.</DialogDescription>
+                </DialogHeader>
+                <form id="iapp-form" onSubmit={submit}>
+                    <SetGroup title="Identitas">
+                        <SetLine label="Nama aplikasi" htmlFor="iapp-name">
+                            <input id="iapp-name" className="mg-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="mis. EBBK" maxLength={100} autoFocus />
+                        </SetLine>
+                        <SetLine label="Client ID" htmlFor="iapp-cid" error={clientIdError || undefined}
+                            hint={clientIdError ? undefined : app ? 'Tidak bisa diubah.' : 'Dikirim di header x-idesk-client-id, juga jadi label sumber tiket.'}>
+                            <input id="iapp-cid" className="mg-input font-mono" value={clientId} onChange={(e) => setClientId(e.target.value.toLowerCase())}
+                                placeholder="mis. ebbk" maxLength={20} disabled={Boolean(app)} aria-invalid={Boolean(clientIdError)} />
+                        </SetLine>
+                        <SetLine label="Keterangan" htmlFor="iapp-desc" sub="Opsional.">
+                            <input id="iapp-desc" className="mg-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="mis. Tiket Web Developer dari aplikasi E-BBK" maxLength={300} />
+                        </SetLine>
+                        <SetLine label="Warna label" sub="Label sumber di daftar tiket.">
+                            <div className="tm-pickers" role="radiogroup" aria-label="Warna label">
+                                <button type="button" role="radio" aria-checked={color === null} title="Otomatis" className="tm-pick" style={{ width: 'auto', padding: '0 8px' }} onClick={() => setColor(null)}>Otomatis</button>
                                 {APP_COLORS.map((value) => (
                                     <button key={value} type="button" role="radio" aria-checked={color === value} aria-label={COLOR_LABELS[value]}
-                                        title={COLOR_LABELS[value]} className={cn('iapp-color', color === value && 'is-on')} onClick={() => setColor(value)}>
+                                        title={COLOR_LABELS[value]} className="tm-pick" onClick={() => setColor(value)}>
                                         <span className="iapp-swatch" data-src={value} aria-hidden="true" />
                                     </button>
                                 ))}
+                                <span className="src-badge" data-src={color ?? colorForSource(clientId || name || 'app')}><i aria-hidden="true" />{name.trim() || 'Nama aplikasi'}</span>
                             </div>
-                            <small>Tiket dari aplikasi ini tampil dengan label <span className="src-badge" data-src={color ?? colorForSource(clientId || name || 'app')}><i aria-hidden="true" />{name.trim() || 'Nama aplikasi'}</span></small>
-                        </fieldset>
-
-                        <fieldset className="iapp-field">
-                            <legend>Modul yang boleh dipakai</legend>
-                            <div className="iapp-chips">
-                                {modules.map((m) => (
-                                    <button key={m.slug} type="button" role="checkbox" aria-checked={picked.includes(m.slug)}
-                                        className={cn('iapp-chip', picked.includes(m.slug) && 'is-on')} onClick={() => setPicked(toggle(picked, m.slug))}>
-                                        {picked.includes(m.slug) && <Check aria-hidden="true" />}{m.name}
-                                    </button>
-                                ))}
-                            </div>
-                        </fieldset>
-
-                        <fieldset className="iapp-field">
-                            <legend>Fitur yang diizinkan</legend>
-                            <div className="iapp-perms">
-                                {PERMISSIONS.map((p) => (
-                                    <label key={p.value} className={cn('iapp-perm', permissions.includes(p.value) && 'is-on')}>
-                                        <input type="checkbox" checked={permissions.includes(p.value)} onChange={() => setPermissions(toggle(permissions, p.value))} />
-                                        <span><b>{p.label}</b><small>{p.hint}</small></span>
-                                    </label>
-                                ))}
-                            </div>
-                        </fieldset>
-
-                        <label className="iapp-field">
-                            <span>URL webhook <em>(opsional)</em></span>
-                            <input value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://ebbk.santos.co.id/api/idesk/webhook"
-                                aria-invalid={Boolean(webhookError)} className="font-mono" />
-                            <small className={cn(webhookError && 'is-error')}>
-                                {webhookError || 'iDesk mengirim perubahan status, PIC dan chat ke URL ini (bertanda tangan). Kosongkan bila tidak perlu.'}
-                            </small>
-                        </label>
-                    </div>
-
-                    <footer className="iapp-dfoot">
-                        <Button type="button" variant="soft" onClick={() => onOpenChange(false)}>Batal</Button>
-                        <Button type="submit" variant="primary" disabled={!valid} loading={saving}>{app ? 'Simpan' : 'Tambah & buat secret'}</Button>
-                    </footer>
+                        </SetLine>
+                    </SetGroup>
+                    <SetGroup title="Akses">
+                        <SetLine label="Modul" sub="Hanya modul yang didukung API tiket.">
+                            <SetChecks label="Modul yang boleh dipakai" value={picked} onToggle={(v) => setPicked(toggle(picked, v))}
+                                options={modules.map((m) => ({ value: m.slug, label: m.name }))} />
+                        </SetLine>
+                        <SetLine label="Fitur">
+                            <SetChecks stacked label="Fitur yang diizinkan" value={permissions} onToggle={(v) => setPermissions(toggle(permissions, v as AppPermission))}
+                                options={PERMISSIONS.map((p) => ({ value: p.value, label: p.label, desc: p.hint }))} />
+                        </SetLine>
+                        <SetLine label="URL webhook" htmlFor="iapp-hook" error={webhookError || undefined}
+                            hint={webhookError ? undefined : 'iDesk mengirim perubahan status, PIC dan chat ke URL ini, bertanda tangan. Kosongkan bila tidak perlu.'}>
+                            <input id="iapp-hook" className="mg-input font-mono" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)}
+                                placeholder="https://ebbk.santos.co.id/api/idesk/webhook" aria-invalid={Boolean(webhookError)} />
+                        </SetLine>
+                    </SetGroup>
                 </form>
+                <DialogFooter>
+                    <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>Batal</Button>
+                    <Button type="submit" form="iapp-form" variant="primary" disabled={!valid} loading={saving}>{app ? 'Simpan' : 'Tambah & buat secret'}</Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     );

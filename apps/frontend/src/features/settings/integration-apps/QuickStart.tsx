@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Copy } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { SetLine, SetSeg } from '../components/SettingsLayout';
 import { apiBaseUrl, type IntegrationApp } from './api';
 
 type Lang = 'json' | 'node' | 'csharp' | 'php';
@@ -79,33 +81,25 @@ $ticket = json_decode(curl_exec($ch), true);`;
 /** Ready-to-copy example for one app: the request body and request signing in common languages. */
 export const QuickStart: React.FC<{ app: IntegrationApp }> = ({ app }) => {
     const [lang, setLang] = useState<Lang>('json');
-    const [copied, setCopied] = useState(false);
     const code = snippet(lang, app);
-    const copy = async () => {
-        await navigator.clipboard.writeText(code).catch(() => undefined);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-    };
+    const copy = () => navigator.clipboard.writeText(code).then(() => toast.success('Contoh disalin'), () => toast.error('Gagal menyalin'));
     return (
-        <section className="iapp-guide" aria-label={`Panduan cepat ${app.name}`}>
-            <ol className="iapp-steps">
-                <li><b>Tanda tangani setiap request</b> dengan HMAC-SHA256 dari <code>timestamp.body</code> memakai secret aplikasi.</li>
-                <li><b>POST /tickets</b> dengan <code>requester.nik</code> = NIK HRIS pemilik tiket. Jika dikirim orang lain (mis. admin divisi), isi <code>submittedBy.nik</code>.</li>
-                <li><b>Simpan <code>ticketNumber</code></b>, lalu pantau lewat <code>GET /tickets/&#123;ticketNumber&#125;</code>{app.webhookUrl ? ' atau webhook' : ''}.</li>
-            </ol>
-            <div className="iapp-code">
-                <div className="iapp-code-tabs" role="tablist" aria-label="Contoh">
-                    {LANGS.map((l) => (
-                        <button key={l.value} type="button" role="tab" aria-selected={lang === l.value}
-                            className={cn(lang === l.value && 'is-on')} onClick={() => setLang(l.value)}>{l.label}</button>
-                    ))}
-                    <button type="button" className="iapp-copy" onClick={copy} aria-label="Salin contoh">
-                        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{copied ? 'Tersalin' : 'Salin'}
-                    </button>
+        <>
+            <SetLine label="Langkah" wide>
+                <ol className="iapp-steps">
+                    <li>Tanda tangani setiap request dengan HMAC-SHA256 dari <code>timestamp.body</code> memakai secret aplikasi.</li>
+                    <li>Kirim <code>POST /tickets</code> dengan <code>requester.nik</code> berisi NIK HRIS pemilik tiket. Jika dikirim orang lain, misalnya admin divisi, isi <code>submittedBy.nik</code>.</li>
+                    <li>Simpan <code>ticketNumber</code>, lalu pantau lewat <code>GET /tickets/&#123;ticketNumber&#125;</code>{app.webhookUrl ? ' atau webhook' : ''}.</li>
+                </ol>
+            </SetLine>
+            <SetLine label="Contoh" wide>
+                <div className="set-input-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <SetSeg label={`Contoh untuk ${app.name}`} value={lang} options={LANGS} onChange={setLang} />
+                    <Button variant="subtle" size="sm" onClick={copy}><Copy aria-hidden="true" />Salin</Button>
                 </div>
-                <pre><code>{code}</code></pre>
-            </div>
-            <p className="iapp-muted">Panduan lengkap (semua endpoint, kode error, webhook): <code>docs/integrations/aplikasi-terhubung-api.md</code></p>
-        </section>
+                <pre className="set-code">{code}</pre>
+            </SetLine>
+            <SetLine label="Dokumentasi" sub="Semua endpoint, kode error dan webhook."><span className="set-mono">docs/integrations/aplikasi-terhubung-api.md</span></SetLine>
+        </>
     );
 };
