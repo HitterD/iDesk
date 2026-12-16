@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { User } from './entities/user.entity';
 import { UserRole } from './enums/user-role.enum';
 import { CreateAgentDto } from './dto/create-agent.dto';
@@ -8,6 +8,8 @@ import { UserImportService } from './user-import.service';
 import { UserPasswordService } from './user-password.service';
 import { UserEmailService } from './user-email.service';
 import { RequesterLookupService, type SearchRequestersOptions } from './requester-lookup.service';
+import type { UpdateProfileDto } from './dto/update-profile.dto';
+import { findLockedProfileChanges, HRIS_PROFILE_LOCK_MESSAGE } from './profile-lock.util';
 
 @Injectable()
 export class UsersService {
@@ -31,6 +33,18 @@ export class UsersService {
 
     async update(userId: string, updateData: any): Promise<User> {
         return this.userCrudService.update(userId, updateData);
+    }
+
+    /** Self-service profile edit (PATCH /users/me). HRIS accounts cannot change name, department or job title. */
+    async updateOwnProfile(userId: string, dto: UpdateProfileDto): Promise<User> {
+        const current = await this.userCrudService.findById(userId);
+        if (!current) {
+            throw new NotFoundException('User not found');
+        }
+        if (findLockedProfileChanges(current, dto).length > 0) {
+            throw new ForbiddenException(HRIS_PROFILE_LOCK_MESSAGE);
+        }
+        return this.userCrudService.update(userId, dto);
     }
 
     async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{ success: boolean }> {

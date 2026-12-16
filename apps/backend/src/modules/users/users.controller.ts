@@ -104,9 +104,10 @@ export class UsersController {
     @UseGuards(JwtAuthGuard)
     @ApiOperation({ summary: 'Update own profile' })
     @ApiResponse({ status: 200, description: 'Profile updated successfully.' })
+    @ApiResponse({ status: 403, description: 'Name, department or job title change on an HRIS-linked account.' })
     async updateProfile(@Req() req: any, @Body() updateProfileDto: UpdateProfileDto) {
         const userId = req.user.userId;
-        return this.usersService.update(userId, updateProfileDto);
+        return this.usersService.updateOwnProfile(userId, updateProfileDto);
     }
 
     @Patch('me/email')
