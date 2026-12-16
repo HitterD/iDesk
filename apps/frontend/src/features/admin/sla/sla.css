@@ -1,0 +1,74 @@
+/* SLA settings: one plain table of targets, working hours as settings rows, holidays as a compact list per year. */
+@layer components {
+.sla-page { min-width: 0; }
+.sla-sec-head { margin-bottom: 4px; }
+.sla-sec-head h3 { margin: 0 0 2px; font-size: 13.5px; font-weight: 650; color: hsl(var(--idesk-text)); }
+.sla-sec-head p { margin: 0; font-size: 12px; color: var(--td-text-3); }
+.sla-empty { padding: 24px 0; font-size: 12.5px; color: var(--td-text-3); }
+
+/* Targets table */
+.sla-table { --sla-cols: minmax(110px, 1fr) minmax(176px, 1.25fr) minmax(176px, 1.25fr) minmax(118px, .8fr) 32px; }
+.sla-thead, .sla-row { display: grid; grid-template-columns: var(--sla-cols); column-gap: 14px; padding: 0 14px; }
+.sla-thead { align-items: center; height: 34px; font-size: 11.5px; font-weight: 500; color: var(--td-text-3); border-bottom: .5px solid var(--td-line); }
+.sla-row { position: relative; align-items: start; padding-top: 12px; padding-bottom: 12px; border-bottom: .5px solid var(--td-line); }
+.sla-row > * { min-width: 0; }
+.sla-row.is-changed::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: hsl(var(--idesk-sapphire)); }
+.sla-prio { display: flex; align-items: center; gap: 9px; min-height: 32px; }
+.sla-prio b { display: block; font-size: 13px; font-weight: 600; color: hsl(var(--idesk-text)); }
+.sla-prio small { display: block; font-size: 11px; color: hsl(var(--idesk-sapphire)); }
+.sla-row.is-new .sla-prio { display: block; }
+.sla-cell-label { display: none; }
+.sla-dur-inputs { display: flex; gap: 6px; min-width: 0; }
+.sla-table .mg-input { height: 32px; border-radius: 9px; font-size: 12.5px; }
+.sla-num { flex: 0 0 64px; width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.sla-unit { flex: 1 1 auto; }
+.sla-hint { display: block; margin-top: 4px; font-size: 11.5px; color: var(--td-text-3); font-variant-numeric: tabular-nums; }
+.sla-acts { display: flex; justify-content: flex-end; min-height: 32px; align-items: center; }
+.sla-new-acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.sla-foot { padding: 6px 8px; }
+.sla-row.is-new { background: var(--res-surface-2); }
+
+/* Working hours */
+.sla-hours { margin-top: 4px; }
+.sla-days { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--td-fill); flex-wrap: wrap; }
+.sla-day { min-width: 40px; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 550; color: var(--td-text-3);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.sla-day:hover { color: hsl(var(--idesk-text)); }
+.sla-day.is-on { background: hsl(var(--idesk-surface)); color: hsl(var(--idesk-text)); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / .08)); }
+.sla-day:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.sla-time { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--td-text-3); }
+.sla-time .mg-input { width: 112px; font-variant-numeric: tabular-nums; }
+
+/* Holidays */
+.sla-hol-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 6px; }
+.sla-hol-add .sla-hint { margin: 0; }
+.sla-hol-picker { min-width: 200px; }
+.sla-hol-year { margin-top: 14px; }
+.sla-hol-year > h4, .sla-hol-year > summary { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: 12.5px; color: hsl(var(--idesk-text)); }
+.sla-hol-year > h4 span, .sla-hol-year > summary span { font-size: 12px; font-weight: 400; color: var(--td-text-3); }
+.sla-hol-year > summary { cursor: pointer; list-style: none; padding: 4px 0; border-radius: 6px; }
+.sla-hol-year > summary::-webkit-details-marker { display: none; }
+.sla-hol-year > summary::before { content: "›"; display: inline-block; width: 10px; color: var(--td-text-3); transition: transform var(--dur-1) var(--ease-out); }
+.sla-hol-year[open] > summary::before { transform: rotate(90deg); }
+.sla-hol-year > summary:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.sla-hol-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); column-gap: 18px; margin: 0; padding: 0; list-style: none; }
+.sla-hol-list li { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; border-bottom: .5px solid var(--td-line);
+  font-size: 12.5px; color: hsl(var(--idesk-text)); font-variant-numeric: tabular-nums; }
+.sla-hol-list li.is-past { color: var(--td-text-3); }
+.sla-hol-list .res-icon-btn { width: 26px; height: 26px; opacity: .55; }
+.sla-hol-list li:hover .res-icon-btn, .sla-hol-list .res-icon-btn:focus-visible { opacity: 1; }
+.sla-hol-list .res-icon-btn svg { width: 13px; height: 13px; }
+
+@media (max-width: 860px) {
+  .sla-thead { display: none; }
+  .sla-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; column-gap: 10px; padding: 12px; }
+  .sla-row > .sla-prio, .sla-row > [role=rowheader] { grid-column: 1; }
+  .sla-row > .sla-acts { grid-column: 2; grid-row: 1; }
+  .sla-row > div[role=cell]:nth-child(4) { grid-column: 1 / -1; }
+  .sla-row.is-new > .sla-prio { grid-column: 1 / -1; }
+  .sla-cell-label { display: block; margin-bottom: 4px; font-size: 11.5px; font-weight: 500; color: var(--td-text-3); }
+  .sla-num { flex-basis: 52px; width: 52px; }
+  .sla-time .mg-input { width: 100px; }
+  .sla-hours .mg-setting { flex-wrap: wrap; }
+}
+}
