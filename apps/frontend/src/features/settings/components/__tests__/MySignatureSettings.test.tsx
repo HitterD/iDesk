@@ -49,10 +49,10 @@ describe('MySignatureSettings', () => {
 
   it('shows upload cleanup preview and allows saving cleaned or original signature with permanent note', async () => {
     render(<MySignatureSettings />);
-    expect(screen.getByText('Tanda tangan')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Tanda tangan' })).toBeInTheDocument();
     expect(screen.getByText(/Dokumen yang sudah ditandatangani tidak berubah/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Unggah gambar/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Unggah' }));
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'ttd.png', { type: 'image/png' });
     fireEvent.change(fileInput, { target: { files: [file] } });
@@ -61,7 +61,7 @@ describe('MySignatureSettings', () => {
     expect(screen.getByAltText('Sebelum dirapikan')).toBeInTheDocument();
     expect(screen.getByAltText('Sesudah dirapikan')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan TTD/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Simpan tanda tangan/ }));
     await waitFor(() =>
       expect(apiMock.saveMySignature).toHaveBeenCalledWith({
         dataUrl: 'data:image/png;base64,CLEAN_DATA',
@@ -76,8 +76,11 @@ describe('MySignatureSettings', () => {
     hookState.meta = { hasSignature: true, updatedAt: '2026-12-01T08:00:00Z', sizeBytes: 18432, width: 420, height: 150 };
 
     render(<MySignatureSettings />);
-    expect(screen.getByAltText('TTD tersimpan')).toHaveAttribute('src', 'data:image/png;base64,SAVED');
+    expect(screen.getByAltText('Tanda tangan tersimpan')).toHaveAttribute('src', 'data:image/png;base64,SAVED');
     expect(screen.getByText(/420×150 px/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ganti/ }));
+    expect(screen.getByRole('heading', { name: 'Ganti tanda tangan' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Batal ganti' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Hapus/ }));
     fireEvent.click(screen.getByRole('button', { name: /Ya, hapus/ }));

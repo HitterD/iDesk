@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
     Download, 
     Monitor, 
@@ -30,11 +30,8 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/useAuth';
-import { 
-    getDesktopNotifierPreference, 
-    setDesktopNotifierPreference, 
-    type DesktopDisplayMode 
-} from '@/lib/desktopNotifier';
+import { useDesktopNotifier } from './useDesktopNotifier';
+import type { DesktopDisplayMode } from '@/lib/desktopNotifier';
 
 interface DesktopAppDownloadBannerProps {
     variant?: 'compact' | 'full';
@@ -75,98 +72,16 @@ export const DesktopAppDownloadBanner: React.FC<DesktopAppDownloadBannerProps> =
 }) => {
     const { user } = useAuth();
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [isAppActiveLocally, setIsAppActiveLocally] = useState<boolean | null>(null);
-    const [isTestingNotification, setIsTestingNotification] = useState(false);
     const [copiedCode, setCopiedCode] = useState(false);
-    const [pref, setPref] = useState(getDesktopNotifierPreference());
+    const notifier = useDesktopNotifier();
+    const { isActive: isAppActiveLocally, isTesting: isTestingNotification, pref, downloadUrl } = notifier;
+    const handleModeSelect = notifier.selectMode;
+    const handleSendScenario = notifier.sendScenario;
+    const handleSendQuickTest = notifier.sendQuickTest;
 
     // Role-based tool visibility: default to staff if user is not a regular user
     const isStaff = user?.role && user.role !== 'USER';
     const shouldShowAdminTools = showAdminTools !== undefined ? showAdminTools : Boolean(isStaff);
-
-    const downloadUrl = `${import.meta.env.VITE_API_URL || ''}/v1/notifications/desktop-app/download`;
-
-    // Check if SJA Notifier is running on user's local machine on mount and sync preference
-    useEffect(() => {
-        let isMounted = true;
-        const checkLocalNotifier = async () => {
-            try {
-                const res = await fetch('http://127.0.0.1:18399/health', {
-                    method: 'GET',
-                    headers: { 'Accept': 'application/json' },
-                    signal: AbortSignal.timeout(1500)
-                });
-                if (res.ok && isMounted) {
-                    setIsAppActiveLocally(true);
-                    const healthData = await res.json();
-                    if (healthData?.defaultDisplayMode) {
-                        setPref(p => ({ ...p, mode: healthData.defaultDisplayMode as DesktopDisplayMode }));
-                    }
-                }
-            } catch {
-                if (isMounted) {
-                    setIsAppActiveLocally(false);
-                }
-            }
-        };
-
-        checkLocalNotifier();
-        return () => { isMounted = false; };
-    }, []);
-
-    const handleModeSelect = async (newMode: DesktopDisplayMode) => {
-        setPref(prev => ({ ...prev, mode: newMode }));
-        await setDesktopNotifierPreference({ mode: newMode });
-        const labels: Record<DesktopDisplayMode, string> = {
-            both: 'Keduanya (Toast + Popup)',
-            toast: 'Hanya Windows Toast',
-            popup: 'Hanya Popup Window'
-        };
-        toast.success(`Preferensi Desktop: ${labels[newMode]} Disimpan`, {
-            description: 'Notifikasi iDesk yang masuk akan muncul secara otomatis sesuai mode pilihan Anda.'
-        });
-    };
-
-    const handleSendScenario = async (
-        scenario: 'created' | 'assigned' | 'sla' | 'reply' | 'hardware',
-        mode: 'both' | 'toast' | 'popup' = 'both'
-    ) => {
-        setIsTestingNotification(true);
-        try {
-            const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-            const res = await fetch(`http://127.0.0.1:18399/test?scenario=${scenario}&display=${mode}&baseUrl=${encodeURIComponent(currentOrigin)}`, {
-                method: 'GET',
-                signal: AbortSignal.timeout(3000)
-            });
-
-            if (res.ok) {
-                setIsAppActiveLocally(true);
-                const labels: Record<string, string> = {
-                    created: '1. Tiket Baru Masuk (#TKT-2026-1042)',
-                    assigned: '2. Tiket Ditugaskan ke Agent (#TKT-2026-0988)',
-                    sla: '3. Peringatan SLA Urgent (#TKT-2026-0955)',
-                    reply: '4. Balasan Pesan Chat (#TKT-2026-1042)',
-                    hardware: '5. Approval Hardware (#HW-2026-041)'
-                };
-                toast.success(`Notifikasi iDesk Terkirim!`, {
-                    description: `${labels[scenario] || scenario} sedang tampil di monitor Anda dengan Logo Resmi iDesk & tombol tindak lanjut web.`
-                });
-            } else {
-                throw new Error('Gagal memicu test.');
-            }
-        } catch {
-            setIsAppActiveLocally(false);
-            toast.error('SJA Notifier belum aktif di komputer Anda', {
-                description: 'Pastikan aplikasi telah dibuka dan ikon SJA muncul di taskbar tray pojok kanan bawah.'
-            });
-        } finally {
-            setIsTestingNotification(false);
-        }
-    };
-
-    const handleSendQuickTest = async () => {
-        await handleSendScenario('created', pref.mode);
-    };
 
     const webhookCodeSnippet = `// Contoh integrasi dari Website Internal Santos (ERP / Kertas Kerja):
 fetch('http://127.0.0.1:19876/notify', {

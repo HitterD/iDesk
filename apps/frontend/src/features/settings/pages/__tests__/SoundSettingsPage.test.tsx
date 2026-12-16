@@ -64,23 +64,24 @@ describe('SoundSettingsPage', () => {
         useAuth.setState({ user: { id: 'user-1', role: 'USER' } as any, isAuthenticated: true });
         render(<SoundSettingsPage />);
 
-        await waitFor(() => expect(screen.getByText('My Custom Chime')).toBeInTheDocument());
-        expect(screen.queryByText('Pakai suara ini')).not.toBeInTheDocument();
-        expect(screen.queryByText(/Unggah dan simpan/i)).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('New Ticket Alert (Default)')).toBeInTheDocument());
+        expect(screen.queryByRole('combobox', { name: /Nada untuk/ })).not.toBeInTheDocument();
+        expect(screen.queryByText('Suara unggahan')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Unggah/ })).not.toBeInTheDocument();
     });
 
     it('renders sound preferences header and sounds table with database lowercase event types', async () => {
         render(<SoundSettingsPage />);
 
         expect(screen.getByRole('heading', { name: 'Suara' })).toBeInTheDocument();
-        expect(screen.getByText(/Suara dan volume/i)).toBeInTheDocument();
-        expect(screen.getByText(/Nada per jenis notifikasi/i)).toBeInTheDocument();
+        expect(screen.getByText('Di browser ini')).toBeInTheDocument();
+        expect(screen.getByText('Nada per jenis notifikasi')).toBeInTheDocument();
 
-        await waitFor(() => {
-            expect(screen.getByText('New Ticket Alert (Default)')).toBeInTheDocument();
-            expect(screen.getByText('My Custom Chime')).toBeInTheDocument();
-            expect(screen.getByText('Custom Upload')).toBeInTheDocument();
-        });
+        // Lowercase database event types still land on the right row.
+        const picker = await screen.findByRole('combobox', { name: 'Nada untuk Tiket baru' });
+        expect(picker).toHaveValue('sound-1');
+        expect(screen.getByText('New Message (Default)')).toBeInTheDocument();
+        expect(screen.getByRole('table', { name: 'Suara unggahan' })).toHaveTextContent('My Custom Chime');
     });
 
     it('allows setting a sound as active', async () => {
@@ -88,12 +89,8 @@ describe('SoundSettingsPage', () => {
 
         render(<SoundSettingsPage />);
 
-        await waitFor(() => {
-            expect(screen.getByText('My Custom Chime')).toBeInTheDocument();
-        });
-
-        const setActiveBtn = screen.getByRole('button', { name: /Pakai suara ini/i });
-        fireEvent.click(setActiveBtn);
+        const picker = await screen.findByRole('combobox', { name: 'Nada untuk Tiket baru' });
+        fireEvent.change(picker, { target: { value: 'sound-2' } });
 
         await waitFor(() => {
             expect(api.post).toHaveBeenCalledWith('/sounds/set-active/NEW_TICKET', {
@@ -116,7 +113,7 @@ describe('SoundSettingsPage', () => {
 
         fireEvent.change(fileInput);
 
-        const uploadBtn = screen.getByRole('button', { name: /Unggah dan simpan/i });
+        const uploadBtn = screen.getByRole('button', { name: /^Unggah$/ });
         fireEvent.click(uploadBtn);
 
         await waitFor(() => {

@@ -6,8 +6,8 @@ import {
   CannedResponsePicker,
   SlashCommandAutocomplete,
   applyPlaceholders,
-  CannedResponsesManager,
 } from '../CannedResponses';
+import { QuickRepliesSettings as CannedResponsesManager } from '@/features/settings/components/QuickRepliesSettings';
 
 const mockReplies = [
   {

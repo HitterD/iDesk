@@ -5,7 +5,8 @@ import { useMutation } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import api from '../../../lib/api';
-import { SetField, SetHead } from './SettingsParts';
+import { SetHead } from './SettingsParts';
+import { SetGroup, SetLine } from './SettingsLayout';
 import { SetSaveBar, useReportUnsaved } from './SettingsUnsaved';
 import { PASSWORD_POLICY, RECOMMENDED_PASSWORD_LENGTH, getPasswordRequirements, translatePasswordPolicyError } from '@/lib/passwordPolicy';
 
@@ -89,13 +90,13 @@ export const SecuritySettingsForm: React.FC = () => {
     return (
         <div>
             <SetHead title="Keamanan" sub="Ganti kata sandi Anda. Setelah diganti, semua perangkat perlu masuk lagi." />
-            <form onSubmit={handleSubmit(onSubmit)} className="set-narrow">
-                <div className="mg-formgrid is-one">
-                    <SetField label="Kata sandi saat ini" htmlFor="sOld" error={errors.currentPassword?.message as string | undefined}>
+            <form onSubmit={handleSubmit(onSubmit)}>
+                <SetGroup title="Ganti kata sandi">
+                    <SetLine label="Kata sandi saat ini" htmlFor="sOld" error={errors.currentPassword?.message as string | undefined}>
                         <PasswordInput id="sOld" autoComplete="current-password" invalid={Boolean(errors.currentPassword)}
                             {...register('currentPassword', { required: 'Kata sandi saat ini wajib diisi' })} placeholder="Masukkan kata sandi lama Anda" />
-                    </SetField>
-                    <SetField label="Kata sandi baru" htmlFor="sNew" error={errors.newPassword?.message as string | undefined}
+                    </SetLine>
+                    <SetLine label="Kata sandi baru" htmlFor="sNew" error={errors.newPassword?.message as string | undefined}
                         hint={newPassword ? `Kekuatan kata sandi: ${passwordStrength.label}` : `Minimal ${PASSWORD_POLICY.minLength} karakter, kombinasi huruf besar, huruf kecil, dan angka.`}>
                         <PasswordInput id="sNew" autoComplete="new-password" invalid={Boolean(errors.newPassword)}
                             {...register('newPassword', {
@@ -117,16 +118,16 @@ export const SecuritySettingsForm: React.FC = () => {
                                 ))}
                             </ul>
                         )}
-                    </SetField>
-                    <SetField label="Ulangi kata sandi baru" htmlFor="sNew2" error={errors.confirmPassword?.message as string | undefined}>
+                    </SetLine>
+                    <SetLine label="Ulangi kata sandi baru" htmlFor="sNew2" error={errors.confirmPassword?.message as string | undefined}>
                         <PasswordInput id="sNew2" autoComplete="new-password" invalid={Boolean(errors.confirmPassword)}
                             {...register('confirmPassword', {
                                 required: 'Harap konfirmasi kata sandi Anda',
                                 validate: (val) => val === newPassword || 'Kata sandi tidak cocok'
                             })}
                             placeholder="Ulangi kata sandi baru" />
-                    </SetField>
-                </div>
+                    </SetLine>
+                </SetGroup>
                 <SetSaveBar isDirty={isDirty} saving={mutation.isPending} onCancel={() => reset()} saveLabel="Ganti kata sandi" />
             </form>
         </div>

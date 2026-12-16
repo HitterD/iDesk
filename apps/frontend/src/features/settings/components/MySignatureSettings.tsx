@@ -1,18 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Check,
-  Eraser,
-  ImagePlus,
-  Info,
-  Loader2,
-  Pencil,
-  PenLine,
-  RotateCcw,
-  Save,
-  Trash2,
-  Upload,
-  Wand2,
-} from 'lucide-react';
+import { Eraser, Loader2, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SignatureCleanupPreview } from '@/components/ui/SignatureCleanupPreview';
@@ -24,6 +11,8 @@ import {
 } from '@/lib/signatureCleanup';
 import { deleteMySignature, saveMySignature } from '../api/signature.api';
 import { useSavedSignature } from '../hooks/useSavedSignature';
+import { SetHead } from './SettingsParts';
+import { SetEmpty, SetGroup, SetSeg } from './SettingsLayout';
 import '@/components/ui/signature-picker.css';
 
 const SETTINGS_CANVAS_HEIGHT = 180;
@@ -195,222 +184,109 @@ export const MySignatureSettings: React.FC = () => {
     ? new Date(meta.updatedAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : 'Baru saja';
 
+  const startReplace = () => { resetEditor(); setReplacing(true); };
+  const cancelReplace = () => { setReplacing(false); resetEditor(); };
+  const switchMode = (next: 'draw' | 'upload') => { setMode(next); resetEditor(); };
+
   return (
-    <div className="space-y-4">
-      <div className="set-head">
-        <div className="min-w-0">
-          <h2 className="set-title">Tanda tangan</h2>
-          <p className="set-sub">
-            Satu tanda tangan tersimpan untuk semua persetujuan dan formulir Anda. Anda tetap bisa menggambar tangan setiap kali.
-          </p>
-        </div>
-      </div>
+    <div>
+      <SetHead title="Tanda tangan" sub="Satu tanda tangan tersimpan untuk semua persetujuan dan formulir Anda. Anda tetap bisa menggambar langsung setiap kali." />
 
       {loading ? (
-        <div className="sig-card flex items-center gap-2 py-8 justify-center text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat tanda tangan tersimpan…
-        </div>
+        <SetGroup><SetEmpty><Loader2 className="inline h-4 w-4 animate-spin mr-2" aria-hidden="true" />Memuat tanda tangan tersimpan…</SetEmpty></SetGroup>
       ) : hasSignature && previewUrl && !replacing ? (
-        <div className="sig-card">
-          <div className="sig-meta">
-            <span className="sig-chip-ok">
-              <Check aria-hidden="true" />
-              Tersimpan
-            </span>
-            <span>
-              Diperbarui <b>{updatedLabel}</b>
-            </span>
-            <span>
-              {meta.sizeBytes ? formatKb(meta.sizeBytes) : '—'}
-              {meta.width && meta.height ? ` · ${meta.width}×${meta.height} px` : ''} · PNG transparan
-            </span>
-          </div>
-
-          <div className="sig-box sig-checker" aria-label="TTD tersimpan">
-            <img src={previewUrl} alt="TTD tersimpan" />
-          </div>
-
-          <div className="sig-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                resetEditor();
-                setReplacing(true);
-              }}
-            >
-              <Pencil size={13} className="mr-1.5" aria-hidden="true" />
-              Ganti
-            </Button>
-            {!confirmDelete ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 size={13} className="mr-1.5" aria-hidden="true" />
-                Hapus
-              </Button>
-            ) : (
-              <span className="inline-flex items-center gap-2">
-                <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => void handleDelete()}>
-                  Ya, hapus
-                </Button>
-                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmDelete(false)}>
-                  Batal
-                </Button>
-              </span>
-            )}
-            <span className="sp" />
-            <small className="text-xs text-muted-foreground">Dipakai otomatis saat Anda menandatangani.</small>
-          </div>
-        </div>
-      ) : (
-        <div className="sig-card">
-          {replacing && (
-            <div className="flex items-center justify-between gap-2">
-              <p className="sp-hint">Tanda tangan baru akan menggantikan yang tersimpan sekarang.</p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setReplacing(false);
-                  resetEditor();
-                }}
-              >
-                Batal ganti
-              </Button>
-            </div>
-          )}
-
-          <div className="sig-tabs" role="tablist" aria-label="Sumber tanda tangan">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'draw'}
-              className={mode === 'draw' ? 'is-on' : ''}
-              onClick={() => {
-                setMode('draw');
-                resetEditor();
-              }}
-            >
-              <PenLine aria-hidden="true" />
-              Gambar di sini
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'upload'}
-              className={mode === 'upload' ? 'is-on' : ''}
-              onClick={() => {
-                setMode('upload');
-                resetEditor();
-              }}
-            >
-              <ImagePlus aria-hidden="true" />
-              Unggah gambar
-            </button>
-          </div>
-
-          {preview ? (
+        <SetGroup
+          title="Tanda tangan tersimpan"
+          sub={<>Diperbarui {updatedLabel} · {meta.sizeBytes ? formatKb(meta.sizeBytes) : '—'}{meta.width && meta.height ? ` · ${meta.width}×${meta.height} px` : ''} · PNG transparan</>}
+          actions={confirmDelete ? (
             <>
-              <SignatureCleanupPreview preview={preview} afterCaption="yang akan disimpan" />
-              <div className="sig-actions">
-                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={resetEditor}>
-                  <RotateCcw size={13} className="mr-1.5" aria-hidden="true" />
-                  Pilih ulang
-                </Button>
-                <span className="sp" />
-                {mode === 'upload' && (
-                  <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void handleSave(true)}>
-                    Pakai gambar asli
-                  </Button>
-                )}
-                <Button type="button" size="sm" disabled={busy} onClick={() => void handleSave(false)}>
-                  <Save size={13} className="mr-1.5" aria-hidden="true" />
-                  {busy ? 'Menyimpan…' : 'Simpan TTD'}
-                </Button>
-              </div>
-            </>
-          ) : mode === 'draw' ? (
-            <>
-              <div className="sig-box">
-                <canvas
-                  ref={canvasRef}
-                  height={SETTINGS_CANVAS_HEIGHT}
-                  onPointerDown={onPointerDown}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={stopDraw}
-                  onPointerCancel={stopDraw}
-                  onPointerLeave={stopDraw}
-                />
-                {!drawn && <div className="ph">Tanda tangan di sini</div>}
-              </div>
-              <div className="sig-actions">
-                <Button type="button" variant="ghost" size="sm" disabled={!drawn} onClick={resetEditor}>
-                  <Eraser size={13} className="mr-1.5" aria-hidden="true" />
-                  Bersihkan
-                </Button>
-                <span className="sp" />
-                <Button type="button" size="sm" disabled={!drawn} onClick={() => void handleCleanupDraw()}>
-                  <Wand2 size={13} className="mr-1.5" aria-hidden="true" />
-                  Rapikan &amp; pratinjau
-                </Button>
-              </div>
+              <span className="text-xs text-[var(--td-text-3)]">Hapus tanda tangan ini?</span>
+              <Button type="button" variant="subtle" size="sm" disabled={busy} onClick={() => setConfirmDelete(false)}>Batal</Button>
+              <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDelete()}>Ya, hapus</Button>
             </>
           ) : (
-            <label
-              className={`sig-box is-empty ${dragOver ? 'is-dragover' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                void handleUploadFile(e.dataTransfer.files?.[0]);
-              }}
-            >
-              <input
-                type="file"
-                accept="image/png,image/jpeg"
-                className="sr-only"
-                aria-label="Pilih gambar tanda tangan"
-                onChange={(e) => {
-                  void handleUploadFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-              <span>
-                <span className="mx-auto mb-2 grid h-11 w-11 place-items-center rounded-xl bg-muted">
-                  <Upload size={18} aria-hidden="true" />
-                </span>
-                <b className="block text-sm text-foreground">Seret gambar ke sini atau klik untuk memilih</b>
-                <small className="text-xs text-muted-foreground">
-                  PNG atau JPG · maks 2 MB · latar polos lebih baik
-                </small>
-              </span>
-            </label>
+            <>
+              <Button type="button" variant="subtle" size="sm" onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" />Hapus</Button>
+              <Button type="button" variant="soft" size="sm" onClick={startReplace}><Pencil aria-hidden="true" />Ganti</Button>
+            </>
           )}
-
-          {error && (
-            <p role="alert" className="text-xs font-medium text-destructive">
-              {error}
-            </p>
+          flush
+        >
+          <div className="sig-pad">
+            <div className="sig-box sig-checker" aria-label="Tanda tangan tersimpan">
+              <img src={previewUrl} alt="Tanda tangan tersimpan" />
+            </div>
+          </div>
+        </SetGroup>
+      ) : (
+        <SetGroup
+          title={replacing ? 'Ganti tanda tangan' : 'Buat tanda tangan'}
+          sub={replacing ? 'Yang baru akan menggantikan tanda tangan tersimpan.' : undefined}
+          actions={(
+            <>
+              {replacing && <Button type="button" variant="subtle" size="sm" onClick={cancelReplace}>Batal ganti</Button>}
+              <SetSeg label="Sumber tanda tangan" value={mode} options={SIGN_MODES} onChange={switchMode} />
+            </>
           )}
-        </div>
+          flush
+        >
+          <div className="sig-pad">
+            {preview ? (
+              <>
+                <SignatureCleanupPreview preview={preview} afterCaption="yang akan disimpan" />
+                <div className="sig-actions">
+                  <Button type="button" variant="subtle" size="sm" disabled={busy} onClick={resetEditor}><RotateCcw aria-hidden="true" />Pilih ulang</Button>
+                  <span className="sp" />
+                  {mode === 'upload' && <Button type="button" variant="soft" size="sm" disabled={busy} onClick={() => void handleSave(true)}>Pakai gambar asli</Button>}
+                  <Button type="button" variant="primary" size="sm" disabled={busy} loading={busy} onClick={() => void handleSave(false)}>Simpan tanda tangan</Button>
+                </div>
+              </>
+            ) : mode === 'draw' ? (
+              <>
+                <div className="sig-box">
+                  <canvas ref={canvasRef} height={SETTINGS_CANVAS_HEIGHT} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+                    onPointerUp={stopDraw} onPointerCancel={stopDraw} onPointerLeave={stopDraw} aria-label="Area menggambar tanda tangan" />
+                  {!drawn && <div className="ph">Tanda tangan di sini</div>}
+                </div>
+                <div className="sig-actions">
+                  <Button type="button" variant="subtle" size="sm" disabled={!drawn} onClick={resetEditor}><Eraser aria-hidden="true" />Bersihkan</Button>
+                  <span className="sp" />
+                  <Button type="button" variant="primary" size="sm" disabled={!drawn} onClick={() => void handleCleanupDraw()}>Rapikan dan pratinjau</Button>
+                </div>
+              </>
+            ) : (
+              <SignatureDrop dragOver={dragOver} setDragOver={setDragOver} onFile={(file) => void handleUploadFile(file)} />
+            )}
+            {error && <p role="alert" className="set-err">{error}</p>}
+          </div>
+        </SetGroup>
       )}
 
-      <div className="sig-note">
-        <Info aria-hidden="true" />
-        <span>
-          <b>Dokumen yang sudah ditandatangani tidak berubah</b> bila Anda mengganti atau menghapus tanda tangan ini. Setiap dokumen menyimpan salinan TTD pada saat Anda menandatangani.
-        </span>
-      </div>
+      <p className="set-foot-note">
+        Dokumen yang sudah ditandatangani tidak berubah bila tanda tangan ini diganti atau dihapus, karena setiap dokumen menyimpan salinannya sendiri.
+      </p>
     </div>
   );
 };
+
+const SIGN_MODES = [
+  { value: 'draw', label: 'Gambar' },
+  { value: 'upload', label: 'Unggah' },
+] as const;
+
+const SignatureDrop: React.FC<{ dragOver: boolean; setDragOver: (v: boolean) => void; onFile: (file: File | undefined) => void }> = ({ dragOver, setDragOver, onFile }) => (
+  <label
+    className={`sig-box is-empty ${dragOver ? 'is-dragover' : ''}`}
+    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+    onDragLeave={() => setDragOver(false)}
+    onDrop={(e) => { e.preventDefault(); setDragOver(false); onFile(e.dataTransfer.files?.[0]); }}
+  >
+    <input type="file" accept="image/png,image/jpeg" className="sr-only" aria-label="Pilih gambar tanda tangan"
+      onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+    <span>
+      <Upload size={18} className="mx-auto mb-2 text-[var(--td-text-3)]" aria-hidden="true" />
+      <b className="block text-sm text-foreground">Seret gambar ke sini atau klik untuk memilih</b>
+      <small className="text-xs text-muted-foreground">PNG atau JPG, maksimal 2 MB. Latar polos lebih baik.</small>
+    </span>
+  </label>
+);

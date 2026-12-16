@@ -9,7 +9,7 @@ import './settings.css';
 export const SetHead: React.FC<{ title: string; sub?: React.ReactNode; actions?: React.ReactNode }> = ({ title, sub, actions }) => (
     <div className="set-head">
         <div className="min-w-0">
-            <h2 className="set-title">{title}</h2>
+            {title && <h2 className="set-title">{title}</h2>}
             {sub && <p className="set-sub">{sub}</p>}
         </div>
         {actions && <div className="set-head-acts">{actions}</div>}
