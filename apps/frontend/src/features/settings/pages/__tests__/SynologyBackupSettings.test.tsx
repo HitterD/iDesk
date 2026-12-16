@@ -69,32 +69,32 @@ describe('SynologyBackupSettings', () => {
         });
     });
 
-    it('renders heading and Sync File ke Synology button', async () => {
+    it('renders heading and the three actions', async () => {
         render(<SynologyBackupSettings />);
 
-        expect(await screen.findByText('Synology NAS Backup & Restore')).toBeInTheDocument();
-        expect(screen.getByText('Sync File ke Synology')).toBeInTheDocument();
-        expect(screen.getByText('Restore Database')).toBeInTheDocument();
-        expect(screen.getByText('Add Configuration')).toBeInTheDocument();
+        expect(await screen.findByText('Backup ke Synology NAS')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Sinkronkan file' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Pulihkan database' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Tambah konfigurasi' })).toBeInTheDocument();
     });
 
     it('displays configurations with FULL badge and destination folder', async () => {
         render(<SynologyBackupSettings />);
 
         expect(await screen.findByText('Daily backup database')).toBeInTheDocument();
-        expect(screen.getByText('FULL (DB + Files)')).toBeInTheDocument();
+        expect(screen.getAllByText('Lengkap').length).toBeGreaterThan(0);
         expect(screen.getByText('/sja/SJA SPJ/ICT/OPERATIONAL SUPPORT/Backup')).toBeInTheDocument();
         expect(screen.getByText('192.168.2.17:30001')).toBeInTheDocument();
     });
 
-    it('triggers sync-uploads when clicking Sync File ke Synology', async () => {
+    it('triggers sync-uploads when clicking Sinkronkan file', async () => {
         (api.post as any).mockResolvedValueOnce({
             data: { success: true, message: 'Sinkronisasi selesai: 10/10 file berhasil' },
         });
 
         render(<SynologyBackupSettings />);
 
-        const syncButton = await screen.findByText('Sync File ke Synology');
+        const syncButton = await screen.findByRole('button', { name: 'Sinkronkan file' });
         fireEvent.click(syncButton);
 
         await waitFor(() => {
