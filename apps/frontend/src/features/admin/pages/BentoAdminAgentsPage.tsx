@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useDeferredValue, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { shouldShowOnboarding } from '../components/OnboardingTutorial';
 // C1+C2: Import extracted components to eliminate duplicates
 import {
@@ -14,25 +14,27 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { SyncSjatrDialog, type HrisSyncSummary } from '../components/SyncSjatrDialog';
-import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
-import * as Collapsible from '@radix-ui/react-collapsible';
-import { Ticket } from '@/types/ticket.types';
 import { Site, User, AgentStats, PaginatedResponse } from '@/types/admin.types';
-import { usePermissionPresets } from '@/hooks/usePermissions';
 import { useAuth } from '@/stores/useAuth';
-
-import { PresetDropdown } from '../components/agent-management/PresetDropdown';
+import { useDebounce } from '@/hooks/useDebounce';
+import { MgTabs } from '@/components/management/MgmtParts';
+import { type UserRoleKey } from '../components/agent-management/agent-types';
 import {
-    SITE_COLORS,
-    ROLE_CONFIG,
-    ROLE_ORDER,
-    getAvatarColor,
-    type PermissionPreset,
-    type UserRoleKey,
-} from '../components/agent-management/agent-types';
+    AGENT_STATS_ROLES,
+    PAGE_SIZE_OPTIONS,
+    useAgentPageParams,
+    type AgentPageTab,
+} from '../components/agent-management/useAgentPageParams';
 import { format as formatDate } from 'date-fns';
+
+/** Wait this long after the last keystroke before searching. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+const PAGE_TABS = [
+    { value: 'pengguna', label: 'Pengguna' },
+    { value: 'kinerja', label: 'Kinerja Agent' },
+] as const;
 
 
 export const BentoAdminAgentsPage: React.FC = () => {
@@ -46,12 +48,14 @@ export const BentoAdminAgentsPage: React.FC = () => {
     // New state for enhanced features
     const [isEditUserOpen, setIsEditUserOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const {
+        tab, search: searchQuery, agentSearch, site: selectedSite, role: selectedRole, status: selectedStatus,
+        page: currentPage, pageSize, viewMode, update: updateParams, resetListFilters,
+    } = useAgentPageParams();
     // Site isolation: AGENT is locked to their own site
     const { user: authUser } = useAuth();
     const isAgentRole = ['AGENT', 'AGENT_OPERATIONAL_SUPPORT'].includes(authUser?.role || '');
 
-    const [selectedSite, setSelectedSite] = useState('ALL');
     const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
     const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
     const [userToDelete, setUserToDelete] = useState<User | null>(null);
@@ -84,15 +88,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     });
 
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
-    const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(50); // P1-2: Configurable page size
-    const PAGE_SIZE_OPTIONS = [20, 50, 100]; // P1-2: Page size options
-
-    // P1-4: View mode toggle (grid vs table)
-    const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-
-    // P2-2: Role filter
-    const [selectedRole, setSelectedRole] = useState<'ALL' | 'ADMIN' | 'MANAGER' | 'AGENT' | 'USER' | 'AGENT_ORACLE' | 'AGENT_WEB_DEV' | 'AGENT_MOBILE_DEV' | 'AGENT_ADMIN' | 'AGENT_OPERATIONAL_SUPPORT' | 'HC_ADMIN' | 'PROCUREMENT_ADMIN'>('ALL');
 
     // P2-3: Stats card filter (click to filter by status)
     const [statsFilter, setStatsFilter] = useState<'all' | 'active' | 'resolved' | 'top'>('all');
@@ -109,31 +104,34 @@ export const BentoAdminAgentsPage: React.FC = () => {
         }));
     };
 
-    // M1: Unified view toggle - 'unified' shows all users in single table, 'collapsed' shows by role
-    const [displayMode, setDisplayMode] = useState<'unified' | 'collapsed'>('unified');
-
     const handleResetPassword = (user: User) => {
         setSelectedUser(user);
         setIsResetPasswordOpen(true);
     };
 
-    // Debounced search using useDeferredValue (must be defined before query that uses it)
-    const deferredSearchQuery = useDeferredValue(searchQuery);
+    // Search waits until typing pauses, so each keystroke does not hit the server.
+    const debouncedSearch = useDebounce(searchQuery.trim(), SEARCH_DEBOUNCE_MS);
+    const debouncedAgentSearch = useDebounce(agentSearch.trim(), SEARCH_DEBOUNCE_MS);
+    const isUsersTab = tab === 'pengguna';
+
+    // One key for the paginated list, shared by the query and every optimistic update.
+    const usersQueryKey = ['users', currentPage, pageSize, selectedSite, debouncedSearch, selectedRole, selectedStatus];
 
     // Paginated users query with server-side filtering
-    // PaginatedResponse interface is defined at module scope (above PresetDropdown)
     const { data: usersResponse, isLoading, isError, error, refetch } = useQuery<PaginatedResponse<User>>({
-        queryKey: ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole],
+        queryKey: usersQueryKey,
         queryFn: async () => {
             const params = new URLSearchParams();
             params.set('page', currentPage.toString());
             params.set('limit', pageSize.toString());
+            params.set('status', selectedStatus);
             if (selectedSite !== 'ALL') params.set('siteCode', selectedSite);
-            if (deferredSearchQuery) params.set('search', deferredSearchQuery);
+            if (debouncedSearch) params.set('search', debouncedSearch);
             if (selectedRole !== 'ALL') params.set('role', selectedRole);
             const res = await api.get(`/users?${params.toString()}`);
             return res.data;
         },
+        enabled: isUsersTab,
         staleTime: 30_000,      // 30s — prevents unnecessary refetch on every mount
         refetchOnMount: 'always',
     });
@@ -157,149 +155,46 @@ export const BentoAdminAgentsPage: React.FC = () => {
         ...sitesData.map(s => ({ ...s, code: s.code, name: s.name, id: s.id }))
     ], [sitesData]);
 
-    // Lock AGENT to their site tab on mount / when sites load
+    // Lock AGENT to their site on mount / when sites load
     useEffect(() => {
         if (isAgentRole && authUser?.siteId && sitesData.length > 0) {
             const agentSite = sitesData.find(s => s.id === authUser.siteId);
-            if (agentSite) {
-                setSelectedSite(agentSite.code);
+            if (agentSite && agentSite.code !== selectedSite) {
+                updateParams({ site: agentSite.code });
             }
         }
-    }, [isAgentRole, authUser?.siteId, sitesData]);
+    }, [isAgentRole, authUser?.siteId, sitesData, selectedSite, updateParams]);
 
     // Fetch agent stats from backend API (pre-computed on server)
     const { data: agentStats = [] } = useQuery<AgentStats[]>({
-        queryKey: ['agent-stats', selectedSite, deferredSearchQuery, selectedRole],
+        queryKey: ['agent-stats', selectedSite, debouncedAgentSearch],
         queryFn: async () => {
             const params = new URLSearchParams();
             if (selectedSite !== 'ALL') params.set('siteCode', selectedSite);
-            if (deferredSearchQuery) params.set('search', deferredSearchQuery);
-            if (selectedRole !== 'ALL') params.set('role', selectedRole);
+            if (debouncedAgentSearch) params.set('search', debouncedAgentSearch);
             const res = await api.get(`/users/agents/stats?${params.toString()}`);
             return res.data.agents || [];
         },
+        enabled: !isUsersTab,
         staleTime: 30000,
     });
 
+    // Full accounts of the agents, so cards can open Edit, Reset Password and the status switch.
+    const { data: agentUsersResponse } = useQuery<PaginatedResponse<User>>({
+        queryKey: ['users', 'agent-accounts', selectedSite],
+        queryFn: async () => {
+            const params = new URLSearchParams({ roles: AGENT_STATS_ROLES.join(','), status: 'all', limit: '200' });
+            if (selectedSite !== 'ALL') params.set('siteCode', selectedSite);
+            const res = await api.get(`/users?${params.toString()}`);
+            return res.data;
+        },
+        enabled: !isUsersTab,
+        staleTime: 30_000,
+    });
+    const agentUsers = agentUsersResponse?.data ?? [];
+
     // Users are already filtered by server, just use them directly
     const filteredUsers = users;
-
-    // Fetch permission presets for inline preset column
-    const { data: presets = [] } = usePermissionPresets();
-
-    // Track which user is currently having preset applied (for loading state)
-    const [applyingPresetUserId, setApplyingPresetUserId] = useState<string | null>(null);
-
-    // Mutation: apply preset directly from table row.
-    // An empty presetId means "remove preset" — a different endpoint, since
-    // POST .../preset/ (no id) does not match the apply route.
-    const tableApplyPresetMutation = useMutation({
-        mutationFn: async ({ userId, presetId }: { userId: string; presetId: string; presetName: string }) => {
-            const res = presetId
-                ? await api.post(`/permissions/users/${userId}/preset/${presetId}`)
-                : await api.delete(`/permissions/users/${userId}/preset`);
-            return res.data;
-        },
-        onMutate: ({ userId, presetId, presetName }) => {
-            setApplyingPresetUserId(userId);
-            const usersQueryKey = ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole];
-            const previousData = queryClient.getQueryData(usersQueryKey);
-            // Optimistic update: update user in query cache immediately
-            queryClient.setQueryData(usersQueryKey, (old: any) => {
-                if (!old) return old;
-                return {
-                    ...old,
-                    data: old.data.map((u: User) =>
-                        u.id === userId
-                            ? { ...u, appliedPresetId: presetId || null, appliedPresetName: presetName || null }
-                            : u
-                    ),
-                };
-            });
-            return { previousData, usersQueryKey };
-        },
-        onSuccess: (_, { presetName }) => {
-            toast.success(presetName ? `Preset "${presetName}" applied` : 'Preset removed');
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-            queryClient.invalidateQueries({ queryKey: ['my-permissions'] });
-        },
-        onError: (error: any, _vars, context) => {
-            // Roll the row back so the badge does not keep showing a preset that was never applied.
-            if (context?.previousData !== undefined) {
-                queryClient.setQueryData(context.usersQueryKey, context.previousData);
-            }
-            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-        },
-        onSettled: () => {
-            setApplyingPresetUserId(null);
-        },
-    });
-
-    // Mutation: apply preset to all checked users at once (bulk-apply endpoint)
-    const bulkRowApplyPresetMutation = useMutation({
-        mutationFn: async ({ userIds, presetId }: { userIds: string[]; presetId: string; presetName: string }) => {
-            const res = await api.post('/permissions/bulk-apply', { userIds, presetId });
-            return res.data;
-        },
-        onMutate: ({ userIds }) => {
-            setApplyingPresetUserId(userIds[0]);
-        },
-        onSuccess: (data, { presetName }) => {
-            toast.success(`Preset "${presetName}" diterapkan ke ${data.updated} pengguna`);
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-            queryClient.invalidateQueries({ queryKey: ['my-permissions'] });
-        },
-        onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Gagal menerapkan preset');
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-        },
-        onSettled: () => {
-            setApplyingPresetUserId(null);
-        },
-    });
-
-    // Checking multiple rows, then picking a preset on any checked row applies it to all checked rows.
-    const handleApplyPreset = (userId: string, presetId: string, presetName: string) => {
-        if (presetId && selectedUserIds.size > 1 && selectedUserIds.has(userId)) {
-            bulkRowApplyPresetMutation.mutate({ userIds: Array.from(selectedUserIds), presetId, presetName });
-            return;
-        }
-        tableApplyPresetMutation.mutate({ userId, presetId, presetName });
-    };
-
-    // Track which user is currently having role updated via dropdown
-    const [applyingRoleUserId, setApplyingRoleUserId] = useState<string | null>(null);
-
-    const tableChangeRoleMutation = useMutation({
-        mutationFn: async ({ userId, role }: { userId: string; role: string }) => {
-            const res = await api.patch(`/users/${userId}/role`, { role });
-            return res.data;
-        },
-        onMutate: ({ userId }) => {
-            setApplyingRoleUserId(userId);
-        },
-        onSuccess: (data) => {
-            toast.success(`Role diperbarui menjadi ${data.role || 'role baru'}`);
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-            queryClient.invalidateQueries({ queryKey: ['agent-stats'] });
-        },
-        onError: (error: any) => {
-            toast.error(error.response?.data?.message || 'Gagal memperbarui role');
-            queryClient.invalidateQueries({ queryKey: ['users'] });
-        },
-        onSettled: () => {
-            setApplyingRoleUserId(null);
-        },
-    });
-
-    const handleApplyRole = (userId: string, role: string) => {
-        if (role && selectedUserIds.size > 1 && selectedUserIds.has(userId)) {
-            bulkRoleChangeMutation.mutate({ userIds: Array.from(selectedUserIds), role: role as UserRoleKey });
-            return;
-        }
-        tableChangeRoleMutation.mutate({ userId, role });
-    };
 
     // HIGH: Keyboard shortcuts (must be after filteredUsers is defined)
     useEffect(() => {
@@ -336,21 +231,10 @@ export const BentoAdminAgentsPage: React.FC = () => {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [filteredUsers, selectedUserIds]);
 
-    // Reset to page 1 when filters change
-    const handleSiteChange = (newSite: string) => {
-        setSelectedSite(newSite);
-        setCurrentPage(1);
-    };
-
-    // Group users by role. One bucket per role — lumping AGENT_ADMIN/ORACLE/OPERATIONAL_SUPPORT
-    // under "Agents" hid which specialised role a user actually held.
-    const usersByRole = useMemo(() => {
-        const groups = Object.fromEntries(ROLE_ORDER.map(role => [role, [] as User[]])) as Record<UserRoleKey, User[]>;
-        for (const user of filteredUsers) {
-            groups[user.role as UserRoleKey]?.push(user);
-        }
-        return groups;
-    }, [filteredUsers]);
+    // Filters write to the URL, which also sends the list back to page 1.
+    const handleSiteChange = (newSite: string) => updateParams({ site: newSite });
+    const hasActiveFilters = Boolean(searchQuery) || selectedRole !== 'ALL' || selectedStatus !== 'active'
+        || (!isAgentRole && selectedSite !== 'ALL');
 
     // Dashboard stats - use agentStats directly
     const dashboardStats = useMemo(() => {
@@ -413,11 +297,11 @@ export const BentoAdminAgentsPage: React.FC = () => {
             await queryClient.cancelQueries({ queryKey: ['users'] });
 
             // Snapshot previous data
-            const previousData = queryClient.getQueryData(['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole]);
+            const previousData = queryClient.getQueryData(usersQueryKey);
 
             // Optimistically update the cache
             queryClient.setQueryData(
-                ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole],
+                usersQueryKey,
                 (old: any) => {
                     if (!old) return old;
                     return {
@@ -440,7 +324,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             // Rollback on error
             if (context?.previousData) {
                 queryClient.setQueryData(
-                    ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole],
+                    usersQueryKey,
                     context.previousData
                 );
             }
@@ -458,11 +342,11 @@ export const BentoAdminAgentsPage: React.FC = () => {
             await queryClient.cancelQueries({ queryKey: ['users'] });
 
             // Snapshot previous data
-            const previousData = queryClient.getQueryData(['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole]);
+            const previousData = queryClient.getQueryData(usersQueryKey);
 
             // Optimistically update the cache
             queryClient.setQueryData(
-                ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole],
+                usersQueryKey,
                 (old: any) => {
                     if (!old) return old;
                     const idSet = new Set(userIds);
@@ -486,7 +370,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             // Rollback on error
             if (context?.previousData) {
                 queryClient.setQueryData(
-                    ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole],
+                    usersQueryKey,
                     context.previousData
                 );
             }
@@ -556,7 +440,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             await queryClient.cancelQueries({ queryKey: ['agent-stats'] });
 
             // Snapshot the current paginated cache entry (must match the exact query key used in useQuery)
-            const cacheKey = ['users', currentPage, pageSize, selectedSite, deferredSearchQuery, selectedRole];
+            const cacheKey = usersQueryKey;
             const previousUsers = queryClient.getQueryData(cacheKey);
 
             // Optimistic update on the correct paginated cache entry
@@ -617,6 +501,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
         <div className="res-page mg-page mg-agents">
             {/* Header */}
             <AgentManagementHeader
+                showAccountActions={isUsersTab}
                 selectedCount={selectedUserIds.size}
                 onBulkRoleChange={() => setIsBulkRoleChangeOpen(true)}
                 onBulkSiteChange={() => setIsBulkSiteChangeOpen(true)}
@@ -634,93 +519,103 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 onAddUser={() => setIsAddUserModalOpen(true)}
             />
 
-            {/* Stats Dashboard */}
-            <AgentStatsDashboard
-                dashboardStats={dashboardStats}
-                statsFilter={statsFilter}
-                onStatsFilterChange={setStatsFilter}
+            <MgTabs<AgentPageTab>
+                label="Bagian halaman"
+                options={PAGE_TABS}
+                value={tab}
+                onChange={(next) => updateParams({ tab: next })}
             />
 
-            {/* Unified Filters Toolbar */}
-            <AgentFiltersToolbar
-                searchQuery={searchQuery}
-                deferredSearchQuery={deferredSearchQuery}
-                onSearchChange={setSearchQuery}
-                selectedCount={selectedUserIds.size}
-                onBulkDelete={() => setIsBulkDeleteOpen(true)}
-                sites={SITES}
-                selectedSite={selectedSite}
-                isAgentRole={isAgentRole}
-                onSiteChange={handleSiteChange}
-                siteCounts={siteCounts}
-                selectedRole={selectedRole}
-                onRoleChange={(role) => { setSelectedRole(role); setCurrentPage(1); }}
-                paginationMeta={paginationMeta}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-            />
+            {isUsersTab ? (
+                <>
+                    <AgentFiltersToolbar
+                        searchId="agent-mgmt-user-search"
+                        searchPlaceholder="Cari nama, email, atau NIK..."
+                        searchQuery={searchQuery}
+                        isSearchPending={searchQuery.trim() !== debouncedSearch}
+                        onSearchChange={(value) => updateParams({ q: value })}
+                        sites={SITES}
+                        selectedSite={selectedSite}
+                        isAgentRole={isAgentRole}
+                        onSiteChange={handleSiteChange}
+                        siteCounts={siteCounts}
+                        role={{ selected: selectedRole, onChange: (role) => updateParams({ role }), meta: paginationMeta }}
+                        status={{ selected: selectedStatus, onChange: (status) => updateParams({ status }) }}
+                        bulk={{ selectedCount: selectedUserIds.size, onDelete: () => setIsBulkDeleteOpen(true) }}
+                    />
 
-            {/* P1-1 + P3-1: Agent Performance - Conditional Grid/Table View */}
-            <AgentPerformancePanel
-                displayedAgentStats={displayedAgentStats}
-                filteredAgentStats={agentStats}
-                viewMode={viewMode}
-                statsFilter={statsFilter}
-                selectedSite={selectedSite}
-                selectedRole={selectedRole}
-                users={users}
-                selectedUserIds={selectedUserIds}
-                sortConfig={sortConfig}
-                onSort={handleSort}
-                onToggleSelection={toggleUserSelection}
-                onViewDetail={setSelectedAgentDetail}
-                onEditUser={handleEditUser}
-                onToggleActive={(vars) => toggleActiveMutation.mutate(vars)}
-                onResetPassword={(u) => { setSelectedUser(u); setIsResetPasswordOpen(true); }}
-            />
+                    <UsersByRoleSection
+                        isLoading={isLoading}
+                        isError={isError}
+                        error={error}
+                        onRetry={() => refetch()}
+                        filteredUsers={filteredUsers}
+                        searchQuery={debouncedSearch}
+                        hasActiveFilters={hasActiveFilters}
+                        selectedUserIds={selectedUserIds}
+                        onResetFilters={resetListFilters}
+                        onAddUser={() => setIsAddUserModalOpen(true)}
+                        onEdit={handleEditUser}
+                        onDelete={handleDeleteUser}
+                        onResetPassword={handleResetPassword}
+                        onToggleSelection={toggleUserSelection}
+                        onSelectAll={() => {
+                            const allIds = filteredUsers.map(u => u.id);
+                            const allSelected = filteredUsers.every(u => selectedUserIds.has(u.id));
+                            setSelectedUserIds(allSelected ? new Set() : new Set(allIds));
+                        }}
+                    />
 
-            {/* Users by Role - Collapsible Sections (shows all users from paginated API) */}
-            <UsersByRoleSection
-                isLoading={isLoading}
-                isError={isError}
-                error={error}
-                onRetry={() => refetch()}
-                filteredUsers={filteredUsers}
-                usersByRole={usersByRole}
-                displayMode={displayMode}
-                searchQuery={searchQuery}
-                deferredSearchQuery={deferredSearchQuery}
-                selectedSite={selectedSite}
-                selectedRole={selectedRole}
-                selectedUserIds={selectedUserIds}
-                onClearSearch={() => setSearchQuery('')}
-                onAddUser={() => setIsAddUserModalOpen(true)}
-                onEdit={handleEditUser}
-                onDelete={handleDeleteUser}
-                onResetPassword={handleResetPassword}
-                onToggleSelection={toggleUserSelection}
-                onSelectAll={() => {
-                    const allIds = filteredUsers.map(u => u.id);
-                    const allSelected = filteredUsers.every(u => selectedUserIds.has(u.id));
-                    setSelectedUserIds(allSelected ? new Set() : new Set(allIds));
-                }}
-                presets={presets}
-                onApplyPreset={handleApplyPreset}
-                applyingPresetUserId={applyingPresetUserId}
-                onApplyRole={handleApplyRole}
-                applyingRoleUserId={applyingRoleUserId}
-            />
+                    {paginationMeta && (
+                        <AgentPaginationBar
+                            meta={paginationMeta}
+                            pageSize={pageSize}
+                            pageSizeOptions={PAGE_SIZE_OPTIONS}
+                            onPageSizeChange={(size) => updateParams({ size: String(size) })}
+                            onPrev={() => updateParams({ page: String(Math.max(1, currentPage - 1)) })}
+                            onNext={() => updateParams({ page: String(currentPage + 1) })}
+                        />
+                    )}
+                </>
+            ) : (
+                <>
+                    <AgentStatsDashboard
+                        dashboardStats={dashboardStats}
+                        statsFilter={statsFilter}
+                        onStatsFilterChange={setStatsFilter}
+                    />
 
-            {/* P1-2 + P1-3: Sticky Pagination with Page Size Selector */}
-            {paginationMeta && (
-                <AgentPaginationBar
-                    meta={paginationMeta}
-                    pageSize={pageSize}
-                    pageSizeOptions={PAGE_SIZE_OPTIONS}
-                    onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
-                    onPrev={() => setCurrentPage(p => Math.max(1, p - 1))}
-                    onNext={() => setCurrentPage(p => p + 1)}
-                />
+                    <AgentFiltersToolbar
+                        searchId="agent-mgmt-agent-search"
+                        searchPlaceholder="Cari nama atau email agent..."
+                        searchQuery={agentSearch}
+                        isSearchPending={agentSearch.trim() !== debouncedAgentSearch}
+                        onSearchChange={(value) => updateParams({ aq: value })}
+                        sites={SITES}
+                        selectedSite={selectedSite}
+                        isAgentRole={isAgentRole}
+                        onSiteChange={handleSiteChange}
+                        view={{ mode: viewMode, onChange: (view) => updateParams({ view }) }}
+                    />
+
+                    <AgentPerformancePanel
+                        displayedAgentStats={displayedAgentStats}
+                        filteredAgentStats={agentStats}
+                        viewMode={viewMode}
+                        statsFilter={statsFilter}
+                        selectedSite={selectedSite}
+                        selectedRole="ALL"
+                        users={agentUsers}
+                        selectedUserIds={selectedUserIds}
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                        onToggleSelection={toggleUserSelection}
+                        onViewDetail={setSelectedAgentDetail}
+                        onEditUser={handleEditUser}
+                        onToggleActive={(vars) => toggleActiveMutation.mutate(vars)}
+                        onResetPassword={(u) => { setSelectedUser(u); setIsResetPasswordOpen(true); }}
+                    />
+                </>
             )}
 
             <AgentManagementDialogs
