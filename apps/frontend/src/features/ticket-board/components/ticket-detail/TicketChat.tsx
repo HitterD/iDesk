@@ -12,7 +12,10 @@ import { usePinActions } from './usePinActions';
 import { toReactionChips, useReactionActions } from './useReactionActions';
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { ActivityEvent, linkedTicketMove } from './ActivityEvent';
-import { ChatComposer, MAX_MESSAGE_LENGTH, ReplyTarget, STICKERS } from './ChatComposer';
+import { ChatComposer, MAX_MESSAGE_LENGTH, ReplyTarget } from './ChatComposer';
+import { ForwardMessageDialog, type ForwardSource } from './ForwardMessageDialog';
+import { forwardableText } from './forwardMessage';
+import { isSingleEmoji } from '@/components/ui/emoji/emojiText';
 import {
     continuesGroup,
     dateSeparatorLabel,
@@ -26,6 +29,7 @@ import {
     canDeleteMessage,
     canEditMessage,
     canPinMessage,
+    PHOTO_ONLY_PATTERN,
     toDisplayName,
 } from './messageThread';
 import { useAuth } from '@/stores/useAuth';
@@ -87,6 +91,20 @@ const isResolutionStatement = (m: ChatMessage | undefined) => {
 /** A chat bubble, as opposed to a system card or the resolution statement. */
 const isChatBubble = (m: ChatMessage | undefined) =>
     Boolean(m && !m.isSystemMessage && !isResolutionStatement(m));
+
+/** One emoji on its own, with no files: drawn as an animated sticker instead of a bubble. */
+const isStickerMessage = (message: ChatMessage) => isSingleEmoji(message.content) && (message.attachments?.length ?? 0) === 0;
+
+/** Opens the forward dialog for a message with text; internal notes and file-only messages are not forwarded. */
+const forwardSourceOf = (message: ChatMessage, open: (source: ForwardSource) => void): (() => void) | undefined => {
+    const text = forwardableText(message.content);
+    if (message.isInternal || message.isDeleted || !text.trim() || PHOTO_ONLY_PATTERN.test(text.trim())) return undefined;
+    return () => open({
+        text,
+        senderName: toDisplayName(message.sender?.fullName) || 'Pengguna',
+        hasAttachments: (message.attachments?.length ?? 0) > 0,
+    });
+};
 
 const showFallbackErrorToast = (err: unknown, fallback: string) => {
     if (!isToastHandledByApi(err)) toast.error(fallback);
@@ -152,6 +170,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [highlightedId, setHighlightedId] = useState<string | null>(null);
+    const [forwarding, setForwarding] = useState<ForwardSource | null>(null);
     const { user } = useAuth();
     const pdfPreview = usePDFPreview();
     const isTicketClosed = ticket.status === 'CLOSED' || ticket.status === 'CANCELLED';
@@ -535,7 +554,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                     isOwn={isOwn(message)}
                                     isOutgoing={isOutgoing(message)}
                                     roleLabel={roleLabel(message)}
-                                    isSticker={STICKERS.includes(message.content?.trim() || '')}
+                                    isSticker={isStickerMessage(message)}
                                     isGroupStart={isGroupStart || newDay}
                                     isGroupEnd={isGroupEnd}
                                     isHighlighted={highlightedId === message.id}
@@ -549,7 +568,8 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                     onAddReaction={(emoji) => void reactionActions.react(message.id, emoji).catch((err) => showFallbackErrorToast(err, 'Gagal menambahkan reaksi'))}
                                     onRemoveReaction={() => void reactionActions.unreact(message.id).catch((err) => showFallbackErrorToast(err, 'Gagal menghapus reaksi'))}
                                     onReply={() => replyToMessage(message.id)}
-                                    onEdit={canEditMessage(message, user?.id, isTicketClosed) && !STICKERS.includes(message.content?.trim() || '')
+                                    onForward={forwardSourceOf(message, setForwarding)}
+                                    onEdit={canEditMessage(message, user?.id, isTicketClosed) && !isStickerMessage(message)
                                         // A table cannot be edited in the plain text box; delete and resend instead.
                                         && !hasMessageTable(message.content)
                                         ? () => startEdit(message) : undefined}
@@ -647,6 +667,14 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                 isLoading={isDeleting}
                 onConfirm={() => void confirmDelete()}
                 onCancel={() => setDeletingId(null)}
+            />
+
+            <ForwardMessageDialog
+                source={forwarding}
+                currentTicketId={ticket.id}
+                sourceLabel={`#${ticket.ticketNumber || ticket.id.slice(0, 8)}`}
+                isStaff={isStaff}
+                onClose={() => setForwarding(null)}
             />
 
             <PDFPreviewModal

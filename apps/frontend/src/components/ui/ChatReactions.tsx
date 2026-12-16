@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { SmilePlus, Reply, MoreHorizontal, Copy, Trash2, Edit2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { EmojiPicker } from './emoji/EmojiPicker';
+import { emojiName } from './emoji/emojiText';
 
 // Common emoji reactions (labels are the accessible names; mockup ticket-chat.js REACTIONS)
 export const EMOJI_REACTIONS = [
@@ -23,7 +25,8 @@ export interface Reaction {
     hasReacted: boolean;
 }
 
-const reactionLabel = (emoji: string) => EMOJI_REACTIONS.find((r) => r.emoji === emoji)?.label ?? emoji;
+/** Accessible name of a reaction chip: the quick set has its own words, the rest use the emoji's name. */
+const reactionLabel = (emoji: string) => EMOJI_REACTIONS.find((r) => r.emoji === emoji)?.label ?? emojiName(emoji);
 
 interface MessageReactionsProps {
     reactions: Reaction[];
@@ -87,35 +90,51 @@ interface ReactionPickerProps {
     align?: 'start' | 'end';
 }
 
-/** 4-column reaction grid opened from the message toolbar (mockup `A.openPicker`, title "Tambah reaksi"). */
+/** Quick reactions opened from the message toolbar, with "Emoji lainnya" for the full picker. */
 export const ReactionPicker: React.FC<ReactionPickerProps> = ({ reactions, onAddReaction, onRemoveReaction, children, align = 'start' }) => {
     const [open, setOpen] = useState(false);
+    const [showAll, setShowAll] = useState(false);
     const mine = new Set(reactions.filter((r) => r.hasReacted).map((r) => r.emoji));
+    const toggle = (emoji: string) => {
+        if (mine.has(emoji)) onRemoveReaction(emoji);
+        else onAddReaction(emoji);
+        setOpen(false);
+    };
+    const changeOpen = (next: boolean) => {
+        setOpen(next);
+        if (!next) setShowAll(false);
+    };
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={changeOpen}>
             <PopoverTrigger asChild>{children}</PopoverTrigger>
             <PopoverContent side="top" align={align} sideOffset={8} collisionPadding={12} aria-label="Tambah reaksi"
                 className="w-auto rounded-2xl border p-1.5 shadow-xl">
-                <p className="td-pop-title">Tambah reaksi</p>
-                <div className="td-grid-pop" style={{ '--cols': 4 } as React.CSSProperties}>
-                    {EMOJI_REACTIONS.map(({ emoji, label }) => (
-                        <button
-                            key={emoji}
-                            type="button"
-                            aria-label={label}
-                            title={label}
-                            aria-pressed={mine.has(emoji)}
-                            className={cn(mine.has(emoji) && 'is-on')}
-                            onClick={() => {
-                                if (mine.has(emoji)) onRemoveReaction(emoji);
-                                else onAddReaction(emoji);
-                                setOpen(false);
-                            }}
-                        >
-                            {emoji}
+                {showAll ? (
+                    <EmojiPicker title="Semua reaksi" selected={mine} onPick={toggle} onClose={() => setShowAll(false)} />
+                ) : (
+                    <>
+                        <p className="td-pop-title">Tambah reaksi</p>
+                        <div className="td-grid-pop" style={{ '--cols': 4 } as React.CSSProperties}>
+                            {EMOJI_REACTIONS.map(({ emoji, label }) => (
+                                <button
+                                    key={emoji}
+                                    type="button"
+                                    aria-label={label}
+                                    title={label}
+                                    aria-pressed={mine.has(emoji)}
+                                    className={cn(mine.has(emoji) && 'is-on')}
+                                    onClick={() => toggle(emoji)}
+                                >
+                                    {emoji}
+                                </button>
+                            ))}
+                        </div>
+                        <button type="button" className="td-react-more" onClick={() => setShowAll(true)}>
+                            <SmilePlus aria-hidden="true" />
+                            Emoji lainnya
                         </button>
-                    ))}
-                </div>
+                    </>
+                )}
             </PopoverContent>
         </Popover>
     );

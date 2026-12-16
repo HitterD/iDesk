@@ -11,8 +11,9 @@ import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
 import { ReactionSummary, summarizeReactions } from '../utils/message-presenter.util';
 import type { MessageEditor } from './ticket-message-edit.service';
+import { isSingleEmoji } from '../utils/single-emoji.util';
 
-/** The reactions the chat offers (same set and order as the picker). */
+/** The quick reactions the chat shows first (same set and order as the picker); any single emoji is accepted. */
 export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🎉', '✅', '👀'] as const;
 
 /**
@@ -30,7 +31,7 @@ export class TicketMessageReactionService {
     ) { }
 
     async react(ticketId: string, messageId: string, viewer: MessageEditor, emoji: string): Promise<ReactionSummary[]> {
-        if (!(REACTION_EMOJIS as readonly string[]).includes(emoji)) throw new BadRequestException('Reaksi tidak dikenal');
+        if (!isSingleEmoji(emoji)) throw new BadRequestException('Reaksi harus berupa satu emoji');
         const message = await this.loadReactable(ticketId, messageId, viewer);
         // One statement on the (messageId, userId) unique key: reacting again replaces the emoji, and a
         // double click cannot collide with itself.
