@@ -1,21 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SetHead } from '../components/SettingsParts';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SetEmpty, SetGroup, SetLine, SetStatus, SetSwitchLine, SetTable, SetTd, SetTr } from '../components/SettingsLayout';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
-import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
-import { Volume2, VolumeX, Upload, Play, Trash2, RefreshCw, Music, CheckCircle2 } from 'lucide-react';
+import { Upload, Play, Trash2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
@@ -31,58 +19,34 @@ interface NotificationSound {
     isActive: boolean;
 }
 
-const EVENT_TYPE_CONFIG: Record<
-    NotificationEventType,
-    { label: string; desc: string; color: string; bg: string; border: string }
-> = {
+const EVENT_TYPE_CONFIG: Record<NotificationEventType, { label: string; desc: string }> = {
     NEW_TICKET: {
-        label: 'Tiket Baru',
-        desc: 'Diputar saat ada tiket atau permohonan baru masuk ke sistem',
-        color: 'text-brand',
-        bg: 'bg-brand/10',
-        border: 'border-brand/20',
+        label: 'Tiket baru',
+        desc: 'Saat tiket atau permohonan baru masuk',
     },
     MESSAGE: {
-        label: 'Pesan Baru',
-        desc: 'Diputar saat ada komentar / pesan balasan baru pada tiket',
-        color: 'text-brand',
-        bg: 'bg-brand/10',
-        border: 'border-brand/20',
+        label: 'Pesan baru',
+        desc: 'Saat ada balasan baru di tiket',
     },
     ASSIGNED: {
-        label: 'Tiket Ditugaskan',
-        desc: 'Diputar saat tiket di-assign kepada staf atau teknisi Anda',
-        color: 'text-brand',
-        bg: 'bg-brand/10',
-        border: 'border-brand/20',
+        label: 'Tiket ditugaskan',
+        desc: 'Saat tiket ditugaskan ke Anda',
     },
     RESOLVED: {
-        label: 'Tiket Selesai',
-        desc: 'Diputar saat tiket selesai ditangani atau instalasi dikonfirmasi',
-        color: 'text-ok-ink',
-        bg: 'bg-ok/10',
-        border: 'border-ok/20',
+        label: 'Tiket selesai',
+        desc: 'Saat tiket selesai atau instalasi dikonfirmasi',
     },
     CRITICAL: {
-        label: 'Alert Critical',
-        desc: 'Diputar saat ada insiden prioritas Emergency / Critical',
-        color: 'text-bad-ink',
-        bg: 'bg-bad/10',
-        border: 'border-bad/20',
+        label: 'Insiden kritis',
+        desc: 'Saat ada insiden prioritas tertinggi',
     },
     SLA_WARNING: {
-        label: 'SLA Warning',
-        desc: 'Diputar saat waktu penanganan mendekati batas waktu SLA',
-        color: 'text-warn-ink',
-        bg: 'bg-warn/10',
-        border: 'border-warn/20',
+        label: 'SLA hampir lewat',
+        desc: 'Saat batas SLA sudah dekat',
     },
     SLA_BREACH: {
-        label: 'SLA Breach',
-        desc: 'Diputar saat tiket melewati batas waktu respon/penyelesaian SLA',
-        color: 'text-bad-ink',
-        bg: 'bg-bad/10',
-        border: 'border-bad/20',
+        label: 'SLA terlewat',
+        desc: 'Saat batas SLA terlewati',
     },
 };
 
@@ -214,323 +178,97 @@ export const SoundSettingsPage: React.FC = () => {
         {} as Record<NotificationEventType, NotificationSound[]>
     );
 
+    const eventTypes = Object.keys(EVENT_TYPE_CONFIG) as NotificationEventType[];
+    const customSounds = sounds.filter((sound) => !sound.isDefault);
+    const reload = () => { clearCache(); void fetchSounds(); toast.success('Daftar suara dimuat ulang'); };
+
     return (
-        <div className="space-y-6">
-            <SetHead
-                title="Suara"
-                sub="Bunyi untuk tiket baru, balasan, dan SLA kritis. Atur volume, coba nadanya, atau pilih nada lain. Tersimpan otomatis."
-                actions={
-                    <Button variant="soft" size="sm" onClick={() => { clearCache(); fetchSounds(); toast.success('Daftar suara dimuat ulang'); }}>
-                        <RefreshCw className={cn('size-4', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
-                        <span>Muat ulang suara</span>
-                    </Button>
-                }
-            />
+        <div>
+            <SetHead title="Suara" sub="Bunyi untuk tiket baru, balasan, dan SLA kritis. Tersimpan otomatis."
+                actions={<Button variant="subtle" size="sm" onClick={reload}><RefreshCw className={cn(loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />Muat ulang</Button>} />
 
-            {/* ── CARD 1: MASTER PREFERENCES ── */}
-            <Card className="set-card">
-                <CardHeader className="border-b border-line pb-4">
-                    <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
-                        <div className="size-8 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
-                            {enabled ? <Volume2 className="size-4.5" /> : <VolumeX className="size-4.5" />}
-                        </div>
-                        <span>Suara dan volume</span>
-                    </CardTitle>
-                    <CardDescription>
-                        Berlaku di browser ini.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="p-6 space-y-6">
-                    {/* Toggle */}
-                    <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-fill border border-line">
-                        <div className="space-y-0.5">
-                            <Label className="text-sm font-bold text-ink">
-                                Bunyikan notifikasi
-                            </Label>
-                            <p className="text-xs text-ink-2">
-                                Bunyikan nada dering saat ada tiket masuk, pesan baru, atau eskalasi SLA.
-                            </p>
-                        </div>
-                        <Switch checked={enabled} onCheckedChange={setEnabled} />
-                    </div>
+            <SetGroup title="Di browser ini">
+                <SetSwitchLine label="Bunyikan notifikasi" sub="Nada berbunyi saat ada tiket masuk, pesan baru, atau eskalasi SLA." checked={enabled} onChange={setEnabled} />
+                <SetLine label="Volume" end>
+                    <Slider value={[volume * 100]} onValueChange={([val]) => setVolume(val / 100)} max={100} step={5} disabled={!enabled}
+                        className="snd-volume" aria-label="Volume" />
+                    <span className="snd-pct">{Math.round(volume * 100)}%</span>
+                    <Button variant="subtle" size="sm" onClick={() => testSound('NEW_TICKET')} disabled={!enabled}><Play aria-hidden="true" />Coba</Button>
+                </SetLine>
+            </SetGroup>
 
-                    {/* Volume Slider */}
-                    <div className="space-y-3 pt-1">
-                        <div className="flex items-center justify-between text-xs font-bold text-ink">
-                            <span className="flex items-center gap-1.5">
-                                <Volume2 className="size-3.5 text-primary" />
-                                <span>Volume: {Math.round(volume * 100)}%</span>
-                            </span>
-                            <Button
-                                variant="soft"
-                                size="sm"
-                                onClick={() => testSound('NEW_TICKET')}
-                                disabled={!enabled}
-                                className="cursor-pointer"
-                            >
-                                <Play className="size-3.5" />
-                                <span>Coba suara</span>
-                            </Button>
-                        </div>
-                        <Slider
-                            value={[volume * 100]}
-                            onValueChange={([val]) => setVolume(val / 100)}
-                            max={100}
-                            step={5}
-                            disabled={!enabled}
-                            className="cursor-pointer"
-                        />
-                    </div>
-                </CardContent>
-            </Card>
+            <SetGroup title="Nada per jenis notifikasi" sub={canManage ? 'Berlaku untuk semua pengguna.' : 'Diatur oleh admin.'} flush>
+                {loading ? <SetEmpty>Memuat daftar nada…</SetEmpty> : (
+                    <SetTable label="Nada per jenis notifikasi" cols="minmax(0, 1.2fr) minmax(180px, 1fr) 36px" head={['Jenis', 'Nada', '']}>
+                        {eventTypes.map((eventType) => (
+                            <SoundRow key={eventType} eventType={eventType} options={groupedSounds[eventType] ?? []} canManage={canManage}
+                                playing={playingUrl} onPlay={(url) => void (url ? handlePlayPreview(url) : testSound(eventType))}
+                                onPick={(id) => void handleSetActive(eventType, id)} />
+                        ))}
+                    </SetTable>
+                )}
+            </SetGroup>
 
-            {/* ── CARD 2: NOTIFICATION SOUNDS LIBRARY ── */}
-            <Card className="set-card">
-                <CardHeader className="border-b border-line pb-4">
-                    <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
-                        <div className="size-8 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
-                            <Music className="size-4.5" />
-                        </div>
-                        <span>Nada per jenis notifikasi</span>
-                    </CardTitle>
-                    <CardDescription>
-                        Pilih nada yang dipakai untuk tiap jenis notifikasi.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                    {loading ? (
-                        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
-                            <RefreshCw className="size-8 animate-spin text-primary" />
-                            <span className="text-xs font-semibold">Memuat daftar nada dering...</span>
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <Table>
-                                <TableHeader className="bg-fill">
-                                    <TableRow className="border-line">
-                                        <TableHead className="font-bold text-xs uppercase tracking-wider">Jenis Event</TableHead>
-                                        <TableHead className="font-bold text-xs uppercase tracking-wider">Nama Suara</TableHead>
-                                        <TableHead className="font-bold text-xs uppercase tracking-wider">Tipe</TableHead>
-                                        <TableHead className="font-bold text-xs uppercase tracking-wider text-center">Status</TableHead>
-                                        <TableHead className="font-bold text-xs uppercase tracking-wider text-right pr-6">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {(Object.keys(EVENT_TYPE_CONFIG) as NotificationEventType[]).map((eventType) => {
-                                        const eventCfg = EVENT_TYPE_CONFIG[eventType];
-                                        const eventSounds = groupedSounds[eventType] || [];
-
-                                        if (eventSounds.length === 0) {
-                                            return (
-                                                <TableRow key={eventType} className="border-line">
-                                                    <TableCell className="font-bold text-xs">
-                                                        <span className={cn('px-2.5 py-1 rounded-lg text-xs font-bold border', eventCfg.bg, eventCfg.color, eventCfg.border)}>
-                                                            {eventCfg.label}
-                                                        </span>
-                                                    </TableCell>
-                                                    <TableCell colSpan={3} className="text-xs text-muted-foreground italic">
-                                                        Menggunakan default built-in
-                                                    </TableCell>
-                                                    <TableCell className="text-right pr-6">
-                                                        <Button
-                                                            variant="subtle"
-                                                            size="sm"
-                                                            onClick={() => testSound(eventType)}
-                                                           
-                                                        >
-                                                            <Play className="size-3.5" />
-                                                            <span>Tes</span>
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        }
-
-                                        return eventSounds.map((sound, idx) => (
-                                            <TableRow key={sound.id} className="border-line hover:bg-fill">
-                                                {idx === 0 && (
-                                                    <TableCell rowSpan={eventSounds.length} className="align-top pt-4 font-bold text-xs">
-                                                        <div className="space-y-1">
-                                                            <span className={cn('inline-block px-2.5 py-1 rounded-lg text-xs font-bold border shadow-2xs', eventCfg.bg, eventCfg.color, eventCfg.border)}>
-                                                                {eventCfg.label}
-                                                            </span>
-                                                            <p className="text-[11px] text-muted-foreground font-normal max-w-[180px] leading-tight">
-                                                                {eventCfg.desc}
-                                                            </p>
-                                                        </div>
-                                                    </TableCell>
-                                                )}
-
-                                                {/* Sound Name */}
-                                                <TableCell className="font-medium text-xs text-foreground">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className={cn('font-semibold', sound.isActive && 'font-bold text-foreground')}>
-                                                            {sound.soundName}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-
-                                                {/* Type Badge */}
-                                                <TableCell>
-                                                    {sound.isDefault ? (
-                                                        <Badge variant="secondary" className="text-[10px] font-bold">Default</Badge>
-                                                    ) : (
-                                                        <Badge variant="outline" className="text-[10px] font-bold border-brand/30 text-brand bg-brand/10">
-                                                            Custom Upload
-                                                        </Badge>
-                                                    )}
-                                                </TableCell>
-
-                                                {/* Status Badge */}
-                                                <TableCell className="text-center">
-                                                    {sound.isActive ? (
-                                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-ok/10 border border-ok/30 text-ok-ink">
-                                                            <CheckCircle2 className="size-3" />
-                                                            <span>Aktif</span>
-                                                        </span>
-                                                    ) : (
-                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground">
-                                                            <span>Nonaktif</span>
-                                                        </span>
-                                                    )}
-                                                </TableCell>
-
-                                                {/* Actions */}
-                                                <TableCell className="text-right pr-6">
-                                                    <div className="flex items-center justify-end gap-1.5">
-                                                        {/* Play Preview */}
-                                                        <Button
-                                                            variant="subtle"
-                                                            size="icon"
-                                                            onClick={() => handlePlayPreview(sound.soundUrl)}
-                                                            className={cn(
-                                                                'size-8 rounded-xl cursor-pointer transition-transform active:scale-90',
-                                                                playingUrl === sound.soundUrl && 'text-primary animate-pulse'
-                                                            )}
-                                                            title="Dengarkan Suara Ini"
-                                                        >
-                                                            <Play className="size-4" />
-                                                        </Button>
-
-                                                        {/* Set Active */}
-                                                        {canManage && !sound.isActive && (
-                                                            <Button
-                                                                variant="soft"
-                                                                size="sm"
-                                                                onClick={() => handleSetActive(eventType, sound.id)}
-                                                               
-                                                            >
-                                                                Pakai suara ini
-                                                            </Button>
-                                                        )}
-
-                                                        {/* Delete Custom Sound */}
-                                                        {canManage && !sound.isDefault && (
-                                                            <Button
-                                                                variant="subtle"
-                                                                size="icon"
-                                                                className="size-8 text-bad cursor-pointer"
-                                                                onClick={() => handleDelete(sound.id)}
-                                                                title="Hapus Suara Kustom"
-                                                            >
-                                                                <Trash2 className="size-3.5" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ));
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
-
-            {/* ── CARD 3: UPLOAD CUSTOM SOUND (admin only) ── */}
             {canManage && (
-                <Card className="set-card">
-                    <CardHeader className="border-b border-line pb-4">
-                        <CardTitle className="flex items-center gap-2.5 text-base font-bold text-ink">
-                            <div className="size-8 rounded-xl bg-ok/10 text-ok-ink flex items-center justify-center">
-                                <Upload className="size-4.5" />
-                            </div>
-                            <span>Unggah suara sendiri</span>
-                        </CardTitle>
-                        <CardDescription>
-                            Format MP3, WAV, OGG, M4A, atau AAC, maksimal 5 MB.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-6">
-                        <form onSubmit={handleUpload} className="space-y-4">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                {/* Target Event Selector */}
-                                <div className="space-y-1.5">
-                                    <Label className="text-xs font-bold text-foreground">
-                                        Target Notifikasi Event
-                                    </Label>
-                                    <select
-                                        value={selectedUploadEvent}
-                                        onChange={(e) => setSelectedUploadEvent(e.target.value as NotificationEventType)}
-                                        className="w-full h-10 px-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary/50 outline-none"
-                                    >
-                                        {(Object.keys(EVENT_TYPE_CONFIG) as NotificationEventType[]).map((eventType) => (
-                                            <option key={eventType} value={eventType}>
-                                                {EVENT_TYPE_CONFIG[eventType].label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                {/* Custom Label Name */}
-                                <div className="space-y-1.5">
-                                    <Label className="text-xs font-bold text-foreground">
-                                        Nama Suara (Opsional)
-                                    </Label>
-                                    <Input
-                                        type="text"
-                                        placeholder="Contoh: Chime Futuristik"
-                                        value={customName}
-                                        onChange={(e) => setCustomName(e.target.value)}
-                                        className="h-10 text-xs rounded-xl"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* File Input */}
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-foreground">
-                                    Pilih File Audio
-                                </Label>
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm"
-                                    disabled={uploading}
-                                    className="block w-full text-xs text-muted-foreground file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer border border-border rounded-xl p-1 bg-card"
-                                />
-                            </div>
-
-                            {/* Submit Button */}
-                            <div className="flex items-center justify-between pt-2">
-                                <span className="text-[11px] text-muted-foreground">
-                                    Setelah diunggah, suara akan otomatis muncul di tabel di atas dan dapat diaktifkan.
-                                </span>
-                                <Button variant="primary"
-                                    type="submit"
-                                    disabled={uploading}
-                                    className="cursor-pointer"
-                                >
-                                    <Upload className="size-3.5" />
-                                    <span>{uploading ? 'Mengunggah...' : 'Unggah dan simpan'}</span>
-                                </Button>
-                            </div>
-                        </form>
-                    </CardContent>
-                </Card>
+                <SetGroup title="Suara unggahan" sub="MP3, WAV, OGG, M4A, atau AAC, maksimal 5 MB. Setelah diunggah, pilih di tabel di atas." flush>
+                    <form onSubmit={handleUpload} className="snd-upload">
+                        <select aria-label="Untuk jenis notifikasi" className="mg-input" value={selectedUploadEvent}
+                            onChange={(e) => setSelectedUploadEvent(e.target.value as NotificationEventType)}>
+                            {eventTypes.map((eventType) => <option key={eventType} value={eventType}>{EVENT_TYPE_CONFIG[eventType].label}</option>)}
+                        </select>
+                        <input aria-label="Nama suara (opsional)" className="mg-input" placeholder="Nama suara (opsional)" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+                        <input ref={fileInputRef} type="file" aria-label="Berkas audio" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm" disabled={uploading} className="snd-file" />
+                        <Button variant="primary" type="submit" disabled={uploading} loading={uploading}><Upload aria-hidden="true" />Unggah</Button>
+                    </form>
+                    {customSounds.length > 0 && (
+                        <SetTable label="Suara unggahan" cols="minmax(0, 1fr) minmax(0, 1fr) 90px 36px" head={['Nama', 'Jenis', 'Status', '']}>
+                            {customSounds.map((sound) => (
+                                <SetTr key={sound.id}>
+                                    <SetTd main><b>{sound.soundName}</b></SetTd>
+                                    <SetTd label="Jenis">{EVENT_TYPE_CONFIG[sound.eventType as NotificationEventType]?.label ?? sound.eventType}</SetTd>
+                                    <SetTd label="Status">{sound.isActive ? <SetStatus tone="green">Dipakai</SetStatus> : <SetStatus tone="gray">Tidak dipakai</SetStatus>}</SetTd>
+                                    <SetTd end>
+                                        <button type="button" className="res-icon-btn" onClick={() => void handleDelete(sound.id)} aria-label={`Hapus ${sound.soundName}`}><Trash2 aria-hidden="true" /></button>
+                                    </SetTd>
+                                </SetTr>
+                            ))}
+                        </SetTable>
+                    )}
+                </SetGroup>
             )}
         </div>
+    );
+};
+
+interface SoundRowProps {
+    eventType: NotificationEventType;
+    options: NotificationSound[];
+    canManage: boolean;
+    playing: string | null;
+    onPlay: (url: string | null) => void;
+    onPick: (soundId: string) => void;
+}
+
+/** One notification type: its active tone, a picker for admins, and a play button. */
+const SoundRow: React.FC<SoundRowProps> = ({ eventType, options, canManage, playing, onPlay, onPick }) => {
+    const cfg = EVENT_TYPE_CONFIG[eventType];
+    const active = options.find((sound) => sound.isActive);
+    return (
+        <SetTr>
+            <SetTd main><b>{cfg.label}</b><small>{cfg.desc}</small></SetTd>
+            <SetTd label="Nada">
+                {canManage && options.length > 1 ? (
+                    <select className="mg-input" aria-label={`Nada untuk ${cfg.label}`} value={active?.id ?? ''} onChange={(e) => onPick(e.target.value)}>
+                        {!active && <option value="">Bawaan aplikasi</option>}
+                        {options.map((sound) => <option key={sound.id} value={sound.id}>{sound.soundName}{sound.isDefault ? '' : ' (unggahan)'}</option>)}
+                    </select>
+                ) : <span>{active?.soundName ?? 'Bawaan aplikasi'}</span>}
+            </SetTd>
+            <SetTd end>
+                <button type="button" className={cn('res-icon-btn', active && playing === active.soundUrl && 'is-playing')}
+                    onClick={() => onPlay(active?.soundUrl ?? null)} aria-label={`Dengarkan nada ${cfg.label}`}><Play aria-hidden="true" /></button>
+            </SetTd>
+        </SetTr>
     );
 };
 

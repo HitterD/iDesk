@@ -21,7 +21,7 @@ vi.mock('../../components/SecuritySettingsForm', () => ({ SecuritySettingsForm: 
 vi.mock('../../components/NotificationSettings', () => ({ NotificationSettings: () => <div>Notification form</div> }));
 vi.mock('../SoundSettingsPage', () => ({ SoundSettingsPage: () => <div>Sound form</div> }));
 vi.mock('../../components/MySignatureSettings', () => ({ MySignatureSettings: () => <div>My signature settings</div> }));
-vi.mock('@/components/ui/CannedResponses', () => ({ CannedResponsesManager: () => <div>Quick replies form</div> }));
+vi.mock('../../components/QuickRepliesSettings', () => ({ QuickRepliesSettings: () => <div>Quick replies form</div> }));
 import { BentoSettingsPage } from '../BentoSettingsPage';
 
 const ShowPath = () => {
@@ -61,7 +61,7 @@ describe('Settings navigation', () => {
 
     it('switches tabs and changes the theme', async () => {
         renderPage('/settings/appearance');
-        await userEvent.click(screen.getByRole('button', { name: /Gelap/ }));
+        await userEvent.click(screen.getByRole('radio', { name: 'Gelap' }));
         expect(state.setTheme).toHaveBeenCalledWith('dark');
         await userEvent.click(screen.getByRole('tab', { name: 'Keamanan' }));
         expect(screen.getByText('Security form')).toBeInTheDocument();

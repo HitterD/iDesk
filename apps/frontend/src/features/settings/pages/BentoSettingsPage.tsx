@@ -3,8 +3,8 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import * as Tabs from '@radix-ui/react-tabs';
 import { Loader2, Settings } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { SetHead } from '../components/SettingsParts';
+import { SetGroup, SetLine, SetSeg } from '../components/SettingsLayout';
 import { useUnsavedRegistry } from '../components/SettingsUnsaved';
 import { ResHead } from '@/components/resources/ResourceParts';
 import { ConfirmDialog } from '@/features/admin/components/ConfirmDialog';
@@ -14,7 +14,7 @@ import { ProfileSettingsForm, type ProfileUser } from '../components/ProfileSett
 import { SecuritySettingsForm } from '../components/SecuritySettingsForm';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { MySignatureSettings } from '../components/MySignatureSettings';
-import { CannedResponsesManager } from '../../../components/ui/CannedResponses';
+import { QuickRepliesSettings } from '../components/QuickRepliesSettings';
 import { useTheme } from '../../../components/theme-provider';
 import { REDIRECT_MESSAGES, SOUND_SECTION_ID, resolveSettingsTab, visibleGroups, type SettingsTabId } from '../nav/settingsNav';
 
@@ -46,24 +46,21 @@ const ScrollToHash: React.FC<{ id: string }> = ({ id }) => {
 };
 
 const THEMES = [
-    ['light', 'Terang', 'Bersih dan cerah untuk siang hari'],
-    ['dark', 'Gelap', 'Kontras tinggi, nyaman di malam hari'],
+    { value: 'light', label: 'Terang' },
+    { value: 'dark', label: 'Gelap' },
+    { value: 'system', label: 'Ikuti perangkat' },
 ] as const;
 
 const AppearanceSettings: React.FC = () => {
     const { theme, setTheme } = useTheme();
     return (
         <>
-            <SetHead title="Tampilan" sub="Pilih tema yang nyaman untuk mata Anda. Tersimpan otomatis." />
-            <div className="mg-theme-cards set-narrow">
-                {THEMES.map(([value, name, sub]) => (
-                    <button key={value} type="button" onClick={() => setTheme(value)} aria-pressed={theme === value}
-                        className={cn('mg-theme-card', value === 'dark' && 'is-dark', theme === value && 'is-on')}>
-                        <span className="mg-pv" aria-hidden="true" />
-                        <span><b>{name}</b><small>{sub}</small></span>
-                    </button>
-                ))}
-            </div>
+            <SetHead title="Tampilan" sub="Tersimpan otomatis di perangkat ini." />
+            <SetGroup>
+                <SetLine label="Tema" sub="Gelap lebih nyaman di ruangan redup." end>
+                    <SetSeg label="Tema" value={theme} options={THEMES} onChange={setTheme} />
+                </SetLine>
+            </SetGroup>
         </>
     );
 };
@@ -75,7 +72,7 @@ const renderPanel = (tab: SettingsTabId, user: ProfileUser | null): React.ReactN
         case 'profile': return <ProfileSettingsForm user={user} />;
         case 'security': return <SecuritySettingsForm />;
         case 'signature': return <MySignatureSettings />;
-        case 'quick-replies': return <CannedResponsesManager />;
+        case 'quick-replies': return <QuickRepliesSettings />;
         case 'notifications': return (
             <>
                 <NotificationSettings />

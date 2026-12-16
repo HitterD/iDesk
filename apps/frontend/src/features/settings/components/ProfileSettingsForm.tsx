@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import api from '../../../lib/api';
 import { useAuth } from '../../../stores/useAuth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
-import { SetField, SetHead } from './SettingsParts';
+import { SetHead } from './SettingsParts';
+import { SetGroup, SetLine } from './SettingsLayout';
 import { SetSaveBar, useReportUnsaved } from './SettingsUnsaved';
 import { Button } from '@/components/ui/button';
 import { validateImageFile, FILE_SIZE_LIMITS } from '@/lib/file-validation';
@@ -177,25 +178,16 @@ export const ProfileSettingsForm: React.FC<{ user: ProfileUser | null | undefine
             <ProfileIdentity user={user} />
 
             <form onSubmit={handleSubmit((data) => mutation.mutate(data))}>
-                <div className="mg-formgrid">
-                    <SetField label="Nama lengkap" htmlFor={isHrisLinked ? undefined : 'pName'}>
+                <SetGroup title="Data karyawan">
+                    <SetLine label="NIK" hint={isHrisLinked ? undefined : 'Akun ini belum terhubung ke HRIS, jadi datanya diisi manual.'}>
+                        <ReadonlyValue id="pNip" value={user?.employeeId || ''} empty="Belum terhubung ke HRIS" />
+                    </SetLine>
+                    <SetLine label="Nama lengkap" htmlFor={isHrisLinked ? undefined : 'pName'}>
                         {isHrisLinked
                             ? <ReadonlyValue id="pName" value={user?.fullName || ''} empty="Belum diisi" />
                             : <input id="pName" className="mg-input" autoComplete="name" {...register('fullName')} />}
-                    </SetField>
-                    <SetField label="NIK" hint={isHrisLinked ? undefined : 'Akun ini belum terhubung ke HRIS, jadi datanya diisi manual.'}>
-                        <ReadonlyValue id="pNip" value={user?.employeeId || ''} empty="Belum terhubung ke HRIS" />
-                    </SetField>
-                    <SetField label="Email" hint="Mengubah email perlu kata sandi Anda.">
-                        <div className="set-inline">
-                            <ReadonlyValue id="pMail" value={user?.email || ''} empty="Belum ada email" />
-                            <Button type="button" variant="soft" onClick={() => setEmailDialogOpen(true)}><Mail aria-hidden="true" />Ubah email</Button>
-                        </div>
-                    </SetField>
-                    <SetField label="Nomor telepon" htmlFor="pPhone">
-                        <input id="pPhone" type="tel" autoComplete="tel" className="mg-input" {...register('phoneNumber')} placeholder="mis. +62 812 3456 7890" />
-                    </SetField>
-                    <SetField label="Departemen" htmlFor={isHrisLinked ? undefined : 'pDept'}>
+                    </SetLine>
+                    <SetLine label="Departemen" htmlFor={isHrisLinked ? undefined : 'pDept'}>
                         {isHrisLinked
                             ? <ReadonlyValue id="pDept" value={departmentText} empty="Belum diisi" />
                             : (
@@ -204,16 +196,26 @@ export const ProfileSettingsForm: React.FC<{ user: ProfileUser | null | undefine
                                     {departments?.map((dept) => <option key={dept.id} value={dept.id}>{dept.name} ({dept.code})</option>)}
                                 </select>
                             )}
-                    </SetField>
-                    <SetField label="Jabatan" htmlFor={isHrisLinked ? undefined : 'pTitle'}>
+                    </SetLine>
+                    <SetLine label="Jabatan" htmlFor={isHrisLinked ? undefined : 'pTitle'}>
                         {isHrisLinked
                             ? <ReadonlyValue id="pTitle" value={user?.jobTitle || ''} empty="Belum diisi" />
                             : <input id="pTitle" className="mg-input" {...register('jobTitle')} placeholder="mis. Senior Developer" />}
-                    </SetField>
-                </div>
+                    </SetLine>
+                </SetGroup>
+                <SetGroup title="Kontak">
+                    <SetLine label="Email" hint="Mengubah email perlu kata sandi Anda.">
+                        <div className="set-inline">
+                            <ReadonlyValue id="pMail" value={user?.email || ''} empty="Belum ada email" />
+                            <Button type="button" variant="soft" onClick={() => setEmailDialogOpen(true)}><Mail aria-hidden="true" />Ubah email</Button>
+                        </div>
+                    </SetLine>
+                    <SetLine label="Nomor telepon" htmlFor="pPhone">
+                        <input id="pPhone" type="tel" autoComplete="tel" className="mg-input" {...register('phoneNumber')} placeholder="mis. +62 812 3456 7890" />
+                    </SetLine>
+                </SetGroup>
                 <SetSaveBar isDirty={isDirty} saving={mutation.isPending} onCancel={() => reset()} saveLabel="Simpan profil" />
             </form>
-
             <ChangeEmailDialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen} currentEmail={user?.email || ''} />
         </div>
     );
