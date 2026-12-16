@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/core/guards/roles.guard';
 import { Roles } from '../../shared/core/decorators/roles.decorator';
 import { UserRole } from '../users/enums/user-role.enum';
+import { UpdateSlaConfigDto } from './dto/update-sla-config.dto';
 
 @ApiTags('SLA Config')
 @ApiBearerAuth()
@@ -23,8 +24,8 @@ export class SlaConfigController {
     @Patch(':id')
     @ApiOperation({ summary: 'Update SLA configuration' })
     @Roles(UserRole.ADMIN)
-    update(@Param('id') id: string, @Body() body: { resolutionTimeMinutes?: number; businessHoursOnly?: boolean }, @Req() req: any) {
-        return this.slaConfigService.update(id, body.resolutionTimeMinutes, req.user?.id || req.user?.userId, body.businessHoursOnly);
+    update(@Param('id') id: string, @Body() body: UpdateSlaConfigDto, @Req() req: any) {
+        return this.slaConfigService.update(id, body, req.user?.id || req.user?.userId);
     }
 
     @Post('reset')

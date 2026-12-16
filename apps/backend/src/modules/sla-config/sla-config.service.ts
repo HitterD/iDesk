@@ -7,6 +7,8 @@ import { AuditAction } from '../audit/entities/audit-log.entity';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { DEFAULT_SLA_CONFIGS, SLA_CONFIG_CACHE_KEY } from './sla-defaults';
 
+export interface SlaConfigChanges { resolutionTimeMinutes?: number; responseTimeMinutes?: number; businessHoursOnly?: boolean }
+
 @Injectable()
 export class SlaConfigService implements OnModuleInit {
     private static readonly CACHE_KEY = SLA_CONFIG_CACHE_KEY;
@@ -39,10 +41,12 @@ export class SlaConfigService implements OnModuleInit {
         );
     }
 
-    async update(id: string, resolutionTimeMinutes: number | undefined, userId?: string, businessHoursOnly?: boolean) {
+    async update(id: string, body: SlaConfigChanges, userId?: string) {
         const changes: Partial<SlaConfig> = {};
-        if (resolutionTimeMinutes !== undefined) changes.resolutionTimeMinutes = resolutionTimeMinutes;
-        if (typeof businessHoursOnly === 'boolean') changes.businessHoursOnly = businessHoursOnly;
+        if (body.resolutionTimeMinutes !== undefined) changes.resolutionTimeMinutes = body.resolutionTimeMinutes;
+        // The first-response target was dropped here before, so edits to it never saved.
+        if (body.responseTimeMinutes !== undefined) changes.responseTimeMinutes = body.responseTimeMinutes;
+        if (typeof body.businessHoursOnly === 'boolean') changes.businessHoursOnly = body.businessHoursOnly;
         if (Object.keys(changes).length) await this.slaConfigRepo.update(id, changes);
 
         if (userId) {
