@@ -29,27 +29,6 @@ describe('InAppNotifierListener', () => {
         flows.has.mockResolvedValue(false);
     });
 
-    it('a step clears the older notices about the request before sending the new ones', async () => {
-        q.findById.mockResolvedValue({ id: 'r1', requesterId: 'u1', requestNumber: 'HR-2026-0001' });
-        perm.findStaffAtSite.mockResolvedValue([{ id: 'proc1' }]);
-        await listener.onApproved({ requestId: 'r1', actorId: 'lead1', requesterId: 'u1', occurredAt: new Date() } as any);
-        expect(notif.markReadForEveryone).toHaveBeenCalledWith({ referenceId: 'r1' });
-        expect(notif.markReadForEveryone.mock.invocationCallOrder[0]).toBeLessThan(notif.create.mock.invocationCallOrder[0]);
-    });
-
-    it('still sends the new notices when clearing the old ones fails', async () => {
-        notif.markReadForEveryone.mockRejectedValueOnce(new Error('db down'));
-        q.findById.mockResolvedValue({ id: 'r1', requesterId: 'u1', requestNumber: 'HR-2026-0001' });
-        await listener.onInstallStarted({ requestId: 'r1', actorId: 'tech1', requesterId: 'u1', occurredAt: new Date() } as any);
-        expect(notif.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', type: NotificationType.HARDWARE_REQUEST_INSTALL_STARTED }));
-    });
-
-    it('a comment marks only the commenter\'s own notices about the request read', async () => {
-        await listener.onCommented({ requestId: 'r1', actorId: 'tech1', subscribers: ['u1', 'tech1'], commentId: 'c1', body: 'ok', occurredAt: new Date() } as any);
-        expect(notif.markReadByTarget).toHaveBeenCalledWith('tech1', { referenceId: 'r1' });
-        expect(notif.markReadForEveryone).not.toHaveBeenCalled();
-    });
-
     it('onSubmitted notifies the reviewers at the request site', async () => {
         q.findById.mockResolvedValue({ id: 'r1', siteId: 's1', requestNumber: 'HR-2026-0001' });
         await listener.onSubmitted({ requestId: 'r1', actorId: 'u1', requesterId: 'u1', occurredAt: new Date() } as any);
@@ -153,5 +132,26 @@ describe('InAppNotifierListener', () => {
         const calls = notif.create.mock.calls.map((c: any[]) => c[0].userId);
         expect(calls).toEqual(expect.arrayContaining(['u2', 'lead1']));
         expect(calls).not.toContain('u1');
+    });
+
+    it('a step clears the older notices about the request before sending the new ones', async () => {
+        q.findById.mockResolvedValue({ id: 'r1', requesterId: 'u1', requestNumber: 'HR-2026-0001' });
+        perm.findStaffAtSite.mockResolvedValueOnce([{ id: 'proc1' }]);
+        await listener.onApproved({ requestId: 'r1', actorId: 'lead1', requesterId: 'u1', occurredAt: new Date() } as any);
+        expect(notif.markReadForEveryone).toHaveBeenCalledWith({ referenceId: 'r1' });
+        expect(notif.markReadForEveryone.mock.invocationCallOrder[0]).toBeLessThan(notif.create.mock.invocationCallOrder[0]);
+    });
+
+    it('still sends the new notices when clearing the old ones fails', async () => {
+        notif.markReadForEveryone.mockRejectedValueOnce(new Error('db down'));
+        q.findById.mockResolvedValue({ id: 'r1', requesterId: 'u1', requestNumber: 'HR-2026-0001' });
+        await listener.onInstallStarted({ requestId: 'r1', actorId: 'tech1', requesterId: 'u1', occurredAt: new Date() } as any);
+        expect(notif.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', type: NotificationType.HARDWARE_REQUEST_INSTALL_STARTED }));
+    });
+
+    it('a comment marks only the commenter\'s own notices about the request read', async () => {
+        await listener.onCommented({ requestId: 'r1', actorId: 'tech1', subscribers: ['u1', 'tech1'], commentId: 'c1', body: 'ok', occurredAt: new Date() } as any);
+        expect(notif.markReadByTarget).toHaveBeenCalledWith('tech1', { referenceId: 'r1' });
+        expect(notif.markReadForEveryone).not.toHaveBeenCalled();
     });
 });
