@@ -13,6 +13,12 @@ describe('forwarded messages', () => {
         expect(parseForward(content)).toEqual({ origin: '#TKT-1 · Dewi', text: 'Printer sudah normal', note: '' });
     });
 
+    it('puts the @mentions in front of the note', () => {
+        const content = buildForwardContent({ text: 'Cek ini', sourceLabel: '#TKT-1', senderName: 'Dewi', note: 'tolong', mentionNames: ['Budi Santoso', 'Rizky'] });
+        expect(parseForward(content)?.note).toBe('@Budi Santoso @Rizky tolong');
+        expect(buildForwardContent({ text: '🙏', sourceLabel: '#TKT-1', senderName: 'Dewi', mentionNames: ['Budi'] })).toContain('> 🙏');
+    });
+
     it('keeps a sticker a sticker', () => {
         expect(buildForwardContent({ text: '🙏', sourceLabel: '#TKT-1', senderName: 'Dewi' })).toBe('🙏');
     });

@@ -18,7 +18,7 @@ interface EmojiPickerProps {
 
 /** Full emoji panel: Indonesian search, recent emoji and eight categories (mockup "Pilih emoji"). */
 export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPick, selected, title = 'Pilih emoji', onClose, className }) => {
-    const categories = useMemo(emojiCategories, []);
+    const categories = useMemo(() => emojiCategories(), []);
     const [recent, setRecent] = useState(readRecentEmoji);
     const [tab, setTab] = useState(RECENT_TAB);
     const [query, setQuery] = useState('');

@@ -258,7 +258,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     {metaInText && meta}
                                 </p>
                             )}
-                            {forwardNote && <p className="chat-fwd-note whitespace-pre-wrap">{forwardNote}</p>}
+                            {forwardNote && (
+                                <p className="chat-fwd-note whitespace-pre-wrap">
+                                    {highlightMentions(forwardNote, message.mentions ?? [], (name, key) => (
+                                        <span key={key} className="chat-mention">{name}</span>
+                                    ))}
+                                </p>
+                            )}
                             {hasTable && <MessageWithTables content={text} renderText={(segment, key) => (
                                 <p key={key} className="sheet-text whitespace-pre-wrap">
                                     {highlightMentions(segment, message.mentions ?? [], (name, mentionKey) => (

@@ -4,7 +4,9 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { buildForwardContent, MAX_FORWARD_TARGETS } from './forwardMessage';
-import { sendForward, targetLabel, useForwardTargets, type ForwardTarget } from './useForwardMessage';
+import { sendForward, targetLabel, useForwardMentionCandidates, useForwardTargets, type ForwardTarget } from './useForwardMessage';
+import { ForwardMentionPicker } from './ForwardMentionPicker';
+import type { MentionUser } from './MentionPicker';
 import { MAX_MESSAGE_LENGTH } from './ChatComposer';
 
 export interface ForwardSource {
@@ -32,10 +34,23 @@ export const ForwardMessageDialog: React.FC<ForwardMessageDialogProps> = ({ sour
     const [query, setQuery] = useState('');
     const [note, setNote] = useState('');
     const [picked, setPicked] = useState<ForwardTarget[]>([]);
+    const [mentioned, setMentioned] = useState<MentionUser[]>([]);
     const [isSending, setIsSending] = useState(false);
     const targets = useForwardTargets({ query, currentTicketId, isStaff, enabled: Boolean(source) });
-    const content = source ? buildForwardContent({ text: source.text, sourceLabel, senderName: source.senderName, note }) : '';
-    const tooLong = content.length > MAX_MESSAGE_LENGTH;
+    const candidates = useForwardMentionCandidates(picked);
+    // Each ticket mentions only the picked people who belong to it.
+    const payloadFor = (target: ForwardTarget) => {
+        const allowed = candidates.allowedIn(target.id);
+        const people = mentioned.filter((user) => allowed.has(user.id));
+        const content = source ? buildForwardContent({
+            text: source.text, sourceLabel, senderName: source.senderName, note, mentionNames: people.map((user) => user.fullName),
+        }) : '';
+        return { content, mentionedUserIds: people.map((user) => user.id) };
+    };
+    const longest = source
+        ? buildForwardContent({ text: source.text, sourceLabel, senderName: source.senderName, note, mentionNames: mentioned.map((user) => user.fullName) })
+        : '';
+    const tooLong = longest.length > MAX_MESSAGE_LENGTH;
     const isPicked = (target: ForwardTarget) => picked.some((item) => item.id === target.id);
 
     const toggle = (target: ForwardTarget) => {
@@ -48,6 +63,7 @@ export const ForwardMessageDialog: React.FC<ForwardMessageDialogProps> = ({ sour
         setQuery('');
         setNote('');
         setPicked([]);
+        setMentioned([]);
         onClose();
     };
 
@@ -55,7 +71,7 @@ export const ForwardMessageDialog: React.FC<ForwardMessageDialogProps> = ({ sour
         if (picked.length === 0 || tooLong || isSending) return;
         setIsSending(true);
         try {
-            const result = await sendForward(picked, content);
+            const result = await sendForward(picked, payloadFor);
             summarize(result);
             if (result.failed.length === 0) close();
             else setPicked(result.failed);
@@ -78,11 +94,14 @@ export const ForwardMessageDialog: React.FC<ForwardMessageDialogProps> = ({ sour
                         placeholder="Cari nomor atau judul tiket" aria-label="Cari tiket tujuan" autoComplete="off" />
                 </label>
                 <ForwardTargetList targets={targets.data ?? []} isLoading={targets.isLoading} isError={targets.isError} isPicked={isPicked} onToggle={toggle} />
+                {picked.length > 0 && (
+                    <ForwardMentionPicker people={candidates.people} picked={mentioned} isLoading={candidates.isLoading} onChange={setMentioned} />
+                )}
                 <textarea className="forward-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2}
                     placeholder="Tambahkan catatan (opsional)" aria-label="Catatan untuk tiket tujuan" />
                 <p className="forward-hint"><Eye aria-hidden="true" />Pesan terlihat oleh pemohon dan tim tiket tujuan.
                     {source?.hasAttachments && ' Lampiran tidak ikut diteruskan.'}</p>
-                {tooLong && <p className="forward-error" role="alert">Pesan terlalu panjang untuk diteruskan. Persingkat catatannya.</p>}
+                {tooLong && <p className="forward-error" role="alert">Pesan terlalu panjang untuk diteruskan. Persingkat catatan atau kurangi orang yang disebut.</p>}
                 <div className="forward-foot">
                     <button type="button" className="forward-cancel" onClick={close} disabled={isSending}>Batal</button>
                     <button type="button" className="forward-send" onClick={() => void submit()} disabled={picked.length === 0 || tooLong || isSending}>

@@ -39,15 +39,17 @@ describe('TicketChat forward and stickers', () => {
     beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
     beforeEach(() => {
         vi.clearAllMocks();
-        api.get.mockResolvedValue({ data: { data: [
-            { id: 't-1', ticketNumber: 'TKT-2412', title: 'Folder home', status: 'IN_PROGRESS' },
-            { id: 't-2', ticketNumber: 'TKT-2419', title: 'Printer lantai 3', status: 'OPEN' },
-            { id: 't-3', ticketNumber: 'TKT-2398', title: 'Sudah ditutup', status: 'CLOSED' },
-        ] } });
+        api.get.mockImplementation((url: string) => Promise.resolve(url.endsWith('/mention-candidates')
+            ? { data: [{ id: 'u-9', fullName: 'Budi Santoso', avatarUrl: null }] }
+            : { data: { data: [
+                { id: 't-1', ticketNumber: 'TKT-2412', title: 'Folder home', status: 'IN_PROGRESS' },
+                { id: 't-2', ticketNumber: 'TKT-2419', title: 'Printer lantai 3', status: 'OPEN' },
+                { id: 't-3', ticketNumber: 'TKT-2398', title: 'Sudah ditutup', status: 'CLOSED' },
+            ] } }));
         api.post.mockResolvedValue({ data: {} });
     });
 
-    it('forwards a message to another ticket with its origin and a note', async () => {
+    it('forwards a message to another ticket with its origin, a mention and a note', async () => {
         const user = userEvent.setup();
         renderChat(ticket([message('a', 'Mohon cek kabel LAN')]));
         await user.click(within(row('a')).getByRole('button', { name: 'Teruskan' }));
@@ -57,11 +59,14 @@ describe('TicketChat forward and stickers', () => {
         expect(within(dialog).queryByRole('button', { name: /TKT-2412/ })).not.toBeInTheDocument();
         expect(within(dialog).queryByRole('button', { name: /TKT-2398/ })).not.toBeInTheDocument();
         await user.click(target);
+        await user.type(within(dialog).getByRole('textbox', { name: 'Sebut orang di tiket tujuan' }), 'bud');
+        await user.click(await within(dialog).findByRole('button', { name: 'Sebut Budi Santoso' }));
         await user.type(within(dialog).getByRole('textbox', { name: 'Catatan untuk tiket tujuan' }), 'Mirip kasus ini');
         await user.click(within(dialog).getByRole('button', { name: 'Teruskan ke 1 tiket' }));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tickets/t-2/reply', expect.any(FormData), expect.anything()));
         const form = api.post.mock.calls[0][1] as FormData;
-        expect(form.get('content')).toBe('↪ Diteruskan dari #TKT-2412 · Dewi Lestari\n> Mohon cek kabel LAN\n\nMirip kasus ini');
+        expect(form.get('content')).toBe('↪ Diteruskan dari #TKT-2412 · Dewi Lestari\n> Mohon cek kabel LAN\n\n@Budi Santoso Mirip kasus ini');
+        expect(form.get('mentionedUserIds')).toBe(JSON.stringify(['u-9']));
         expect(form.get('isInternal')).toBe('false');
         await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Teruskan pesan' })).not.toBeInTheDocument());
     });
