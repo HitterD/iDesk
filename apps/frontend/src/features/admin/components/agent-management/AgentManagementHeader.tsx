@@ -17,6 +17,8 @@ interface AgentManagementHeaderProps {
     isSyncing?: boolean;
     onManagePresets: () => void;
     onAddUser: () => void;
+    /** Account buttons (sync, presets, import, export, add) belong to the Pengguna tab only. */
+    showAccountActions?: boolean;
 }
 
 export function AgentManagementHeader({
@@ -32,9 +34,10 @@ export function AgentManagementHeader({
     isSyncing = false,
     onManagePresets,
     onAddUser,
+    showAccountActions = true,
 }: AgentManagementHeaderProps) {
     return (
-        <ResHead icon={Users} tone="navy" title="Agent Management" description="Kelola tim support berdasarkan site dan role"
+        <ResHead icon={Users} tone="navy" title="Agent Management" description="Cari dan kelola akun pengguna, dan pantau kinerja agent support"
             actions={(
                 <>
                     {/* Bulk actions appear only when users are selected */}
@@ -58,17 +61,21 @@ export function AgentManagementHeader({
                             </DropdownMenuContent>
                         </DropdownMenu>
                     )}
-                    {onSyncSjatr && (
+                    {showAccountActions && onSyncSjatr && (
                         <Button variant="soft" onClick={onSyncSjatr} loading={isSyncing} aria-label="Sinkronisasi data user dari SJATR">
                             {!isSyncing && <RefreshCw aria-hidden="true" />}<span className="mg-hide-sm">Sync SJATR</span>
                         </Button>
                     )}
-                    <Button variant="soft" onClick={onManagePresets} title="Manage Permission Presets" aria-label="Manage Permission Presets">
-                        <Layers aria-hidden="true" /><span className="mg-hide-sm">Manage Presets</span>
-                    </Button>
-                    <Button variant="soft" onClick={onImport} aria-label="Import users"><Upload aria-hidden="true" /><span className="mg-hide-sm">Import</span></Button>
-                    <Button variant="soft" onClick={onExport} aria-label="Export users"><Download aria-hidden="true" /><span className="mg-hide-sm">Export</span></Button>
-                    <Button variant="primary" onClick={onAddUser}><UserPlus aria-hidden="true" />Add User</Button>
+                    {showAccountActions && (
+                        <>
+                            <Button variant="soft" onClick={onManagePresets} title="Manage Permission Presets" aria-label="Manage Permission Presets">
+                                <Layers aria-hidden="true" /><span className="mg-hide-sm">Manage Presets</span>
+                            </Button>
+                            <Button variant="soft" onClick={onImport} aria-label="Import users"><Upload aria-hidden="true" /><span className="mg-hide-sm">Import</span></Button>
+                            <Button variant="soft" onClick={onExport} aria-label="Export users"><Download aria-hidden="true" /><span className="mg-hide-sm">Export</span></Button>
+                            <Button variant="primary" onClick={onAddUser}><UserPlus aria-hidden="true" />Add User</Button>
+                        </>
+                    )}
                 </>
             )} />
     );

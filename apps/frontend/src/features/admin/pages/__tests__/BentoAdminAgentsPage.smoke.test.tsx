@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -31,10 +31,10 @@ vi.mock('../../components/OnboardingTutorial', () => ({
 }));
 
 describe('BentoAdminAgentsPage (characterization)', () => {
-    const renderPage = () => {
+    const renderPage = (initialUrl = '/') => {
         const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         return render(
-            <MemoryRouter>
+            <MemoryRouter initialEntries={[initialUrl]}>
                 <QueryClientProvider client={qc}>
                     <BentoAdminAgentsPage />
                 </QueryClientProvider>
@@ -48,8 +48,8 @@ describe('BentoAdminAgentsPage (characterization)', () => {
         expect(screen.getByText('Add User')).toBeInTheDocument();
     });
 
-    it('renders stat cards', async () => {
-        renderPage();
+    it('renders stat cards on the Kinerja Agent tab', async () => {
+        renderPage('/?tab=kinerja');
         expect(await screen.findByText('Total Agents')).toBeInTheDocument();
         expect(screen.getByText('Active (In Progress)')).toBeInTheDocument();
         expect(screen.getByText('Resolved (Month)')).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
             if (url.startsWith('/users')) return Promise.resolve({ data: { data: [], meta: { total: 0, page: 1, limit: 50, totalPages: 1, hasNextPage: false, hasPrevPage: false } } });
             return Promise.resolve({ data: {} });
         });
-        renderPage();
+        renderPage('/?tab=kinerja');
         expect(await screen.findByText('Agent Cards')).toBeInTheDocument();
     });
 
@@ -82,8 +82,33 @@ describe('BentoAdminAgentsPage (characterization)', () => {
             if (url.startsWith('/users')) return Promise.resolve({ data: { data: [], meta: { total: 0, page: 1, limit: 50, totalPages: 1, hasNextPage: false, hasPrevPage: false } } });
             return Promise.resolve({ data: {} });
         });
-        renderPage();
+        renderPage('/?tab=kinerja');
         expect(await screen.findByText('Agent Cards')).toBeInTheDocument();
         expect(screen.getByText('Hide')).toBeInTheDocument();
+    });
+
+    it('opens on the Pengguna tab with one search box for name, email or NIK', async () => {
+        renderPage();
+        expect(await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK...' })).toBeInTheDocument();
+        expect(screen.queryByText('Total Agents')).toBeNull();
+    });
+
+    it('sends a NIK search with the active status filter after typing stops', async () => {
+        const get = api.get as ReturnType<typeof vi.fn>;
+        renderPage();
+        const box = await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK...' });
+        get.mockClear();
+        fireEvent.change(box, { target: { value: '00000024' } });
+        await waitFor(() => {
+            const urls = get.mock.calls.map(([url]) => String(url));
+            expect(urls.some((url) => url.startsWith('/users?') && url.includes('search=00000024') && url.includes('status=active'))).toBe(true);
+        });
+    });
+
+    it('hides account buttons on the Kinerja Agent tab', async () => {
+        renderPage('/?tab=kinerja');
+        expect(await screen.findByText('Total Agents')).toBeInTheDocument();
+        expect(screen.queryByText('Add User')).toBeNull();
+        expect(screen.queryByRole('searchbox', { name: 'Cari nama, email, atau NIK...' })).toBeNull();
     });
 });

@@ -173,7 +173,7 @@ export function AgentManagementDialogs({
                 onClose={onConfirmDeleteClose}
                 onConfirm={onConfirmDelete}
                 title="Hapus Pengguna"
-                message={`Yakin ingin menghapus ${userToDelete?.fullName}? Tindakan ini tidak dapat dibatalkan.`}
+                message={`Yakin ingin menghapus ${userToDelete?.fullName} (${userToDelete?.employeeId ? `NIK ${userToDelete.employeeId}` : 'tanpa NIK'})? Tindakan ini tidak dapat dibatalkan.`}
                 confirmText="Hapus"
                 variant="danger"
                 isLoading={isDeleting}
