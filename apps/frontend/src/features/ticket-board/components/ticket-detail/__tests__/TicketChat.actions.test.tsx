@@ -79,16 +79,16 @@ describe('TicketChat round-2 actions', () => {
         expect(send).not.toBeDisabled();
     });
 
-    it('each message has a toolbar with an accessible ⋯ menu (Salin/Balas; Hapus on own; Edit only within 15 minutes)', async () => {
+    it('each message has a toolbar with an accessible ⋯ menu (Salin/Balas/Teruskan; Hapus on own; Edit only within 15 minutes)', async () => {
         const user = userEvent.setup();
         renderChat();
         const toolbar = within(row('m-1')).getByRole('toolbar', { name: 'Aksi pesan' });
         await user.click(within(toolbar).getByRole('button', { name: 'Aksi lainnya' }));
-        expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Salin', 'Balas', 'Sematkan']);
+        expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Salin', 'Balas', 'Teruskan', 'Sematkan']);
         await user.keyboard('{Escape}');
         await user.click(within(row('m-2')).getByRole('button', { name: 'Aksi lainnya' }));
         // m-2 is the agent's own, sent long ago: deletable, no longer editable.
-        expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Salin', 'Balas', 'Sematkan', 'Hapus']);
+        expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Salin', 'Balas', 'Teruskan', 'Sematkan', 'Hapus']);
     });
 
     // Reactions are saved on the server now: see TicketChat.reactions.test.tsx.

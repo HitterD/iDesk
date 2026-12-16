@@ -1,11 +1,11 @@
 /**
  * MessageActionMenu: the ⋯ of the message tool pill (mockup ticket-chat.js `bindMore`).
- * Salin · Balas · Edit · Hapus (destructive). Edit and Hapus appear only when the caller
+ * Salin · Balas · Teruskan · Edit · Hapus (destructive). Edit and Hapus appear only when the caller
  * passes a handler, i.e. when that action is actually allowed for this message.
  */
 
 import React, { useRef } from 'react';
-import { Copy, Ellipsis, Pencil, Pin, PinOff, Reply, Trash2 } from 'lucide-react';
+import { Copy, Ellipsis, Forward, Pencil, Pin, PinOff, Reply, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     DropdownMenu,
@@ -45,6 +45,8 @@ interface MessageActionMenuProps {
     onEdit?: (messageId: string, content: string) => void;
     onDelete?: (messageId: string) => void;
     onReply?: (content: string) => void;
+    /** Opens the forward dialog; absent when the message cannot be forwarded. */
+    onForward?: () => void;
     onPin?: () => void;
     onUnpin?: () => void;
     align?: 'start' | 'end';
@@ -58,6 +60,7 @@ export const MessageActionMenu: React.FC<MessageActionMenuProps> = ({
     onEdit,
     onDelete,
     onReply,
+    onForward,
     onPin,
     onUnpin,
     align = 'start',
@@ -97,6 +100,7 @@ export const MessageActionMenu: React.FC<MessageActionMenuProps> = ({
             >
                 <DropdownMenuItem onSelect={handleCopy} disabled={isSticker || !messageContent.trim()}><Copy />Salin</DropdownMenuItem>
                 {onReply && <DropdownMenuItem onSelect={handOff(() => onReply(messageContent))}><Reply />Balas</DropdownMenuItem>}
+                {onForward && <DropdownMenuItem onSelect={handOff(onForward)}><Forward />Teruskan</DropdownMenuItem>}
                 {onPin && <DropdownMenuItem onSelect={onPin}><Pin />Sematkan</DropdownMenuItem>}
                 {onUnpin && <DropdownMenuItem onSelect={onUnpin}><PinOff />Lepas sematan</DropdownMenuItem>}
                 {onEdit && isOwn && !isSticker && (

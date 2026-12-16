@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Ban, Check, CheckCheck, Clock3, Lock, Pin, Reply, SmilePlus } from 'lucide-react';
+import { Ban, Check, CheckCheck, Clock3, Forward, Lock, Pin, Reply, SmilePlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { MessageReactions, ReactionPicker, type Reaction } from '@/components/ui/ChatReactions';
@@ -8,6 +8,9 @@ import { mediaKindOf } from './media/ticketMedia';
 import { highlightMentions } from './MentionPicker';
 import { MessageActionMenu } from './MessageActionMenu';
 import { QuoteSnippet } from './QuoteBlock';
+import { parseForward } from './forwardMessage';
+import { StickerBody } from './StickerBody';
+import { SWIPE_REPLY_PX, useSwipeReply } from './useSwipeReply';
 import { formatDateTimeID } from '@/lib/utils/dateFormat';
 import { DELETED_QUOTE, formatMessageTime, parseQuote, PHOTO_ONLY_PATTERN, toDisplayName, type ReadTick } from './messageThread';
 import type { TicketDetail } from './types';
@@ -37,6 +40,8 @@ interface MessageBubbleProps {
     onAddReaction: (emoji: string) => void;
     onRemoveReaction: (emoji: string) => void;
     onReply: (content: string) => void;
+    /** Present when the message can be forwarded to another ticket (it has text and is not internal). */
+    onForward?: () => void;
     /** False on archived internal notes and closed tickets, where the server refuses reactions. */
     canReact?: boolean;
     /** Present only when the viewer may edit / delete this message right now. */
@@ -105,6 +110,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     onAddReaction,
     onRemoveReaction,
     onReply,
+    onForward,
     canReact = true,
     onEdit,
     onDelete,
@@ -116,7 +122,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 }) => {
     const isInternal = Boolean(message.isInternal);
     const quote = parseQuote(message.content);
-    const text = quote ? quote.body : message.content;
+    // A forwarded message shows where it came from; any note added on forwarding reads under it.
+    const forwarded = quote ? null : parseForward(message.content);
+    const text = quote ? quote.body : forwarded ? forwarded.text : message.content;
+    const forwardNote = forwarded?.note ?? '';
     const showText = Boolean(text) && !PHOTO_ONLY_PATTERN.test(text.trim());
     // A GFM table (e.g. a note solution shared to the requester) renders as a sheet in a wider bubble.
     const hasTable = showText && hasMessageTable(text);
@@ -128,13 +137,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const hasOtherFiles = (message.attachments?.length ?? 0) > mediaCount;
     // Time and ticks: on the caption's last line when nothing follows it, over the album when the
     // album is all there is, otherwise on their own line at the end.
-    const metaInText = showText && !hasTable && (!hasFiles || hasAlbum);
+    const metaInText = showText && !hasTable && !forwardNote && (!hasFiles || hasAlbum);
     const metaOnAlbum = hasAlbum && !showText && !hasOtherFiles;
     // Attachment-only bubbles stay neutral so file cards read the same for both sides.
     const onAccent = isOutgoing && !isInternal && showText;
     const time = formatMessageTime(message.createdAt);
     const name = toDisplayName(message.sender?.fullName);
     const press = useLongPress();
+    const swipe = useSwipeReply(() => onReply(text || ''), !message.isDeleted);
     const menuAlign = isOutgoing ? 'end' : 'start';
 
     // WhatsApp-style: the sender's name opens a run of someone else's bubbles, inside the bubble.
@@ -184,12 +194,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         </div>
                     </div>
                 ) : (
-                <div className={cn('chat-bubble-wrap', press.pressing && 'is-pressing')} {...press.bind}>
+                <div
+                    className={cn('chat-bubble-wrap', press.pressing && 'is-pressing', swipe.offset > 0 && 'is-swiping')}
+                    style={swipe.offset > 0 ? { '--swipe-x': `${swipe.offset}px` } as React.CSSProperties : undefined}
+                    {...press.bind}
+                    onPointerDown={(event) => { press.bind.onPointerDown(event); swipe.handlers.onPointerDown(event); }}
+                    onPointerMove={(event) => { press.bind.onPointerMove(); swipe.handlers.onPointerMove(event); }}
+                    onPointerUp={() => { press.bind.onPointerUp(); swipe.handlers.onPointerUp(); }}
+                    onPointerCancel={() => { press.bind.onPointerCancel(); swipe.handlers.onPointerCancel(); }}
+                >
+                    {swipe.offset > 0 && (
+                        <span className={cn('chat-swipe-hint', swipe.offset >= SWIPE_REPLY_PX && 'is-ready')} aria-hidden="true">
+                            <Reply />
+                        </span>
+                    )}
                     {isSticker ? (
                         <div className="chat-sticker-wrap">
-                            <div className="chat-sticker" role="img" aria-label={`Sticker ${message.content}`} title={formatDateTimeID(message.createdAt)}>
-                                {message.content}
-                            </div>
+                            <StickerBody emoji={message.content} isArriving={isArriving} title={formatDateTimeID(message.createdAt)} />
                             {meta}
                         </div>
                     ) : (
@@ -205,6 +226,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                             )}
                         >
                             {showName && <b className="chat-bubble-name">{name}</b>}
+                            {forwarded && (
+                                <span className="chat-fwd"><Forward aria-hidden="true" />Diteruskan dari {forwarded.origin}</span>
+                            )}
                             {(message.replyTo || quote) && (
                                 <QuoteSnippet
                                     sender={message.replyTo?.senderName || quote?.sender || 'Pesan'}
@@ -232,6 +256,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                                     ))}
                                     {/* WhatsApp-style: time and ticks share the last line when it has room. */}
                                     {metaInText && meta}
+                                </p>
+                            )}
+                            {forwardNote && (
+                                <p className="chat-fwd-note whitespace-pre-wrap">
+                                    {highlightMentions(forwardNote, message.mentions ?? [], (name, key) => (
+                                        <span key={key} className="chat-mention">{name}</span>
+                                    ))}
                                 </p>
                             )}
                             {hasTable && <MessageWithTables content={text} renderText={(segment, key) => (
@@ -263,6 +294,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         <button type="button" aria-label="Balas" title="Balas" onClick={() => onReply(text || '')}>
                             <Reply aria-hidden="true" />
                         </button>
+                        {onForward && (
+                            <button type="button" aria-label="Teruskan" title="Teruskan" onClick={onForward}>
+                                <Forward aria-hidden="true" />
+                            </button>
+                        )}
                         <MessageActionMenu
                             messageId={message.id}
                             messageContent={text || ''}
@@ -270,6 +306,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                             isInternal={isInternal}
                             isSticker={isSticker}
                             onReply={onReply}
+                            onForward={onForward}
                             onEdit={onEdit && (() => onEdit())}
                             onDelete={onDelete && (() => onDelete())}
                             onPin={onPin}

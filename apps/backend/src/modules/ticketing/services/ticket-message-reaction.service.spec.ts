@@ -69,9 +69,15 @@ describe('TicketMessageReactionService', () => {
         expect(out).toEqual([{ emoji: '👍', count: 1, userIds: ['agent-1'], userNames: ['Agen'] }]);
     });
 
-    it('refuses emojis outside the set', async () => {
+    it('keeps the quick set and accepts any other single emoji', async () => {
         expect(REACTION_EMOJIS).toEqual(['👍', '❤️', '😂', '😮', '😢', '🎉', '✅', '👀']);
-        await expect(build().service.react('t-1', 'm-1', REQUESTER, '💩')).rejects.toBeInstanceOf(BadRequestException);
+        const { service, rows } = build();
+        await service.react('t-1', 'm-1', REQUESTER, '🙏');
+        expect(rows().map((r) => r.emoji)).toEqual(['🙏']);
+    });
+
+    it.each(['ok', '👍👍', 'ok 👍', ''])('refuses %p, which is not one emoji', async (value) => {
+        await expect(build().service.react('t-1', 'm-1', REQUESTER, value)).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it.each([

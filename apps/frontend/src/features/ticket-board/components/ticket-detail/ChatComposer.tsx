@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useEscapeLayer } from '@/lib/escapeLayers';
-import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, Smile, Upload, X } from 'lucide-react';
+import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, Smile, SmilePlus, Sparkles, Upload, X } from 'lucide-react';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { toast } from 'sonner';
 import TextareaAutosize from 'react-textarea-autosize';
 import { CannedResponsePicker, SlashCommandAutocomplete, applyPlaceholders, SavedReply, TicketVariables } from '@/components/ui/CannedResponses';
 import { cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { EmojiPicker } from '@/components/ui/emoji/EmojiPicker';
+import { isSingleEmoji } from '@/components/ui/emoji/emojiText';
 import {
     ATTACHMENT_ACCEPT,
     ATTACHMENT_TOTAL_ERROR,
@@ -166,6 +169,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const [isDragging, setIsDragging] = useState(false);
     const [messageLength, setMessageLength] = useState(0);
     const [plusMenu, setPlusMenu] = useState<PlusMenu>('closed');
+    const [isEmojiOpen, setIsEmojiOpen] = useState(false);
+    /** The draft is one emoji on its own: it will be sent as a sticker (hint under the box). */
+    const [isStickerDraft, setIsStickerDraft] = useState(false);
     const plusMenuRef = useRef<HTMLDivElement>(null);
     useEscapeLayer(plusMenu !== 'closed', () => setPlusMenu('closed'), plusMenuRef);
     const isEmpty = messageLength === 0 && selectedFiles.length === 0 && !replyTo && !editing && !sheet.table;
@@ -207,6 +213,24 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         if (!input) return;
         input.value = value;
         setMessageLength(value.length);
+        setIsStickerDraft(isSingleEmoji(value));
+    };
+
+    /** Puts text where the caret is (or over the selection) and keeps typing from there. */
+    const insertAtCursor = (text: string) => {
+        const input = inputRef.current;
+        if (!input) {
+            setInputValue(text);
+            return;
+        }
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? start;
+        setInputValue(`${input.value.slice(0, start)}${text}${input.value.slice(end)}`);
+        requestAnimationFrame(() => {
+            input.focus();
+            const caret = start + text.length;
+            input.setSelectionRange(caret, caret);
+        });
     };
 
     // Entering edit mode stashes any unsent draft + files and restores them when leaving edit mode.
@@ -315,6 +339,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             onTypingStart?.();
         }
         setMessageLength(inputRef.current?.value.length || 0);
+        setIsStickerDraft(isSingleEmoji(inputRef.current?.value));
         checkSlashCommand();
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
         typingTimeoutRef.current = setTimeout(() => {
@@ -551,23 +576,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                             compact
                             className="chat-compose-tool"
                             variables={ticketVariables}
-                            onSelect={content => {
-                                const input = inputRef.current;
-                                if (!input) {
-                                    setInputValue(content);
-                                    return;
-                                }
-                                const start = input.selectionStart ?? input.value.length;
-                                const end = input.selectionEnd ?? start;
-                                const next = `${input.value.slice(0, start)}${content}${input.value.slice(end)}`;
-                                setInputValue(next);
-                                requestAnimationFrame(() => {
-                                    input.focus();
-                                    const caret = start + content.length;
-                                    input.setSelectionRange(caret, caret);
-                                });
-                            }}
+                            onSelect={insertAtCursor}
                         />
+                    )}
+                    {!editing && (
+                        <Popover open={isEmojiOpen} onOpenChange={setIsEmojiOpen}>
+                            <PopoverTrigger asChild>
+                                <button type="button" className="chat-compose-tool" aria-label="Pilih emoji" title="Emoji">
+                                    <SmilePlus aria-hidden="true" />
+                                </button>
+                            </PopoverTrigger>
+                            <PopoverContent side="top" align="end" sideOffset={10} collisionPadding={12}
+                                className="w-auto rounded-2xl border p-1.5 shadow-xl"
+                                onCloseAutoFocus={(event) => event.preventDefault()}>
+                                <EmojiPicker onPick={insertAtCursor} onClose={() => setIsEmojiOpen(false)} />
+                            </PopoverContent>
+                        </Popover>
                     )}
                 </div>
 
@@ -585,6 +609,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </div>
 
             <div className={cn('chat-compose-foot', messageLength === 0 && 'is-idle')}>
+                {isStickerDraft && !replyTo && !editing && selectedFiles.length === 0 && (
+                    <span className="chat-compose-sticker" role="status">
+                        <Sparkles aria-hidden="true" />Satu emoji dikirim sebagai <b>stiker</b>
+                    </span>
+                )}
                 {/* Hidden on touch devices (CSS), where these shortcuts do not apply. */}
                 <span className="chat-compose-hint">
                     <kbd>Enter</kbd> kirim · <kbd>Shift+Enter</kbd> baris baru · <kbd>Ctrl+V</kbd> tempel gambar atau tabel Excel
