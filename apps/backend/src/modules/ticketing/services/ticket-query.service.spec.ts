@@ -1,4 +1,5 @@
-import { OVERDUE_SQL, TicketQueryService, toPrefixTsQuery } from './ticket-query.service';
+import { Brackets } from 'typeorm';
+import { OVERDUE_SQL, TicketQueryService } from './ticket-query.service';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { BadRequestException } from '@nestjs/common';
 
@@ -434,19 +435,6 @@ describe('TicketQueryService.findOne mentions', () => {
     });
 });
 
-describe('toPrefixTsQuery', () => {
-    // Raw input went straight into to_tsquery: "a(b" -> syntax error -> 500.
-    it('strips tsquery syntax so user input can never break the query', () => {
-        expect(toPrefixTsQuery('a(b')).toBe('ab:*');
-        expect(toPrefixTsQuery("printer & lt:2 | 'x'")).toBe('printer:* & lt2:* & x:*');
-        expect(toPrefixTsQuery('laptop rusak')).toBe('laptop:* & rusak:*');
-    });
-
-    it('returns a never-matching query when nothing searchable remains', () => {
-        expect(toPrefixTsQuery('() & |')).toBe('!_');
-    });
-});
-
 describe('TicketQueryService queue stats', () => {
     let service: any;
     let qb: any;
@@ -556,14 +544,19 @@ describe('TicketQueryService queue stats', () => {
         expect(reqView.messages[0]).not.toHaveProperty('pinnedById');
     });
 
-    it('uses TypeORM-quoted user.fullName (never user."fullName") for IT and dev queue searches', async () => {
-        const calls: string[] = [];
+    it('searches each word through the ticket alias only, so it never depends on the reserved "user" join alias', async () => {
+        const words: string[][] = [];
         const qb: any = new Proxy({}, {
             get(_t, prop: string) {
                 if (prop === 'getManyAndCount') return jest.fn().mockResolvedValue([[], 0]);
                 if (prop === 'andWhere') {
-                    return jest.fn((sql: string) => {
-                        calls.push(sql);
+                    return jest.fn((condition: unknown) => {
+                        if (condition instanceof Brackets) {
+                            const parts: string[] = [];
+                            const inner: any = { where: (sql: string) => (parts.push(sql), inner), orWhere: (sql: string) => (parts.push(sql), inner) };
+                            condition.whereFactory(inner);
+                            words.push(parts);
+                        }
                         return qb;
                     });
                 }
@@ -578,11 +571,12 @@ describe('TicketQueryService queue stats', () => {
         await q.findAllPaginatedOracle('u1', UserRole.AGENT_ORACLE, null, { search: 'Ani' });
         await q.findAllPaginatedOracle('u1', UserRole.AGENT_ORACLE, null, { search: 'Budi Santoso' });
 
-        const searchPredicates = calls.filter((sql) => sql.includes('fullName'));
-        expect(searchPredicates).toHaveLength(4);
-        for (const sql of searchPredicates) {
-            expect(sql).toContain('user.fullName');
-            expect(sql).not.toContain('user."fullName"');
+        expect(words).toHaveLength(6); // one condition per word
+        for (const parts of words) {
+            const sql = parts.join(' ');
+            expect(sql).toContain('ts_req."fullName"');
+            expect(sql).toContain('ts_req."employeeId"');
+            expect(sql).not.toMatch(/\buser\./);
         }
     });
 });

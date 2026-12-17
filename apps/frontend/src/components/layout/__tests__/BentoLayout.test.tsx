@@ -12,10 +12,6 @@ vi.mock('@/hooks/useKeyboardShortcuts', () => ({
     useKeyboardShortcuts: () => ({ helpOpen: false, setHelpOpen: vi.fn() }),
     KeyboardShortcutsHelp: () => null,
 }));
-vi.mock('@/components/ui/CommandPalette', () => ({
-    CommandPalette: () => null,
-    useCommandPalette: () => ({ isOpen: false, close: vi.fn() }),
-}));
 vi.mock('@/components/notifications/InAppNotificationToast', () => ({ InAppNotificationToast: () => null }));
 vi.mock('@/components/notifications/CriticalNotificationBanner', () => ({ CriticalNotificationBanner: () => null }));
 vi.mock('@/features/csi/components/CsiStartupPopup', () => ({ CsiStartupPopup: () => null }));

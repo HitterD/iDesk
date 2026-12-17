@@ -45,6 +45,9 @@ export class UserSearchResult {
     @ApiProperty()
     email: string;
 
+    @ApiProperty({ required: false, description: 'NIK' })
+    employeeId?: string;
+
     @ApiProperty({ required: false })
     department?: string;
 

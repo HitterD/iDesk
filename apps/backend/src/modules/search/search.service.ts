@@ -11,6 +11,7 @@ import { UserRole } from '../users/enums/user-role.enum';
 import { resolveSiteScope, scopeKey } from '../../shared/core/utils/site-scope.util';
 import { applySiteFilter, isCrossSiteRole as isTicketCrossSiteRole } from '../ticketing/utils/site-access.util';
 import { ServiceScope, applyServiceScopeFilter, scopeOfRole } from '../../shared/core/utils/service-scope.util';
+import { applyTicketSearch, containsPattern, ticketSearchRank, ticketSearchTokens } from '../ticketing/utils/ticket-search.util';
 import { 
     SearchFilterDto, 
     SearchQueryDto, 
@@ -23,6 +24,17 @@ import {
     ArticleSearchResult,
     SearchSuggestionDto,
 } from './dto/search-result.dto';
+
+/** How many newest matches the header search ranks before it keeps the best few. */
+const RANK_WINDOW = 50;
+
+/** Best match first (exact number, number, title, rest); newest first within each rank. */
+function rankTickets<T extends { ticketNumber?: string | null; title?: string | null }>(tickets: T[], query: string): T[] {
+    return tickets
+        .map((ticket, position) => ({ ticket, position, rank: ticketSearchRank(ticket, query) }))
+        .sort((a, b) => a.rank - b.rank || a.position - b.position)
+        .map(({ ticket }) => ticket);
+}
 
 /** Who is searching: every query is limited to what this caller may see. */
 export interface SearchActor {
@@ -72,16 +84,7 @@ export class SearchService {
     ): Promise<SearchResultDto> {
         const startTime = Date.now();
         const { q: query, limit = 20, page = 1, ...filters } = dto;
-        
-        // Generate cache key
-        const cacheKey = `search:${JSON.stringify(dto)}:${visibilities.join(',')}:${actorCacheKey(actor)}`;
-        
-        // Check cache
-        const cached = await this.cacheService.getAsync<SearchResultDto>(cacheKey);
-        if (cached) {
-            this.logger.debug(`Cache hit for search: ${query}`);
-            return cached;
-        }
+        // No result cache: a ticket created or changed a moment ago must show up straight away.
 
         const scopes: SearchScope[] = filters.scope || ['tickets', 'users', 'articles', 'hardware-requests'];
         const offset = (page - 1) * limit;
@@ -144,10 +147,6 @@ export class SearchService {
         await Promise.all(searchPromises);
         
         results.timing = Date.now() - startTime;
-        
-        // Cache for 60 seconds
-        await this.cacheService.setAsync(cacheKey, results, 60);
-        
         this.logger.debug(`Search completed in ${results.timing}ms, found ${results.totalCount} results`);
         
         return results;
@@ -169,15 +168,8 @@ export class SearchService {
             .leftJoinAndSelect('user.department', 'department');
         this.applyTicketAccess(qb, actor);
 
-        // Full-text search using ILIKE for basic search (PostgreSQL FTS can be added later)
-        if (query && query.trim()) {
-            const searchTerm = `%${query.trim().toLowerCase()}%`;
-            qb.andWhere(new Brackets(qb => {
-                qb.where('LOWER(ticket.ticketNumber) LIKE :search', { search: searchTerm })
-                  .orWhere('LOWER(ticket.title) LIKE :search', { search: searchTerm })
-                  .orWhere('LOWER(ticket.description) LIKE :search', { search: searchTerm });
-            }));
-        }
+        // Same rule as every ticket list: each word, in any order, as part of a word too.
+        applyTicketSearch(qb, query);
 
         // Apply filters
         if (filters.dateRange) {
@@ -211,11 +203,14 @@ export class SearchService {
             qb.andWhere('ticket.source = :source', { source: filters.source });
         }
 
+        // With a query, read a wider window newest-first, then put the best matches on top.
+        const ranked = ticketSearchTokens(query).length > 0;
         qb.orderBy('ticket.createdAt', 'DESC')
           .skip(offset)
-          .take(limit);
+          .take(ranked ? Math.max(limit, RANK_WINDOW) : limit);
 
-        const tickets = await qb.getMany();
+        const found = await qb.getMany();
+        const tickets = ranked ? rankTickets(found, query as string).slice(0, limit) : found;
 
         return tickets.map(t => ({
             id: t.id,
@@ -285,14 +280,17 @@ export class SearchService {
             .leftJoinAndSelect('user.department', 'department');
         this.applySiteScope(qb, 'user', actor);
 
-        if (query && query.trim()) {
-            const searchTerm = `%${query.trim().toLowerCase()}%`;
-            qb.andWhere(new Brackets(qb => {
-                qb.where('LOWER(user.fullName) LIKE :search', { search: searchTerm })
-                  .orWhere('LOWER(user.email) LIKE :search', { search: searchTerm })
-                  .orWhere('LOWER(user.jobTitle) LIKE :search', { search: searchTerm });
-            }));
-        }
+        // Each word must match the name, NIK, email, job title or department.
+        ticketSearchTokens(query).forEach((token, index) => {
+            const param = `userSearch${index}`;
+            qb.andWhere(new Brackets((word) => {
+                word.where(`user.fullName ILIKE :${param}`)
+                    .orWhere(`user.employeeId ILIKE :${param}`)
+                    .orWhere(`user.email ILIKE :${param}`)
+                    .orWhere(`user.jobTitle ILIKE :${param}`)
+                    .orWhere(`department.name ILIKE :${param}`);
+            }), { [param]: containsPattern(token) });
+        });
 
         if (filters.department) {
             qb.andWhere('user.departmentId = :department', { department: filters.department });
@@ -308,6 +306,7 @@ export class SearchService {
             id: u.id,
             fullName: u.fullName,
             email: u.email,
+            employeeId: u.employeeId ?? undefined,
             department: u.department?.name,
             jobTitle: u.jobTitle,
             role: u.role,
@@ -329,13 +328,12 @@ export class SearchService {
             .where('article.status = :status', { status: 'published' })
             .andWhere('article.visibility IN (:...visibilities)', { visibilities });
 
-        if (query && query.trim()) {
-            const searchTerm = `%${query.trim().toLowerCase()}%`;
-            qb.andWhere(new Brackets(qb => {
-                qb.where('LOWER(article.title) LIKE :search', { search: searchTerm })
-                  .orWhere('LOWER(article.content) LIKE :search', { search: searchTerm });
-            }));
-        }
+        ticketSearchTokens(query).forEach((token, index) => {
+            const param = `articleSearch${index}`;
+            qb.andWhere(new Brackets((word) => {
+                word.where(`article.title ILIKE :${param}`).orWhere(`article.content ILIKE :${param}`);
+            }), { [param]: containsPattern(token) });
+        });
 
         if (filters.category) {
             qb.andWhere('article.category = :category', { category: filters.category });

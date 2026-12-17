@@ -368,6 +368,8 @@ export const BentoOracleK2TicketsPage: React.FC = () => {
     if (currentView === 'kanban') {
         return (
             <BentoTicketKanban
+                search={searchInput}
+                onSearch={setSearchInput}
                 queue="oracle"
                 currentView="kanban"
                 onToggleView={(view) => {

@@ -52,6 +52,7 @@ import { stripSheetFormat } from './ticket-detail/sheet/sheetFormat';
 
 import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
+import { matchesTicketSearch } from '@/lib/ticketSearch';
 
 const CROSS_SITE_ROLES = ['ADMIN','MANAGER','AGENT_ORACLE'] as const;
 const isCrossSiteRole = (role?: string | null) => (CROSS_SITE_ROLES as readonly string[]).includes(role as string);
@@ -357,6 +358,9 @@ export interface BentoTicketKanbanProps {
     /** @deprecated See `currentView`. */
     onToggleView?: (view: 'table' | 'kanban') => void;
     embedded?: boolean;
+    /** The queue page's search (kept in the URL); without it the board keeps its own. */
+    search?: string;
+    onSearch?: (value: string) => void;
 }
 
 type QueueTone = 'blue' | 'red' | 'teal' | 'teal-deep';
@@ -400,6 +404,8 @@ const QUEUE_CONFIG: Record<KanbanQueue, {
 
 export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     queue: propQueue,
+    search,
+    onSearch,
 }) => {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -424,7 +430,9 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const [priorityFilter, setPriorityFilter] = useState('');
     /** Stat-card status filter (mockup: the same counters as the Tabel view filter the board). */
     const [statusFilter, setStatusFilter] = useState<string>('');
-    const [searchQuery, setSearchQuery] = useState('');
+    const [ownSearch, setOwnSearch] = useState('');
+    const searchQuery = search ?? ownSearch;
+    const setSearchQuery = onSearch ?? setOwnSearch;
     const [selectedSites, setSelectedSites] = useState<string[]>([]);
 
     // The parent page's ticket socket invalidates ['tickets']; poll only while it is down.
@@ -558,17 +566,9 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
             result = result.filter(t => t.site?.id && selectedSites.includes(t.site.id));
         }
 
-        // 4. Live search filter
+        // 4. Live search filter: the same rule as the Tabel view's server search.
         if (searchQuery.trim()) {
-            const q = searchQuery.trim().toLowerCase();
-            result = result.filter(t =>
-                t.title.toLowerCase().includes(q) ||
-                (t.ticketNumber && t.ticketNumber.toLowerCase().includes(q)) ||
-                (t.user?.fullName && t.user.fullName.toLowerCase().includes(q)) ||
-                (t.assignedTo?.fullName && t.assignedTo.fullName.toLowerCase().includes(q)) ||
-                (t.category && t.category.toLowerCase().includes(q)) ||
-                (t.description && t.description.toLowerCase().includes(q))
-            );
+            result = result.filter((t) => matchesTicketSearch(t, searchQuery));
         }
 
         return result;

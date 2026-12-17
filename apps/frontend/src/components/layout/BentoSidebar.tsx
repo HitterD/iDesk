@@ -57,6 +57,7 @@ import {
     type NavItem,
     type NavTone,
 } from './SidebarNavigation';
+import { usePublishSearchMenu, type MenuEntry } from './search/searchMenuStore';
 
 /** Icon + tile hue for dynamic ticket modules, keyed by the module's configured icon name. */
 const MODULE_ICON_STYLES: Record<string, { icon: LucideIcon; tone: NavTone }> = {
@@ -78,6 +79,17 @@ const getModuleIconStyle = (iconName: unknown) =>
 
 export interface BentoSidebarProps {
     onNavigate?: () => void;
+}
+
+/** The pages the sidebar shows, flattened for the header search's "Menu" results. */
+function toMenuEntries(navigation: NavEntry[], settingsItem: NavItem): MenuEntry[] {
+    const entries: MenuEntry[] = [];
+    for (const entry of navigation) {
+        if (isGroup(entry)) entry.items.forEach((item) => entries.push({ key: item.key, label: item.label, path: item.path, group: entry.label }));
+        else entries.push({ key: entry.key, label: entry.label, path: entry.path });
+    }
+    entries.push({ key: settingsItem.key, label: settingsItem.label, path: settingsItem.path });
+    return entries;
 }
 
 export const BentoSidebar: React.FC<BentoSidebarProps> = ({ onNavigate }) => {
@@ -564,6 +576,7 @@ export const BentoSidebar: React.FC<BentoSidebarProps> = ({ onNavigate }) => {
     };
 
     const navigation = buildNavigation();
+    usePublishSearchMenu(toMenuEntries(navigation, settingsItem));
     const isNavLoading = permissionsLoading && !myPermissions && user?.role !== 'ADMIN';
     const isGroupExpanded = (groupId: string) =>
         groupId === 'request_center' ? true : (expandedGroups[groupId] ?? true);

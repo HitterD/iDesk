@@ -6,6 +6,7 @@ import { Ticket, TicketStatus } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { ITicketRepository } from './ticket.repository.interface';
 import { isSlaTicketSql } from '../utils/non-sla-ticket.util';
+import { applyTicketSearch } from '../utils/ticket-search.util';
 
 export interface PaginationOptions {
     page?: number;
@@ -124,13 +125,7 @@ export class TicketRepository implements ITicketRepository {
             qb.andWhere('ticket.category = :category', { category });
         }
 
-        // Search
-        if (search) {
-            qb.andWhere(
-                '(ticket.title ILIKE :search OR ticket.description ILIKE :search OR ticket.ticketNumber ILIKE :search)',
-                { search: `%${search}%` },
-            );
-        }
+        applyTicketSearch(qb, search);
 
         const total = await qb.getCount();
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, renderHook } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { useResetPageOnChange, useTicketListUrlState } from '../useTicketListUrlState';
 
@@ -88,5 +88,27 @@ describe('useTicketListUrlState', () => {
     it('ignores an invalid page in the URL', () => {
         const { result } = renderHook(() => useListWithLocation(), { wrapper: wrapperAt('/tickets/list?page=-4') });
         expect(result.current.currentPage).toBe(1);
+    });
+});
+
+describe('useTicketListUrlState and the header search', () => {
+    function useListWithNavigate() {
+        const state = useTicketListUrlState();
+        return { ...state, navigate: useNavigate(), search: useLocation().search };
+    }
+
+    it('takes the header search as a fresh view, even when the list is already open with filters', () => {
+        const { result } = renderHook(() => useListWithNavigate(), {
+            wrapper: wrapperAt('/tickets/list?status=IN_PROGRESS&q=lama&page=2'),
+        });
+        expect(result.current.statusFilter).toBe('IN_PROGRESS');
+
+        act(() => result.current.navigate('/tickets/list?q=printer', { state: { headerSearch: 1 } }));
+        expect(result.current).toMatchObject({ searchQuery: 'printer', statusFilter: '', currentPage: 1 });
+        expect(new URLSearchParams(result.current.search).get('q')).toBe('printer');
+        expect(new URLSearchParams(result.current.search).has('status')).toBe(false);
+
+        act(() => result.current.navigate('/tickets/list?req=u1', { state: { headerSearch: 2 } }));
+        expect(result.current).toMatchObject({ searchQuery: '', requesterIds: ['u1'] });
     });
 });

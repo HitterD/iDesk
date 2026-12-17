@@ -8,7 +8,6 @@ import { BentoTopbar } from './BentoTopbar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { cn } from '@/lib/utils';
 import { useKeyboardShortcuts, KeyboardShortcutsHelp } from '@/hooks/useKeyboardShortcuts';
-import { CommandPalette, useCommandPalette } from '@/components/ui/CommandPalette';
 import { InAppNotificationToast } from '@/components/notifications/InAppNotificationToast';
 import { CriticalNotificationBanner } from '@/components/notifications/CriticalNotificationBanner';
 import { CsiStartupPopup } from '@/features/csi/components/CsiStartupPopup';
@@ -28,7 +27,6 @@ export const BentoLayout = () => {
     const location = useLocation();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
-    const { isOpen: isCommandOpen, close: closeCommand } = useCommandPalette();
     const justLoggedIn = useAuth((state) => state.justLoggedIn);
     const calmPage = CALM_ROUTE.test(location.pathname);
     const setJustLoggedIn = useAuth((state) => state.setJustLoggedIn);
@@ -213,11 +211,6 @@ export const BentoLayout = () => {
                 {/* Mobile Bottom Navigation */}
                 <div className="print:hidden">
                     <MobileBottomNav />
-                </div>
-
-                {/* Command Palette */}
-                <div className="print:hidden">
-                    <CommandPalette isOpen={isCommandOpen} onClose={closeCommand} />
                 </div>
 
                 {/* Keyboard Shortcuts Help Modal */}
