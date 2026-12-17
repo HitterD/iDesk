@@ -20,6 +20,18 @@ describe('resolveApprovers', () => {
         });
     });
 
+    it('prints the job title the requester edited for a registered user', async () => {
+        const res = await run(EFormType.VPN, { userId: 'boss', jobTitle: ' Section Head QC ' }, { userId: 'gm', jobTitle: 'GM Plant' });
+        expect(res.manager).toEqual({ userId: 'boss', name: 'Budi Santoso', jobTitle: 'Section Head QC' });
+        expect(res.gm.jobTitle).toBe('GM Plant');
+    });
+
+    it('falls back to the account job title when the edited one is blank', async () => {
+        const res = await run(EFormType.VPN, { userId: 'boss', jobTitle: '   ' }, { userId: 'gm' });
+        expect(res.manager.jobTitle).not.toBe('');
+        expect(res.manager.jobTitle).toBe((await run(EFormType.VPN, { userId: 'boss' }, { userId: 'gm' })).manager.jobTitle);
+    });
+
     it('accepts a signer typed by hand next to a registered one', async () => {
         const res = await run(EFormType.EMAIL, { userId: 'boss' }, { name: ' Pak Hendra ', jobTitle: 'Direktur' });
         expect(res.gm).toEqual({ userId: null, name: 'Pak Hendra', jobTitle: 'Direktur' });
@@ -34,6 +46,7 @@ describe('resolveApprovers', () => {
         ['a user of another site', { userId: 'other' }, { userId: 'gm' }],
         ['an unknown user', { userId: 'ghost' }, { userId: 'gm' }],
         ['a typed name without job title', { name: 'Pak Hendra' }, { userId: 'gm' }],
+        ['a typed job title of one letter', { name: 'Pak Hendra', jobTitle: 'X' }, { userId: 'gm' }],
     ])('rejects %s', async (_label, manager, gm) => {
         await expect(run(EFormType.VPN, manager, gm)).rejects.toBeInstanceOf(BadRequestException);
     });

@@ -91,7 +91,7 @@ export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>
 /** `{ manager?, gm? }` of a request body: only slots that are ready, a registered user by id, a typed one by name + job title. */
 function approversPayload(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>): Record<string, unknown> {
     if (!needsApprovers(form.kind)) return {};
-    const one = (pick?: ApproverPick) => (pick && pickReady(pick) ? (pick.userId ? { userId: pick.userId } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() }) : undefined);
+    const one = (pick?: ApproverPick) => (pick && pickReady(pick) ? (pick.userId ? { userId: pick.userId, ...(pick.jobTitle.trim() ? { jobTitle: pick.jobTitle.trim() } : {}) } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() }) : undefined);
     const manager = one(form.manager);
     const gm = one(form.gm);
     return { ...(manager ? { manager } : {}), ...(gm ? { gm } : {}) };

@@ -72,12 +72,13 @@ describe('EformRequestForm', () => {
         expect(onSubmit).not.toHaveBeenCalled();
         await pickApprover('Atasan', 'Budi Santoso');
         await pickApprover('GM', 'Sari Dewi');
-        expect(screen.getByText('Kepala QC')).toBeInTheDocument();
+        expect(screen.getByLabelText('Jabatan Atasan')).toHaveValue('Kepala QC');
+        fireEvent.change(screen.getByLabelText('Jabatan GM'), { target: { value: 'GM Plant Sepanjang' } });
         click('Kirim tanpa upload (menyusul)');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
             useAppApproval: false,
-            manager: { userId: 'p-boss' },
-            gm: { userId: 'p-gm' },
+            manager: { userId: 'p-boss', jobTitle: 'Kepala QC' },
+            gm: { userId: 'p-gm', jobTitle: 'GM Plant Sepanjang' },
             formData: { alasan: 'Uji sintetis', kebutuhanAkses: 'Remote PC Kantor', hostname: 'PC-QC-0024' },
         })));
     });
@@ -218,7 +219,7 @@ describe('EformRequestForm', () => {
         fireEvent.change(screen.getByLabelText('Nama lengkap Atasan langsung'), { target: { value: 'Pak Hendra' } });
         click('Kirim tanpa upload (menyusul)');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-            manager: { name: 'Pak Hendra', jobTitle: 'Direktur Tamu' }, gm: { userId: 'p-gm' },
+            manager: { name: 'Pak Hendra', jobTitle: 'Direktur Tamu' }, gm: { userId: 'p-gm', jobTitle: 'GM Operasional' },
         })));
     });
 
