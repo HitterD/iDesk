@@ -35,8 +35,9 @@ describe('CatalogTab', () => {
         expect(await screen.findByText('Laptop Standar')).toBeInTheDocument();
         expect(hrHttp.get).toHaveBeenCalledWith('/catalog', { params: { includeInactive: true } });
         expect(screen.getByText('Monitor 27 inci')).toBeInTheDocument();
-        expect(screen.getByLabelText('Total barang')).toHaveTextContent('2');
-        expect(screen.getByLabelText('Disembunyikan')).toHaveTextContent('1');
+        expect(screen.getByRole('button', { name: /Total barang/ })).toHaveTextContent('2');
+        expect(screen.getByRole('button', { name: /Disembunyikan/ })).toHaveTextContent('1');
+        expect(screen.getByText('Laptop', { selector: '.da-pk-cat' })).toBeInTheDocument();
     });
 
     it('filters by hardware category', async () => {
@@ -116,5 +117,33 @@ describe('CatalogTab', () => {
         fireEvent.change(within(dialog).getByLabelText('Urutan tampil'), { target: { value: '5' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
         await waitFor(() => expect(hrHttp.patch).toHaveBeenCalledWith('/catalog/c-1', expect.objectContaining({ code: 'LAPTOP_STD', displayOrder: 5 })));
+    });
+
+    it('the KPI "Disembunyikan" filters the list, and "Total barang" shows everything again', async () => {
+        renderTab();
+        await screen.findByText('Laptop Standar');
+        fireEvent.click(screen.getByRole('button', { name: /Disembunyikan/ }));
+        expect(screen.queryByText('Laptop Standar')).toBeNull();
+        expect(screen.getByText('Menampilkan 1 dari 2 barang')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Total barang/ }));
+        expect(screen.getByText('Laptop Standar')).toBeInTheDocument();
+    });
+
+    it('a search with no match offers to clear the filters', async () => {
+        renderTab();
+        await screen.findByText('Laptop Standar');
+        fireEvent.change(screen.getByLabelText('Cari barang'), { target: { value: 'printer' } });
+        expect(screen.getByText('Tidak ada barang yang cocok dengan filter ini.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Hapus filter' }));
+        expect(screen.getByText('Monitor 27 inci')).toBeInTheDocument();
+    });
+
+    it('a failed load says so and can be tried again', async () => {
+        vi.mocked(hrHttp.get).mockRejectedValueOnce(new Error('down'));
+        renderTab();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat katalog.');
+        expect(screen.queryByText(/Katalog masih kosong/)).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+        expect(await screen.findByText('Laptop Standar')).toBeInTheDocument();
     });
 });

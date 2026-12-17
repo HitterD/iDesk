@@ -11,6 +11,12 @@ export interface CatalogDraft {
     fields: CatalogField[];
 }
 
+/** The catalog categories, with the words the page shows for each. */
+export const CATALOG_CATEGORIES: ReadonlyArray<readonly [string, string]> = [
+    ['LAPTOP', 'Laptop'], ['DESKTOP', 'Desktop'], ['MONITOR', 'Monitor'], ['ACCESSORY', 'Aksesoris'], ['NETWORK', 'Jaringan'], ['SOFTWARE', 'Software'], ['OTHER', 'Lainnya'],
+];
+export const categoryLabel = (value: string): string => CATALOG_CATEGORIES.find(([v]) => v === value)?.[1] ?? value;
+
 /** The code is typed freely and forced into one shape: uppercase, underscores for spaces, nothing else. */
 export const catalogCode = (raw: string): string => raw.toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_]/g, '');
 

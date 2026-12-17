@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { FlowDialog } from '@/features/ticket-board/components/request-flow/dialogs/FlowDialog';
-import { catalogCode, catalogErrors, type CatalogDraft, type CatalogField } from '../rules';
-
-const CATEGORIES: Array<[string, string]> = [
-    ['LAPTOP', 'Laptop'], ['DESKTOP', 'Desktop'], ['MONITOR', 'Monitor'], ['ACCESSORY', 'Aksesoris'], ['NETWORK', 'Jaringan'], ['SOFTWARE', 'Software'], ['OTHER', 'Lainnya'],
-];
+import { CATALOG_CATEGORIES, catalogCode, catalogErrors, type CatalogDraft, type CatalogField } from '../rules';
 const FIELD_TYPES: Array<[CatalogField['type'], string]> = [['text', 'Teks'], ['number', 'Angka'], ['select', 'Pilihan']];
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
@@ -35,7 +31,7 @@ export function CatalogEditDialog({ open, onClose, initial, editingId, existing,
             <label className="req-dialog__field"><span>Nama barang *</span><input aria-label="Nama barang" value={draft.name} onChange={(e) => set({ name: e.target.value })} /></label>
             <label className="req-dialog__field"><span>Kode *</span><input aria-label="Kode" className="font-mono" value={draft.code} onChange={(e) => set({ code: catalogCode(e.target.value) })} /><small>Otomatis huruf besar · harus unik</small></label>
             <label className="req-dialog__field"><span>Kategori</span>
-                <select aria-label="Kategori" value={draft.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                <select aria-label="Kategori" value={draft.category} onChange={(e) => set({ category: e.target.value })}>{CATALOG_CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </label>
             <label className="req-dialog__field"><span>Spesifikasi singkat</span><input aria-label="Spesifikasi singkat" value={draft.spec} onChange={(e) => set({ spec: e.target.value })} /></label>
             <label className="req-dialog__field"><span>Urutan tampil</span><input aria-label="Urutan tampil" type="number" value={draft.displayOrder} onChange={(e) => set({ displayOrder: Number(e.target.value) })} /></label>
