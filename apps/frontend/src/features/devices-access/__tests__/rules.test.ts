@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogCode, catalogErrors, groupWeek, mondayOf, techLoadClass, type CatalogDraft } from '../rules';
+import { catalogCode, catalogErrors, groupWeek, initials, installState, lightestTechnician, mondayOf, techLoadClass, type CatalogDraft } from '../rules';
 
 const draft = (over: Partial<CatalogDraft> = {}): CatalogDraft => ({
     code: 'LAPTOP_STD', name: 'Laptop Standar', category: 'LAPTOP', spec: '', active: true, displayOrder: 10, fields: [], ...over,
@@ -65,5 +65,33 @@ describe('techLoadClass', () => {
     it('marks a busy technician (3 or more) hot', () => {
         expect(techLoadClass(2)).toBe('');
         expect(techLoadClass(3)).toBe('hot');
+    });
+});
+
+describe('installState', () => {
+    it('gives each schedule status its calendar state, a plain schedule by default', () => {
+        expect(installState('PROPOSED_AWAITING_USER')).toBe('wait');
+        expect(installState('RESCHEDULE_REQUESTED')).toBe('moved');
+        expect(installState('IN_PROGRESS')).toBe('live');
+        expect(installState('DONE')).toBe('done');
+        expect(installState('CONFIRMED')).toBe('ok');
+        expect(installState('SOMETHING_NEW')).toBe('ok');
+    });
+});
+
+describe('initials', () => {
+    it('takes the first letter of the first two words', () => {
+        expect(initials('yudi arta pratama')).toBe('YA');
+        expect(initials('  BENY ')).toBe('B');
+    });
+});
+
+describe('lightestTechnician', () => {
+    it('picks the fewest installs, counting a technician with none as zero, first one on a tie', () => {
+        const load = [{ technicianId: 'a', count: 3 }, { technicianId: 'b', count: 1 }];
+        expect(lightestTechnician(['a', 'b'], load)).toBe('b');
+        expect(lightestTechnician(['a', 'b', 'c'], load)).toBe('c');
+        expect(lightestTechnician(['c', 'd'], load)).toBe('c');
+        expect(lightestTechnician([], load)).toBeUndefined();
     });
 });

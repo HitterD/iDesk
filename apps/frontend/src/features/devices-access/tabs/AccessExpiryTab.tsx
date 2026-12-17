@@ -1,100 +1,113 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, Bell, CheckCircle2, Hourglass, KeyRound, XCircle } from 'lucide-react';
-import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
-import { useAccessActions, useAccessView, type AccessGroup, type AccessItem } from '../api';
+import { AlertTriangle, CheckCircle2, Hourglass, KeyRound, Search, X } from 'lucide-react';
+import { useAccessActions, useAccessView, type AccessGroup, type AccessItem, type AccessView } from '../api';
 import { Kpi, type KpiTone } from '../Kpi';
+import { RemindDialog, RevokeDialog } from './access/AccessDialogs';
+import { AccessRow } from './access/AccessRow';
+import { filterAccess, GROUP_EMPTY, GROUP_NAME, GROUP_ORDER, kindLabel, nextNonEmpty, timeline, type Timeline } from './access/accessFormat';
 
 const KPIS: Array<{ group: AccessGroup; label: string; icon: typeof Hourglass; tone: KpiTone }> = [
-    { group: 'soon', label: 'Segera berakhir (≤7 hari)', icon: Hourglass, tone: 'amber' },
-    { group: 'expired', label: 'Kedaluwarsa — cabut akses', icon: AlertTriangle, tone: 'red' },
+    { group: 'soon', label: 'Segera berakhir (7 hari)', icon: Hourglass, tone: 'amber' },
+    { group: 'expired', label: 'Kedaluwarsa, perlu dicabut', icon: AlertTriangle, tone: 'red' },
     { group: 'active', label: 'Aktif', icon: CheckCircle2, tone: 'green' },
     { group: 'permanent', label: 'Permanen', icon: KeyRound, tone: 'neutral' },
 ];
-const KIND_LABEL: Record<string, string> = { VPN: 'VPN', WEBSITE: 'Website', NETWORK: 'Network', FLASHDISK: 'Flashdisk', EMAIL: 'Email', SYNOLOGY_NAS: 'Synology NAS' };
-const DAY_MS = 86_400_000;
-/** The timeline shows 3 months back and 6 months ahead of today, like the mockup. */
-const MONTHS_BACK = 3;
-const MONTHS_SHOWN = 9;
-const day = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
-const monthName = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', month: 'short' });
-const show = (value: string): string => day.format(new Date(`${value}T00:00:00Z`));
-
-function status(item: AccessItem): string {
-    if (item.daysLeft === null) return 'Permanen';
-    if (item.daysLeft < 0) return `Lewat ${Math.abs(item.daysLeft)} hari`;
-    return item.daysLeft === 0 ? 'Berakhir hari ini' : `Sisa ${item.daysLeft} hari`;
-}
-
-/** The window of the timeline: first day of the month MONTHS_BACK ago, MONTHS_SHOWN months long. */
-function timeline(today: string) {
-    const now = new Date(`${today}T00:00:00Z`);
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - MONTHS_BACK, 1);
-    const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - MONTHS_BACK + MONTHS_SHOWN, 1);
-    const pos = (iso: string | null, fallback: number): number => {
-        if (!iso) return fallback;
-        return Math.max(0, Math.min(100, ((Date.parse(`${iso}T00:00:00Z`) - start) / (end - start)) * 100));
-    };
-    const months = Array.from({ length: MONTHS_SHOWN }, (_, i) => monthName.format(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - MONTHS_BACK + i, 1))));
-    return { pos, months, today: pos(today, 0) };
-}
 
 const wibToday = (): string => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** "Masa Berlaku Akses" (mockup ticket-unify `centerAccess`): KPI filters, and each access on a timeline with today marked. */
-export function AccessExpiryTab({ today = wibToday() }: { today?: string }) {
-    const [group, setGroup] = useState<AccessGroup>('soon');
-    const { data, isLoading, isError } = useAccessView(group);
-    const { remind, revoke } = useAccessActions();
-    const tl = timeline(today);
+function TimelineHead({ tl }: { tl: Timeline }) {
+    return (
+        <div className="da-tl-head" aria-hidden="true">
+            <span>Pemohon</span><span>Akses</span>
+            <span className="da-tl-scale">
+                {tl.months.map((m, i) => <i key={`${m}-${i}`}>{m}</i>)}
+                <em className="da-tl-nowtag" style={{ left: `${tl.today}%` }}>Hari ini</em>
+            </span>
+            <span>Status</span><span />
+        </div>
+    );
+}
 
-    const doRemind = (item: AccessItem) => remind.mutateAsync(item.eformId)
-        .then(() => toast.success(`Pengingat dikirim ke ${item.requesterName}`))
-        .catch((err) => toast.error(getApiErrorMessage(err, 'Gagal mengirim pengingat')));
-    const doRevoke = (item: AccessItem) => revoke.mutateAsync(item.eformId)
-        .then(() => toast.success('Tiket pencabutan akses dibuat untuk IT'))
-        .catch((err) => toast.error(getApiErrorMessage(err, 'Gagal membuat tiket pencabutan')));
+/** Says why the list is empty and, where another group has accesses, offers to jump there. */
+function EmptyGroup({ group, data, filtered, onGroup, onClear }: { group: AccessGroup; data: AccessView; filtered: boolean; onGroup: (g: AccessGroup) => void; onClear: () => void }) {
+    if (filtered) {
+        return <div className="da-empty" role="status"><p>Tidak ada akses yang cocok dengan pencarian ini.</p><button type="button" className="req-btn" onClick={onClear}>Hapus pencarian</button></div>;
+    }
+    const other = nextNonEmpty(group, data.counts);
+    return (
+        <div className="da-empty" role="status">
+            <p>{GROUP_EMPTY[group]}</p>
+            {other && <button type="button" className="req-btn" onClick={() => onGroup(other)}>Lihat {data.counts[other]} akses {GROUP_NAME[other]}</button>}
+        </div>
+    );
+}
+
+function useAccessHandlers() {
+    const navigate = useNavigate();
+    const { remind, revoke } = useAccessActions();
+    const [reminded, setReminded] = useState<ReadonlySet<string>>(new Set());
+    const [filed, setFiled] = useState<ReadonlyMap<string, string>>(new Map());
+    const [open, setOpen] = useState<{ kind: 'remind' | 'revoke'; item: AccessItem } | null>(null);
+    const doRemind = (item: AccessItem) => remind.mutateAsync(item.eformId).then(() => {
+        setReminded((s) => new Set([...s, item.eformId]));
+        toast.success(`Pengingat dikirim ke ${item.requesterName}`);
+    });
+    const doRevoke = (item: AccessItem) => revoke.mutateAsync(item.eformId).then((made) => {
+        if (made?.ticketId) setFiled((m) => new Map(m).set(item.eformId, made.ticketId));
+        toast.success(made?.ticketNumber ? `Tiket ${made.ticketNumber} dibuat untuk mencabut akses` : 'Tiket pencabutan akses dibuat', made?.ticketId ? { action: { label: 'Buka tiket', onClick: () => navigate(`/tickets/${made.ticketId}`) } } : undefined);
+    });
+    return { reminded, filed, open, setOpen, doRemind, doRevoke };
+}
+
+/** "Masa Berlaku Akses": KPI filters, search, and each access on a timeline with today marked. */
+export function AccessExpiryTab({ today = wibToday() }: { today?: string }) {
+    const [params] = useSearchParams();
+    const asked = params.get('kelompok') as AccessGroup | null;
+    const [group, setGroup] = useState<AccessGroup>(asked && GROUP_ORDER.includes(asked) ? asked : 'soon');
+    const [query, setQuery] = useState('');
+    const [kind, setKind] = useState('');
+    const { data, isLoading, isError, refetch } = useAccessView(group);
+    const h = useAccessHandlers();
+    const tl = timeline(today);
+    const items = data?.items ?? [];
+    const shown = filterAccess(items, query, kind);
+    const kinds = [...new Set(items.map((i) => i.kind))].sort();
+    const clear = () => { setQuery(''); setKind(''); };
+    const pick = (g: AccessGroup) => { setGroup(g); setKind(''); };
 
     return (
         <div className="da-access">
             <div className="da-kpis">
                 {KPIS.map(({ group: g, label, icon, tone }) => (
-                    <Kpi key={g} icon={icon} tone={tone} label={label} value={data?.counts[g] ?? 0} active={group === g} onClick={() => setGroup(g)} />
+                    <Kpi key={g} icon={icon} tone={tone} label={label} value={data?.counts[g] ?? 0} active={group === g} onClick={() => pick(g)} />
                 ))}
             </div>
-            {isError && <p role="alert" className="req-dialog__error">Gagal memuat daftar akses.</p>}
-            <section className="da-card">
-                <div className="da-tl-head" aria-hidden="true">
-                    <span>Pemohon</span><span>Akses</span>
-                    <span className="da-tl-scale">{tl.months.map((m, i) => <i key={`${m}-${i}`}>{m}</i>)}</span>
-                    <span>Status</span><span />
-                </div>
+            <div className="da-filters">
+                <label className="da-field"><Search aria-hidden="true" /><input aria-label="Cari pemohon" placeholder="Cari nama pemohon atau departemen" value={query} onChange={(e) => setQuery(e.target.value)} />
+                    {query && <button type="button" className="da-field__x" aria-label="Hapus pencarian" onClick={() => setQuery('')}><X aria-hidden="true" /></button>}
+                </label>
+                <select aria-label="Filter jenis akses" value={kind} onChange={(e) => setKind(e.target.value)}>
+                    <option value="">Semua jenis akses</option>
+                    {kinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
+                </select>
+            </div>
+            {isError && <p role="alert" className="da-alert">Gagal memuat daftar akses. <button type="button" className="req-btn" onClick={() => void refetch()}>Coba lagi</button></p>}
+            <section className="da-card" aria-label={`Akses ${GROUP_NAME[group]}`}>
+                <TimelineHead tl={tl} />
                 {isLoading && <p aria-busy="true" className="da-muted da-cpad">Memuat…</p>}
-                {data && data.items.length === 0 && <p className="da-empty">Tidak ada akses di kelompok ini.</p>}
+                {data && shown.length === 0 && <EmptyGroup group={group} data={data} filtered={items.length > 0} onGroup={pick} onClear={clear} />}
                 <ul className="da-tl-rows">
-                    {(data?.items ?? []).map((item) => {
-                        const from = tl.pos(item.startDate, 0);
-                        const to = tl.pos(item.endDate, 100);
-                        return (
-                            <li key={item.eformId} className="da-tl-row">
-                                <div className="da-tl-who"><b>{item.requesterName}</b><small>{item.department}</small></div>
-                                <div><span className="da-tag-ef">{KIND_LABEL[item.kind] ?? item.kind}</span></div>
-                                <div className="da-tl-bar" aria-label={`Masa berlaku ${item.startDate ? show(item.startDate) : '-'} sampai ${item.endDate ? show(item.endDate) : 'tanpa batas'}`}>
-                                    <span className="da-tl-today" style={{ left: `${tl.today}%` }} />
-                                    <span className={`da-tl-fill is-${item.group}`} style={{ left: `${from}%`, width: `${Math.max(1, to - from)}%` }} />
-                                </div>
-                                <div className="da-tl-status"><b className={`is-${item.group}`}>{status(item)}</b><small>{item.endDate ? `s/d ${show(item.endDate)}` : 'tanpa batas'}</small></div>
-                                <div className="da-tl-act">
-                                    {item.group === 'expired' && <button type="button" className="req-btn req-btn--danger" onClick={() => void doRevoke(item)}><XCircle aria-hidden="true" />Cabut akses</button>}
-                                    {item.group === 'soon' && <button type="button" className="req-btn" onClick={() => void doRemind(item)}><Bell aria-hidden="true" />Ingatkan</button>}
-                                    <Link className="req-btn req-btn--ghost" to={`/tickets/${item.ticketId}`}>Tiket</Link>
-                                </div>
-                            </li>
-                        );
-                    })}
+                    {shown.map((item) => (
+                        <AccessRow key={item.eformId} item={item} tl={tl} reminded={h.reminded.has(item.eformId)} revokeTicketId={h.filed.get(item.eformId)}
+                            onRemind={(i) => h.setOpen({ kind: 'remind', item: i })} onRevoke={(i) => h.setOpen({ kind: 'revoke', item: i })} />
+                    ))}
                 </ul>
+                {shown.length > 0 && shown.length < items.length && <p className="da-shown">Menampilkan {shown.length} dari {items.length} akses</p>}
             </section>
+            {h.open?.kind === 'remind' && <RemindDialog item={h.open.item} onClose={() => h.setOpen(null)} onConfirm={h.doRemind} />}
+            {h.open?.kind === 'revoke' && <RevokeDialog item={h.open.item} onClose={() => h.setOpen(null)} onConfirm={h.doRevoke} />}
         </div>
     );
 }

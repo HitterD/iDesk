@@ -17,6 +17,12 @@ export interface ScheduleWeek {
     weekStart: string; events: ScheduleEvent[]; load: Array<{ technicianId: string; technicianName: string; count: number }>;
     unscheduled?: Array<{ ticketId: string; ticketNumber: string; title: string; requesterName: string }>;
     rescheduleRequested?: number;
+    /** Every install the requester asked to move, whatever its week. */
+    rescheduleItems?: RescheduleItem[];
+}
+export interface RescheduleItem {
+    scheduleId: string; ticketId: string; ticketNumber: string; title: string; requesterName: string;
+    technicianId: string | null; technicianName: string | null; start: string | null; end: string | null; reason: string | null;
 }
 
 export interface CenterSummary {
