@@ -22,11 +22,13 @@ async function resolveOne(
         const user = await users.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
         // A user of another site is reported as "not found": the form never reveals who exists elsewhere.
         if (!user || !requester.siteId || user.siteId !== requester.siteId) throw new BadRequestException(messages.inactive);
-        return { userId: user.id, name: user.fullName, jobTitle: (user.jobTitle ?? '').trim() };
+        // The requester may correct the job title printed on the form; the account itself is not changed.
+        return { userId: user.id, name: user.fullName, jobTitle: (pick.jobTitle?.trim() || user.jobTitle || '').trim() };
     }
     const name = pick.name?.trim() ?? '';
     const jobTitle = pick.jobTitle?.trim() ?? '';
     if (!name || !jobTitle) throw new BadRequestException(`${label}: nama dan jabatan wajib diisi`);
+    if (jobTitle.length < 2) throw new BadRequestException(`${label}: jabatan minimal 2 huruf`);
     if (sameName(name, requester.fullName)) throw new BadRequestException(`${label} tidak boleh pemohon sendiri`);
     return { userId: null, name, jobTitle };
 }

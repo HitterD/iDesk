@@ -15,6 +15,9 @@ import { User } from '../users/entities/user.entity';
 
 // Services
 import { NotificationService } from './notification.service';
+import { NotificationDeliveryQueueService } from './notification-delivery-queue.service';
+import { EmailOutboxService } from './email-outbox.service';
+import { EmailOutboxController } from './email-outbox.controller';
 import { NotificationCenterService } from './notification-center.service';
 import { NotificationPreferenceGate } from './notification-preference-gate.service';
 import { NotificationRetentionService } from './notification-retention.service';
@@ -55,6 +58,7 @@ import { TicketMessagingService } from '../ticketing/services/ticket-messaging.s
         NotificationController,
         NotificationPreferencesController,
         PushSubscriptionController,
+        EmailOutboxController,
     ],
     providers: [
         // Core services
@@ -64,6 +68,8 @@ import { TicketMessagingService } from '../ticketing/services/ticket-messaging.s
         TicketNoteQueryService,
         NotificationService,
         NotificationCenterService,
+        NotificationDeliveryQueueService,
+        EmailOutboxService,
         NotificationPreferenceGate,
         NotificationRetentionService,
         IpopNotifierPresenceService,

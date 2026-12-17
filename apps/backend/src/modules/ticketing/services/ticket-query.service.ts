@@ -94,6 +94,7 @@ export class TicketQueryService {
         queue?: string,
         handlingTeam?: ReportTeam,
         requestKind?: RequestKindFilter,
+        search?: string,
     ): Promise<Ticket[]> {
         const query = this.ticketRepo.createQueryBuilder('ticket')
             .leftJoinAndSelect('ticket.user', 'user')
@@ -146,6 +147,8 @@ export class TicketQueryService {
 
         applyServiceScopeFilter(query, role);
         applyRequestKindFilter(query, requestKind);
+        // Kanban sends its search here so a match older than the newest 500 tickets is still found.
+        applyTicketSearch(query, search);
         const rawTickets = await query.getMany();
         const flowFields = await loadFlowListFields(this.ticketRepo.manager, rawTickets, { userId, role });
         const withFlow = rawTickets.map((ticket) => ({ ...ticket, ...flowFields.get(ticket.id) }));

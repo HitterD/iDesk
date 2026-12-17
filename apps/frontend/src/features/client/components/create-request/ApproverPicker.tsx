@@ -65,8 +65,13 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
                 </div>
             ) : picked ? (
                 <div className="apk__chosen">
-                    <span><b>{value.name}</b><small>{value.jobTitle || 'Jabatan belum tercatat'}</small></span>
-                    <button type="button" className="req-btn req-btn--ghost" onClick={clear}>Ganti</button>
+                    <div className="apk__chosen-head">
+                        <b>{value.name}</b>
+                        <button type="button" className="req-btn req-btn--ghost" onClick={clear}>Ganti</button>
+                    </div>
+                    {/* Filled from the account, but the requester may type the title that should be printed on the form. */}
+                    <input aria-label={`Jabatan ${label}`} placeholder="Jabatan belum tercatat, isi di sini" maxLength={120} value={value.jobTitle}
+                        onChange={(event) => onChange({ ...value, jobTitle: event.target.value })} />
                 </div>
             ) : (
                 <div className="apk__search">

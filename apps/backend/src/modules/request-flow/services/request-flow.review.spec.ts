@@ -691,6 +691,24 @@ describe('review signers: site isolation and snapshot', () => {
         expect(saved).toMatchObject({ managerId: 'mgr-1', managerName: 'Budi Santoso', managerJobTitle: null });
     });
 
+    it('keeps the job title the requester typed when IT keeps the same signers', async () => {
+        const { service, manager, userRepo } = setup(eformCtx({ route: null, managerId: 'mgr-1', managerName: 'Budi Santoso', managerJobTitle: 'Section Head QC', gmId: 'gm-1', gmName: 'Sari Dewi', gmJobTitle: 'GM Plant' }));
+        sameSiteOnly(userRepo);
+        (manager.findOne as jest.Mock).mockImplementation((async (_e: unknown, opts: { where: { id: string } }) => ({ id: opts.where.id, fullName: opts.where.id === 'gm-1' ? 'Sari Dewi' : 'Budi Santoso', jobTitle: 'OPERATIONAL SUPPORT' })) as never);
+        await service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-1' });
+        const saved = manager.save.mock.calls.find(([, v]) => (v as { route?: string }).route === 'MANAGER_GM')?.[1] as Record<string, unknown>;
+        expect(saved).toMatchObject({ managerJobTitle: 'Section Head QC', gmJobTitle: 'GM Plant' });
+    });
+
+    it('prints the account job title when IT swaps in another signer', async () => {
+        const { service, manager, userRepo } = setup(eformCtx({ route: null, managerId: 'mgr-old', managerName: 'Lama', managerJobTitle: 'Judul ketikan' }));
+        sameSiteOnly(userRepo);
+        (manager.findOne as jest.Mock).mockImplementation((async (_e: unknown, opts: { where: { id: string } }) => ({ id: opts.where.id, fullName: 'Budi Santoso', jobTitle: 'Kepala QC' })) as never);
+        await service.review(IT, TID, { route: 'MANAGER', managerId: 'mgr-1' });
+        const saved = manager.save.mock.calls.find(([, v]) => (v as { route?: string }).route === 'MANAGER')?.[1] as Record<string, unknown>;
+        expect(saved).toMatchObject({ managerId: 'mgr-1', managerName: 'Budi Santoso', managerJobTitle: 'Kepala QC' });
+    });
+
     it('route NONE clears the manager id and the typed manager snapshot', async () => {
         const { service, manager } = setup(eformCtx({ route: null, managerId: 'mgr-1', managerName: 'Pak Hendra', managerJobTitle: 'Direktur Tamu' }));
         await service.review(IT, TID, { route: 'NONE' });

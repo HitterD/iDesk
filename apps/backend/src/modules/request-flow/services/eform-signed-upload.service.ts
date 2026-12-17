@@ -174,7 +174,7 @@ export class EformSignedUploadService {
             if (!pick.userId) return { name: pick.name, jobTitle: pick.jobTitle };
             const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
             if (!person || !requester?.siteId || person.siteId !== requester.siteId) return null;
-            return { name: person.fullName, jobTitle: person.jobTitle };
+            return { name: person.fullName, jobTitle: pick.jobTitle?.trim() || person.jobTitle };
         };
         return { manager: await snapshot(dto.manager), gm: await snapshot(dto.gm) };
     }

@@ -159,10 +159,12 @@ export class TicketsController {
     @ApiResponse({ status: 200, description: 'Return all tickets.' })
     @ApiQuery({ name: 'queue', required: false, enum: ['it-support', 'oracle', 'web-dev', 'mobile-dev'] })
     @ApiQuery({ name: 'handlingTeam', required: false, enum: REPORT_TEAMS, description: 'ADMIN/MANAGER: one team, or ALL_DEV' })
-    async findAll(@Request() req: any, @Query('queue') queue?: string, @Query('handlingTeam') handlingTeam?: string, @Query('requestKind') requestKind?: string) {
+    @ApiQuery({ name: 'search', required: false, description: 'Same rule as the paginated list (every word, partial, any order)' })
+    async findAll(@Request() req: any, @Query('queue') queue?: string, @Query('handlingTeam') handlingTeam?: string, @Query('requestKind') requestKind?: string, @Query('search') search?: string) {
         const kind = requestKind === 'IT' || requestKind === 'HARDWARE' || requestKind === 'EFORM' ? requestKind : undefined;
         const team = handlingTeam && (REPORT_TEAMS as readonly string[]).includes(handlingTeam) ? handlingTeam as ReportTeam : undefined;
-        return this.ticketQueryService.findAll(req.user.userId, req.user.role, req.user.siteId ?? null, queue, team, kind);
+        const text = typeof search === 'string' ? search.slice(0, 200) : undefined;
+        return this.ticketQueryService.findAll(req.user.userId, req.user.role, req.user.siteId ?? null, queue, team, kind, text);
     }
 
     @Get('paginated')

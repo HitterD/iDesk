@@ -52,6 +52,14 @@ describe('KnowledgeBaseService list ordering', () => {
         visibilities: [ArticleVisibility.PUBLIC],
     };
 
+    it('matches every typed word, even partial ones, in title, content or category', async () => {
+        await service.findAll({ ...baseFilters, query: '  vpn  konek ' });
+        const wordClauses = builder.calls.where.filter((c) => c.includes('article.title ILIKE'));
+        expect(wordClauses).toHaveLength(2);
+        expect(builder.qb.andWhere).toHaveBeenCalledWith(expect.stringContaining(':articleQuery1'), { articleQuery1: '%konek%' });
+        expect(builder.calls.where.some((c) => c.includes('to_tsvector'))).toBe(false);
+    });
+
     it('orders by view count when sort is "popular"', async () => {
         await service.findAll({ ...baseFilters, sort: 'popular' });
         expect(builder.calls.orderBy).toEqual([['article.viewCount', 'DESC']]);

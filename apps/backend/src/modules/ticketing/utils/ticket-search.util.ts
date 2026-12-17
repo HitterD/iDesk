@@ -23,15 +23,20 @@ export function containsPattern(word: string): string {
     return `%${word.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }
 
-/** Requester fields that a search word may match: name, NIK, email and department. */
+/**
+ * Requester fields that a search word may match: name, NIK, email and department.
+ * Written as `= ANY(ARRAY(subquery))` rather than a correlated EXISTS: the subquery runs once,
+ * so Postgres can combine it with the trigram indexes on the ticket columns (a bitmap OR)
+ * instead of reading every ticket to count the results.
+ */
 const requesterMatch = (alias: string, param: string) =>
-    `EXISTS (SELECT 1 FROM users ts_req LEFT JOIN departments ts_dept ON ts_dept.id = ts_req."departmentId"
-        WHERE ts_req.id = ${alias}."userId" AND (ts_req."fullName" ILIKE :${param} OR ts_req."employeeId" ILIKE :${param}
+    `${alias}."userId" = ANY(ARRAY(SELECT ts_req.id FROM users ts_req LEFT JOIN departments ts_dept ON ts_dept.id = ts_req."departmentId"
+        WHERE ts_req."fullName" ILIKE :${param} OR ts_req."employeeId" ILIKE :${param}
         OR ts_req.email ILIKE :${param} OR ts_dept.name ILIKE :${param}))`;
 
-/** The PIC's name. */
+/** The PIC's name (same shape as above). */
 const assigneeMatch = (alias: string, param: string) =>
-    `EXISTS (SELECT 1 FROM users ts_pic WHERE ts_pic.id = ${alias}."assignedToId" AND ts_pic."fullName" ILIKE :${param})`;
+    `${alias}."assignedToId" = ANY(ARRAY(SELECT ts_pic.id FROM users ts_pic WHERE ts_pic."fullName" ILIKE :${param}))`;
 
 /**
  * One search rule for every ticket list and the header search: each word (any order) must appear,
