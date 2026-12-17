@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogCode, catalogErrors, groupWeek, initials, installState, mondayOf, techLoadClass, type CatalogDraft } from '../rules';
+import { catalogCode, catalogErrors, groupWeek, initials, installState, lightestTechnician, mondayOf, techLoadClass, type CatalogDraft } from '../rules';
 
 const draft = (over: Partial<CatalogDraft> = {}): CatalogDraft => ({
     code: 'LAPTOP_STD', name: 'Laptop Standar', category: 'LAPTOP', spec: '', active: true, displayOrder: 10, fields: [], ...over,
@@ -83,5 +83,15 @@ describe('initials', () => {
     it('takes the first letter of the first two words', () => {
         expect(initials('yudi arta pratama')).toBe('YA');
         expect(initials('  BENY ')).toBe('B');
+    });
+});
+
+describe('lightestTechnician', () => {
+    it('picks the fewest installs, counting a technician with none as zero, first one on a tie', () => {
+        const load = [{ technicianId: 'a', count: 3 }, { technicianId: 'b', count: 1 }];
+        expect(lightestTechnician(['a', 'b'], load)).toBe('b');
+        expect(lightestTechnician(['a', 'b', 'c'], load)).toBe('c');
+        expect(lightestTechnician(['c', 'd'], load)).toBe('c');
+        expect(lightestTechnician([], load)).toBeUndefined();
     });
 });

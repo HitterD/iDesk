@@ -72,3 +72,13 @@ export const INSTALL_STATES: readonly InstallState[] = ['ok', 'wait', 'moved', '
 
 /** Up to two initials of a name, for the technician's round badge on an event. */
 export const initials = (name: string): string => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase();
+
+/** The technician with the fewest installs in the week (none counts as zero); a tie goes to the first in the list. */
+export function lightestTechnician(technicianIds: string[], load: Array<{ technicianId: string; count: number }>): string | undefined {
+    const countOf = new Map(load.map((row) => [row.technicianId, row.count]));
+    let best: string | undefined;
+    for (const id of technicianIds) {
+        if (best === undefined || (countOf.get(id) ?? 0) < (countOf.get(best) ?? 0)) best = id;
+    }
+    return best;
+}

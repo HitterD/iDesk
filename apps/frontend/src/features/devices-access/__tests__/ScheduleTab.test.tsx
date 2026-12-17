@@ -141,10 +141,12 @@ describe('ScheduleTab', () => {
         expect(screen.getByRole('button', { name: 'Jadwalkan dari antrean' })).toBeInTheDocument();
     });
 
-    it('schedules a queued request from here with its arrived items, proposing my name first', async () => {
-        vi.mocked(api.get).mockImplementation(async (url: string) => (url === '/request-flow/t-q'
-            ? { data: { hardware: { requestId: 'hr-9', items: [{ id: 'i-1', deliveryStatus: 'ARRIVED' }, { id: 'i-2', deliveryStatus: 'ORDERED' }] } } }
-            : { data: { ...WEEK, unscheduled: [{ ticketId: 't-q', ticketNumber: 'Q-1', title: 'PC AIO', requesterName: 'EKLESIA' }] } }));
+    it('schedules a queued request from here with its arrived items, proposing the technician with the lightest week', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => {
+            if (url === '/request-flow/t-q') return { data: { hardware: { requestId: 'hr-9', items: [{ id: 'i-1', deliveryStatus: 'ARRIVED' }, { id: 'i-2', deliveryStatus: 'ORDERED' }] } } };
+            if (url === '/users/technicians') return { data: [{ id: 'u-1', fullName: 'YUDI ARTA' }, { id: 'u-2', fullName: 'BENY SAPUTRA' }] };
+            return { data: { ...WEEK, unscheduled: [{ ticketId: 't-q', ticketNumber: 'Q-1', title: 'PC AIO', requesterName: 'EKLESIA' }] } };
+        });
         renderTab();
         fireEvent.click(await screen.findByRole('button', { name: 'Jadwalkan PC AIO' }));
         expect(await screen.findByRole('dialog', { name: 'Usulkan jadwal' })).toHaveTextContent('hr-9|i-1|u-2');

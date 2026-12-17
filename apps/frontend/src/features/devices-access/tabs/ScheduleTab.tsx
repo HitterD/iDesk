@@ -43,7 +43,7 @@ export function ScheduleTab({ today }: { today: string }) {
                     events={events} load={data?.load ?? []} filter={filter} onFilter={setFilter} onWeek={moveWeek}
                     queueCount={queue.length} onGoQueue={goQueue} />
                 <div className="da-cside">
-                    <ScheduleQueue ref={queueRef} items={queue} defaultTechnicianId={filter.tech || user?.id} />
+                    <ScheduleQueue ref={queueRef} items={queue} load={data?.load ?? []} />
                     <MyToday events={mine} />
                     <TechLoad load={data?.load ?? []} tech={filter.tech} onTech={(tech) => setFilter((f) => ({ ...f, tech }))} />
                 </div>
