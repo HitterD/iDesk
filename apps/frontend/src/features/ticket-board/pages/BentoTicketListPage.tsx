@@ -55,7 +55,6 @@ import type { Ticket as ApiTicket } from '@/lib/api/types';
 import { StatsCard } from '../components/StatsCard';
 import { CustomDropdown, PriorityDropdown, StatusDropdown } from '../components/TicketDropdowns';
 import { TargetDateCell } from '../components/TargetDateCell';
-import type { SortField, SortOrder } from '../components/SortableHeader';
 import { BulkActionsBar } from '../components/BulkActionsBar';
 import { BulkDeleteDialog } from '../components/BulkDeleteDialog';
 import { MergeTicketsModal } from '../components/MergeTicketsModal';
@@ -140,6 +139,7 @@ export const BentoTicketListPage: React.FC = () => {
         requesterIds, setRequesterIds,
         assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
+        sortBy, sortOrder, toggleSort: handleSort,
     } = useTicketListUrlState();
     const ITEMS_PER_PAGE = 20;
     const showAssignedToMe = searchParams.get('filter') === 'assigned_to_me';
@@ -152,10 +152,6 @@ export const BentoTicketListPage: React.FC = () => {
         if (team) next.set(TEAM_PARAM, team); else next.delete(TEAM_PARAM);
         return next;
     }, { replace: true });
-
-    // Sorting state
-    const [sortBy, setSortBy] = useState<SortField>('createdAt');
-    const [sortOrder, setSortOrder] = useState<SortOrder>('DESC');
 
     // Bulk selection state
     const [selectedTickets, setSelectedTickets] = useState<Set<string>>(new Set());
@@ -343,19 +339,6 @@ export const BentoTicketListPage: React.FC = () => {
         setSearchParams({});
         setCurrentPage(1);
     };
-
-    // Sorting handler
-    const handleSort = useCallback((field: SortField) => {
-        if (sortBy === field) {
-            // Toggle order if same field
-            setSortOrder(prev => prev === 'ASC' ? 'DESC' : 'ASC');
-        } else {
-            // New field, default to DESC
-            setSortBy(field);
-            setSortOrder('DESC');
-        }
-        setCurrentPage(1);
-    }, [sortBy]);
 
     // Bulk selection handlers
     const handleSelectTicket = useCallback((ticketId: string, selected: boolean) => {

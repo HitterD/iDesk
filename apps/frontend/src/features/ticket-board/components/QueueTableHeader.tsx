@@ -18,7 +18,10 @@ interface QueueTableHeaderProps {
     personFilter?: PersonFilterModel;
 }
 
-const SORT_LABELS: Partial<Record<SortField, string>> = { title: 'Tiket', priority: 'Prioritas', status: 'Status', createdAt: 'Dibuat' };
+const SORT_LABELS: Partial<Record<SortField, string>> = { title: 'Tiket', priority: 'Prioritas', status: 'Status', sla: 'SLA', createdAt: 'Dibuat' };
+
+const directionText = (field: SortField, order: SortOrder): string =>
+    field === 'sla' ? (order === 'ASC' ? ', tenggat terdekat dulu' : ', tenggat terjauh dulu') : order === 'ASC' ? ', menaik' : ', menurun';
 
 function SortHead({ field, label, sortBy, sortOrder, onSort, className }: {
     field: SortField; label: string; sortBy: SortField; sortOrder: SortOrder; onSort: (f: SortField) => void; className?: string;
@@ -27,7 +30,7 @@ function SortHead({ field, label, sortBy, sortOrder, onSort, className }: {
     const Icon = !active ? ArrowUpDown : sortOrder === 'ASC' ? ArrowUp : ArrowDown;
     return (
         <button type="button" className={cn('queue-sort', active && 'is-active', className)} onClick={() => onSort(field)}
-            aria-label={`Urutkan menurut ${label}${active ? (sortOrder === 'ASC' ? ', menaik' : ', menurun') : ''}`}>
+            aria-label={`Urutkan menurut ${label}${active ? directionText(field, sortOrder) : ''}`}>
             <span>{label}</span><Icon aria-hidden="true" />
         </button>
     );
@@ -51,7 +54,7 @@ export function QueueTableHeader({ showSiteColumn, canEdit, isAllSelected, isInd
             <SortHead field="status" label="Status" {...sort} />
             {personFilter ? <PersonFilterControl field="requester" model={personFilter} variant="head" /> : <span>Pemohon</span>}
             {personFilter ? <PersonFilterControl field="pic" model={personFilter} variant="head" /> : <span>PIC</span>}
-            <span>SLA</span>
+            <SortHead field="sla" label="SLA" {...sort} />
             <SortHead field="createdAt" label={SORT_LABELS.createdAt ?? 'Dibuat'} {...sort} className="queue-sort-created" />
         </div>
     );

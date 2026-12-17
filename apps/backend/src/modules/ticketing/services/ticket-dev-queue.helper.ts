@@ -11,6 +11,9 @@ import { applyTeamFilter, type ReportTeam } from '../../reports/utils/report-tea
 import { applyPersonFilters } from '../utils/ticket-person-filter.util';
 import { findNonSlaTicketIds, isNonSlaTicketType, isSlaTicketSql, stripSlaFields } from '../utils/non-sla-ticket.util';
 import { applyTicketSearch } from '../utils/ticket-search.util';
+import {
+    findProjectedOverdueIds, isProjectedOverdue, loadTicketsInOrder, memoSlaLoader, pageIdsBySla, SLA_SORT_FIELD, type SlaLoader,
+} from '../utils/ticket-sla-order.util';
 
 export const AGENT_ROLES_NON_ORACLE = [UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN] as const;
 export const ORACLE_FILTER_PARAMS = { oracleTeam: 'ORACLE_DEV' } as const;
@@ -139,6 +142,27 @@ export function effectiveQueue(queue: string | undefined, role: UserRole): strin
 // WAITING_VENDOR pauses the SLA clock, so it is never overdue. Non-SLA (Hardware/E-Form) tickets
 // are never overdue regardless of stale columns.
 export const OVERDUE_SQL = `ticket.status NOT IN (${TICKET_INACTIVE_STATUSES_SQL}) AND ticket.status <> 'WAITING_VENDOR' AND ticket."slaStartedAt" IS NOT NULL AND ticket."slaTarget" IS NOT NULL AND ticket."slaTarget" < NOW() AND ${isSlaTicketSql('ticket')}`;
+
+/**
+ * Overdue filter: a started clock past its target (OVERDUE_SQL) or an unstarted ticket whose projected
+ * deadline, the one the SLA column shows, has passed. Without a loader only the first applies.
+ */
+export async function applyOverdueFilter(qb: SelectQueryBuilder<Ticket>, loadSla?: SlaLoader): Promise<void> {
+    const projected = loadSla ? await findProjectedOverdueIds(qb, loadSla) : [];
+    if (!projected.length) {
+        qb.andWhere(OVERDUE_SQL);
+        return;
+    }
+    qb.andWhere(`((${OVERDUE_SQL}) OR ticket.id IN (:...projectedOverdueIds))`, { projectedOverdueIds: projected });
+}
+
+/** Row flag for the list: the stored one, or the projected deadline of an unstarted ticket has passed. */
+export function withListOverdue<T extends { isOverdue?: boolean; status?: string | null; slaStartedAt?: Date | string | null }>(
+    ticket: T,
+    target: Date | null,
+): T {
+    return isProjectedOverdue(ticket, target) ? { ...ticket, isOverdue: true } : ticket;
+}
 
 export function isNonOracleAgent(role: UserRole): boolean {
     return (AGENT_ROLES_NON_ORACLE as readonly UserRole[]).includes(role);
@@ -315,6 +339,7 @@ export async function queryQueueStats(
     role: UserRole,
     userSiteId: string | null,
     options: DevQueueOptions = {},
+    loadSla?: SlaLoader,
 ): Promise<QueueStats> {
     const qb = queue === 'it-support'
         ? buildItSupportQueueQb(ticketRepo, userId, role, userSiteId, options)
@@ -323,6 +348,8 @@ export async function queryQueueStats(
             : buildDevQueueQb(ticketRepo, queue, userId, role, userSiteId, options);
 
     applyRequestKindFilter(qb, options.requestKind);
+    const loader = memoSlaLoader(loadSla);
+    const projectedOverdue = loader ? (await findProjectedOverdueIds(qb, loader)).length : 0;
 
     const raw = qb
         .select('COUNT(*)', 'total')
@@ -344,7 +371,7 @@ export async function queryQueueStats(
         inProgress: count('inProgress'),
         waitingVendor: count('waitingVendor'),
         resolved: count('resolved'),
-        overdue: count('overdue'),
+        overdue: count('overdue') + projectedOverdue,
         critical: count('critical'),
         byPriority: Object.fromEntries(QUEUE_PRIORITIES.map((priority) => [priority, count(`priority_${priority}`)])) as Record<QueuePriority, number>,
     };
@@ -355,9 +382,33 @@ export function applyTicketTextSearch(qb: SelectQueryBuilder<Ticket>, search?: s
     applyTicketSearch(qb, search);
 }
 
+type DevQueueSla = {
+    /** Snapshot for the page's projected targets (only loaded when some ticket needs one). */
+    forTickets: (tickets: Array<Ticket & { isNonSla?: boolean }>) => Promise<SlaSnapshot | undefined>;
+    /** Snapshot for the overdue filter and the SLA sort; absent when the SLA clock is not wired. */
+    load?: SlaLoader;
+};
+
+async function loadDevQueueRows(
+    qb: SelectQueryBuilder<Ticket>,
+    loadSla: SlaLoader | undefined,
+    options: { page: number; limit: number; sortBy: string; sortOrder: 'ASC' | 'DESC' },
+): Promise<[Ticket[], number]> {
+    const { page, limit, sortBy, sortOrder } = options;
+    if (sortBy === SLA_SORT_FIELD) {
+        const { ids, total } = await pageIdsBySla(qb, loadSla, { page, limit, order: sortOrder });
+        return [await loadTicketsInOrder(qb, ids), total];
+    }
+    const validSortFields = ['createdAt', 'updatedAt', 'status', 'priority', 'title'];
+    const safeSortBy = validSortFields.includes(sortBy) ? sortBy : 'createdAt';
+    applyTicketQueueOrdering(qb, safeSortBy, `ticket.${safeSortBy}`, sortOrder);
+    qb.skip((page - 1) * limit).take(limit);
+    return qb.getManyAndCount();
+}
+
 export async function queryDevQueuePage(
     ticketRepo: Repository<Ticket>,
-    slaSnapshotFor: (tickets: Array<Ticket & { isNonSla?: boolean }>) => Promise<SlaSnapshot | undefined>,
+    sla: DevQueueSla,
     queue: DevQueue,
     userId: string,
     role: UserRole,
@@ -365,6 +416,7 @@ export async function queryDevQueuePage(
     options: DevQueueOptions,
 ): Promise<DevQueuePage> {
     const { page = 1, limit = 20, sortBy = 'createdAt', sortOrder = 'DESC', status, overdue, priority, search, startDate, endDate } = options;
+    const loadSla = memoSlaLoader(sla.load);
 
     const qb = buildDevQueueQb(ticketRepo, queue, userId, role, userSiteId, options)
         .leftJoinAndSelect('ticket.user', 'user')
@@ -375,30 +427,26 @@ export async function queryDevQueuePage(
 
     applyStatusFilter(qb, status);
     applyPersonFilters(qb, options);
-    if (overdue) qb.andWhere(OVERDUE_SQL);
     if (priority) qb.andWhere('ticket.priority = :priority', { priority });
     applyTicketTextSearch(qb, search);
     if (startDate) qb.andWhere('ticket.createdAt >= :startDate', { startDate });
     if (endDate) qb.andWhere('ticket.createdAt <= :endDate', { endDate });
+    if (overdue) await applyOverdueFilter(qb, loadSla);
 
-    const validSortFields = ['createdAt', 'updatedAt', 'status', 'priority', 'title'];
-    const safeSortBy = validSortFields.includes(sortBy) ? sortBy : 'createdAt';
-    const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC';
-
-    applyTicketQueueOrdering(qb, safeSortBy, `ticket.${safeSortBy}`, safeSortOrder);
-    qb.skip((page - 1) * limit).take(limit);
-
-    const [data, total] = await qb.getManyAndCount();
+    const [data, total] = await loadDevQueueRows(qb, loadSla, { page, limit, sortBy, sortOrder: sortOrder === 'ASC' ? 'ASC' : 'DESC' });
     const totalPages = Math.ceil(total / limit);
 
     const nonSlaIds = await findNonSlaTicketIds(ticketRepo.manager, data);
     const tagged = data.map((ticket) => ({ ...ticket, isNonSla: nonSlaIds.has(ticket.id) }));
-    const sla = await slaSnapshotFor(tagged);
-    const enrichedTickets = tagged.map((ticket) => ({
-        ...(ticket.isNonSla ? stripSlaFields(ticket) : ticket),
-        slaTarget: ticket.isNonSla ? null : ensureSlaTarget(ticket, sla),
-        hasUnreadChat: computeHasUnreadChat(ticket, role, { id: userId, siteId: userSiteId }),
-    }));
+    const snapshot = await sla.forTickets(tagged);
+    const enrichedTickets = tagged.map((ticket) => {
+        const slaTarget = ticket.isNonSla ? null : ensureSlaTarget(ticket, snapshot);
+        return {
+            ...(ticket.isNonSla ? stripSlaFields(ticket) : withListOverdue(ticket, slaTarget)),
+            slaTarget,
+            hasUnreadChat: computeHasUnreadChat(ticket, role, { id: userId, siteId: userSiteId }),
+        };
+    });
 
     return {
         data: enrichedTickets as any,

@@ -14,6 +14,8 @@ export interface OracleK2TicketsParams {
     /** List filters, applied by the server so they cover every page (status may be a comma list). */
     status?: string;
     priority?: string;
+    /** Overdue card: past the SLA deadline, including open tickets whose projected deadline passed. */
+    overdue?: boolean;
     siteIds?: string[];
     /** Pemohon / PIC multi-select filters (PIC may include 'unassigned'). */
     requesterIds?: string[];
@@ -44,6 +46,7 @@ async function fetchOracleK2Tickets(params: OracleK2TicketsParams): Promise<Orac
             assignedToMe: params.assignedToMe || undefined,
             status: params.status || undefined,
             priority: params.priority || undefined,
+            overdue: params.overdue || undefined,
             siteIds: params.siteIds?.length ? params.siteIds : undefined,
             requesterIds: params.requesterIds?.length ? params.requesterIds : undefined,
             assignedToIds: params.assignedToIds?.length ? params.assignedToIds : undefined,
@@ -56,7 +59,7 @@ async function fetchOracleK2Tickets(params: OracleK2TicketsParams): Promise<Orac
 
 export function useOracleK2Tickets(params: OracleK2TicketsParams) {
     return useQuery({
-        queryKey: ['tickets', 'oracle-k2', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.siteIds ?? [], params.requesterIds ?? [], params.assignedToIds ?? []],
+        queryKey: ['tickets', 'oracle-k2', params.page, params.limit, params.sortBy, params.sortOrder, params.search, params.createdByMe ?? false, params.assignedToMe ?? false, params.status ?? '', params.priority ?? '', params.overdue ?? false, params.siteIds ?? [], params.requesterIds ?? [], params.assignedToIds ?? []],
         queryFn: () => fetchOracleK2Tickets(params),
         placeholderData: keepPreviousData,
         staleTime: 30_000,

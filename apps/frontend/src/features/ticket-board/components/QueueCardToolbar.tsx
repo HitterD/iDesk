@@ -13,6 +13,10 @@ interface QueueCardToolbarProps {
     onSelectAll: (selected: boolean) => void;
 }
 
+/** SLA reads as deadline distance; the other columns as plain up / down. */
+const directionLabel = (sortBy: SortField, sortOrder: SortOrder): string =>
+    sortBy === 'sla' ? (sortOrder === 'ASC' ? 'Terdekat' : 'Terjauh') : sortOrder === 'DESC' ? 'Menurun' : 'Menaik';
+
 /** Card counterpart of the table headers: no independent sort or selection state. */
 export function QueueCardToolbar({ sortBy, sortOrder, onSort, canEdit, ticketCount,
     isAllSelected, isIndeterminate, onSelectAll }: QueueCardToolbarProps) {
@@ -25,13 +29,14 @@ export function QueueCardToolbar({ sortBy, sortOrder, onSort, canEdit, ticketCou
                 value={sortBy} onChange={(event) => onSort(event.target.value as SortField)}>
                 <option value="createdAt">Dibuat</option><option value="title">Tiket</option>
                 <option value="priority">Prioritas</option><option value="status">Status</option>
+                <option value="sla">SLA</option>
             </select>
         </label>
         <button type="button" className="ticket-pill ticket-tone-neutral picker-trigger min-h-9"
-            aria-label={`Ubah arah urutan: ${sortOrder === 'DESC' ? 'menurun' : 'menaik'}`}
+            aria-label={`Ubah arah urutan: ${directionLabel(sortBy, sortOrder).toLowerCase()}`}
             onClick={() => onSort(sortBy)}>
             {sortOrder === 'DESC' ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
-            {sortOrder === 'DESC' ? 'Menurun' : 'Menaik'}
+            {directionLabel(sortBy, sortOrder)}
         </button>
         {canEdit && <label className="flex items-center gap-2 min-h-9 px-1 text-xs cursor-pointer sm:ml-auto">
             <input ref={checkbox} type="checkbox" aria-label="Pilih semua tiket di halaman ini"

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Ticket, TicketType, HandlingTeam, TicketStatus, TICKET_DONE_STATUSES } from '../entities/ticket.entity';
 import { TicketModule } from '../entities/ticket-module.entity';
 import { SlaConfig } from '../entities/sla-config.entity';
@@ -20,6 +20,7 @@ import { applyTicketSearch } from '../utils/ticket-search.util';
 import {
     applyHandlingTeamFilter,
     applyOracleFilter,
+    applyOverdueFilter,
     applyRequestKindFilter,
     applyStatusFilter,
     applyTicketQueueOrdering,
@@ -43,7 +44,9 @@ import {
     type QueueKey,
     type QueueStats,
     type RequestKindFilter,
+    withListOverdue,
 } from './ticket-dev-queue.helper';
+import { loadTicketsInOrder, memoSlaLoader, pageIdsBySla, SLA_SORT_FIELD, type SlaLoader } from '../utils/ticket-sla-order.util';
 import { buildFilteredTicketQb, computeDashboardStatsData } from './ticket-dashboard-stats.helper';
 
 export {
@@ -81,6 +84,16 @@ export class TicketQueryService {
     private async slaSnapshotFor(tickets: Array<Ticket & { requestKind?: unknown; isNonSla?: boolean }>): Promise<SlaSnapshot | undefined> {
         if (!this.slaClock || tickets.every(t => t.slaTarget || isNonSlaTicketType(t))) return undefined;
         return this.slaClock.snapshot();
+    }
+
+    /** Snapshot for the overdue filter and SLA sort; undefined when the SLA clock is not wired. */
+    private get slaLoader(): SlaLoader | undefined {
+        const clock = this.slaClock;
+        return clock ? () => clock.snapshot() : undefined;
+    }
+
+    private get devQueueSla() {
+        return { forTickets: (t: Array<Ticket & { isNonSla?: boolean }>) => this.slaSnapshotFor(t), load: this.slaLoader };
     }
 
     private createFilteredTicketQb(role: UserRole, userSiteId: string | null, excludeCategory?: string) {
@@ -155,10 +168,11 @@ export class TicketQueryService {
         const sla = await this.slaSnapshotFor(withFlow);
         return withFlow.map((ticket) => {
             const nonSla = isNonSlaTicketType(ticket);
+            const slaTarget = nonSla ? null : ensureSlaTarget(ticket, sla);
             return {
-                ...(nonSla ? stripSlaFields(ticket) : ticket),
+                ...(nonSla ? stripSlaFields(ticket) : withListOverdue(ticket, slaTarget)),
                 isNonSla: nonSla,
-                slaTarget: nonSla ? null : ensureSlaTarget(ticket, sla),
+                slaTarget,
                 hasUnreadChat: computeHasUnreadChat(ticket, role, { id: userId, siteId: userSiteId }),
                 isParticipant: role === UserRole.USER && ticket.userId !== userId,
             };
@@ -236,7 +250,6 @@ export class TicketQueryService {
         applyRequestKindFilter(qb, requestKind);
         applyStatusFilter(qb, status);
         applyPersonFilters(qb, options);
-        if (overdue) qb.andWhere(OVERDUE_SQL);
         if (priority) qb.andWhere('ticket.priority = :priority', { priority });
         if (category) qb.andWhere('ticket.category = :category', { category });
 
@@ -254,16 +267,10 @@ export class TicketQueryService {
 
         if (startDate) qb.andWhere('ticket.createdAt >= :startDate', { startDate });
         if (endDate) qb.andWhere('ticket.createdAt <= :endDate', { endDate });
+        const loadSla = memoSlaLoader(this.slaLoader);
+        if (overdue) await applyOverdueFilter(qb, loadSla);
 
-        const sortColumns: Record<string, string> = {
-            createdAt: 'ticket.createdAt', updatedAt: 'ticket.updatedAt', status: 'ticket.status',
-            priority: 'ticket.priority', title: 'ticket.title', ticketNumber: 'ticket.ticketNumber', site: 'site.code',
-        };
-        const safeSortField = sortColumns[sortBy] ? sortBy : 'createdAt';
-        applyTicketQueueOrdering(qb, safeSortField, sortColumns[safeSortField], sortOrder === 'ASC' ? 'ASC' : 'DESC');
-        qb.skip((page - 1) * limit).take(limit);
-
-        const [data, total] = await qb.getManyAndCount();
+        const [data, total] = await this.loadPageRows(qb, loadSla, { page, limit, sortBy, sortOrder: sortOrder === 'ASC' ? 'ASC' : 'DESC' });
         const totalPages = Math.ceil(total / limit);
 
         const hwTicketIds = data.filter((t) => t.isHardwareInstallation).map((t) => t.id);
@@ -284,10 +291,11 @@ export class TicketQueryService {
         const sla = await this.slaSnapshotFor(withFlow);
         const enrichedTickets = withFlow.map((ticket) => {
             const nonSla = isNonSlaTicketType(ticket);
+            const slaTarget = nonSla ? null : ensureSlaTarget(ticket, sla);
             return {
-                ...(nonSla ? stripSlaFields(ticket) : ticket),
+                ...(nonSla ? stripSlaFields(ticket) : withListOverdue(ticket, slaTarget)),
                 isNonSla: nonSla,
-                slaTarget: nonSla ? null : ensureSlaTarget(ticket, sla),
+                slaTarget,
                 ictBudgetRequestId: hwScheduleMap.get(ticket.id) || null,
                 hasUnreadChat: computeHasUnreadChat(ticket, createdByMe ? UserRole.USER : role, { id: userId, siteId: userSiteId }),
                 isParticipant: role === UserRole.USER && ticket.userId !== userId,
@@ -301,20 +309,40 @@ export class TicketQueryService {
         };
     }
 
+    private async loadPageRows(
+        qb: SelectQueryBuilder<Ticket>,
+        loadSla: SlaLoader | undefined,
+        options: { page: number; limit: number; sortBy: string; sortOrder: 'ASC' | 'DESC' },
+    ): Promise<[Ticket[], number]> {
+        const { page, limit, sortBy, sortOrder } = options;
+        if (sortBy === SLA_SORT_FIELD) {
+            const { ids, total } = await pageIdsBySla(qb, loadSla, { page, limit, order: sortOrder });
+            return [await loadTicketsInOrder(qb, ids), total];
+        }
+        const sortColumns: Record<string, string> = {
+            createdAt: 'ticket.createdAt', updatedAt: 'ticket.updatedAt', status: 'ticket.status',
+            priority: 'ticket.priority', title: 'ticket.title', ticketNumber: 'ticket.ticketNumber', site: 'site.code',
+        };
+        const safeSortField = sortColumns[sortBy] ? sortBy : 'createdAt';
+        applyTicketQueueOrdering(qb, safeSortField, sortColumns[safeSortField], sortOrder);
+        qb.skip((page - 1) * limit).take(limit);
+        return qb.getManyAndCount();
+    }
+
     async findAllPaginatedOracle(userId: string, role: UserRole, userSiteId: string | null, options: DevQueueOptions = {}): Promise<DevQueuePage> {
-        return queryDevQueuePage(this.ticketRepo, (t) => this.slaSnapshotFor(t), 'oracle', userId, role, userSiteId, options);
+        return queryDevQueuePage(this.ticketRepo, this.devQueueSla, 'oracle', userId, role, userSiteId, options);
     }
 
     async findAllPaginatedWebDev(userId: string, role: UserRole, userSiteId: string | null, options: DevQueueOptions = {}): Promise<DevQueuePage> {
-        return queryDevQueuePage(this.ticketRepo, (t) => this.slaSnapshotFor(t), 'web-dev', userId, role, userSiteId, options);
+        return queryDevQueuePage(this.ticketRepo, this.devQueueSla, 'web-dev', userId, role, userSiteId, options);
     }
 
     async findAllPaginatedMobileDev(userId: string, role: UserRole, userSiteId: string | null, options: DevQueueOptions = {}): Promise<DevQueuePage> {
-        return queryDevQueuePage(this.ticketRepo, (t) => this.slaSnapshotFor(t), 'mobile-dev', userId, role, userSiteId, options);
+        return queryDevQueuePage(this.ticketRepo, this.devQueueSla, 'mobile-dev', userId, role, userSiteId, options);
     }
 
     async getQueueStats(queue: QueueKey, userId: string, role: UserRole, userSiteId: string | null, options: DevQueueOptions = {}): Promise<QueueStats> {
-        return queryQueueStats(this.ticketRepo, queue, userId, role, userSiteId, options);
+        return queryQueueStats(this.ticketRepo, queue, userId, role, userSiteId, options, this.slaLoader);
     }
 
     async assertCanView(id: string, user: { id?: string; role: UserRole | string; siteId?: string | null }): Promise<TicketViewerAccess> {
