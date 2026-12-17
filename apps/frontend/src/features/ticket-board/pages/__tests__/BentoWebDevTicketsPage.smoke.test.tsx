@@ -1,7 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, describe, it, expect } from 'vitest';
+import api from '@/lib/api';
 import { BentoWebDevTicketsPage } from '../BentoWebDevTicketsPage';
 
 const useWebDevTicketsSpy = vi.hoisted(() => vi.fn());
@@ -134,5 +135,49 @@ describe('BentoWebDevTicketsPage', () => {
         );
 
         expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ assignedToMe: true, createdByMe: false }));
+    });
+
+    it('Overdue and Critical cards open their tickets, like IT Support', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/tickets/queue-stats')
+                ? { total: 40, open: 7, inProgress: 21, waitingVendor: 3, resolved: 9, overdue: 0, critical: 2 }
+                : [],
+        }));
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={qc}>
+                <MemoryRouter>
+                    <BentoWebDevTicketsPage />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+        await waitFor(() => expect(vi.mocked(api.get)).toHaveBeenCalledWith('/tickets/queue-stats?queue=web-dev'));
+
+        // A zero card still opens its (empty) list.
+        fireEvent.click(screen.getByText('Overdue'));
+        expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: true, status: '', priority: '' }));
+        expect(screen.getByText('Overdue').closest('[role="button"]')).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(screen.getByText('Critical'));
+        expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: false, status: 'TODO,IN_PROGRESS,WAITING_VENDOR', priority: 'CRITICAL' }));
+
+        fireEvent.click(screen.getByText('Total'));
+        expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: false, status: '', priority: '' }));
+    });
+
+    it('sorts by the SLA column on the server, nearest deadline first', () => {
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={qc}>
+                <MemoryRouter>
+                    <BentoWebDevTicketsPage />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /^Urutkan menurut SLA/ }));
+        expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: 'sla', sortOrder: 'ASC', page: 1 }));
+        fireEvent.click(screen.getByRole('button', { name: /^Urutkan menurut SLA/ }));
+        expect(useWebDevTicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: 'sla', sortOrder: 'DESC' }));
     });
 });

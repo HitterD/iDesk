@@ -143,4 +143,48 @@ describe('BentoOracleK2TicketsPage', () => {
         fireEvent.click(screen.getByText('Resolved'));
         expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'RESOLVED,CLOSED' }));
     });
+
+    it('Overdue and Critical cards open their tickets, like IT Support', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/tickets/queue-stats')
+                ? { total: 40, open: 7, inProgress: 21, waitingVendor: 3, resolved: 9, overdue: 0, critical: 2 }
+                : [],
+        }));
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={qc}>
+                <MemoryRouter>
+                    <BentoOracleK2TicketsPage />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+        await waitFor(() => expect(vi.mocked(api.get)).toHaveBeenCalledWith('/tickets/queue-stats?queue=oracle'));
+
+        // A zero card still opens its (empty) list.
+        fireEvent.click(screen.getByText('Overdue'));
+        expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: true, status: '', priority: '' }));
+        expect(screen.getByText('Overdue').closest('[role="button"]')).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(screen.getByText('Critical'));
+        expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: false, status: 'TODO,IN_PROGRESS,WAITING_VENDOR', priority: 'CRITICAL' }));
+
+        fireEvent.click(screen.getByText('Total'));
+        expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: false, status: '', priority: '' }));
+    });
+
+    it('sorts by the SLA column on the server, nearest deadline first', () => {
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={qc}>
+                <MemoryRouter>
+                    <BentoOracleK2TicketsPage />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /^Urutkan menurut SLA/ }));
+        expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: 'sla', sortOrder: 'ASC', page: 1 }));
+        fireEvent.click(screen.getByRole('button', { name: /^Urutkan menurut SLA/ }));
+        expect(useOracleK2TicketsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: 'sla', sortOrder: 'DESC' }));
+    });
 });

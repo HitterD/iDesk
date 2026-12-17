@@ -2,7 +2,8 @@ import React from 'react';
 import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type SortField = 'createdAt' | 'updatedAt' | 'priority' | 'status' | 'title' | '';
+/** `sla`: nearest SLA deadline first (ASC); open, paused, no-SLA and finished tickets keep their groups. */
+export type SortField = 'createdAt' | 'updatedAt' | 'priority' | 'status' | 'title' | 'sla' | '';
 export type SortOrder = 'ASC' | 'DESC';
 
 interface SortableHeaderProps {

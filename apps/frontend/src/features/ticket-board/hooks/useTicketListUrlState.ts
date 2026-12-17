@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from '../components/request-flow/requestKind';
 import { MAX_PERSON_FILTER_SELECTIONS } from '../components/person-filter/PersonFilterPopover';
+import type { SortField, SortOrder } from '../components/SortableHeader';
 
 /** URL keys of a ticket list view; short so a restored or shared link stays readable. */
 const PARAM = {
@@ -14,7 +15,21 @@ const PARAM = {
     requesters: 'req',
     assignees: 'pic',
     page: 'page',
+    sort: 'sort',
+    dir: 'dir',
 } as const;
+
+const SORT_FIELDS: readonly SortField[] = ['createdAt', 'updatedAt', 'priority', 'status', 'title', 'sla'];
+const DEFAULT_SORT: SortField = 'createdAt';
+
+/** Order a column starts in: SLA nearest deadline first, every other column newest / highest first. */
+export const defaultSortOrder = (field: SortField): SortOrder => (field === 'sla' ? 'ASC' : 'DESC');
+
+const parseSort = (raw: string | null): SortField =>
+    SORT_FIELDS.includes(raw as SortField) ? (raw as SortField) : DEFAULT_SORT;
+
+const parseDir = (raw: string | null, field: SortField): SortOrder =>
+    raw === 'asc' ? 'ASC' : raw === 'desc' ? 'DESC' : defaultSortOrder(field);
 
 const parseList = (raw: string | null): string[] =>
     Array.from(new Set((raw ?? '').split(',').map((v) => v.trim()).filter(Boolean))).slice(0, MAX_PERSON_FILTER_SELECTIONS);
@@ -44,6 +59,19 @@ export function useTicketListUrlState() {
     const [requesterIds, setRequesterIds] = useState<string[]>(() => parseList(searchParams.get(PARAM.requesters)));
     const [assignedToIds, setAssignedToIds] = useState<string[]>(() => parseList(searchParams.get(PARAM.assignees)));
     const [currentPage, setCurrentPage] = useState(() => parsePage(searchParams.get(PARAM.page)));
+    const [sortBy, setSortBy] = useState<SortField>(() => parseSort(searchParams.get(PARAM.sort)));
+    const [sortOrder, setSortOrder] = useState<SortOrder>(() => parseDir(searchParams.get(PARAM.dir), parseSort(searchParams.get(PARAM.sort))));
+
+    /** Same column flips the order; a new column starts in its own default order. Back to page 1. */
+    const toggleSort = useCallback((field: SortField) => {
+        if (field === sortBy) {
+            setSortOrder((prev) => (prev === 'ASC' ? 'DESC' : 'ASC'));
+        } else {
+            setSortBy(field);
+            setSortOrder(defaultSortOrder(field));
+        }
+        setCurrentPage(1);
+    }, [sortBy]);
 
     // The header search opens a list with only its own search in the URL (and a fresh marker in the
     // navigation state): take that view as is, even when this list is already on screen.
@@ -63,6 +91,8 @@ export function useTicketListUrlState() {
         setRequesterIds(parseList(searchParams.get(PARAM.requesters)));
         setAssignedToIds(parseList(searchParams.get(PARAM.assignees)));
         setCurrentPage(parsePage(searchParams.get(PARAM.page)));
+        setSortBy(parseSort(searchParams.get(PARAM.sort)));
+        setSortOrder(parseDir(searchParams.get(PARAM.dir), parseSort(searchParams.get(PARAM.sort))));
     }, [headerSearch, searchParams]);
 
     useEffect(() => {
@@ -82,9 +112,11 @@ export function useTicketListUrlState() {
         put(PARAM.requesters, requesterIds.join(','));
         put(PARAM.assignees, assignedToIds.join(','));
         put(PARAM.page, currentPage > 1 ? String(currentPage) : '');
+        put(PARAM.sort, sortBy === DEFAULT_SORT ? '' : sortBy);
+        put(PARAM.dir, sortOrder === defaultSortOrder(sortBy) ? '' : sortOrder.toLowerCase());
         // Also re-applies the state after a navigation that rewrote the query (scope tabs, view toggle).
         if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
-    }, [searchParams, setSearchParams, searchQuery, statusFilter, priorityFilter, overdueFilter, selectedSites, requestKind, requesterIds, assignedToIds, currentPage]);
+    }, [searchParams, setSearchParams, searchQuery, statusFilter, priorityFilter, overdueFilter, selectedSites, requestKind, requesterIds, assignedToIds, currentPage, sortBy, sortOrder]);
 
     return {
         searchQuery, setSearchQuery,
@@ -96,6 +128,7 @@ export function useTicketListUrlState() {
         requesterIds, setRequesterIds,
         assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
+        sortBy, sortOrder, toggleSort,
     };
 }
 

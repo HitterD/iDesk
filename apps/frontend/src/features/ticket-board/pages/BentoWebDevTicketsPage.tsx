@@ -28,7 +28,6 @@ import { useWebDevTickets } from '../hooks/useWebDevTickets';
 import { useAuth } from '@/stores/useAuth';
 import { StatsCard } from '../components/StatsCard';
 import { CustomDropdown } from '../components/TicketDropdowns';
-import type { SortField, SortOrder } from '../components/SortableHeader';
 import { BulkActionsBar } from '../components/BulkActionsBar';
 import { BulkAssignDialog } from '../components/BulkAssignDialog';
 import { BulkDeleteDialog } from '../components/BulkDeleteDialog';
@@ -42,7 +41,7 @@ import { usePersonFilters } from '../hooks/usePersonFilters';
 import { TicketListActiveFilters } from '../components/TicketListActiveFilters';
 import { useTicketListMutations } from '../hooks/useTicketListMutations';
 import { useQueueStats } from '../hooks/useQueueStats';
-import { DONE_STATUS_FILTER } from '../constants/statusFilters';
+import { ACTIVE_STATUS_FILTER, DONE_STATUS_FILTER } from '../constants/statusFilters';
 import { isHandledByTakeoverDialog, type TakeoverOptions } from '../hooks/useStatusTakeover';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { BentoTicketKanban } from '../components/BentoTicketKanban';
@@ -63,17 +62,15 @@ export const BentoWebDevTicketsPage: React.FC = () => {
         searchQuery: searchInput, setSearchQuery: setSearchInput,
         statusFilter, setStatusFilter,
         priorityFilter, setPriorityFilter,
+        overdueFilter, setOverdueFilter,
         selectedSites, setSelectedSites,
         requesterIds, setRequesterIds,
         assignedToIds, setAssignedToIds,
         currentPage, setCurrentPage,
+        sortBy, sortOrder, toggleSort: handleSort,
     } = useTicketListUrlState();
     const showAssignedToMe = searchParams.get('filter') === 'assigned_to_me';
     const showCreatedByMe = searchParams.get('filter') === 'created_by_me';
-
-    // Sorting state
-    const [sortBy, setSortBy] = useState<SortField>('createdAt');
-    const [sortOrder, setSortOrder] = useState<SortOrder>('DESC');
 
     // Bulk selection state
     const [selectedTickets, setSelectedTickets] = useState<Set<string>>(new Set());
@@ -83,7 +80,7 @@ export const BentoWebDevTicketsPage: React.FC = () => {
 
     const debouncedSearch = useDebounce(searchInput, 300);
 
-    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, selectedSites, requesterIds, assignedToIds, showAssignedToMe, showCreatedByMe], setCurrentPage);
+    useResetPageOnChange([debouncedSearch, statusFilter, priorityFilter, overdueFilter, selectedSites, requesterIds, assignedToIds, showAssignedToMe, showCreatedByMe], setCurrentPage);
 
     const { data, isLoading, isError, refetch, isFetching } = useWebDevTickets({
         page: currentPage,
@@ -95,6 +92,7 @@ export const BentoWebDevTicketsPage: React.FC = () => {
         assignedToMe: showAssignedToMe,
         status: statusFilter,
         priority: priorityFilter,
+        overdue: overdueFilter,
         siteIds: selectedSites,
         requesterIds,
         assignedToIds,
@@ -187,29 +185,26 @@ export const BentoWebDevTicketsPage: React.FC = () => {
         [filteredTickets]
     );
 
-    const hasActiveFilters = Boolean(searchInput || statusFilter || priorityFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0 || requesterIds.length > 0 || assignedToIds.length > 0);
+    const hasActiveFilters = Boolean(searchInput || statusFilter || priorityFilter || overdueFilter || showAssignedToMe || showCreatedByMe || selectedSites.length > 0 || requesterIds.length > 0 || assignedToIds.length > 0);
+
+    /** Stat cards set status, priority and overdue together, like IT Support Tickets. */
+    const applyCardFilters = (status: string, priority = '', overdue = false) => {
+        setStatusFilter(status);
+        setPriorityFilter(priority);
+        setOverdueFilter(overdue);
+    };
 
     const clearFilters = () => {
         setSearchInput('');
         setStatusFilter('');
         setPriorityFilter('');
+        setOverdueFilter(false);
         setSelectedSites([]);
         setRequesterIds([]);
         setAssignedToIds([]);
         setSearchParams({});
         setCurrentPage(1);
     };
-
-    // Sorting handler
-    const handleSort = useCallback((field: SortField) => {
-        if (sortBy === field) {
-            setSortOrder((prev) => (prev === 'ASC' ? 'DESC' : 'ASC'));
-        } else {
-            setSortBy(field);
-            setSortOrder('DESC');
-        }
-        setCurrentPage(1);
-    }, [sortBy]);
 
     const paginationInfo = useMemo(() => {
         const m = meta || { total: 0, page: 1, limit: ITEMS_PER_PAGE, totalPages: 0, hasNextPage: false, hasPrevPage: false };
@@ -419,8 +414,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         color="text-primary dark:text-blue-400"
                         bgColor="bg-[hsl(var(--primary))]/10 dark:bg-[hsl(var(--primary))]/20"
                         animationIndex={0}
-                        onClick={() => { setStatusFilter(''); setPriorityFilter(''); }}
-                        isActive={!statusFilter && !priorityFilter}
+                        onClick={() => applyCardFilters('')}
+                        isActive={!statusFilter && !priorityFilter && !overdueFilter}
                     />
                     <StatsCard
                         icon={Inbox}
@@ -429,8 +424,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         color="text-[hsl(var(--info-500))]"
                         bgColor="bg-[hsl(var(--info-500))]/10"
                         animationIndex={1}
-                        onClick={() => setStatusFilter('TODO')}
-                        isActive={statusFilter === 'TODO'}
+                        onClick={() => applyCardFilters('TODO')}
+                        isActive={statusFilter === 'TODO' && !priorityFilter && !overdueFilter}
                     />
                     <StatsCard
                         icon={CircleDot}
@@ -439,8 +434,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         color="text-[hsl(var(--warning-500))]"
                         bgColor="bg-[hsl(var(--warning-500))]/10"
                         animationIndex={2}
-                        onClick={() => setStatusFilter('IN_PROGRESS')}
-                        isActive={statusFilter === 'IN_PROGRESS'}
+                        onClick={() => applyCardFilters('IN_PROGRESS')}
+                        isActive={statusFilter === 'IN_PROGRESS' && !priorityFilter && !overdueFilter}
                     />
                     <StatsCard
                         icon={Hourglass}
@@ -450,8 +445,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         bgColor="bg-amber-500/10"
                         highlight
                         animationIndex={3}
-                        onClick={() => setStatusFilter('WAITING_VENDOR')}
-                        isActive={statusFilter === 'WAITING_VENDOR'}
+                        onClick={() => applyCardFilters('WAITING_VENDOR')}
+                        isActive={statusFilter === 'WAITING_VENDOR' && !priorityFilter && !overdueFilter}
                     />
                     <StatsCard
                         icon={CheckCircle2}
@@ -460,8 +455,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         color="text-[hsl(var(--success-500))]"
                         bgColor="bg-[hsl(var(--success-500))]/10"
                         animationIndex={4}
-                        onClick={() => setStatusFilter(DONE_STATUS_FILTER)}
-                        isActive={statusFilter === DONE_STATUS_FILTER}
+                        onClick={() => applyCardFilters(DONE_STATUS_FILTER)}
+                        isActive={statusFilter === DONE_STATUS_FILTER && !priorityFilter && !overdueFilter}
                     />
                     <StatsCard
                         icon={AlertTriangle}
@@ -471,6 +466,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         bgColor="bg-[hsl(var(--error-500))]/10"
                         highlight
                         animationIndex={5}
+                        onClick={() => applyCardFilters('', '', !overdueFilter)}
+                        isActive={overdueFilter && !statusFilter && !priorityFilter}
                     />
                     <StatsCard
                         icon={Flame}
@@ -480,8 +477,8 @@ export const BentoWebDevTicketsPage: React.FC = () => {
                         bgColor="bg-[hsl(var(--error-500))]/10"
                         highlight
                         animationIndex={6}
-                        onClick={() => setPriorityFilter('CRITICAL')}
-                        isActive={priorityFilter === 'CRITICAL'}
+                        onClick={() => applyCardFilters(ACTIVE_STATUS_FILTER, 'CRITICAL')}
+                        isActive={priorityFilter === 'CRITICAL' && statusFilter === ACTIVE_STATUS_FILTER && !overdueFilter}
                     />
                 </div>
 
