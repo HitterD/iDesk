@@ -26,5 +26,10 @@ export function timeRange(start: string | null, end: string | null): string {
     return end && end !== start ? `${from}–${clock.format(new Date(end))}` : from;
 }
 
+const dayLine = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long' });
+
+/** "Senin, 14 Desember, 09:00–11:00" for a booked install. */
+export const whenLabel = (start: string | null, end: string | null): string => (start ? `${dayLine.format(new Date(start))}, ${timeRange(start, end)}` : 'Belum ada waktu');
+
 /** The first word of a name, as the chips and the load list show technicians. */
 export const firstName = (name: string): string => name.split(' ')[0];

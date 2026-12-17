@@ -121,9 +121,23 @@ describe('DevicesAccessService.schedule: the side panel of the mockup', () => {
         const week = await service.schedule(IT, '2026-11-23');
         expect(week.unscheduled).toEqual(queue);
         expect(week.rescheduleRequested).toBe(2);
+        expect(week.rescheduleItems).toEqual([]);
         const sql = query.mock.calls.map((c) => String(c[0])).find((q) => q.includes('UNSCHEDULED_ROWS'))!;
         expect(sql).toContain(`h."status"::text = 'INSTALLATION'`);
         expect(sql).toContain('NOT EXISTS');
+    });
+});
+
+describe('DevicesAccessService.schedule: the reschedule requests of every week', () => {
+    it('lists each schedule the requester asked to move, inside the site, with the reason', async () => {
+        const moved = [{ scheduleId: 's-7', ticketId: 't-7', ticketNumber: 'D', title: 'Scanner', requesterName: 'Rina', technicianId: 'tech-1', technicianName: 'YUDI', start: '2026-12-01T02:00:00Z', end: '2026-12-01T03:00:00Z', reason: 'Sedang cuti' }];
+        const { service, query } = setup([['RESCHEDULE_LIST', moved], ['RESCHEDULE_ROWS', [{ count: '1' }]]]);
+        const week = await service.schedule(IT, '2026-11-23');
+        expect(week.rescheduleItems).toEqual(moved);
+        const call = query.mock.calls.find((c) => String(c[0]).includes('RESCHEDULE_LIST'))!;
+        expect(String(call[0])).toContain(`s."status"::text = 'RESCHEDULE_REQUESTED'`);
+        expect(String(call[0])).not.toContain('scheduledStart" >=');
+        expect(call[1]).toEqual(['site-1']);
     });
 });
 

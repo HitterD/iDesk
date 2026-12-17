@@ -99,7 +99,7 @@ describe('ScheduleTab', () => {
         vi.mocked(api.get).mockResolvedValue({ data: { ...WEEK, unscheduled: [{ ticketId: 't-q', ticketNumber: '150926-GEN-0011', title: 'Hardware Request HR-2026-0018', requesterName: 'User SPJ' }], rescheduleRequested: 2 } });
         renderTab();
         await screen.findByText('Pasang a');
-        for (const label of ['Minggu ini', 'Belum dijadwalkan', 'Menunggu pemohon pilih', 'Jadwal ulang']) expect(screen.getByText(label)).toBeInTheDocument();
+        for (const label of ['Minggu ini', 'Belum dijadwalkan', 'Menunggu pemohon pilih', 'Minta jadwal ulang']) expect(screen.getByRole('button', { name: new RegExp(label) })).toBeInTheDocument();
         const queue = screen.getByRole('region', { name: 'Perlu dijadwalkan' });
         expect(within(queue).getByRole('link', { name: /Hardware Request HR-2026-0018/ })).toHaveAttribute('href', '/tickets/t-q');
         expect(screen.getByRole('region', { name: 'Jadwal saya hari ini' })).toBeInTheDocument();
@@ -150,5 +150,27 @@ describe('ScheduleTab', () => {
         renderTab();
         fireEvent.click(await screen.findByRole('button', { name: 'Jadwalkan PC AIO' }));
         expect(await screen.findByRole('dialog', { name: 'Usulkan jadwal' })).toHaveTextContent('hr-9|i-1|u-2');
+    });
+
+    it('lists every reschedule request of every week and proposes a new time from the list', async () => {
+        const move = { scheduleId: 's-m', ticketId: 't-m', ticketNumber: 'M-1', title: 'Laptop Dina', requesterName: 'DINA', technicianId: 'u-1', technicianName: 'YUDI ARTA', start: '2026-12-02T02:00:00Z', end: '2026-12-02T03:00:00Z', reason: 'Saya cuti hari itu' };
+        vi.mocked(api.get).mockImplementation(async (url: string) => {
+            if (url === '/request-flow/t-m') return { data: { hardware: { requestId: 'hr-m', items: [{ id: 'i-m', deliveryStatus: 'ARRIVED' }] } } };
+            if (url === '/users/technicians') return { data: [{ id: 'u-1', fullName: 'YUDI ARTA' }, { id: 'u-2', fullName: 'BENY SAPUTRA' }] };
+            return { data: { ...WEEK, rescheduleRequested: 1, rescheduleItems: [move] } };
+        });
+        renderTab();
+        fireEvent.click(await screen.findByRole('button', { name: /Minta jadwal ulang/ }));
+        const list = await screen.findByRole('dialog', { name: 'Permintaan jadwal ulang' });
+        expect(list).toHaveTextContent('Saya cuti hari itu');
+        expect(list).toHaveTextContent('Rabu, 2 Desember');
+        fireEvent.click(within(list).getByRole('button', { name: 'Usulkan waktu baru untuk Laptop Dina' }));
+        expect(await screen.findByRole('dialog', { name: 'Usulkan jadwal' })).toHaveTextContent('hr-m|i-m|u-2');
+    });
+
+    it('says so when nobody asked to move an install', async () => {
+        renderTab();
+        fireEvent.click(await screen.findByRole('button', { name: /Minta jadwal ulang/ }));
+        expect(await screen.findByText('Tidak ada pemohon yang minta jadwal ulang.')).toBeInTheDocument();
     });
 });

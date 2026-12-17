@@ -2273,6 +2273,42 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-dialog__seg button.is-on { background: hsl(var(--card)); box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
 .req-dialog__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .req-dialog__check { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid hsl(var(--border)); border-radius: 10px; }
+/* schedule propose v2 */
+.pp-subject { display: block; color: hsl(var(--foreground)); margin-bottom: 2px; }
+.pp-step { font-size: 13px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+.pp-step small { font-weight: 500; color: hsl(var(--muted-foreground)); font-size: 12px; }
+.pp-list { display: grid; gap: 6px; max-height: 30vh; overflow-y: auto; }
+.pp-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid hsl(var(--border)); border-radius: 10px; cursor: pointer; }
+.pp-item:has(input:checked) { border-color: hsl(var(--req-navy)); background: hsl(var(--req-navy-bg)); }
+.pp-item__name { flex: 1; min-width: 0; display: grid; font-size: 13.5px; }
+.pp-item__name small { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.pp-clash svg { width: 14px; height: 14px; display: inline; vertical-align: -2px; margin-right: 6px; }
+.pp-slot__head span { flex: 1; color: hsl(var(--muted-foreground)); font-size: 12.5px; }
+.pp-qty { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.pp-search { width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font-size: 13px; }
+.pp-techs { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); max-height: 32vh; overflow-y: auto; }
+.pp-tag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; background: hsl(142 60% 92%); color: hsl(142 60% 28%); }
+.dark .pp-tag { background: hsl(142 35% 18%); color: hsl(142 60% 72%); }
+.pp-slot { border-style: solid; margin: 0 0 8px; }
+.pp-slot__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pp-slot__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pp-date { color: hsl(var(--muted-foreground)); font-size: 12.5px; }
+.pp-times { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-times button { padding: 5px 10px; border-radius: 8px; border: 1px solid hsl(var(--border)); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.pp-times button.is-on { border-color: hsl(var(--req-navy)); background: hsl(var(--req-navy-bg)); font-weight: 700; }
+.pp-clash { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; background: hsl(38 95% 92%); color: hsl(30 80% 30%); }
+.dark .pp-clash { background: hsl(38 40% 16%); color: hsl(38 90% 72%); }
+.pp-add { width: fit-content; display: inline-flex; align-items: center; gap: 6px; }
+.pp-add svg, .da-rs-old svg, .da-rs-reason svg { width: 14px; height: 14px; }
+.req-dialog textarea { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font: inherit; font-size: 13px; resize: vertical; }
+/* reschedule list */
+.da-rs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow-y: auto; }
+.da-rs-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid hsl(var(--border)); border-radius: 12px; }
+.da-rs-main { flex: 1; min-width: 0; display: grid; gap: 3px; font-size: 13px; }
+.da-rs-title { display: flex; gap: 8px; align-items: baseline; color: inherit; }
+.da-rs-old { display: inline-flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); }
+.da-rs-reason { display: inline-flex; gap: 6px; font-style: italic; quotes: none; }
+@media (max-width: 560px) { .da-rs-row { flex-direction: column; align-items: stretch; } }
 .req-dialog__cred { display: grid; grid-template-columns: 90px 1fr auto auto; align-items: center; gap: 8px; }
 .req-dialog__cred span { font-size: 12px; color: hsl(var(--muted-foreground)); }
 .req-dialog__cred b { font-family: ui-monospace, monospace; word-break: break-all; }

@@ -23,7 +23,7 @@ export function useScheduleSelection(requestId: string) {
     mutationFn: (input: ScheduleProposeInput) => proposeSchedule(requestId, input),
     onSuccess: () => {
       invalidate();
-      toast.success('Slot diusulkan ke user');
+      toast.success('Usulan waktu terkirim ke pemohon');
     },
     onError: (err: Error) => toast.error(`Gagal usulkan: ${err.message}`),
   });

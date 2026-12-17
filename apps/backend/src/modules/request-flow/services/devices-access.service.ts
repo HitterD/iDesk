@@ -56,8 +56,15 @@ export interface ScheduleWeek {
     load: Array<{ technicianId: string; technicianName: string; count: number }>;
     /** Installing requests with no live schedule yet: IT's queue ("Perlu dijadwalkan"). */
     unscheduled?: Array<{ ticketId: string; ticketNumber: string; title: string; requesterName: string }>;
-    /** Schedules the requester asked to move. */
+    /** Schedules the requester asked to move, in every week. */
     rescheduleRequested?: number;
+    /** Those schedules themselves, oldest request first, so IT can propose a new time from the list. */
+    rescheduleItems?: RescheduleItem[];
+}
+
+export interface RescheduleItem {
+    scheduleId: string; ticketId: string; ticketNumber: string; title: string; requesterName: string;
+    technicianId: string; technicianName: string; start: string | null; end: string | null; reason: string | null;
 }
 
 export interface CenterSummary {
@@ -164,7 +171,7 @@ export class DevicesAccessService {
         this.assertIt(actor);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart) || Number.isNaN(Date.parse(`${weekStart}T00:00:00Z`))) throw new BadRequestException(MESSAGES.badWeek);
         const siteId = this.siteOf(actor);
-        if (siteId === undefined) return { weekStart, events: [], load: [], unscheduled: [], rescheduleRequested: 0 };
+        if (siteId === undefined) return { weekStart, events: [], load: [], unscheduled: [], rescheduleRequested: 0, rescheduleItems: [] };
         const from = new Date(`${weekStart}T00:00:00+07:00`);
         const to = new Date(from.getTime() + WEEK_DAYS * DAY_MS);
         const events: ScheduleEvent[] = await this.dataSource.query(`/* SCHEDULE_ROWS */
@@ -188,12 +195,28 @@ export class DevicesAccessService {
               AND NOT EXISTS (SELECT 1 FROM installation_schedules s WHERE s."requestId" = h."id" AND s."status"::text = ANY($1))
               AND ($2::text IS NULL OR t."siteId"::text = $2)
             ORDER BY t."createdAt" ASC LIMIT ${QUEUE_LIMIT}`, [LIVE_SCHEDULE_STATUSES, siteId]);
-        const [moved]: Array<{ count: string }> = await this.dataSource.query(`/* RESCHEDULE_ROWS */
-            SELECT COUNT(*) AS "count" FROM installation_schedules s
+        const { count, items } = await this.rescheduleRequests(siteId);
+        return { weekStart, events, load: technicianLoad(events), unscheduled, rescheduleRequested: count, rescheduleItems: items };
+    }
+
+    /** Every schedule a requester asked to move inside the site: how many, and the first QUEUE_LIMIT of them. */
+    private async rescheduleRequests(siteId: string | null): Promise<{ count: number; items: RescheduleItem[] }> {
+        const joins = `FROM installation_schedules s
+            JOIN hardware_requests h ON h."id" = s."requestId"
             JOIN request_flows f ON f."hardwareRequestId" = s."requestId"
-            JOIN tickets t ON t."id" = f."ticketId" AND t."deletedAt" IS NULL
-            WHERE s."status"::text = 'RESCHEDULE_REQUESTED' AND ($1::text IS NULL OR t."siteId"::text = $1)`, [siteId]);
-        return { weekStart, events, load: technicianLoad(events), unscheduled, rescheduleRequested: Number(moved?.count ?? 0) };
+            JOIN tickets t ON t."id" = f."ticketId" AND t."deletedAt" IS NULL`;
+        const where = `WHERE s."status"::text = 'RESCHEDULE_REQUESTED' AND ($1::text IS NULL OR t."siteId"::text = $1)`;
+        const [moved]: Array<{ count: string }> = await this.dataSource.query(`/* RESCHEDULE_ROWS */ SELECT COUNT(*) AS "count" ${joins} ${where}`, [siteId]);
+        const items: RescheduleItem[] = await this.dataSource.query(`/* RESCHEDULE_LIST */
+            SELECT s."id" AS "scheduleId", t."id" AS "ticketId", t."ticketNumber", t."title", COALESCE(r."fullName", '') AS "requesterName",
+                s."technicianId"::text AS "technicianId", COALESCE(u."fullName", '') AS "technicianName",
+                s."scheduledStart" AS "start", s."scheduledEnd" AS "end", s."rescheduleReason" AS "reason"
+            ${joins}
+            LEFT JOIN users u ON u."id" = s."technicianId"
+            LEFT JOIN users r ON r."id"::text = h."requesterId"::text
+            ${where}
+            ORDER BY s."updatedAt" ASC LIMIT ${QUEUE_LIMIT}`, [siteId]);
+        return { count: Number(moved?.count ?? 0), items };
     }
 
     /** Request tickets waiting for the viewer's signature, newest first. */
