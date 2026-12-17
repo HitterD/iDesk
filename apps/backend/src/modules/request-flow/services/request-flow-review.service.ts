@@ -119,6 +119,7 @@ export class RequestFlowReviewService {
             assertSiteAccess(actor, ctx.ticket.siteId);
             if (ctx.phase !== 'review') throw new ConflictException(MESSAGES.wrongPhase);
             await this.validateReview(ctx, dto);
+            const signersBefore = { managerId: ctx.flow.managerId, gmId: ctx.flow.gmId };
 
             if (ctx.hardware && ctx.hardware.status === 'SUBMITTED') await this.hardware.reviewWith(manager, actor.userId, ctx.hardware.id);
             Object.assign(ctx.flow, {
@@ -130,7 +131,7 @@ export class RequestFlowReviewService {
                 reviewedAt: new Date(),
                 returnedReason: null,
             });
-            await this.snapshotSigners(manager, ctx.flow);
+            await this.snapshotSigners(manager, ctx.flow, signersBefore);
             await manager.save(RequestFlow, ctx.flow);
             if (ctx.eform) {
                 ctx.eform.requiresGm = dto.route === 'MANAGER_GM';
@@ -330,20 +331,22 @@ export class RequestFlowReviewService {
         await fs.unlink(join(SCAN_DIR_PATH, basename(name))).catch(() => undefined);
     }
 
-    /** Keeps the name + job title printed on the document in line with the signers IT picked (typed names are dropped). */
-    private async snapshotSigners(manager: EntityManager, flow: RequestFlow): Promise<void> {
+    /**
+     * Keeps the name + job title printed on the document in line with the signers IT picked (typed names are dropped).
+     * A signer IT kept as it was keeps the job title the requester typed for the form.
+     */
+    private async snapshotSigners(manager: EntityManager, flow: RequestFlow, before: { managerId: string | null; gmId: string | null }): Promise<void> {
         const load = async (id: string | null) => (id ? manager.findOne(User, { where: { id }, select: ['id', 'fullName', 'jobTitle'] }) : null);
         const [mgr, gm] = [await load(flow.managerId), await load(flow.gmId)];
-        // A registered user replaces the typed snapshot as a whole: a null job title must not keep an old typed one.
-        if (flow.managerId) {
-            Object.assign(flow, mgr
-                ? { managerName: mgr.fullName, managerJobTitle: mgr.jobTitle ?? null }
-                : { managerName: flow.managerName, managerJobTitle: flow.managerJobTitle });
+        // A newly picked registered user replaces the typed snapshot as a whole: a null job title must not keep an old typed one.
+        const title = (kept: boolean, typed: string | null, account: string | null | undefined) => (kept && typed?.trim()) || account || null;
+        if (flow.managerId && mgr) {
+            const kept = flow.managerId === before.managerId;
+            Object.assign(flow, { managerName: mgr.fullName, managerJobTitle: title(kept, flow.managerJobTitle, mgr.jobTitle) });
         }
-        if (flow.gmId) {
-            Object.assign(flow, gm
-                ? { gmName: gm.fullName, gmJobTitle: gm.jobTitle ?? null }
-                : { gmName: flow.gmName, gmJobTitle: flow.gmJobTitle });
+        if (flow.gmId && gm) {
+            const kept = flow.gmId === before.gmId;
+            Object.assign(flow, { gmName: gm.fullName, gmJobTitle: title(kept, flow.gmJobTitle, gm.jobTitle) });
         }
         if (!flow.managerId) Object.assign(flow, flow.route === 'NONE' ? { managerName: null, managerJobTitle: null } : {});
         if (flow.route !== 'MANAGER_GM' && !flow.gmId) Object.assign(flow, { gmName: null, gmJobTitle: null });

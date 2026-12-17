@@ -190,6 +190,16 @@ describe('TicketQueryService', () => {
         expect(predicates).not.toContain('(ticket."handlingTeam" = :opsTeam)');
     });
 
+    it('narrows the board list with the shared search rule when a search is given', async () => {
+        mockQueryBuilder.take = jest.fn().mockReturnThis();
+        mockQueryBuilder.orderBy = jest.fn().mockReturnThis();
+        await service.findAll('admin-1', UserRole.ADMIN, null, undefined, undefined, undefined, 'printer 1043');
+
+        expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(expect.anything(), { ticketSearch0: '%printer%' });
+        expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(expect.anything(), { ticketSearch1: '%1043%' });
+        expect(mockQueryBuilder.take).toHaveBeenCalledWith(500);
+    });
+
     it('keeps the Oracle queue Oracle-only', async () => {
         await service.findAllPaginatedOracle('oracle-1', UserRole.AGENT_ORACLE, 'site-1');
 

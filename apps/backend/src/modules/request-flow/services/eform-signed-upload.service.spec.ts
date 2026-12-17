@@ -87,7 +87,7 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
         userSignatures as never,
         audit as never,
     );
-    return { service, manager, saved, stepper, notifier, eformPdf, audit };
+    return { service, manager, saved, stepper, notifier, eformPdf, audit, userRepo };
 }
 
 describe('EformSignedUploadService.previewDraftPdf', () => {
@@ -113,6 +113,21 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
             expect.objectContaining({ qrText: 'DRAFT-VPN/v1', version: 1 }),
             expect.anything(),
         );
+    });
+
+    it('prints the job title the requester typed for a listed signer, or the account title when left blank', async () => {
+        const { service, eformPdf, userRepo } = setup(makeCtx());
+        (userRepo.findOne as jest.Mock).mockImplementation(async (opts: { where: { id?: string } }) => (opts.where.id === 'boss' || opts.where.id === 'gm'
+            ? { id: opts.where.id, fullName: opts.where.id === 'boss' ? 'Alphin Santoso' : 'Yohanes', jobTitle: 'OPERATIONAL SUPPORT', siteId: 'site-1' }
+            : { fullName: 'Leony Rustandy', jobTitle: 'QA', siteId: 'site-1', department: { name: 'QC' } }));
+        await service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.VPN, startDate: '2026-12-01', endDate: '2027-02-28', formData: { alasan: 'Dinas' },
+            manager: { userId: 'boss', jobTitle: 'Section Head QC' }, gm: { userId: 'gm', jobTitle: '  ' },
+        } as any);
+        expect((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3]).toEqual({
+            manager: { name: 'Alphin Santoso', jobTitle: 'Section Head QC' },
+            gm: { name: 'Yohanes', jobTitle: 'OPERATIONAL SUPPORT' },
+        });
     });
 
     it('keeps IN_APP mode for SYNOLOGY_NAS or useAppApproval=true', async () => {

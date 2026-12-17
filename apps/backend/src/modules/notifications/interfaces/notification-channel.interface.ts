@@ -57,6 +57,8 @@ export interface DeliveryResult {
     error?: string;
     /** Deliberately not sent (e.g. the user's iPop Notifier already alerts them): handled, so never retried. */
     skipped?: boolean;
+    /** Rejected for good (e.g. the mail server says the address does not exist): trying again cannot help. */
+    permanent?: boolean;
     timestamp: Date;
 }
 

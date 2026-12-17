@@ -107,6 +107,13 @@ describe('addNasFolder', () => {
 });
 
 describe('toEformPayload', () => {
+    it('sends the job title the requester typed for a listed signer, and leaves it out when blank', () => {
+        const edited = toEformPayload(form({ to: '2027-01-01', manager: { ...BOSS, jobTitle: ' Section Head QC ' }, gm: { ...BOSS, userId: 'u-gm', name: 'Gita', jobTitle: '  ' } }), 'Leony');
+        expect(edited.manager).toEqual({ userId: 'u-boss', jobTitle: 'Section Head QC' });
+        expect(edited.gm).toEqual({ userId: 'u-gm' });
+        expect(toPreviewPdfPayload(form({ manager: { ...BOSS, jobTitle: 'Section Head QC' } })).manager).toEqual({ userId: 'u-boss', jobTitle: 'Section Head QC' });
+    });
+
     it('maps the form to the backend request: simple flow omits manager/signature, legacy sends them', () => {
         const simple = toEformPayload(form({ to: '2027-01-01', dept: 'QC', managerId: 'm-1' }), 'Leony');
         expect(simple).toMatchObject({
@@ -114,14 +121,14 @@ describe('toEformPayload', () => {
             requesterName: 'Leony', requesterDepartment: 'QC',
         });
         expect(simple.managerId).toBeUndefined();
-        expect(simple.manager).toEqual({ userId: 'u-boss' });
-        expect(simple.gm).toEqual({ userId: 'u-gm' });
+        expect(simple.manager).toEqual({ userId: 'u-boss', jobTitle: 'Kepala QC' });
+        expect(simple.gm).toEqual({ userId: 'u-gm', jobTitle: 'GM' });
         expect(simple.signatureData).toBeUndefined();
         expect(simple.formData).toMatchObject({ alasan: 'WFH' });
 
         const legacy = toEformPayload(form({ to: '2027-01-01', dept: 'QC', useAppApproval: true, gm: { name: ' Pak Hendra ', jobTitle: ' Direktur ', manual: true } }), 'Leony');
         expect(legacy).toMatchObject({
-            formType: 'VPN', useAppApproval: true, manager: { userId: 'u-boss' }, gm: { name: 'Pak Hendra', jobTitle: 'Direktur' },
+            formType: 'VPN', useAppApproval: true, manager: { userId: 'u-boss', jobTitle: 'Kepala QC' }, gm: { name: 'Pak Hendra', jobTitle: 'Direktur' },
             signatureData: 'data:image/png;base64,AAAA',
         });
     });

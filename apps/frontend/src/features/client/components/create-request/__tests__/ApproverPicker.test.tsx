@@ -56,3 +56,23 @@ describe('ApproverPicker dropdown', () => {
         expect(screen.queryByRole('listbox')).toBeNull();
     });
 });
+
+describe('ApproverPicker chosen person', () => {
+    const BUDI = { userId: 'p1', name: 'Budi Santoso', jobTitle: 'Kepala QC', manual: false };
+
+    it('shows the account job title in a field the requester can change', () => {
+        const onChange = vi.fn();
+        render(<ApproverPicker label="Atasan" value={BUDI} onChange={onChange} />);
+        const field = screen.getByRole('textbox', { name: 'Jabatan Atasan' });
+        expect(field).toHaveValue('Kepala QC');
+        fireEvent.change(field, { target: { value: 'Section Head QC' } });
+        expect(onChange).toHaveBeenCalledWith({ ...BUDI, jobTitle: 'Section Head QC' });
+        expect(screen.getByText('Budi Santoso')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ganti' })).toBeInTheDocument();
+    });
+
+    it('invites the requester to type a title when the account has none', () => {
+        render(<ApproverPicker label="GM" value={{ ...BUDI, jobTitle: '' }} onChange={vi.fn()} />);
+        expect(screen.getByRole('textbox', { name: 'Jabatan GM' })).toHaveAttribute('placeholder', 'Jabatan belum tercatat, isi di sini');
+    });
+});

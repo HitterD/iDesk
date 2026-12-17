@@ -128,7 +128,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
 
             {!edit && needsApprovers(form.kind) && (
                 <section className="req-fsec"><h3><span>5</span>Persetujuan Tanda Tangan</h3>
-                    <small>Pilih dua penandatangan form. Nama dan jabatan terisi otomatis; bila tidak ada di daftar, isi manual.</small>
+                    <small>Pilih dua penandatangan form. Jabatan terisi otomatis dan bisa diubah bila berbeda; bila nama tidak ada di daftar, isi manual.</small>
                     <div className="apk-grid">
                         <ApproverPicker label={approverSlotLabels(form.kind)[0]} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
                         <ApproverPicker label={approverSlotLabels(form.kind)[1]} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />

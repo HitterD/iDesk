@@ -247,6 +247,14 @@ describe('RequestFlowService.createEform', () => {
         expect(saved.flows[0]).toEqual(expect.objectContaining({ managerId: MANAGER_ID, route: 'NONE', gmId: null }));
     });
 
+    it('saves the job title the requester typed for a listed signer, so the numbered PDF prints it', async () => {
+        const { service, saved } = setup();
+        await service.createEform(actor, eformBody({ manager: { userId: MANAGER_ID, jobTitle: 'Section Head QC' }, gm: { userId: GM_ID, jobTitle: 'GM Plant Sepanjang' } }));
+        expect(saved.flows[0]).toEqual(expect.objectContaining({
+            managerId: MANAGER_ID, managerName: 'Budi Santoso', managerJobTitle: 'Section Head QC', gmId: GM_ID, gmName: 'Sari Dewi', gmJobTitle: 'GM Plant Sepanjang',
+        }));
+    });
+
     it('saves a signer typed by hand (no account) with name and job title, on both slots', async () => {
         const { service, eform, saved } = setup();
         await service.createEform(actor, eformBody({ formType: EFormType.EMAIL, endDate: undefined, manager: { name: 'Pak Hendra', jobTitle: 'Direktur' }, gm: { userId: GM_ID } }));

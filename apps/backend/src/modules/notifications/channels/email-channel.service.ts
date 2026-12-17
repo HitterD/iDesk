@@ -7,6 +7,7 @@ import {
     DeliveryResult,
 } from '../interfaces/notification-channel.interface';
 import { DeliveryChannel } from '../entities/notification-log.entity';
+import { isPermanentMailError } from '../utils/delivery-retry.util';
 
 /** Absolute form of an in-app link; already-absolute links (and none) are passed through. */
 export function absoluteLink(link: unknown): string | undefined {
@@ -43,11 +44,12 @@ export class EmailChannelService implements INotificationChannel {
 
             if (result.skipped) {
                 this.logger.warn(`Email skipped for ${payload.recipient}: ${result.error}`);
-                return { success: false, channel: this.channelType, error: result.error, timestamp };
+                return { success: false, skipped: true, channel: this.channelType, error: result.error, timestamp };
             }
             if (!result.success) {
                 this.logger.error(`Failed to send email to ${payload.recipient}: ${result.error}`);
-                return { success: false, channel: this.channelType, error: result.error, timestamp };
+                const permanent = isPermanentMailError(result.error);
+                return { success: false, permanent, channel: this.channelType, error: result.error, timestamp };
             }
             this.logger.log(`Email sent to ${payload.recipient}: ${result.messageId}`);
 
