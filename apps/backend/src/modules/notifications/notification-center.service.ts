@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit, forwardRef, Inject, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, IsNull, LessThan, MoreThan, EntityManager } from 'typeorm';
+import { Repository, In, IsNull, MoreThan, EntityManager } from 'typeorm';
 import { Notification, NotificationType } from './entities/notification.entity';
 import { ActionItemSnooze } from './entities/action-item-snooze.entity';
 import { EventsGateway } from '../ticketing/presentation/gateways/events.gateway';
@@ -26,6 +26,7 @@ import { CacheService } from '../../shared/core/cache/cache.service';
 import { TicketNoteActionItemsService } from '../ticketing/notes/ticket-note-action-items.service';
 import { TicketNoteVisibilityService } from '../ticketing/notes/ticket-note-visibility.service';
 import { NOTIFICATIONS_READ_EVENT } from './notification-events';
+import { CANCELLED_PREFIX, logUpdateAfterTry, quietHoursEndAfter } from './utils/delivery-retry.util';
 import {
     DEFAULT_CATEGORY_SETTINGS,
     fetchActionItemData,
@@ -115,10 +116,11 @@ export class NotificationCenterService implements OnModuleInit {
             });
         }
 
-        // Determine channels based on payload and preferences; email waits out quiet hours (it is not re-sent later,
-        // the in-app notice is still there).
-        const resolvedChannels = this.resolveChannels(payload, preferences)
-            .filter(channel => !(quiet && channel === DeliveryChannel.EMAIL));
+        // Determine channels based on payload and preferences. During quiet hours the email is queued for when they end.
+        const wanted = this.resolveChannels(payload, preferences);
+        const digest = payload.type !== NotificationType.TICKET_NOTE && preferences.digestEnabled && preferences.digestFrequency !== DigestFrequency.REALTIME;
+        if (quiet && !digest && wanted.includes(DeliveryChannel.EMAIL)) await this.queueEmailAfterQuietHours(notification, preferences);
+        const resolvedChannels = wanted.filter(channel => !(quiet && channel === DeliveryChannel.EMAIL));
 
         if (suppressLiveAlert && resolvedChannels.includes(DeliveryChannel.IN_APP)) {
             // Bell row was updated in-place; refresh bell counts quietly without triggering another toast/sound.
@@ -137,7 +139,7 @@ export class NotificationCenterService implements OnModuleInit {
         }
 
         // Check if digest mode is enabled
-        if (payload.type !== NotificationType.TICKET_NOTE && preferences.digestEnabled && preferences.digestFrequency !== DigestFrequency.REALTIME) {
+        if (digest) {
             await this.addToDigestBuffer(payload.userId, notification);
             // In-app notifications are always sent immediately
             if (channels.includes(DeliveryChannel.IN_APP)) {
@@ -446,6 +448,16 @@ export class NotificationCenterService implements OnModuleInit {
         await Promise.all(deliveryPromises);
     }
 
+    /** Saves the email as waiting until the user's quiet hours end; the delivery queue sends it then. */
+    private async queueEmailAfterQuietHours(notification: Notification, preferences: NotificationPreference): Promise<void> {
+        const recipient = this.getRecipientForChannel(DeliveryChannel.EMAIL, preferences, notification.userId);
+        const due = quietHoursEndAfter(preferences, new Date());
+        if (!recipient || !due) return;
+        await this.logRepo.save({
+            notificationId: notification.id, channel: DeliveryChannel.EMAIL, status: DeliveryStatus.PENDING, recipient, nextAttemptAt: due,
+        }).catch((err: Error) => this.logger.warn(`Could not queue email for after quiet hours: ${err.message}`));
+    }
+
     private async deliverToChannel(
         notification: Notification,
         channel: DeliveryChannel,
@@ -486,6 +498,7 @@ export class NotificationCenterService implements OnModuleInit {
 
         if (notification.type === NotificationType.TICKET_NOTE && this.noteVisibility &&
             !(await this.noteVisibility.filter(userId, [notification])).length) {
+            if (log?.id) await this.logRepo.update(log.id, { status: DeliveryStatus.PERMANENTLY_FAILED, errorMessage: CANCELLED_PREFIX + 'penerima tidak lagi punya akses ke catatan' }).catch(() => undefined);
             return { success: false, channel, error: 'Private note access revoked', timestamp: new Date() };
         }
         // Prepare payload
@@ -518,12 +531,8 @@ export class NotificationCenterService implements OnModuleInit {
         // Update log
         if (log?.id) {
             try {
-                await this.logRepo.update(log.id, {
-                    status: result.success ? DeliveryStatus.SENT : DeliveryStatus.FAILED,
-                    externalMessageId: result.messageId,
-                    errorMessage: result.error,
-                    sentAt: result.success ? result.timestamp : undefined,
-                });
+                // A failed first try is queued for its first retry (NotificationDeliveryQueueService).
+                await this.logRepo.update(log.id, logUpdateAfterTry(result, channel, 0) as Partial<NotificationLog>);
             } catch (updateErr: any) {
                 this.logger.warn(`Could not update notification delivery log: ${updateErr.message}`);
             }
@@ -716,55 +725,5 @@ export class NotificationCenterService implements OnModuleInit {
             { userId, isRead: false },
             { isRead: true }
         );
-    }
-
-    // =====================
-    // Retry Failed Deliveries
-    // =====================
-
-    @Cron(CronExpression.EVERY_5_MINUTES)
-    async retryFailedDeliveries(): Promise<void> {
-        const failedLogs = await this.logRepo.find({
-            where: {
-                status: DeliveryStatus.FAILED,
-                retryCount: LessThan(3),
-            },
-            relations: ['notification'],
-            take: 50,
-        });
-
-        for (const log of failedLogs) {
-            try {
-                const channelService = this.channels.get(log.channel);
-                if (!channelService) continue;
-
-                const result = await channelService.send({
-                    notificationId: log.notificationId,
-                    recipient: log.recipient,
-                    title: log.notification.title,
-                    body: log.notification.message,
-                    data: {
-                        ticketId: log.notification.ticketId,
-                        link: log.notification.link,
-                    },
-                });
-
-                await this.logRepo.update(log.id, {
-                    status: result.success 
-                        ? DeliveryStatus.SENT 
-                        : (log.retryCount >= 2 ? DeliveryStatus.PERMANENTLY_FAILED : DeliveryStatus.FAILED),
-                    retryCount: log.retryCount + 1,
-                    externalMessageId: result.messageId,
-                    errorMessage: result.error,
-                    sentAt: result.success ? result.timestamp : undefined,
-                });
-            } catch (error) {
-                await this.logRepo.update(log.id, {
-                    status: log.retryCount >= 2 ? DeliveryStatus.PERMANENTLY_FAILED : DeliveryStatus.FAILED,
-                    retryCount: log.retryCount + 1,
-                    errorMessage: error instanceof Error ? error.message : 'Retry failed',
-                });
-            }
-        }
     }
 }

@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
 import { MailTransportService } from './mail-transport.service';
 import { buildAppUrl } from './app-url.util';
+import { isPermanentMailError } from './mail-error.util';
 
 export interface EmailJobData {
     to: string | string[];
@@ -63,6 +64,8 @@ export class EmailProcessor {
         }
         if (!result.success) {
             this.logger.error(`Failed to send email: ${result.error}`);
+            // The server rejected the address itself: retrying for hours cannot help.
+            if (isPermanentMailError(result.error)) await job.discard();
             throw new Error(result.error);
         }
         this.logger.log(`Email sent successfully to ${Array.isArray(to) ? to.join(', ') : to}`);

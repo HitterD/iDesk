@@ -31,6 +31,7 @@ export enum DeliveryStatus {
 @Index(['notificationId'])
 @Index(['channel', 'status'])
 @Index(['createdAt'])
+@Index('idx_notification_logs_status_next_attempt', ['status', 'nextAttemptAt'])
 export class NotificationLog {
     @PrimaryGeneratedColumn('uuid')
     id: string;
@@ -66,6 +67,10 @@ export class NotificationLog {
 
     @Column({ type: 'int', default: 0 })
     retryCount: number;
+
+    /** When a waiting or failed delivery is due to be tried again (notification-delivery-queue.service.ts). */
+    @Column({ type: 'timestamp', nullable: true })
+    nextAttemptAt: Date | null;
 
     @Column({ type: 'timestamp', nullable: true })
     sentAt: Date;

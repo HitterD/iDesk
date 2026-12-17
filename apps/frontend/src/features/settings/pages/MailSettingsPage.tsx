@@ -5,6 +5,7 @@ import { SetHead } from '../components/SettingsParts';
 import { SetEmpty, SetGroup, SetLine, SetSwitchLine } from '../components/SettingsLayout';
 import { SetSaveBar, useReportUnsaved } from '../components/SettingsUnsaved';
 import { addressOf, savePayload, useMailSettings, type MailForm } from '../mail/useMailSettings';
+import { EmailOutboxGroup } from '../mail/EmailOutboxGroup';
 
 const PRESET = { host: 'mail.kapalapi.co.id', port: 465, secure: true, authRequired: true };
 
@@ -52,6 +53,7 @@ export const MailSettingsPage = () => {
             <SetGroup>
                 <SetSwitchLine label="Kirim notifikasi lewat email" checked={!!f.enabled} onChange={(v) => m.set('enabled', v)} />
             </SetGroup>
+            <EmailOutboxGroup />
             <SetGroup title="Server" actions={<Button type="button" variant="subtle" size="sm" onClick={applyPreset}>Isi untuk mail.kapalapi.co.id</Button>}>
                 <SetLine label="Host" htmlFor="mail-host">
                     <input id="mail-host" className="mg-input" value={f.host || ''} placeholder="mail.kapalapi.co.id" onChange={(e) => m.set('host', e.target.value)} />
