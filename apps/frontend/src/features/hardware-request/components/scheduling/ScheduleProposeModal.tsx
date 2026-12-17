@@ -42,14 +42,12 @@ export function ScheduleProposeModal({ open, onOpenChange, requestId, arrivedIte
     const [technicianId, setTechnicianId] = useTechnicianChoice(technicians, defaultTechnicianId);
     const [slots, setSlots] = useState<DraftSlot[]>(() => [nextSlot([])]);
     const [note, setNote] = useState('');
-    const [tried, setTried] = useState(false);
     const { propose } = useScheduleSelection(requestId);
     const errors = proposeErrors({ itemIds, technicianId, slots });
     const technicianName = technicians.find((t) => t.id === technicianId)?.fullName;
     const setSlot = (index: number, slot: DraftSlot) => setSlots((all) => all.map((s, i) => (i === index ? slot : s)));
 
     const submit = async () => {
-        setTried(true);
         if (errors.length > 0) throw new Error(errors[0]);
         const finalSlots: SlotProposal[] = slots.map((s) => {
             const { start, end } = buildSlotRange(s.date, s.time, s.durationHours);
@@ -60,7 +58,7 @@ export function ScheduleProposeModal({ open, onOpenChange, requestId, arrivedIte
 
     return (
         <FlowDialog open={open} onClose={() => onOpenChange(false)} title="Usulkan jadwal pemasangan" submitLabel={slots.length > 1 ? `Kirim ${slots.length} pilihan waktu` : 'Kirim usulan waktu'}
-            canSubmit={!tried || errors.length === 0} onSubmit={submit}
+            canSubmit={!isLoading && errors.length === 0} onSubmit={submit}
             intro={<>{subject && <b className="pp-subject">{subject}</b>}Pemohon memilih satu waktu, lalu tiket pemasangan dibuat untuk teknisi{siteName ? ` di ${siteName}` : ''}.</>}>
             <ol className="req-dialog__steps pp-steps">
                 <li><span className="pp-step">1. Barang yang dipasang <small>{itemIds.length} dari {arrivedItems.length}</small></span><ItemPicker items={arrivedItems} selected={itemIds} onChange={setItemIds} /></li>
@@ -78,7 +76,9 @@ export function ScheduleProposeModal({ open, onOpenChange, requestId, arrivedIte
                     <textarea aria-label="Catatan untuk pemohon" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: mohon siapkan colokan listrik di meja kerja" />
                 </label></li>
             </ol>
-            {tried && errors.map((e) => <p key={e} role="alert" className="req-dialog__error">{e}</p>)}
+            {!isLoading && errors.length > 0 && (
+                <div role="status" className="pp-blocked"><b>Belum bisa dikirim:</b><ul>{errors.map((e) => <li key={e}>{e}</li>)}</ul></div>
+            )}
         </FlowDialog>
     );
 }

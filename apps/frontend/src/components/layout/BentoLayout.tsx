@@ -19,8 +19,8 @@ import { ChristmasSheetCap, ChristmasSnow } from '@/features/seasonal/ChristmasD
 const LOGIN_FROM = { opacity: 0, y: 16, scale: 0.98 } as const;
 const LOGIN_TO = { opacity: 1, y: 0, scale: 1 } as const;
 const RESTORE_MAX_FRAMES = 30;
-/** Notification Center and the workload pages are scanned all day: no falling snow or sheet cap there. */
-const CALM_ROUTE = /^(\/manager)?\/(notifications|workloads)\/?$/;
+/** Notification Center, the workload pages and Perangkat & Akses are scanned all day: no falling snow or sheet cap there. */
+const CALM_ROUTE = /^(?:(\/manager)?\/(notifications|workloads)\/?|\/devices-access(\/[^/]*)?\/?)$/;
 const LOGIN_TRANSITION = { duration: 0.4, ease: [0.16, 1, 0.3, 1], delay: 0.08 } as const;
 
 export const BentoLayout = () => {

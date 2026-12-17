@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import api from '@/lib/api';
 import { CatalogTab } from '../tabs/CatalogTab';
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
@@ -24,7 +23,7 @@ const ok = (data: unknown) => ({ data: { success: true, data } });
 
 describe('CatalogTab', () => {
     beforeEach(() => {
-        vi.mocked(hrHttp.get).mockReset(); vi.mocked(hrHttp.post).mockReset(); vi.mocked(hrHttp.patch).mockReset();
+        vi.mocked(hrHttp.get).mockReset(); vi.mocked(hrHttp.post).mockReset(); vi.mocked(hrHttp.patch).mockReset(); vi.mocked(hrHttp.delete).mockReset();
         vi.mocked(hrHttp.get).mockResolvedValue(ok(ITEMS));
         vi.mocked(hrHttp.post).mockResolvedValue(ok(row()));
         vi.mocked(hrHttp.patch).mockResolvedValue(ok(row()));
@@ -53,7 +52,7 @@ describe('CatalogTab', () => {
         renderTab();
         fireEvent.click(await screen.findByRole('button', { name: 'Hapus Laptop Standar' }));
         expect(hrHttp.delete).not.toHaveBeenCalled();
-        fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Hapus barang' }));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hapus barang' }));
         await waitFor(() => expect(hrHttp.delete).toHaveBeenCalledWith('/catalog/c-1'));
     });
 
@@ -79,7 +78,7 @@ describe('CatalogTab', () => {
         fireEvent.change(within(dialog).getByLabelText('Nama barang'), { target: { value: 'Mouse Wireless' } });
         fireEvent.change(within(dialog).getByLabelText('Kode'), { target: { value: 'mouse wl 2' } });
         expect(within(dialog).getByLabelText('Kode')).toHaveValue('MOUSE_WL_2');
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: /^(Tambah ke katalog|Simpan perubahan)$/ }));
         await waitFor(() => expect(hrHttp.post).toHaveBeenCalledWith('/catalog', expect.objectContaining({ code: 'MOUSE_WL_2', name: 'Mouse Wireless', active: true, displayOrder: 30 })));
     });
 
@@ -90,7 +89,7 @@ describe('CatalogTab', () => {
         const dialog = screen.getByRole('dialog');
         fireEvent.change(within(dialog).getByLabelText('Nama barang'), { target: { value: 'Laptop lain' } });
         fireEvent.change(within(dialog).getByLabelText('Kode'), { target: { value: 'laptop_std' } });
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: /^(Tambah ke katalog|Simpan perubahan)$/ }));
         expect(within(dialog).getByText('Kode sudah dipakai barang lain')).toBeInTheDocument();
         expect(hrHttp.post).not.toHaveBeenCalled();
     });
@@ -105,7 +104,7 @@ describe('CatalogTab', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah isian' }));
         fireEvent.change(within(dialog).getByLabelText('Nama isian 1'), { target: { value: 'Warna' } });
         fireEvent.change(within(dialog).getByLabelText('Tipe isian 1'), { target: { value: 'select' } });
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: /^(Tambah ke katalog|Simpan perubahan)$/ }));
         expect(within(dialog).getByText('Isian "Warna" bertipe Pilihan butuh minimal satu opsi')).toBeInTheDocument();
         expect(hrHttp.post).not.toHaveBeenCalled();
     });
@@ -115,7 +114,7 @@ describe('CatalogTab', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Ubah Laptop Standar' }));
         const dialog = screen.getByRole('dialog');
         fireEvent.change(within(dialog).getByLabelText('Urutan tampil'), { target: { value: '5' } });
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: /^(Tambah ke katalog|Simpan perubahan)$/ }));
         await waitFor(() => expect(hrHttp.patch).toHaveBeenCalledWith('/catalog/c-1', expect.objectContaining({ code: 'LAPTOP_STD', displayOrder: 5 })));
     });
 
@@ -145,5 +144,45 @@ describe('CatalogTab', () => {
         expect(screen.queryByText(/Katalog masih kosong/)).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
         expect(await screen.findByText('Laptop Standar')).toBeInTheDocument();
+    });
+
+    it('a new item takes its code from the name, and the preview shows the form as the requester sees it', async () => {
+        renderTab();
+        await screen.findByText('Laptop Standar');
+        fireEvent.click(screen.getByRole('button', { name: 'Tambah barang' }));
+        const dialog = screen.getByRole('dialog');
+        fireEvent.change(within(dialog).getByLabelText('Nama barang'), { target: { value: 'Headset USB' } });
+        expect(within(dialog).getByLabelText('Kode')).toHaveValue('HEADSET_USB');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah isian' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah isian' }));
+        fireEvent.change(within(dialog).getByLabelText('Nama isian 1'), { target: { value: 'Warna' } });
+        fireEvent.change(within(dialog).getByLabelText('Nama isian 2'), { target: { value: 'Jumlah' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turunkan isian 1' }));
+        expect(within(dialog).getByLabelText('Nama isian 1')).toHaveValue('Jumlah');
+        const preview = within(dialog).getByRole('complementary', { name: 'Pratinjau di form permintaan' });
+        expect(preview).toHaveTextContent('Headset USB');
+        expect(preview).toHaveTextContent('Warna');
+    });
+
+    it('marks the wrong field in red and turns the button off until it is fixed', async () => {
+        renderTab();
+        await screen.findByText('Laptop Standar');
+        fireEvent.click(screen.getByRole('button', { name: 'Tambah barang' }));
+        const dialog = screen.getByRole('dialog');
+        const save = within(dialog).getByRole('button', { name: 'Tambah ke katalog' });
+        fireEvent.click(save);
+        expect(await within(dialog).findByText('Nama barang wajib diisi')).toBeInTheDocument();
+        expect(within(dialog).getByLabelText('Nama barang')).toHaveAttribute('aria-invalid', 'true');
+        expect(save).toBeDisabled();
+        fireEvent.change(within(dialog).getByLabelText('Nama barang'), { target: { value: 'Webcam' } });
+        expect(save).toBeEnabled();
+    });
+
+    it('the delete dialog offers to hide an item that is still in the form instead', async () => {
+        renderTab();
+        fireEvent.click(await screen.findByRole('button', { name: 'Hapus Laptop Standar' }));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sembunyikan saja' }));
+        await waitFor(() => expect(hrHttp.patch).toHaveBeenCalledWith('/catalog/c-1', { active: false }));
+        expect(hrHttp.delete).not.toHaveBeenCalled();
     });
 });

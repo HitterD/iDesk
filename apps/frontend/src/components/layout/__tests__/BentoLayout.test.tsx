@@ -121,7 +121,7 @@ describe('Christmas theme (1–31 Dec)', () => {
         expect(container.querySelector('.xm-sheet-cap')).toHaveAttribute('aria-hidden', 'true');
     });
 
-    it.each(['/notifications', '/workloads', '/manager/workloads'])('keeps %s calm: no falling snow or sheet cap', (path) => {
+    it.each(['/notifications', '/workloads', '/manager/workloads', '/devices-access', '/devices-access/jadwal'])('keeps %s calm: no falling snow or sheet cap', (path) => {
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date(2026, 11, 10, 8, 12));
         stubCanvas();

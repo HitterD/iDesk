@@ -1,4 +1,3 @@
-import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,6 +7,7 @@ import { getApiErrorMessage } from '@/features/client/components/resolution/reso
 import { CheckCircle2, EyeOff, LayoutGrid, Package, Plus, Search, X } from 'lucide-react';
 import { Kpi } from '../Kpi';
 import { CatalogEditDialog } from './CatalogEditDialog';
+import { DeleteDialog } from './catalog/DeleteDialog';
 import { CatalogRow, specOf } from './catalog/CatalogRow';
 import { categoryLabel, type CatalogDraft } from '../rules';
 
@@ -29,7 +29,7 @@ function useCatalog() {
     const client = useQueryClient();
     const list = useQuery({ queryKey: KEY, queryFn: () => CatalogApi.list({ includeInactive: true }), staleTime: CATALOG_STALE_MS });
     const refresh = () => { void client.invalidateQueries({ queryKey: ['catalog'] }); void client.invalidateQueries({ queryKey: KEY }); };
-    const remove = useMutation({ mutationFn: CatalogApi.remove, onSuccess: refresh, onError: (err) => toast.error(getApiErrorMessage(err, 'Gagal menghapus barang')) });
+    const remove = useMutation({ mutationFn: CatalogApi.remove, onSuccess: refresh });
     const toggle = useMutation({
         mutationFn: ({ item }: { item: HardwareCatalog }) => CatalogApi.update(item.id, { active: !item.active }),
         onSuccess: (_d, { item }) => { refresh(); toast.success(item.active ? `${item.name} disembunyikan dari form` : `${item.name} sekarang tampil di form`); },
@@ -99,11 +99,10 @@ export function CatalogTab() {
                 </ul>
                 {filtered && shown.length > 0 && <p className="da-shown">Menampilkan {shown.length} dari {items.length} barang</p>}
             </div>
-            <ConfirmationDialog isOpen={Boolean(deleting)} title="Hapus barang dari katalog?"
-                description={`${deleting?.name ?? ''} tidak akan tersedia untuk pengajuan baru.`}
-                variant="destructive" appearance="ticket" confirmText="Hapus barang" cancelText="Batal"
-                isLoading={c.remove.isPending} onCancel={() => setDeleting(null)}
-                onConfirm={() => { if (deleting) c.remove.mutate(deleting.id, { onSuccess: () => { setDeleting(null); toast.success(`${deleting.name} dihapus dari katalog`); } }); }} />
+            {deleting && (
+                <DeleteDialog item={deleting} onClose={() => setDeleting(null)} onHide={(item) => c.toggle.mutate({ item })}
+                    onDelete={(item) => c.remove.mutateAsync(item.id).then(() => toast.success(`${item.name} dihapus dari katalog`))} />
+            )}
             {editing && (
                 <CatalogEditDialog
                     open onClose={() => setEditing(null)} initial={editing.item ? toDraft(editing.item) : blank} editingId={editing.item?.id}

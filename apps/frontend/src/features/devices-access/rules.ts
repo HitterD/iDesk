@@ -20,17 +20,26 @@ export const categoryLabel = (value: string): string => CATALOG_CATEGORIES.find(
 /** The code is typed freely and forced into one shape: uppercase, underscores for spaces, nothing else. */
 export const catalogCode = (raw: string): string => raw.toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_]/g, '');
 
+export interface CatalogErrorMap { name?: string; code?: string; fields: Array<string | undefined> }
+
+/** What is wrong with a catalog item, by where the form shows it. */
+export function catalogErrorMap(draft: CatalogDraft, existing: Array<{ id: string; code: string }>, editingId?: string): CatalogErrorMap {
+    const code = draft.code.trim();
+    return {
+        name: draft.name.trim() ? undefined : 'Nama barang wajib diisi',
+        code: !code ? 'Kode wajib diisi' : existing.some((item) => item.code === code && item.id !== editingId) ? 'Kode sudah dipakai barang lain' : undefined,
+        fields: draft.fields.map((field, index) => {
+            if (!field.label.trim()) return `Isian tambahan ${index + 1} belum diberi nama`;
+            if (field.type === 'select' && (field.options ?? []).filter(Boolean).length === 0) return `Isian "${field.label}" bertipe Pilihan butuh minimal satu opsi`;
+            return undefined;
+        }),
+    };
+}
+
 /** What is wrong with a catalog item, in the words the form shows (empty = can be saved). */
 export function catalogErrors(draft: CatalogDraft, existing: Array<{ id: string; code: string }>, editingId?: string): string[] {
-    const errors: string[] = [];
-    if (!draft.name.trim()) errors.push('Nama barang wajib diisi');
-    if (!draft.code.trim()) errors.push('Kode wajib diisi');
-    else if (existing.some((item) => item.code === draft.code.trim() && item.id !== editingId)) errors.push('Kode sudah dipakai barang lain');
-    draft.fields.forEach((field, index) => {
-        if (!field.label.trim()) errors.push(`Isian tambahan ${index + 1} belum diberi nama`);
-        else if (field.type === 'select' && (field.options ?? []).filter(Boolean).length === 0) errors.push(`Isian "${field.label}" bertipe Pilihan butuh minimal satu opsi`);
-    });
-    return errors;
+    const map = catalogErrorMap(draft, existing, editingId);
+    return [map.name, map.code, ...map.fields].filter((e): e is string => Boolean(e));
 }
 
 const DAY_MS = 86_400_000;

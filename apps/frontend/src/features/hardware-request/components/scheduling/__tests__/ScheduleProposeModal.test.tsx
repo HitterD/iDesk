@@ -48,20 +48,20 @@ describe('<ScheduleProposeModal>', () => {
         expect(propose).toHaveBeenCalledWith(expect.objectContaining({ itemIds: ['i1', 'i2'], technicianId: 't1', note: 'Siapkan colokan', slots: [expect.objectContaining({ start: start.toISOString() })] }));
     });
 
-    it('says what is missing instead of sending when no item is ticked', async () => {
+    it('turns the button off and says why when no item is ticked', async () => {
         renderModal();
         await screen.findByRole('radio', { name: /Yudi/ });
         for (const box of screen.getAllByRole('checkbox')) await userEvent.click(box);
-        await userEvent.click(screen.getByRole('button', { name: 'Kirim usulan waktu' }));
+        expect(screen.getByRole('button', { name: 'Kirim usulan waktu' })).toBeDisabled();
+        expect(screen.getByText('Pilih minimal satu barang yang akan dipasang.')).toBeInTheDocument();
         expect(propose).not.toHaveBeenCalled();
-        expect(screen.getAllByText('Pilih minimal satu barang yang akan dipasang.').length).toBeGreaterThan(0);
     });
 
     it('offers up to three times and warns when the technician is already booked', async () => {
         const { start, end } = buildSlotRange(dayAfter(new Date(), 1), '09:00', 2);
         renderModal({ defaultTechnicianId: 't1', busy: [{ technicianId: 't1', start: start.toISOString(), end: end.toISOString(), title: 'Laptop Dina' }] });
         await screen.findByRole('radio', { name: /Yudi/ });
-        expect(screen.getByRole('status')).toHaveTextContent('sudah ada pemasangan Laptop Dina');
+        expect(screen.getAllByRole('status')[0]).toHaveTextContent('sudah ada pemasangan Laptop Dina');
         await userEvent.click(screen.getByRole('button', { name: /Tambah pilihan waktu/ }));
         await userEvent.click(screen.getByRole('button', { name: /Tambah pilihan waktu/ }));
         expect(screen.queryByRole('button', { name: /Tambah pilihan waktu/ })).not.toBeInTheDocument();

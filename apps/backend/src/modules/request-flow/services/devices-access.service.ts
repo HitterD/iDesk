@@ -22,6 +22,9 @@ const LIVE_SCHEDULE_STATUSES = ['PROPOSED', 'PROPOSED_AWAITING_USER', 'RESCHEDUL
 const QUEUE_LIMIT = 50;
 const TOP_ITEMS_LIMIT = 6;
 const ACTIVE_HARDWARE = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PROCUREMENT', 'AWAITING_DELIVERY', 'INSTALLATION', 'AWAITING_USER_CONFIRMATION'] as const;
+const DAY_TEXT = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+/** "20 Desember 2026" for a YYYY-MM-DD day, or the text as is when it is not a date. */
+const dayText = (day: string): string => (Number.isNaN(Date.parse(`${day}T00:00:00Z`)) ? day : DAY_TEXT.format(new Date(`${day}T00:00:00Z`)));
 const REVOKE_DESCRIPTION = 'Masa berlaku akses sudah berakhir. Cabut akses dan konfirmasi ke pemohon.';
 
 const MESSAGES = {
@@ -140,7 +143,7 @@ export class DevicesAccessService {
         await this.notifications.send({
             userId: row.requesterId, type: NotificationType.EFORM_EXPIRY_REMINDER,
             title: `Pengingat: akses ${KIND_LABEL[row.formType] ?? row.formType}`,
-            message: row.endDate ? `Masa berlaku akses ${KIND_LABEL[row.formType] ?? row.formType} Anda berakhir ${row.endDate}.` : 'Mohon konfirmasi apakah akses ini masih dibutuhkan.',
+            message: row.endDate ? `Masa berlaku akses ${KIND_LABEL[row.formType] ?? row.formType} Anda berakhir ${dayText(row.endDate)}.` : 'Mohon konfirmasi apakah akses ini masih dibutuhkan.',
             ticketId: row.ticketId, referenceId: `${row.id}_remind_${this.now().toISOString().slice(0, 10)}`, link: `/tickets/${row.ticketId}`,
         });
         this.audit.logAsync({

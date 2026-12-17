@@ -49,9 +49,13 @@ describe('AccessExpiryTab', () => {
         expect(api.get).toHaveBeenCalledWith('/request-flow/center/access', { params: { group: 'expired' } });
     });
 
-    it('"Ingatkan" reminds the requester of an access ending soon', async () => {
+    it('"Ingatkan" shows the notice the requester gets, then sends it', async () => {
         renderTab();
         fireEvent.click(await screen.findByRole('button', { name: 'Ingatkan' }));
+        expect(api.post).not.toHaveBeenCalled();
+        const dialog = screen.getByRole('dialog', { name: 'Ingatkan Andi Pratama?' });
+        expect(within(dialog).getByLabelText('Isi pengingat')).toHaveTextContent(/berakhir/);
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kirim pengingat' }));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith('/request-flow/center/access/ef-1/remind'));
         expect(toast.success).toHaveBeenCalledWith('Pengingat dikirim ke Andi Pratama');
     });
@@ -62,16 +66,18 @@ describe('AccessExpiryTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /Kedaluwarsa/ }));
         fireEvent.click(await screen.findByRole('button', { name: 'Cabut akses' }));
         expect(api.post).not.toHaveBeenCalled();
-        const dialog = screen.getByRole('alertdialog');
+        const dialog = screen.getByRole('dialog');
         expect(dialog).toHaveTextContent('Budi Santoso');
         fireEvent.click(within(dialog).getByRole('button', { name: 'Buat tiket' }));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith('/request-flow/center/access/ef-2/revoke'));
+        expect(await screen.findByRole('link', { name: 'Tiket pencabutan dibuat' })).toBeInTheDocument();
         await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Tiket 231126-IT-0001 dibuat untuk mencabut akses', expect.objectContaining({ action: expect.objectContaining({ label: 'Buka tiket' }) })));
     });
 
     it('after "Ingatkan" the row says the requester was reminded', async () => {
         renderTab();
         fireEvent.click(await screen.findByRole('button', { name: 'Ingatkan' }));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Kirim pengingat' }));
         expect(await screen.findByText('Sudah diingatkan')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Ingatkan' })).toBeNull();
     });

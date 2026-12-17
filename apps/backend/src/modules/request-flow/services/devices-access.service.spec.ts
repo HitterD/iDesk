@@ -80,6 +80,7 @@ describe('DevicesAccessService.remind and revoke', () => {
         expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'req-1', type: NotificationType.EFORM_EXPIRY_REMINDER, ticketId: 't-1',
         }));
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/berakhir \d{1,2} [A-Z][a-z]+ \d{4}\.$/) }));
         expect(audit.logAsync).toHaveBeenCalled();
     });
 

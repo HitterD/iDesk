@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, Hourglass, KeyRound, Search, X } from 'lucide-react';
-import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
-import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { useAccessActions, useAccessView, type AccessGroup, type AccessItem, type AccessView } from '../api';
 import { Kpi, type KpiTone } from '../Kpi';
+import { RemindDialog, RevokeDialog } from './access/AccessDialogs';
 import { AccessRow } from './access/AccessRow';
-import { filterAccess, GROUP_EMPTY, GROUP_NAME, GROUP_ORDER, kindLabel, nextNonEmpty, showDay, timeline, type Timeline } from './access/accessFormat';
+import { filterAccess, GROUP_EMPTY, GROUP_NAME, GROUP_ORDER, kindLabel, nextNonEmpty, timeline, type Timeline } from './access/accessFormat';
 
 const KPIS: Array<{ group: AccessGroup; label: string; icon: typeof Hourglass; tone: KpiTone }> = [
     { group: 'soon', label: 'Segera berakhir (7 hari)', icon: Hourglass, tone: 'amber' },
@@ -49,17 +48,17 @@ function useAccessHandlers() {
     const navigate = useNavigate();
     const { remind, revoke } = useAccessActions();
     const [reminded, setReminded] = useState<ReadonlySet<string>>(new Set());
-    const [revoking, setRevoking] = useState<AccessItem | null>(null);
-    const doRemind = (item: AccessItem) => remind.mutateAsync(item.eformId)
-        .then(() => { setReminded((s) => new Set([...s, item.eformId])); toast.success(`Pengingat dikirim ke ${item.requesterName}`); })
-        .catch((err) => toast.error(getApiErrorMessage(err, 'Gagal mengirim pengingat')));
-    const doRevoke = (item: AccessItem) => revoke.mutateAsync(item.eformId)
-        .then((made) => {
-            setRevoking(null);
-            toast.success(made?.ticketNumber ? `Tiket ${made.ticketNumber} dibuat untuk mencabut akses` : 'Tiket pencabutan akses dibuat', made?.ticketId ? { action: { label: 'Buka tiket', onClick: () => navigate(`/tickets/${made.ticketId}`) } } : undefined);
-        })
-        .catch((err) => toast.error(getApiErrorMessage(err, 'Gagal membuat tiket pencabutan')));
-    return { reminded, revoking, setRevoking, doRemind, doRevoke, busy: remind.isPending || revoke.isPending, revokePending: revoke.isPending };
+    const [filed, setFiled] = useState<ReadonlyMap<string, string>>(new Map());
+    const [open, setOpen] = useState<{ kind: 'remind' | 'revoke'; item: AccessItem } | null>(null);
+    const doRemind = (item: AccessItem) => remind.mutateAsync(item.eformId).then(() => {
+        setReminded((s) => new Set([...s, item.eformId]));
+        toast.success(`Pengingat dikirim ke ${item.requesterName}`);
+    });
+    const doRevoke = (item: AccessItem) => revoke.mutateAsync(item.eformId).then((made) => {
+        if (made?.ticketId) setFiled((m) => new Map(m).set(item.eformId, made.ticketId));
+        toast.success(made?.ticketNumber ? `Tiket ${made.ticketNumber} dibuat untuk mencabut akses` : 'Tiket pencabutan akses dibuat', made?.ticketId ? { action: { label: 'Buka tiket', onClick: () => navigate(`/tickets/${made.ticketId}`) } } : undefined);
+    });
+    return { reminded, filed, open, setOpen, doRemind, doRevoke };
 }
 
 /** "Masa Berlaku Akses": KPI filters, search, and each access on a timeline with today marked. */
@@ -101,15 +100,14 @@ export function AccessExpiryTab({ today = wibToday() }: { today?: string }) {
                 {data && shown.length === 0 && <EmptyGroup group={group} data={data} filtered={items.length > 0} onGroup={pick} onClear={clear} />}
                 <ul className="da-tl-rows">
                     {shown.map((item) => (
-                        <AccessRow key={item.eformId} item={item} tl={tl} reminded={h.reminded.has(item.eformId)} busy={h.busy} onRemind={(i) => void h.doRemind(i)} onRevoke={h.setRevoking} />
+                        <AccessRow key={item.eformId} item={item} tl={tl} reminded={h.reminded.has(item.eformId)} revokeTicketId={h.filed.get(item.eformId)}
+                            onRemind={(i) => h.setOpen({ kind: 'remind', item: i })} onRevoke={(i) => h.setOpen({ kind: 'revoke', item: i })} />
                     ))}
                 </ul>
                 {shown.length > 0 && shown.length < items.length && <p className="da-shown">Menampilkan {shown.length} dari {items.length} akses</p>}
             </section>
-            <ConfirmationDialog isOpen={Boolean(h.revoking)} title="Buat tiket pencabutan akses?" variant="destructive" appearance="ticket"
-                description={h.revoking ? `Akses ${kindLabel(h.revoking.kind)} milik ${h.revoking.requesterName} berakhir ${h.revoking.endDate ? showDay(h.revoking.endDate) : '-'}. Tiket IT Support akan dibuat supaya aksesnya dicabut.` : ''}
-                confirmText="Buat tiket" cancelText="Batal" isLoading={h.revokePending}
-                onCancel={() => h.setRevoking(null)} onConfirm={() => { if (h.revoking) void h.doRevoke(h.revoking); }} />
+            {h.open?.kind === 'remind' && <RemindDialog item={h.open.item} onClose={() => h.setOpen(null)} onConfirm={h.doRemind} />}
+            {h.open?.kind === 'revoke' && <RevokeDialog item={h.open.item} onClose={() => h.setOpen(null)} onConfirm={h.doRevoke} />}
         </div>
     );
 }

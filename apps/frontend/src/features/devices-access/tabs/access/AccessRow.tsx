@@ -7,13 +7,14 @@ interface AccessRowProps {
     item: AccessItem;
     tl: Timeline;
     reminded: boolean;
-    busy: boolean;
+    /** The revoke ticket filed from this page, when there is one. */
+    revokeTicketId?: string;
     onRemind: (item: AccessItem) => void;
     onRevoke: (item: AccessItem) => void;
 }
 
 /** One access on the timeline: who, what, from when to when, how long is left, and the one thing IT does next. */
-export function AccessRow({ item, tl, reminded, busy, onRemind, onRevoke }: AccessRowProps) {
+export function AccessRow({ item, tl, reminded, revokeTicketId, onRemind, onRevoke }: AccessRowProps) {
     const from = tl.pos(item.startDate, 0);
     const to = tl.pos(item.endDate, 100);
     const range = `Masa berlaku ${item.startDate ? showDay(item.startDate) : '-'} sampai ${item.endDate ? showDay(item.endDate) : 'tanpa batas'}`;
@@ -30,12 +31,12 @@ export function AccessRow({ item, tl, reminded, busy, onRemind, onRevoke }: Acce
                 <small>{item.endDate ? `s/d ${showDay(item.endDate)}` : 'tanpa batas'}</small>
             </div>
             <div className="da-tl-act">
-                {item.group === 'expired' && (
-                    <button type="button" className="req-btn req-btn--danger" disabled={busy} onClick={() => onRevoke(item)}><XCircle aria-hidden="true" />Cabut akses</button>
-                )}
+                {item.group === 'expired' && (revokeTicketId
+                    ? <Link className="da-done" to={`/tickets/${revokeTicketId}`}><Check aria-hidden="true" />Tiket pencabutan dibuat</Link>
+                    : <button type="button" className="req-btn req-btn--danger" onClick={() => onRevoke(item)}><XCircle aria-hidden="true" />Cabut akses</button>)}
                 {item.group === 'soon' && (reminded
                     ? <span className="da-done"><Check aria-hidden="true" />Sudah diingatkan</span>
-                    : <button type="button" className="req-btn" disabled={busy} onClick={() => onRemind(item)}><Bell aria-hidden="true" />Ingatkan</button>)}
+                    : <button type="button" className="req-btn" onClick={() => onRemind(item)}><Bell aria-hidden="true" />Ingatkan</button>)}
                 <Link className="req-btn req-btn--ghost" to={`/tickets/${item.ticketId}`} aria-label={`Buka tiket ${item.requesterName}`}>Tiket</Link>
             </div>
         </li>
