@@ -9,6 +9,12 @@ vi.mock('@/lib/api', () => ({ default: { get: vi.fn() } }));
 
 vi.mock('@/stores/useAuth', () => ({ useAuth: () => ({ user: { id: 'u-2' } }) }));
 
+vi.mock('@/features/hardware-request/components/scheduling/ScheduleProposeModal', () => ({
+    ScheduleProposeModal: ({ requestId, arrivedItems, defaultTechnicianId }: { requestId: string; arrivedItems: Array<{ id: string }>; defaultTechnicianId?: string }) => (
+        <div role="dialog" aria-label="Usulkan jadwal">{requestId}|{arrivedItems.map((i) => i.id).join(',')}|{defaultTechnicianId}</div>
+    ),
+}));
+
 afterEach(cleanup);
 
 const ev = (id: string, tech: string, techId: string, start: string, over: Record<string, unknown> = {}) => ({
@@ -97,5 +103,50 @@ describe('ScheduleTab', () => {
         const queue = screen.getByRole('region', { name: 'Perlu dijadwalkan' });
         expect(within(queue).getByRole('link', { name: /Hardware Request HR-2026-0018/ })).toHaveAttribute('href', '/tickets/t-q');
         expect(screen.getByRole('region', { name: 'Jadwal saya hari ini' })).toBeInTheDocument();
+    });
+    it('a KPI filters the calendar to installs still waiting for the requester, and the bar clears it', async () => {
+        renderTab();
+        await screen.findByText('Pasang a');
+        fireEvent.click(screen.getByRole('button', { name: /Menunggu pemohon pilih/ }));
+        const calendar = screen.getByRole('region', { name: 'Kalender pemasangan' });
+        expect(within(calendar).queryByText('Pasang a')).toBeNull();
+        expect(within(calendar).getByText('Pasang c')).toBeInTheDocument();
+        fireEvent.click(within(calendar).getByRole('button', { name: 'Hapus filter' }));
+        expect(within(calendar).getByText('Pasang a')).toBeInTheDocument();
+    });
+
+    it('counts a reschedule request apart from an install waiting for the requester', async () => {
+        vi.mocked(api.get).mockResolvedValue({ data: { ...WEEK, events: [...WEEK.events, ev('d', 'YUDI ARTA', 'u-1', '2026-11-27T02:00:00Z', { status: 'RESCHEDULE_REQUESTED' })] } });
+        renderTab();
+        const moved = await screen.findByText('Pasang d');
+        expect(moved.closest('[data-state]')).toHaveAttribute('data-state', 'moved');
+        expect(within(screen.getByRole('button', { name: /Menunggu pemohon pilih/ })).getByText('1')).toBeInTheDocument();
+    });
+
+    it('marks today and offers a way back to it from another week', async () => {
+        renderTab();
+        await screen.findByText('Pasang a');
+        expect(screen.getAllByTestId('week-day')[2]).toHaveClass('is-today');
+        expect(screen.queryByRole('button', { name: 'Hari ini' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Minggu berikutnya' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Hari ini' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Hari ini' })).toBeNull());
+    });
+
+    it('an empty week says so and points at the queue', async () => {
+        vi.mocked(api.get).mockResolvedValue({ data: { weekStart: '2026-11-23', events: [], load: [], unscheduled: [{ ticketId: 't-q', ticketNumber: 'Q-1', title: 'PC AIO', requesterName: 'EKLESIA' }], rescheduleRequested: 0 } });
+        renderTab();
+        expect(await screen.findByText('Belum ada pemasangan di minggu ini')).toBeInTheDocument();
+        expect(screen.getByText(/1 permintaan barangnya sudah siap/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Jadwalkan dari antrean' })).toBeInTheDocument();
+    });
+
+    it('schedules a queued request from here with its arrived items, proposing my name first', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => (url === '/request-flow/t-q'
+            ? { data: { hardware: { requestId: 'hr-9', items: [{ id: 'i-1', deliveryStatus: 'ARRIVED' }, { id: 'i-2', deliveryStatus: 'ORDERED' }] } } }
+            : { data: { ...WEEK, unscheduled: [{ ticketId: 't-q', ticketNumber: 'Q-1', title: 'PC AIO', requesterName: 'EKLESIA' }] } }));
+        renderTab();
+        fireEvent.click(await screen.findByRole('button', { name: 'Jadwalkan PC AIO' }));
+        expect(await screen.findByRole('dialog', { name: 'Usulkan jadwal' })).toHaveTextContent('hr-9|i-1|u-2');
     });
 });

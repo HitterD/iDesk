@@ -57,3 +57,18 @@ export function groupWeek<T extends WeekEvent>(weekStart: string, events: T[]): 
 /** A technician with this many installs in the week is flagged busy. */
 const BUSY_INSTALLS = 3;
 export const techLoadClass = (count: number): '' | 'hot' => (count >= BUSY_INSTALLS ? 'hot' : '');
+
+/** How an installation stands on the calendar: each state has its own colour, label and filter. */
+export type InstallState = 'ok' | 'wait' | 'moved' | 'live' | 'done';
+const STATE_OF_STATUS: Record<string, InstallState> = {
+    CONFIRMED: 'ok', PROPOSED: 'wait', PROPOSED_AWAITING_USER: 'wait', RESCHEDULE_REQUESTED: 'moved', IN_PROGRESS: 'live', DONE: 'done',
+};
+export const installState = (status: string): InstallState => STATE_OF_STATUS[status] ?? 'ok';
+export const INSTALL_STATE_LABEL: Record<InstallState, string> = {
+    ok: 'Terjadwal', wait: 'Menunggu pemohon', moved: 'Minta jadwal ulang', live: 'Sedang dipasang', done: 'Selesai',
+};
+/** The order the legend lists the states in: the working day first, the finished last. */
+export const INSTALL_STATES: readonly InstallState[] = ['ok', 'wait', 'moved', 'live', 'done'];
+
+/** Up to two initials of a name, for the technician's round badge on an event. */
+export const initials = (name: string): string => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase();
