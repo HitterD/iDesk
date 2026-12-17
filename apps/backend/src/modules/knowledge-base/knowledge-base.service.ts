@@ -10,6 +10,7 @@ import { AuditAction } from '../audit/entities/audit-log.entity';
 import { EventsGateway } from '../ticketing/presentation/gateways/events.gateway';
 import { UserRole } from '../users/enums/user-role.enum';
 import { canReadArticle, canSeeUnpublished, finalPublishStatus, canReviewPending, allowedVisibilities, canBeFeatured, shouldDropFeatured } from './kb-visibility.util';
+import { containsPattern, ticketSearchTokens } from '../ticketing/utils/ticket-search.util';
 
 /** Orderings the KB list endpoint accepts. */
 export type ArticleSort = 'popular' | 'recent' | 'newest' | 'title';
@@ -115,24 +116,16 @@ export class KnowledgeBaseService {
     private buildArticleQuery(filters?: ArticleFilters) {
         const queryBuilder = this.articleRepo.createQueryBuilder('article');
 
-        // OPTIMIZED: Use PostgreSQL Full-Text Search for longer queries
-        // Falls back to ILIKE for short queries (≤3 chars) for better UX
+        // Same rule as the header search: every word, in any order, also as part of a word
+        // ("kompu" finds "komputer"), in the title, content or category.
         if (filters?.query) {
-            const searchTerm = filters.query.trim();
-
-            if (searchTerm.length <= 3) {
-                // Short query - use ILIKE for flexibility
+            ticketSearchTokens(filters.query).forEach((word, index) => {
+                const param = `articleQuery${index}`;
                 queryBuilder.andWhere(
-                    '(article.title ILIKE :q OR article.content ILIKE :q OR article.category ILIKE :q)',
-                    { q: `%${searchTerm}%` }
+                    `(article.title ILIKE :${param} OR article.content ILIKE :${param} OR article.category ILIKE :${param})`,
+                    { [param]: containsPattern(word) },
                 );
-            } else {
-                // Longer query - use Full-Text Search for performance
-                queryBuilder.andWhere(
-                    `(to_tsvector('indonesian', COALESCE(article.title, '') || ' ' || COALESCE(article.content, '')) @@ plainto_tsquery('indonesian', :q) OR article.category ILIKE :catQ)`,
-                    { q: searchTerm, catQ: `%${searchTerm}%` }
-                );
-            }
+            });
         }
 
         if (filters?.status) {

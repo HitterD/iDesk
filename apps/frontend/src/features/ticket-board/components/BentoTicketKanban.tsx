@@ -1,7 +1,7 @@
 import { requestKindFromParam, requestKindToParam, type RequestKindFilter } from './request-flow/requestKind';
 import React, { useState, useMemo, useCallback } from 'react';
 import { useSocket } from '@/lib/socket';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DragDropContext, DropResult } from '@hello-pangea/dnd';
 import {
     MessageSquare,
@@ -52,7 +52,8 @@ import { stripSheetFormat } from './ticket-detail/sheet/sheetFormat';
 
 import { describeNonSlaStage, isNonSlaTicket } from '../utils/nonSlaTicket';
 import { RequestFinalStepModal } from './request-flow/RequestFinalStepModal';
-import { matchesTicketSearch } from '@/lib/ticketSearch';
+import { matchesTicketSearch, ticketSearchTokens } from '@/lib/ticketSearch';
+import { useDebounce } from '@/hooks/useDebounce';
 
 const CROSS_SITE_ROLES = ['ADMIN','MANAGER','AGENT_ORACLE'] as const;
 const isCrossSiteRole = (role?: string | null) => (CROSS_SITE_ROLES as readonly string[]).includes(role as string);
@@ -415,7 +416,12 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const effectiveQueue: KanbanQueue = propQueue || (searchParams.get('queue') as KanbanQueue) || 'it-support';
     const config = QUEUE_CONFIG[effectiveQueue] || QUEUE_CONFIG['it-support'];
     const requestKind = effectiveQueue === 'it-support' ? requestKindFromParam(searchParams.get('type')) : '';
-    const kanbanKey = ['tickets', 'kanban', effectiveQueue, requestKind] as const;
+    const [ownSearch, setOwnSearch] = useState('');
+    const searchQuery = search ?? ownSearch;
+    const setSearchQuery = onSearch ?? setOwnSearch;
+    // The board loads the newest 500 tickets; a search goes to the server (same rule) so older matches show too.
+    const serverSearch = ticketSearchTokens(useDebounce(searchQuery, 300)).join(' ');
+    const kanbanKey = ['tickets', 'kanban', effectiveQueue, requestKind, serverSearch] as const;
     const setKind = (value: string) => setSearchParams((current) => {
         const next = new URLSearchParams(current);
         const type = requestKindToParam(value === 'ALL' ? '' : value as RequestKindFilter);
@@ -430,9 +436,6 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
     const [priorityFilter, setPriorityFilter] = useState('');
     /** Stat-card status filter (mockup: the same counters as the Tabel view filter the board). */
     const [statusFilter, setStatusFilter] = useState<string>('');
-    const [ownSearch, setOwnSearch] = useState('');
-    const searchQuery = search ?? ownSearch;
-    const setSearchQuery = onSearch ?? setOwnSearch;
     const [selectedSites, setSelectedSites] = useState<string[]>([]);
 
     // The parent page's ticket socket invalidates ['tickets']; poll only while it is down.
@@ -441,10 +444,11 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
         queryKey: kanbanKey,
         queryFn: async () => {
             const res = await api.get('/tickets', {
-                params: { queue: effectiveQueue, ...(requestKind ? { requestKind } : {}) },
+                params: { queue: effectiveQueue, ...(requestKind ? { requestKind } : {}), ...(serverSearch ? { search: serverSearch } : {}) },
             });
             return res.data;
         },
+        placeholderData: keepPreviousData,
         refetchInterval: isConnected ? false : 30000,
     });
 
