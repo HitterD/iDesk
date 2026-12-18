@@ -11,13 +11,15 @@ interface TicketActionDialogProps {
     busy?: boolean;
     children: React.ReactNode;
     onEscapeKeyDown?: (event: KeyboardEvent) => void;
+    /** Extra class on the dialog box, e.g. a wider viewer. */
+    className?: string;
 }
 
 /** React bubbles clicks through portals, so a dialog opened from a ticket row would also "click" (open) that row. */
 const stopRowClick = (event: React.MouseEvent) => event.stopPropagation();
 
 /** Ticket-only modal shell: trapped focus, restored trigger, and a reachable mobile footer. */
-export function TicketActionDialog({ open, onClose, title, busy = false, children, onEscapeKeyDown }: TicketActionDialogProps) {
+export function TicketActionDialog({ open, onClose, title, busy = false, children, onEscapeKeyDown, className }: TicketActionDialogProps) {
     const triggerRef = React.useRef<HTMLElement | null>(null);
     const [portalContainer, setPortalContainer] = React.useState<HTMLDivElement | null>(null);
     return (
@@ -25,7 +27,7 @@ export function TicketActionDialog({ open, onClose, title, busy = false, childre
             <DialogPortal>
                 <DialogPrimitive.Overlay className="fixed inset-0 z-[100] bg-black/60" onClick={stopRowClick} />
                 <DialogPrimitive.Content
-                    className="ticket-action-dialog"
+                    className={className ? `ticket-action-dialog ${className}` : 'ticket-action-dialog'}
                     aria-describedby={undefined}
                     onClick={stopRowClick}
                     onOpenAutoFocus={() => { triggerRef.current = document.activeElement as HTMLElement; }}

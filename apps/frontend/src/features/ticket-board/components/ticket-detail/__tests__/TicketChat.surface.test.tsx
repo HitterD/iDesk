@@ -62,14 +62,18 @@ describe('TicketChat surface', () => {
     });
     beforeEach(() => { vi.clearAllMocks(); currentUser = AGENT; });
 
-    it('uses a viewport-constrained sticker surface and preserves sending', async () => {
-        const onSend = renderChat();
-        fireEvent.click(screen.getByRole('button', { name: 'Lampiran & sticker' }));
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Sticker' }));
-        const picker = screen.getByRole('dialog', { name: 'Sticker' });
-        expect(picker).toHaveClass('td-sticker-menu');
-        fireEvent.click(within(picker).getAllByRole('button', { name: /^Sticker / })[0]);
-        await waitFor(() => expect(onSend).toHaveBeenCalled());
+    it('the + menu only attaches files: emoji and stickers live on the emoji button, not twice', async () => {
+        renderChat();
+        fireEvent.click(screen.getByRole('button', { name: 'Lampirkan' }));
+        const menu = await screen.findByRole('menu', { name: 'Lampirkan' });
+        expect(within(menu).getByRole('menuitem', { name: /Lampirkan file/ })).toBeInTheDocument();
+        expect(within(menu).queryByRole('menuitem', { name: /Sticker/ })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Pilih emoji' })).toBeInTheDocument();
+    });
+
+    it('the reply box has no spell checker (no red underline under Indonesian words)', () => {
+        renderChat();
+        expect(document.querySelector('.chat-composer-box textarea')).toHaveAttribute('spellcheck', 'false');
     });
 
     it('aligns the agent\'s own messages outgoing and keeps author identity on both sides', () => {
@@ -316,7 +320,7 @@ describe('TicketChat surface', () => {
         expect(composer).toBeInTheDocument();
         expect(composer?.querySelector('.chat-composer-box')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Kirim' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Lampiran & sticker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Lampirkan' })).toBeInTheDocument();
     });
 
     it('omits the full-width pinned bar from the chat stream (folded into the header pin icon)', () => {

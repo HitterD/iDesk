@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Eye, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Download, Eye, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { saveResponse } from '@/lib/pdf/downloadFile';
 import { cn } from '@/lib/utils';
 import { TicketPill, type TicketPillTone } from '@/components/ui/ticket-pill';
 import { useAuth } from '@/stores/useAuth';
@@ -19,6 +18,9 @@ import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedForm
 import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import { isStopped, type TicketEFormRequest } from './eformFlow';
 import { UploadedFilePreview } from './UploadedFilePreview';
+import { SignedFormViewerDialog } from './SignedFormViewerDialog';
+import { downloadSignedFile } from './signedFormFiles';
+import './ticket-eform.css';
 
 interface SimpleEFormCardProps {
     ticketId: string;
@@ -55,6 +57,8 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const isNarrow = useIsNarrowInspector();
     const [cardExpanded, setCardExpanded] = useState(false);
     const [dlg, setDlg] = useState<'upload' | 'revise' | 'valid' | 'number' | null>(null);
+    /** The signed-form version (and file) open in the viewer. */
+    const [viewing, setViewing] = useState<{ uploadId: string; fileId?: string } | null>(null);
 
     const uploads = request.signedUploads ?? [];
     const latest = uploads[0] ?? null;
@@ -78,16 +82,16 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
         void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
     };
 
-    const viewVersion = async (up: SignedUploadVersion) => {
+    const downloadVersion = async (up: SignedUploadVersion) => {
         const first = up.files[0];
         if (!first) return;
         try {
-            const res = await api.get(`/request-flow/${ticketId}/signed-form/${up.id}/files/${first.id}`, { responseType: 'blob' });
-            saveResponse(res, first.fileName, first.mimeType || 'application/octet-stream');
+            await downloadSignedFile(ticketId, up.id, first);
         } catch (err) {
             toast.error(getApiErrorMessage(err, 'Gagal mengunduh versi form'));
         }
     };
+    const viewingUpload = viewing ? uploads.find((u) => u.id === viewing.uploadId) ?? null : null;
 
     if (isNarrow && !cardExpanded) {
         const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, STAGES.length) : STAGES.length;
@@ -153,7 +157,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
             )}
 
             {latest?.files?.map((f) => (
-                <UploadedFilePreview key={f.id} ticketId={ticketId} uploadId={latest.id} file={f} />
+                <UploadedFilePreview key={f.id} ticketId={ticketId} uploadId={latest.id} file={f} onView={() => setViewing({ uploadId: latest.id, fileId: f.id })} />
             ))}
 
             {uploads.length > 0 && (
@@ -177,9 +181,14 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                                     <small>Diunggah {fmtShort(up.createdAt)}</small>
                                 </div>
                                 <span className="ver-s">{stateLabel}</span>
-                                <button type="button" className="req-btn req-btn--ghost" aria-label={`Lihat v${up.version}`} onClick={() => void viewVersion(up)}>
-                                    <Eye size={14} aria-hidden="true" />
-                                </button>
+                                <span className="ver-acts">
+                                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Lihat v${up.version}`} title="Lihat" disabled={up.files.length === 0} onClick={() => setViewing({ uploadId: up.id })}>
+                                        <Eye aria-hidden="true" /> Lihat
+                                    </button>
+                                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Unduh v${up.version}`} title="Unduh" disabled={up.files.length === 0} onClick={() => void downloadVersion(up)}>
+                                        <Download aria-hidden="true" />
+                                    </button>
+                                </span>
                             </li>
                         );
                     })}
@@ -216,6 +225,16 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 )}
             </footer>
 
+            {viewingUpload && (
+                <SignedFormViewerDialog
+                    ticketId={ticketId}
+                    uploadId={viewingUpload.id}
+                    files={viewingUpload.files}
+                    initialFileId={viewing?.fileId}
+                    title={`Form ber-TTD v${viewingUpload.version}`}
+                    onClose={() => setViewing(null)}
+                />
+            )}
             {dlg === 'upload' && (
                 <UploadSignedFormDialog
                     open

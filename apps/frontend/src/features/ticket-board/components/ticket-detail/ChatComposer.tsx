@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useEscapeLayer } from '@/lib/escapeLayers';
-import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, Smile, SmilePlus, Sparkles, Upload, X } from 'lucide-react';
+import { ArrowUp, Check, Eye, Globe, Loader2, Lock, Paperclip, Pencil, Plus, Reply, SmilePlus, Sparkles, Upload, X } from 'lucide-react';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { toast } from 'sonner';
 import TextareaAutosize from 'react-textarea-autosize';
@@ -51,7 +51,6 @@ interface ChatComposerProps {
     ) => Promise<void>;
     /** Enables the @mention picker for this ticket. */
     ticketId?: string;
-    onSendSticker: (sticker: string) => void;
     onTypingStart?: () => void;
     onTypingStop?: () => void;
     /** Shown to ICT on an open IT support ticket: propose a hardware request for the requester to confirm. */
@@ -74,14 +73,7 @@ const COUNTER_OVER_RATIO = 0.9;
 const TYPING_IDLE_MS = 2000;
 const SLASH_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/;
 
-export const STICKERS = [
-    '👍', '👎', '✅', '❌', '🔄', '⚠️', '🎉', '🙏',
-    '🤔', '💡', '🔧', '💻', '📋', '🚀', '⏳', '🛑',
-    '✔️', '📞', '🔍', '📌', '🔒', '🔓', '💬', '🏷️',
-    '👆', '👇', '👈', '👉',
-];
-
-type PlusMenu = 'closed' | 'menu' | 'stickers';
+type PlusMenu = 'closed' | 'menu';
 
 const createFileList = (files: File[]): FileList => {
     const dt = new DataTransfer();
@@ -96,47 +88,18 @@ const MODE_OPTIONS: readonly SegmentedOption<ComposeMode>[] = [
 ];
 
 const PlusMenuPanel: React.FC<{
-    view: PlusMenu;
     canAttach: boolean;
     fileCount: number;
     onAttach: () => void;
-    onShowStickers: () => void;
-    onSticker: (sticker: string) => void;
-    onClose: () => void;
-}> = ({ view, canAttach, fileCount, onAttach, onShowStickers, onSticker, onClose }) => {
-    if (view === 'stickers') {
-        return (
-            <div className="td-menu td-sticker-menu" role="dialog" aria-label="Sticker">
-                <div className="td-pop-title flex items-center justify-between">
-                    <span>Sticker</span>
-                    <button type="button" onClick={onClose} aria-label="Tutup" className="chat-ctx-x h-6 w-6"><X aria-hidden="true" /></button>
-                </div>
-                <div className="td-grid-pop max-h-[220px] overflow-y-auto" style={{ '--cols': 7 } as React.CSSProperties}>
-                    {STICKERS.map(sticker => (
-                        <button key={sticker} type="button" aria-label={`Sticker ${sticker}`} title={sticker}
-                            onClick={() => { onSticker(sticker); onClose(); }}>
-                            {sticker}
-                        </button>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    return (
-        <div className="td-menu" role="menu" aria-label="Lampirkan & sticker">
-            <p className="td-pop-title">Lampirkan &amp; sticker</p>
-            <button type="button" role="menuitem" className="td-menu-item" onClick={onAttach} disabled={!canAttach}>
-                <Paperclip aria-hidden="true" />
-                <span>Lampirkan file<small>{fileCount}/{MAX_ATTACHMENTS_PER_TICKET} · juga bisa seret atau tempel</small></span>
-            </button>
-            <button type="button" role="menuitem" className="td-menu-item" onClick={onShowStickers}>
-                <Smile aria-hidden="true" />
-                <span>Sticker</span>
-            </button>
-        </div>
-    );
-};
+}> = ({ canAttach, fileCount, onAttach }) => (
+    <div className="td-menu" role="menu" aria-label="Lampirkan">
+        <p className="td-pop-title">Lampirkan</p>
+        <button type="button" role="menuitem" className="td-menu-item" onClick={onAttach} disabled={!canAttach}>
+            <Paperclip aria-hidden="true" />
+            <span>Lampirkan file<small>{fileCount}/{MAX_ATTACHMENTS_PER_TICKET} · juga bisa seret atau tempel</small></span>
+        </button>
+    </div>
+);
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
     userId,
@@ -148,7 +111,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     replyTo,
     onCancelReply,
     onSend,
-    onSendSticker,
     onTypingStart,
     onTypingStop,
     editing = null,
@@ -520,8 +482,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         <button
                             type="button"
                             onClick={() => setPlusMenu(prev => (prev === 'closed' ? 'menu' : 'closed'))}
-                            aria-label="Lampiran & sticker"
-                            title="Lampirkan & sticker"
+                            aria-label="Lampirkan"
+                            title="Lampirkan file"
                             aria-expanded={plusMenu !== 'closed'}
                             aria-haspopup="menu"
                             className="chat-compose-tool"
@@ -530,13 +492,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         </button>
                         {plusMenu !== 'closed' && (
                             <PlusMenuPanel
-                                view={plusMenu}
                                 canAttach={canAttach}
                                 fileCount={selectedFiles.length}
                                 onAttach={() => { setPlusMenu('closed'); fileInputRef.current?.click(); }}
-                                onShowStickers={() => setPlusMenu('stickers')}
-                                onSticker={onSendSticker}
-                                onClose={() => setPlusMenu('closed')}
                             />
                         )}
                         <input
@@ -555,6 +513,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         placeholder={placeholderText}
                         aria-label={placeholderText}
                         maxLength={editing ? editing.maxLength : MAX_MESSAGE_LENGTH}
+                        spellCheck={false}
                         className="max-h-[140px]"
                         onChange={handleInputChange}
                         onPaste={handlePaste}

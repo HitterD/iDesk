@@ -18,7 +18,7 @@ function renderComposer() {
     render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
             <ChatComposer inputRef={inputRef} isStaff canAddInternalNote showCannedResponses={false} ticketVariables={{} as never}
-                replyTo={null} onCancelReply={vi.fn()} onSend={onSend} onSendSticker={vi.fn()} />
+                replyTo={null} onCancelReply={vi.fn()} onSend={onSend} />
         </QueryClientProvider>,
     );
     return screen.getByRole('textbox');
