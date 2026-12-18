@@ -4,6 +4,8 @@ import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { Ticket } from '../ticketing/entities/ticket.entity';
 import { User } from '../users/entities/user.entity';
+import { AgentRating } from '../ticketing/entities/agent-rating.entity';
+import { ReportOverviewService } from './overview/report-overview.service';
 
 // Report Generators
 import { AgentPerformanceReport } from './generators/agent-performance.report';
@@ -28,6 +30,7 @@ import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-r
         TypeOrmModule.forFeature([
             Ticket,
             User,
+            AgentRating,
             SystemSettings,
             // Scheduled reports entities
             ScheduledReportConfig,
@@ -43,6 +46,7 @@ import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-r
     ],
     providers: [
         ReportsService,
+        ReportOverviewService,
         AgentPerformanceReport,
         TicketVolumeReport,
         PDFGeneratorService,

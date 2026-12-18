@@ -9,6 +9,7 @@ import { UpdateScheduledReportConfigDto } from '../dto/update-scheduled-report-c
 import { SiteActor, resolveSiteScope, isCrossSiteRole, assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { DynamicScheduledReportsService } from '../generators/dynamic-scheduled-reports.service';
 import { ReportTeam, isReportTeam, rolesForTeam } from '../utils/report-team-scope.util';
+import { nextScheduledRun, ScheduleKind } from '../utils/scheduled-next-run.util';
 import { TICKET_CROSS_SITE_ROLES } from '../../../shared/core/utils/site-scope.util';
 
 /**
@@ -90,7 +91,34 @@ export class ScheduledReportsCrudService {
       qb.andWhere('cfg.siteId = :requested', { requested: requestedSiteId });
     }
 
-    return qb.getMany();
+    const configs = await qb.getMany();
+    return this.withRunInfo(configs);
+  }
+
+  /**
+   * Adds when each schedule sends next (null while paused) and how its last run went,
+   * so the list can show "Kirim berikutnya" and a failed last run without opening the history.
+   */
+  private async withRunInfo(configs: ScheduledReportConfig[]) {
+    if (!configs.length) return configs;
+    const latest = await this.executionRepo
+      .createQueryBuilder('e')
+      .distinctOn(['e.configId'])
+      .where('e.configId IN (:...ids)', { ids: configs.map((c) => c.id) })
+      .orderBy('e.configId')
+      .addOrderBy('e.executedAt', 'DESC')
+      .getMany();
+    const byConfig = new Map(latest.map((e) => [e.configId, e]));
+    const now = new Date();
+    return configs.map((c) => {
+      const last = byConfig.get(c.id);
+      return Object.assign(c, {
+        nextRunAt: c.isActive ? nextScheduledRun(c.schedule as ScheduleKind, c.sendTime, now) : null,
+        lastExecution: last
+          ? { status: last.status, executedAt: last.executedAt, recipientsCount: last.recipientsCount, emailsSent: last.emailsSent, errorMessage: last.errorMessage ?? null }
+          : null,
+      });
+    });
   }
 
   async create(actor: SiteActor, dto: CreateScheduledReportConfigDto, createdById: string) {
