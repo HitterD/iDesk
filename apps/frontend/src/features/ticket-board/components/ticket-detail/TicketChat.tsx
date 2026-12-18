@@ -385,10 +385,6 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
         },
     }));
 
-    const handleSendSticker = async (sticker: string) => {
-        await onSendMessage(sticker, null, false);
-    };
-
     const typingUserNames = Object.values(typingUsers).map(toDisplayName);
     const typingText = typingUserNames.length === 0
         ? ''
@@ -650,7 +646,6 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                     onSaveEdit={saveEdit}
                     ticketId={ticket.id}
                     onSend={(content, files, isInternal, onProgress, mentioned) => onSendMessage(content, files, isInternal, onProgress, replyTo?.id, mentioned)}
-                    onSendSticker={handleSendSticker}
                     onTypingStart={onTypingStart}
                     onTypingStop={onTypingStop}
                 />

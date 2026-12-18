@@ -117,7 +117,7 @@ export function NoteComposer({ base, userId, members, ensureBase, draft, onDraft
                         updateDraft(d => ({ ...d, files: [...d.files, ...added].slice(0, MAX_FILES) }));
                         e.target.value = '';
                     }} />
-                <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_TYPED_LENGTH}
+                <TextareaAutosize ref={inputRef} minRows={1} maxRows={6} value={content} maxLength={MAX_TYPED_LENGTH} spellCheck={false}
                     aria-label="Tulis pesan diskusi" className="max-h-[140px]"
                     placeholder={sheet.table ? 'Tambahkan pengantar (opsional)… ketik @ untuk menyebut' : 'Tulis pesan… @ untuk menyebut · Ctrl+V tempel gambar atau tabel Excel'}
                     onChange={e => {

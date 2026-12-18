@@ -122,7 +122,7 @@ describe('TicketChat hardware request entry', () => {
     beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
     beforeEach(() => { currentUser = AGENT; });
 
-    const openPlus = () => fireEvent.click(screen.getByRole('button', { name: 'Lampiran & sticker' }));
+    const openPlus = () => fireEvent.click(screen.getByRole('button', { name: 'Lampirkan' }));
 
     it('no longer proposes a Hardware Request or E-Form from the + menu: IT files it from Buat Tiket on behalf of the requester', () => {
         renderChat();

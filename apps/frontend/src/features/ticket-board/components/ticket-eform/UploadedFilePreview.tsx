@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Download, FileCheck } from 'lucide-react';
+import { Download, Eye, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import api from '@/lib/api';
-import { saveResponse } from '@/lib/pdf/downloadFile';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import type { SignedUploadFileMeta } from '../request-flow/flowTypes';
+import { downloadSignedFile, fetchSignedFile } from './signedFormFiles';
 
 const fmtSize = (b: number) => (b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string; file: SignedUploadFileMeta }> = ({ ticketId, uploadId, file }) => {
+interface UploadedFilePreviewProps {
+    ticketId: string;
+    uploadId: string;
+    file: SignedUploadFileMeta;
+    /** Opens the file in the in-app viewer. */
+    onView: () => void;
+}
+
+export const UploadedFilePreview: React.FC<UploadedFilePreviewProps> = ({ ticketId, uploadId, file, onView }) => {
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const isImage = file.mimeType.startsWith('image/');
 
@@ -16,7 +23,7 @@ export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string;
         let active = true;
         let objectUrl: string | null = null;
         if (!isImage) return;
-        api.get(`/request-flow/${ticketId}/signed-form/${uploadId}/files/${file.id}`, { responseType: 'blob' })
+        fetchSignedFile(ticketId, uploadId, file.id)
             .then((res) => {
                 if (!active) return;
                 objectUrl = URL.createObjectURL(res.data as Blob);
@@ -32,10 +39,9 @@ export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string;
     /** Saves the file under its own name: no new tab and no dependency on a browser PDF plugin. */
     const download = async () => {
         try {
-            const res = await api.get(`/request-flow/${ticketId}/signed-form/${uploadId}/files/${file.id}`, { responseType: 'blob' });
-            saveResponse(res, file.fileName, file.mimeType || 'application/octet-stream');
+            await downloadSignedFile(ticketId, uploadId, file);
         } catch (err) {
-            toast.error(getApiErrorMessage(err, 'Gagal membuka file form ber-TTD'));
+            toast.error(getApiErrorMessage(err, 'Gagal mengunduh form ber-TTD'));
         }
     };
 
@@ -47,15 +53,18 @@ export const UploadedFilePreview: React.FC<{ ticketId: string; uploadId: string;
                     <b>{file.fileName}</b> · {fmtSize(file.sizeBytes)}
                 </span>
                 <div>
-                    <button type="button" className="req-btn req-btn--ghost" aria-label={`Unduh ${file.fileName}`} onClick={() => void download()}>
-                        <Download size={14} aria-hidden="true" />
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Lihat ${file.fileName}`} title="Lihat" onClick={onView}>
+                        <Eye aria-hidden="true" /> Lihat
+                    </button>
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Unduh ${file.fileName}`} title="Unduh" onClick={() => void download()}>
+                        <Download aria-hidden="true" />
                     </button>
                 </div>
             </div>
             {isImage && blobUrl && (
-                <div className="up-preview__body">
+                <button type="button" className="up-preview__body" onClick={onView} aria-label={`Lihat ${file.fileName} lebih besar`}>
                     <img src={blobUrl} alt={file.fileName} className="up-preview__img" />
-                </div>
+                </button>
             )}
         </div>
     );

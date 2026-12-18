@@ -135,12 +135,12 @@ describe('Esc is consumed by the topmost layer', () => {
                         replyTo={null}
                         onCancelReply={vi.fn()}
                         onSend={vi.fn(() => Promise.resolve())}
-                        onSendSticker={vi.fn()}
+                       
                     />
                 </MemoryRouter>
             </QueryClientProvider>,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Lampiran & sticker' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Lampirkan' }));
         expect(screen.getByRole('menu')).toBeInTheDocument();
         press();
         expect(screen.queryByRole('menu')).toBeNull();
