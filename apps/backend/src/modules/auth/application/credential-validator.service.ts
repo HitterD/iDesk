@@ -13,9 +13,16 @@ import { maskIdentifier } from '../../../shared/security/sensitive-data';
 import { AuthEventPublisher, AUTH_EVENT } from './auth-events';
 import { IpopGrantRejectedError, IpopOidcClient } from '../infrastructure/ipop-oidc.client';
 import { IpopAccountLinker } from './ipop-account-linker.service';
+import { CacheService } from '../../../shared/core/cache/cache.service';
+
+const MAX_IPOP_FAILURES = 5;
+const IPOP_LOCKOUT_SECONDS = 15 * 60;
+const IPOP_LOCKOUT_DESCRIPTION = /^(Too many wrong passwords from this app|Too many attempts)\b/i;
 
 @Injectable()
 export class CredentialValidatorService {
+    private readonly pendingIpopGrants = new Map<string, Promise<void>>();
+
     constructor(
         private readonly usersService: UsersService,
         private readonly auditService: AuditService,
@@ -25,38 +32,69 @@ export class CredentialValidatorService {
         private readonly authEvents: AuthEventPublisher,
         @Optional() private readonly ipop?: IpopOidcClient,
         @Optional() private readonly ipopLinker?: IpopAccountLinker,
+        @Optional() private readonly cache?: CacheService,
     ) {}
 
     async validate(identifier: string, pass: string, request?: Request): Promise<LoginValidationResult> {
         const normalized = identifier.trim();
+        if (!normalized || !pass) return { success: false, errorCode: 'WRONG_PASSWORD' };
         if (normalized.includes('@')) return this.validateEmail(normalized.toLowerCase(), pass, request);
-        const local = await this.validateNik(normalized, pass, request);
-        if (local.success || local.errorCode === 'ACCOUNT_DISABLED') return local;
-        return (await this.validateNikWithIpop(normalized, pass, request)) ?? local;
+        return this.validateNik(normalized, pass, request);
     }
 
-    /**
-     * NIK + iPop password, tried only after the HRIS/local check failed, so people still using their iDesk
-     * password never add failed attempts to their iPop account. Returns null when iPop is off, unreachable or
-     * refuses, and the caller keeps the original failure.
-     */
+    /** Keep automatic iPop sign-in for eligible iDesk accounts, with a separate per-NIK failure budget. */
     private async validateNikWithIpop(nik: string, pass: string, request?: Request): Promise<LoginValidationResult | null> {
-        if (!this.ipop?.isPasswordLoginEnabled() || !this.ipopLinker) return null;
+        if (!this.ipop?.isPasswordLoginEnabled() || !this.ipopLinker || !this.cache) return null;
+        const key = `auth:ipop-fail:${nik.toLowerCase()}`;
+        // Serialize grants for one NIK within this backend process so concurrent failures cannot lose increments.
+        const previous = this.pendingIpopGrants.get(key);
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        this.pendingIpopGrants.set(key, pending);
+        try {
+            await previous;
+            return await this.tryIpopGrant(nik, pass, key, request);
+        } finally {
+            release();
+            if (this.pendingIpopGrants.get(key) === pending) this.pendingIpopGrants.delete(key);
+        }
+    }
+
+    private async tryIpopGrant(nik: string, pass: string, key: string, request?: Request): Promise<LoginValidationResult | null> {
+        if (!this.ipop || !this.ipopLinker || !this.cache) return null;
+        const failures = (await this.cache.getAsync<number>(key)) ?? 0;
+        if (failures >= MAX_IPOP_FAILURES) return { success: false, errorCode: 'IPOP_LOCKED' };
         let identity;
         try {
-            identity = await this.ipop.passwordGrant(nik, pass);
+            // Express resolves request.ip using the application's configured trusted proxy hops.
+            identity = await this.ipop.passwordGrant(nik, pass, request?.ip);
         } catch (error) {
-            if (!(error instanceof IpopGrantRejectedError)) {
-                this.authEvents.emit(AUTH_EVENT.LOGIN_FAILED, { method: 'nik', reason: 'IPOP_UNAVAILABLE', outcome: 'failed' });
-            }
-            return null;
+            return this.handleIpopFailure(error, key, failures);
         }
+        await this.cache.delAsync(key);
         // iPop issued the token for this NIK, so a different NIK in the token would mean a broken provider.
         if (identity.nik !== nik) return null;
         const link = await this.ipopLinker.resolve(identity, request);
         if (!link.ok) return link.reason === 'ACCOUNT_DISABLED' ? { success: false, errorCode: 'ACCOUNT_DISABLED' } : null;
         // The iDesk password was not used, so its "must change" flag does not apply to this sign-in.
         return { success: true, user: { ...link.user, mustChangePassword: false } };
+    }
+
+    private async handleIpopFailure(error: unknown, key: string, failures: number): Promise<LoginValidationResult | null> {
+        if (!(error instanceof IpopGrantRejectedError)) {
+            this.emitLoginFailure('nik', 'IPOP_UNAVAILABLE');
+            return null;
+        }
+        if (typeof error.description === 'string' && IPOP_LOCKOUT_DESCRIPTION.test(error.description.trim())) {
+            await this.cache?.setAsync(key, MAX_IPOP_FAILURES, IPOP_LOCKOUT_SECONDS);
+            return { success: false, errorCode: 'IPOP_LOCKED' };
+        }
+        if (error.error === 'invalid_grant') {
+            const next = failures + 1;
+            await this.cache?.setAsync(key, next, IPOP_LOCKOUT_SECONDS);
+            if (next >= MAX_IPOP_FAILURES) return { success: false, errorCode: 'IPOP_LOCKED' };
+        }
+        return null;
     }
 
     private async validateEmail(email: string, pass: string, request?: Request): Promise<LoginValidationResult> {
@@ -137,7 +175,7 @@ export class CredentialValidatorService {
         // HRIS did not authenticate the password (wrong HRIS password, or NIK absent from HRIS):
         // fall back to the locally stored password, which covers admin password resets.
         const reason = verification.valid ? 'HRIS password rejected, local fallback' : 'NIK not in HRIS, local fallback';
-        return this.validateNikLocal(nik, pass, reason, request);
+        return this.validateNikLocal(nik, pass, reason, request, verification.valid && verification.eligible);
     }
 
     /**
@@ -145,10 +183,17 @@ export class CredentialValidatorService {
      * does not authenticate the credential (rejected password, NIK absent from HRIS, or the
      * gateway being unavailable). A fixed dummy hash keeps timing uniform for unknown NIKs.
      */
-    private async validateNikLocal(nik: string, pass: string, reason: string, request?: Request): Promise<LoginValidationResult> {
+    private async validateNikLocal(nik: string, pass: string, reason: string, request?: Request, allowIpop = true): Promise<LoginValidationResult> {
         const user = await this.usersService.findByEmployeeId(nik);
         const valid = await verifyPassword(pass, user?.password ?? DUMMY_PASSWORD_HASH);
         if (!user || !valid) {
+            // When HRIS is unavailable we still allow active, existing iDesk accounts to use iPop.
+            // A definitive HRIS rejection of the NIK or a locally disabled/missing account never reaches iPop.
+            if (allowIpop && user && user.isActive !== false) {
+                const ipop = await this.validateNikWithIpop(nik, pass, request);
+                if (ipop?.success) return ipop;
+                if (ipop?.errorCode) return this.logNikFailure(nik, ipop.errorCode, 'iPop sign-in rejected', request, user.id);
+            }
             return this.logNikFailure(nik, user ? 'WRONG_PASSWORD' : 'USER_NOT_FOUND', reason, request, user?.id);
         }
         if (user.isActive === false) {

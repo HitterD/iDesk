@@ -29,6 +29,11 @@ describe('getErrorFromResponse', () => {
     expect(result).toMatchObject({ type: 'warning', message: 'Akun dikunci sementara', errorCode: 'ACCOUNT_LOCKED' });
   });
 
+  it('explains iPop lockout and tells the user to wait or contact ICT', () => {
+    const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'IPOP_LOCKED' }), 0);
+    expect(result).toMatchObject({ type: 'warning', message: expect.stringContaining('iPop'), details: expect.stringMatching(/15 menit.*ICT/), errorCode: 'IPOP_LOCKED' });
+  });
+
   it('maps ACCOUNT_DISABLED', () => {
     const result = getErrorFromResponse(makeAxiosErr(401, { errorCode: 'ACCOUNT_DISABLED' }), 0);
     expect(result.message).toBe('Akun dinonaktifkan');

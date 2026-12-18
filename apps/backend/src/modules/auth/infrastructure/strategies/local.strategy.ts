@@ -4,6 +4,8 @@ import { Injectable, UnauthorizedException, HttpException, HttpStatus, Optional 
 import { CacheService } from '../../../../shared/core/cache/cache.service';
 import { AuthService } from '../../application/auth.service';
 import { ValidatedUser } from '../../application/auth-user.types';
+import { Request } from 'express';
+import { IPOP_LOCKED_MESSAGE } from '../../application/auth-validation.types';
 
 // Custom exception with error code for frontend
 class LoginException extends HttpException {
@@ -42,6 +44,7 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
     constructor(private authService: AuthService, @Optional() private readonly cache?: CacheService) {
         super({
             usernameField: 'email', // We use email as username
+            passReqToCallback: true,
         });
     }
 
@@ -49,7 +52,7 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
         return `auth:login-fail:${(identifier || '').trim().toLowerCase()}`;
     }
 
-    async validate(email: string, pass: string): Promise<ValidatedUser> {
+    async validate(request: Request, email: string, pass: string): Promise<ValidatedUser> {
         // Per-account lockout: per-IP throttling alone does not stop a spread-out
         // password-guessing attack against one account.
         const key = this.failureKey(email);
@@ -58,10 +61,10 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
             throw new AccountLockedException();
         }
 
-        const result = await this.authService.validateUserWithDetails(email, pass);
+        const result = await this.authService.validateUserWithDetails(email, pass, request);
 
         if (!result.success) {
-            if (result.errorCode === 'USER_NOT_FOUND' || result.errorCode === 'WRONG_PASSWORD') {
+            if (result.errorCode === 'USER_NOT_FOUND' || result.errorCode === 'WRONG_PASSWORD' || result.errorCode === 'IPOP_LOCKED') {
                 await this.cache?.setAsync(key, failures + 1, LOCKOUT_WINDOW_SECONDS);
             }
             switch (result.errorCode) {
@@ -70,6 +73,8 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
                 case 'USER_NOT_FOUND':
                 case 'WRONG_PASSWORD':
                     throw new LoginException(GENERIC_LOGIN_MESSAGE, 'WRONG_PASSWORD');
+                case 'IPOP_LOCKED':
+                    throw new LoginException(IPOP_LOCKED_MESSAGE, 'IPOP_LOCKED');
                 case 'ACCOUNT_DISABLED':
                     throw new LoginException(
                         'Your account has been disabled. Contact administrator',

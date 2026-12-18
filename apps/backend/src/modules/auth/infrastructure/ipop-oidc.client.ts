@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'crypto';
+import { isIP } from 'net';
 import { createRemoteJWKSet, jwtVerify, JWTVerifyGetKey } from 'jose';
 
 /** Claims iPop puts in its ID token (scope `openid profile email`). */
@@ -104,20 +105,23 @@ export class IpopOidcClient {
     }
 
     /** The password never leaves this call: not stored, not logged, iPop tokens are dropped after the ID token check. */
-    async passwordGrant(nik: string, password: string): Promise<IpopIdentity> {
+    async passwordGrant(nik: string, password: string, clientIp?: string): Promise<IpopIdentity> {
         const cfg = this.requireSettings();
-        const idToken = await this.token(cfg, { grant_type: 'password', username: nik, password, scope: SCOPE });
+        const idToken = await this.token(cfg, { grant_type: 'password', username: nik, password, scope: SCOPE }, clientIp);
         return this.verifyIdToken(cfg, idToken);
     }
 
-    private async token(cfg: IpopOidcConfig, params: Record<string, string>): Promise<string> {
+    private async token(cfg: IpopOidcConfig, params: Record<string, string>, clientIp?: string): Promise<string> {
         const meta = await this.loadMetadata(cfg);
         let res: Response;
         try {
             res = await fetch(meta.token_endpoint, {
                 method: 'POST',
+                // Never replay credentials to a redirected endpoint.
+                redirect: 'error',
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
+                    ...(clientIp && isIP(clientIp) ? { 'X-Forwarded-For': clientIp } : {}),
                     Authorization: `Basic ${Buffer.from(`${encodeURIComponent(cfg.clientId)}:${encodeURIComponent(cfg.clientSecret)}`).toString('base64')}`,
                 },
                 body: new URLSearchParams(params).toString(),
@@ -127,8 +131,11 @@ export class IpopOidcClient {
             throw new IpopUnavailableError(`iPop token endpoint unreachable: ${(error as Error).message}`);
         }
         const body = await res.json().catch(() => null) as Record<string, any> | null;
-        if (res.status === 400 || res.status === 401 || res.status === 403) {
-            throw new IpopGrantRejectedError(body?.error || 'invalid_grant', body?.error_description);
+        if ([400, 401, 403, 429].includes(res.status)) {
+            throw new IpopGrantRejectedError(
+                typeof body?.error === 'string' ? body.error : 'invalid_grant',
+                typeof body?.error_description === 'string' ? body.error_description : undefined,
+            );
         }
         if (!res.ok || typeof body?.id_token !== 'string') {
             throw new IpopUnavailableError(`iPop token endpoint answered ${res.status}`);
