@@ -59,6 +59,8 @@ interface ZoomBookingFormProps {
     zoomAccountId: string;
     preselectedDate?: string;
     preselectedTime?: string;
+    /** Preferred meeting length for the default end time (falls back to 60). */
+    preselectedDuration?: number;
     accounts: ZoomAccount[];
     onClose: () => void;
     /** Called with the created booking id (first occurrence for recurring series). */
@@ -73,6 +75,7 @@ export function ZoomBookingForm({
     zoomAccountId,
     preselectedDate,
     preselectedTime,
+    preselectedDuration,
     accounts,
     onClose,
     onBookingCreated,
@@ -247,11 +250,14 @@ export function ZoomBookingForm({
         const currentValid = endTimeOptions.find((o) => o.value === endTime && !o.isUnavailable);
         if (currentValid) return;
 
-        // Default to +60 minutes if available
-        const default60 = endTimeOptions.find((o) => o.durationMinutes === 60 && !o.isUnavailable);
-        if (default60) {
-            setEndTime(default60.value);
-            return;
+        // Default to the preselected length, then +60 minutes, if available
+        const preferred = [preselectedDuration, 60].filter((d): d is number => typeof d === 'number' && d > 0);
+        for (const minutes of preferred) {
+            const match = endTimeOptions.find((o) => o.durationMinutes === minutes && !o.isUnavailable);
+            if (match) {
+                setEndTime(match.value);
+                return;
+            }
         }
 
         // Fallback to first available end time
@@ -261,7 +267,7 @@ export function ZoomBookingForm({
         } else {
             setEndTime('');
         }
-    }, [startTime, endTimeOptions]);
+    }, [startTime, endTimeOptions, preselectedDuration]);
 
     const conflictWarning = useMemo(() => {
         if (isCalendarFetching || !calendarData || !startTime || !duration || !bookingDate || createBooking.isPending) return null;

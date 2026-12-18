@@ -16,31 +16,25 @@ interface Shortcut {
 }
 
 const SHORTCUTS: Shortcut[] = [
-    { key: '/', action: 'Focus search' },
-    { key: 'T', action: 'Jump to today' },
-    { key: 'N', action: 'Next period (week/day/month)' },
-    { key: 'P', action: 'Previous period' },
-    { key: 'M', action: 'Month view' },
-    { key: 'W', action: 'Week view' },
-    { key: 'D', action: 'Day view' },
-    { key: 'B', action: 'Open Book Meeting modal' },
-    { key: 'G', action: 'Toggle Gabungan' },
-    { key: '?', action: 'Open this shortcuts modal' },
-    { key: 'Esc', action: 'Close modal / panel' },
-    { key: 'Arrow keys', action: 'Navigate cells in grid' },
-    { key: 'Enter', action: 'Open detail of focused cell' },
-    { key: 'Cmd/Ctrl + Enter', action: 'Submit current form' },
+    { key: '/', action: 'Ke kotak pencarian' },
+    { key: 'T', action: 'Kembali ke hari ini' },
+    { key: 'N / →', action: 'Rentang berikutnya' },
+    { key: 'P / ←', action: 'Rentang sebelumnya' },
+    { key: 'B', action: 'Book meeting di akun yang kosong' },
+    { key: 'Enter', action: 'Lihat jadwal sel yang dipilih' },
+    { key: '?', action: 'Buka daftar pintasan ini' },
+    { key: 'Esc', action: 'Tutup jendela' },
 ];
 
 export function ZoomShortcutsModal({ open, onClose }: ZoomShortcutsModalProps) {
     return (
         <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
             <DialogContent className="max-w-[480px] p-0 gap-0">
-                <DialogTitle className="sr-only">Keyboard shortcuts</DialogTitle>
+                <DialogTitle className="sr-only">Pintasan keyboard</DialogTitle>
 
                 <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2">
                     <Keyboard className="h-5 w-5 text-blue-600" aria-hidden="true" />
-                    <h2 className="font-bold text-base">Keyboard Shortcuts</h2>
+                    <h2 className="font-bold text-base">Pintasan keyboard</h2>
                 </div>
 
                 <div className="p-4 max-h-[60vh] overflow-y-auto">

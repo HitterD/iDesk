@@ -1,5 +1,4 @@
 import { cn } from '@/lib/utils';
-import type { CalendarView } from '../hooks/useCalendarView';
 
 interface ZoomCalendarSkeletonProps {
     className?: string;
@@ -68,36 +67,29 @@ export function ZoomCalendarSkeleton({ className }: ZoomCalendarSkeletonProps) {
     );
 }
 
-// Week view skeleton — 7 column time grid
-export function ZoomWeekViewSkeleton({ className }: { className?: string }) {
-    const SLOT_HEIGHT = 48;
+// Matrix skeleton — account rows by day columns, as on ZoomCalendarPage
+export function ZoomMatrixSkeleton({ className }: { className?: string }) {
     const ROWS = 10;
-    const COLS = 7;
+    const COLS = 10;
     return (
-        <div className={cn("min-w-[600px] animate-pulse", className)}>
-            <div className="grid" style={{ gridTemplateColumns: `64px repeat(${COLS}, 1fr)` }}>
-                {/* Header */}
-                <div className="h-[60px] border-b border-r bg-muted/30" />
+        <div className={cn('zsm-skeleton animate-pulse', className)} aria-hidden="true">
+            <div className="grid" style={{ gridTemplateColumns: `140px repeat(${COLS}, minmax(56px, 1fr))` }}>
+                <div className="h-11 border-b border-r" />
                 {Array.from({ length: COLS }).map((_, i) => (
-                    <div key={i} className="h-[60px] p-3 flex flex-col items-center justify-center border-b border-r">
-                        <div className="h-3 w-8 bg-slate-200 dark:bg-slate-700 rounded mb-1" />
-                        <div className="h-6 w-6 bg-slate-300 dark:bg-slate-600 rounded-full" />
+                    <div key={i} className="h-11 flex flex-col items-center justify-center gap-1 border-b border-r">
+                        <div className="h-2.5 w-6 bg-slate-200 dark:bg-slate-700 rounded" />
+                        <div className="h-3 w-4 bg-slate-300 dark:bg-slate-600 rounded" />
                     </div>
                 ))}
-                {/* Time rows */}
                 {Array.from({ length: ROWS }).map((_, r) => (
                     <div key={r} className="contents">
-                        <div
-                            className="border-b border-r bg-muted/20 flex items-center justify-end pr-2"
-                            style={{ height: SLOT_HEIGHT }}
-                        >
-                            {r % 2 === 0 && <div className="h-2.5 w-10 bg-slate-200 dark:bg-slate-700 rounded" />}
+                        <div className="h-11 flex items-center gap-2 px-3 border-b border-r">
+                            <div className="h-2.5 w-2.5 rounded-full bg-slate-300 dark:bg-slate-600" />
+                            <div className="h-3 w-16 bg-slate-200 dark:bg-slate-700 rounded" />
                         </div>
                         {Array.from({ length: COLS }).map((_, c) => (
-                            <div key={c} className="border-b border-r" style={{ height: SLOT_HEIGHT }}>
-                                {((r === 2 && c === 1) || (r === 5 && c === 4) || (r === 7 && c === 0)) && (
-                                    <div className="m-1 rounded-lg h-[40px] bg-slate-200 dark:bg-slate-700" />
-                                )}
+                            <div key={c} className="h-11 border-b border-r relative">
+                                {(r + c) % 4 === 1 && <div className="absolute top-2 bottom-2 rounded bg-slate-200 dark:bg-slate-700" style={{ left: `${((r * 7 + c * 3) % 50) + 6}%`, width: '28%' }} />}
                             </div>
                         ))}
                     </div>
@@ -105,68 +97,6 @@ export function ZoomWeekViewSkeleton({ className }: { className?: string }) {
             </div>
         </div>
     );
-}
-
-// Day view skeleton — single column time grid
-export function ZoomDayViewSkeleton({ className }: { className?: string }) {
-    const SLOT_HEIGHT = 48;
-    const ROWS = 12;
-    return (
-        <div className={cn("animate-pulse", className)}>
-            {/* Mini header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b">
-                <div className="h-7 w-7 bg-slate-200 dark:bg-slate-700 rounded-lg" />
-                <div className="flex flex-col items-center gap-1">
-                    <div className="h-3 w-16 bg-slate-200 dark:bg-slate-700 rounded" />
-                    <div className="h-8 w-8 bg-slate-300 dark:bg-slate-600 rounded-full" />
-                </div>
-                <div className="h-7 w-7 bg-slate-200 dark:bg-slate-700 rounded-lg" />
-            </div>
-            <div className="grid" style={{ gridTemplateColumns: '64px 1fr' }}>
-                {Array.from({ length: ROWS }).map((_, r) => (
-                    <div key={r} className="contents">
-                        <div className="border-b border-r bg-muted/20 flex items-center justify-end pr-2" style={{ height: SLOT_HEIGHT }}>
-                            {r % 2 === 0 && <div className="h-2.5 w-10 bg-slate-200 dark:bg-slate-700 rounded" />}
-                        </div>
-                        <div className="border-b" style={{ height: SLOT_HEIGHT }}>
-                            {r === 3 && <div className="m-2 rounded-xl h-[80px] bg-slate-200 dark:bg-slate-700" />}
-                        </div>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-// Month view skeleton
-export function ZoomMonthViewSkeleton({ className }: { className?: string }) {
-    return (
-        <div className={cn("animate-pulse", className)}>
-            <div className="grid grid-cols-7 border-b">
-                {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d) => (
-                    <div key={d} className="py-2 flex justify-center">
-                        <div className="h-3 w-6 bg-slate-200 dark:bg-slate-700 rounded" />
-                    </div>
-                ))}
-            </div>
-            <div className="grid grid-cols-7">
-                {Array.from({ length: 35 }).map((_, i) => (
-                    <div key={i} className="min-h-[90px] p-1.5 border-b border-r">
-                        <div className="h-5 w-5 bg-slate-200 dark:bg-slate-700 rounded-full mb-1" />
-                        {i % 7 === 2 && <div className="h-3 rounded bg-slate-200 dark:bg-slate-700 mb-0.5" />}
-                        {i % 11 === 0 && <div className="h-3 rounded bg-slate-300 dark:bg-slate-600 mb-0.5" />}
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-// Per-view skeleton wrapper — used by ZoomCalendarPage
-export function ZoomCalendarSkeletonView({ view }: { view: CalendarView }) {
-    if (view === 'week') return <ZoomWeekViewSkeleton />;
-    if (view === 'day') return <ZoomDayViewSkeleton />;
-    return <ZoomMonthViewSkeleton />;
 }
 
 // Settings page skeleton

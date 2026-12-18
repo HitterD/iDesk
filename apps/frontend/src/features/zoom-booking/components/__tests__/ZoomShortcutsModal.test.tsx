@@ -5,13 +5,13 @@ import { ZoomShortcutsModal } from '../ZoomShortcutsModal';
 describe('ZoomShortcutsModal', () => {
     it('renders keyboard shortcut list when open', () => {
         render(<ZoomShortcutsModal open={true} onClose={() => {}} />);
-        // Check several known shortcuts appear
-        expect(screen.getAllByText(/focus search/i).length).toBeGreaterThan(0);
-        expect(screen.getAllByText(/jump to today/i).length).toBeGreaterThan(0);
-        expect(screen.getAllByText(/month view/i).length).toBeGreaterThan(0);
-        expect(screen.getAllByText(/open book meeting/i).length).toBeGreaterThan(0);
-        expect(screen.getAllByText(/toggle gabungan/i).length).toBeGreaterThan(0);
-        expect(screen.getAllByText(/open this shortcuts/i).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/kotak pencarian/i).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/kembali ke hari ini/i).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/book meeting di akun yang kosong/i).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/daftar pintasan/i).length).toBeGreaterThan(0);
+        // Removed views have no shortcuts any more
+        expect(screen.queryByText(/gabungan/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/week view/i)).not.toBeInTheDocument();
     });
 
     it('renders shortcut keys', () => {
@@ -19,6 +19,7 @@ describe('ZoomShortcutsModal', () => {
         // Some specific keys
         expect(screen.getAllByText('?').length).toBeGreaterThan(0);
         expect(screen.getAllByText('Esc').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('G').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('T').length).toBeGreaterThan(0);
+        expect(screen.queryByText('G')).not.toBeInTheDocument();
     });
 });
