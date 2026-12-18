@@ -12,16 +12,15 @@ export { ZoomAuditLogsViewer } from './ZoomAuditLogsViewer';
 export { ZoomCalendarHeader } from './ZoomCalendarHeader';
 export { ZoomCalendarShell } from './ZoomCalendarShell';
 export { ZoomBookingPanel } from './ZoomBookingPanel';
-export { ZoomViewSwitcher } from './ZoomViewSwitcher';
 export { SendReminderModal } from './SendReminderModal';
 
 // ── New view components ──────────────────────────────────────────────────────
-export { ZoomMonthView } from './ZoomMonthView';
-export { ZoomWeekView } from './ZoomWeekView';
-export { ZoomDayView } from './ZoomDayView';
 export { ZoomMyBookingsView } from './ZoomMyBookingsView';
+export { ZoomDayTimeline } from './ZoomDayTimeline';
+export { ZoomDateStrip } from './ZoomDateStrip';
+export { ZoomOccupancyGrid } from './ZoomOccupancyGrid';
+export { ZoomFreeAccountsPanel } from './ZoomFreeAccountsPanel';
 export { ZoomClientMonthCalendar } from './ZoomClientMonthCalendar';
-export { ZoomMonthDayPopover } from './ZoomMonthDayPopover';
 
 // ── New panel form/view components ───────────────────────────────────────────
 export { ZoomBookingForm } from './ZoomBookingForm';
@@ -35,10 +34,7 @@ export { ZoomParticipantPicker, type ZoomParticipantPickerProps } from './ZoomPa
 // ── Skeletons ────────────────────────────────────────────────────────────────
 export {
     ZoomCalendarSkeleton,
-    ZoomWeekViewSkeleton,
-    ZoomDayViewSkeleton,
-    ZoomMonthViewSkeleton,
-    ZoomCalendarSkeletonView,
+    ZoomMatrixSkeleton,
     ZoomSettingsSkeleton,
     ZoomBookingsTableSkeleton,
 } from './ZoomSkeletons';
@@ -50,7 +46,7 @@ export { BookingModal } from './BookingModal';
 export { BookingDetailsModal } from './BookingDetailsModal';
 // RescheduleModal: replaced by ZoomRescheduleView inside ZoomBookingPanel
 export { RescheduleModal } from './RescheduleModal';
-// ZoomCalendarGrid: still used by ZoomWeekView/ZoomDayView internals
+// ZoomCalendarGrid: still used by ZoomCalendar
 export { ZoomCalendarGrid } from './ZoomCalendarGrid';
 // BookingTooltip: may be used standalone in other contexts
 // (already exported above via export * from './BookingTooltip')

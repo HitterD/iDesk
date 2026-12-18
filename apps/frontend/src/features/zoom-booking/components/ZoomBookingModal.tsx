@@ -17,6 +17,7 @@ export interface ZoomBookingModalProps {
     zoomAccountId?: string;
     preselectedDate?: string;
     preselectedTime?: string;
+    preselectedDuration?: number;
     /** Detail / Reschedule fields */
     bookingId?: string;
     booking?: ZoomBooking;
@@ -40,6 +41,7 @@ export function ZoomBookingModal({
     zoomAccountId,
     preselectedDate,
     preselectedTime,
+    preselectedDuration,
     bookingId,
     booking,
     accounts,
@@ -78,6 +80,7 @@ export function ZoomBookingModal({
                             zoomAccountId={zoomAccountId}
                             preselectedDate={preselectedDate}
                             preselectedTime={preselectedTime}
+                            preselectedDuration={preselectedDuration}
                             accounts={accounts}
                             onClose={onClose}
                             onBookingCreated={onBookingCreated}

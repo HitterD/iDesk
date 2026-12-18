@@ -1,174 +1,104 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addMonths, addWeeks, addDays } from 'date-fns';
+import { format } from 'date-fns';
+import {
+    DEFAULT_MATRIX_RANGE,
+    isMatrixRange,
+    rangeQuery,
+    shiftDate,
+    type MatrixRange,
+} from '../utils/scheduleMatrix';
 
-export type CalendarView = 'month' | 'week' | 'day' | 'my-bookings';
+/** The Zoom Calendar has one schedule view (all accounts) plus the user's own bookings. */
+export type CalendarView = 'matrix' | 'my-bookings';
 
-/** Special 'gabungan' value = combined/all accounts; otherwise an account id */
-export type AccountScope = 'gabungan' | string;
-
-const ACCOUNT_STORAGE_KEY = 'zoom-calendar-account';
+/** Views older links and bookmarks still carry; each opens the matching range of the schedule. */
+const LEGACY_VIEWS: Record<string, MatrixRange> = { day: 'day', week: 'week', month: 'month' };
+/** Account choice the removed single-account mode kept in localStorage. */
+const LEGACY_ACCOUNT_STORAGE_KEY = 'zoom-calendar-account';
+const DATE_PARAM_FORMAT = 'yyyy-MM-dd';
 
 export interface CalendarViewState {
     view: CalendarView;
+    range: MatrixRange;
     currentDate: Date;
     dateRange: { start: string; end: string };
     setView: (view: CalendarView) => void;
+    setRange: (range: MatrixRange) => void;
     navigatePrev: () => void;
     navigateNext: () => void;
     navigateToDate: (date: Date) => void;
     navigateToToday: () => void;
-    accountScope: AccountScope;
-    setAccountScope: (scope: AccountScope) => void;
+    /** Hour view of one day, from the week or month summary or the date strip. */
+    openDay: (date: Date) => void;
 }
 
 function parseDateParam(param: string | null): Date {
     if (!param) return new Date();
-    const parsed = new Date(param);
-    return isNaN(parsed.getTime()) ? new Date() : parsed;
+    // `yyyy-MM-dd` parses as UTC midnight; read it as a local date instead.
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(param);
+    const parsed = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(param);
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-function readInitialScope(searchParams: URLSearchParams): AccountScope {
-    const fromUrl = searchParams.get('account');
-    if (fromUrl) return fromUrl;
-    if (typeof window !== 'undefined') {
-        const stored = window.localStorage.getItem(ACCOUNT_STORAGE_KEY);
-        if (stored) return stored;
-    }
-    return 'gabungan';
-}
-
-function getDateRange(view: CalendarView, date: Date): { start: string; end: string } {
-    switch (view) {
-        case 'month': {
-            const monthStart = startOfMonth(date);
-            const monthEnd = endOfMonth(date);
-            const start = startOfWeek(monthStart, { weekStartsOn: 1 });
-            const end = endOfWeek(monthEnd, { weekStartsOn: 1 });
-            return {
-                start: format(start, 'yyyy-MM-dd'),
-                end: format(end, 'yyyy-MM-dd'),
-            };
-        }
-        case 'week': {
-            const weekStart = startOfWeek(date, { weekStartsOn: 1 });
-            const weekEnd = endOfWeek(date, { weekStartsOn: 1 });
-            return {
-                start: format(weekStart, 'yyyy-MM-dd'),
-                end: format(weekEnd, 'yyyy-MM-dd'),
-            };
-        }
-        case 'day': {
-            const day = format(date, 'yyyy-MM-dd');
-            return { start: day, end: day };
-        }
-        case 'my-bookings': {
-            const today = format(new Date(), 'yyyy-MM-dd');
-            return { start: today, end: today };
-        }
-    }
+function parseView(param: string | null): CalendarView {
+    return param === 'my-bookings' ? 'my-bookings' : 'matrix';
 }
 
 export function useCalendarView(): CalendarViewState {
     const [searchParams, setSearchParams] = useSearchParams();
-    const [accountScope, setAccountScopeState] = useState<AccountScope>(() =>
-        readInitialScope(searchParams),
-    );
 
-    // Mockup zoom.html opens on the week view (Minggu).
-    const view = (searchParams.get('view') as CalendarView) || 'week';
-    const currentDate = parseDateParam(searchParams.get('date'));
+    const rawView = searchParams.get('view');
+    const rawRange = searchParams.get('range');
+    const view = parseView(rawView);
+    const range: MatrixRange = isMatrixRange(rawRange) ? rawRange : DEFAULT_MATRIX_RANGE;
+    const dateParam = searchParams.get('date');
+    const currentDate = useMemo(() => parseDateParam(dateParam), [dateParam]);
 
-    const updateParams = useCallback((newView: CalendarView, newDate: Date) => {
-        setSearchParams(
-            (prev) => {
-                const next = new Map(prev);
-                next.set('view', newView);
-                next.set('date', format(newDate, 'yyyy-MM-dd'));
-                return Object.fromEntries(next);
-            },
-            { replace: true }
-        );
+    const update = useCallback((patch: { view?: CalendarView; range?: MatrixRange; date?: Date }) => {
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            if (patch.view) next.set('view', patch.view);
+            if (patch.range) next.set('range', patch.range);
+            if (patch.date) next.set('date', format(patch.date, DATE_PARAM_FORMAT));
+            next.delete('account');
+            return next;
+        }, { replace: true });
     }, [setSearchParams]);
 
-    const setView = useCallback((newView: CalendarView) => {
-        updateParams(newView, currentDate);
-    }, [updateParams, currentDate]);
-
-    const navigatePrev = useCallback(() => {
-        if (view === 'my-bookings') return;
-        let newDate: Date;
-        switch (view) {
-            case 'month':
-                newDate = addMonths(currentDate, -1);
-                break;
-            case 'week':
-                newDate = addWeeks(currentDate, -1);
-                break;
-            case 'day':
-                newDate = addDays(currentDate, -1);
-                break;
-        }
-        updateParams(view, newDate);
-    }, [view, currentDate, updateParams]);
-
-    const navigateNext = useCallback(() => {
-        if (view === 'my-bookings') return;
-        let newDate: Date;
-        switch (view) {
-            case 'month':
-                newDate = addMonths(currentDate, 1);
-                break;
-            case 'week':
-                newDate = addWeeks(currentDate, 1);
-                break;
-            case 'day':
-                newDate = addDays(currentDate, 1);
-                break;
-        }
-        updateParams(view, newDate);
-    }, [view, currentDate, updateParams]);
-
-    const navigateToDate = useCallback((date: Date) => {
-        updateParams(view, date);
-    }, [view, updateParams]);
-
-    const navigateToToday = useCallback(() => {
-        updateParams(view, new Date());
-    }, [view, updateParams]);
-
-    const dateRange = useMemo(() => getDateRange(view, currentDate), [view, currentDate]);
-
-    // Sync accountScope → URL params + localStorage
+    // Old links (?view=day|week|month, ?account=...) open the schedule on the same date and range.
     useEffect(() => {
-        setSearchParams(
-            (prev) => {
-                const next = new Map(prev);
-                if (accountScope === 'gabungan') {
-                    next.delete('account');
-                } else {
-                    next.set('account', accountScope);
-                }
-                return Object.fromEntries(next);
-            },
-            { replace: true }
-        );
-        if (typeof window !== 'undefined') {
-            window.localStorage.setItem(ACCOUNT_STORAGE_KEY, accountScope);
-        }
-    }, [accountScope, setSearchParams]);
+        const legacyRange = rawView ? LEGACY_VIEWS[rawView] : undefined;
+        if (legacyRange) update({ view: 'matrix', range: legacyRange });
+        else if (searchParams.has('account')) update({ view: 'matrix' });
+        if (typeof window !== 'undefined') window.localStorage.removeItem(LEGACY_ACCOUNT_STORAGE_KEY);
+    }, [rawView, searchParams, update]);
+
+    const setView = useCallback((v: CalendarView) => update({ view: v }), [update]);
+    const setRange = useCallback((r: MatrixRange) => update({ view: 'matrix', range: r }), [update]);
+    const navigatePrev = useCallback(() => {
+        if (view === 'matrix') update({ date: shiftDate(range, currentDate, -1) });
+    }, [view, range, currentDate, update]);
+    const navigateNext = useCallback(() => {
+        if (view === 'matrix') update({ date: shiftDate(range, currentDate, 1) });
+    }, [view, range, currentDate, update]);
+    const navigateToDate = useCallback((date: Date) => update({ date }), [update]);
+    const navigateToToday = useCallback(() => update({ date: new Date() }), [update]);
+    const openDay = useCallback((date: Date) => update({ view: 'matrix', range: 'day', date }), [update]);
+
+    const dateRange = useMemo(() => rangeQuery(range, currentDate), [range, currentDate]);
 
     return {
         view,
+        range,
         currentDate,
         dateRange,
         setView,
+        setRange,
         navigatePrev,
         navigateNext,
         navigateToDate,
         navigateToToday,
-        accountScope,
-        setAccountScope: setAccountScopeState,
+        openDay,
     };
 }
-

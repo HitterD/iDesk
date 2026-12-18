@@ -7,6 +7,8 @@ export interface BookingPanelContext {
     preselectedDate?: string;
     preselectedTime?: string;
     zoomAccountId?: string;
+    /** Meeting length picked before opening the form (e.g. "Cari akun kosong"). */
+    durationMinutes?: number;
     /** For detail view — just the ID is enough; the view fetches full data */
     bookingId?: string;
     /** For reschedule view — needs the full booking object */
@@ -17,7 +19,7 @@ export interface BookingPanelState {
     isOpen: boolean;
     mode: PanelMode;
     context: BookingPanelContext;
-    openBooking: (ctx: { date: string; time: string; zoomAccountId: string }) => void;
+    openBooking: (ctx: { date: string; time: string; zoomAccountId: string; durationMinutes?: number }) => void;
     openDetail: (bookingId: string) => void;
     openReschedule: (booking: ZoomBooking) => void;
     close: () => void;
@@ -29,11 +31,12 @@ export function useBookingPanel(): BookingPanelState {
     const [mode, setMode] = useState<PanelMode>(null);
     const [context, setContext] = useState<BookingPanelContext>({});
 
-    const openBooking = useCallback((ctx: { date: string; time: string; zoomAccountId: string }) => {
+    const openBooking = useCallback((ctx: { date: string; time: string; zoomAccountId: string; durationMinutes?: number }) => {
         setContext({
             preselectedDate: ctx.date,
             preselectedTime: ctx.time,
             zoomAccountId: ctx.zoomAccountId,
+            durationMinutes: ctx.durationMinutes,
         });
         setMode('booking');
         setIsOpen(true);
