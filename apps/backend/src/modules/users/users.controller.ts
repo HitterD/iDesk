@@ -437,8 +437,9 @@ export class UsersController {
     async updateUser(
         @Param('id') userId: string,
         @Body() updateUserDto: UpdateUserDto,
+        @Req() req: any,
     ) {
-        return this.usersService.updateUserByAdmin(userId, updateUserDto);
+        return this.usersService.updateUserByAdmin(userId, updateUserDto, req.user?.userId);
     }
 
     @Patch(':id/role')
@@ -461,8 +462,9 @@ export class UsersController {
     async toggleUserStatus(
         @Param('id') userId: string,
         @Body('isActive') isActive: boolean,
+        @Req() req: any,
     ) {
-        return this.usersService.toggleUserStatus(userId, isActive);
+        return this.usersService.toggleUserStatus(userId, isActive, req.user?.userId);
     }
 
     @Post(':id/reset-password')
@@ -504,8 +506,9 @@ export class UsersController {
     async bulkUpdateStatus(
         @Body('userIds') userIds: string[],
         @Body('isActive') isActive: boolean,
+        @Req() req: any,
     ) {
-        return this.usersService.bulkUpdateStatus(userIds, isActive);
+        return this.usersService.bulkUpdateStatus(userIds, isActive, req.user?.userId);
     }
 
     /**

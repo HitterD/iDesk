@@ -130,7 +130,7 @@ export class AuthController {
     async refresh(@Request() req: any, @Res() res: Response) {
         const refreshToken = req.cookies?.refresh_token;
         if (!refreshToken) {
-           return res.status(401).json({ message: 'No refresh token provided' });
+           return res.status(401).json({ message: 'No refresh token provided', errorCode: 'SESSION_EXPIRED' });
         }
         
         const result = await this.authService.refreshToken(refreshToken, req);

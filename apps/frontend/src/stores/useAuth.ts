@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import type { LogoutReason } from '../lib/sessionEndReason';
 import { disconnectSocket } from '../lib/socket';
 import api from '../lib/api';
 import { queryClient } from '../lib/queryClient';
@@ -64,6 +65,8 @@ interface AuthState {
     restoreError: string | null;
     isRestoringSession: boolean;
     sessionRejected: boolean;
+    /** Why the server refused the session on restore, shown on the login page (lib/sessionEndReason.ts). */
+    sessionEndReason: LogoutReason | null;
     login: (user: User, expiresAt?: string | null) => void;
     /** keepDrafts: a forced sign-out (expired session) keeps this user's drafts so nothing typed is lost. */
     logout: (options?: { keepDrafts?: boolean }) => void;
@@ -87,10 +90,11 @@ export const useAuth = create<AuthState>()(
             restoreError: null,
             isRestoringSession: false,
             sessionRejected: false,
+            sessionEndReason: null,
             login: (user, expiresAt) => {
                 if (get().user?.id && get().user?.id !== user.id) clearSessionResources();
                 const nextExpiresAt = typeof expiresAt === 'string' && expiresAt ? expiresAt : null;
-                set({ user, isAuthenticated: true, expiresAt: nextExpiresAt, justLoggedIn: true, generation: get().generation + 1, sessionId: crypto.randomUUID(), restoreError: null, sessionRejected: false });
+                set({ user, isAuthenticated: true, expiresAt: nextExpiresAt, justLoggedIn: true, generation: get().generation + 1, sessionId: crypto.randomUUID(), restoreError: null, sessionRejected: false, sessionEndReason: null });
             },
             logout: (options) => {
                 set({ user: null, isAuthenticated: false, expiresAt: null, justLoggedIn: false, generation: get().generation + 1, sessionId: null, restoreError: null });

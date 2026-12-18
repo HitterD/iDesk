@@ -1,4 +1,4 @@
-import { CheckSquare, ChevronDown, Shield, MapPin, BarChart3, Trash2, Download, Upload, Layers, UserPlus, Sparkles, RefreshCw, Users } from 'lucide-react';
+import { CheckSquare, ChevronDown, Shield, MapPin, BarChart3, Trash2, Download, Upload, Layers, UserPlus, Sparkles, RefreshCw, Users, SearchCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ResHead } from '@/components/resources/ResourceParts';
 import '@/components/management/management.css';
@@ -15,6 +15,8 @@ interface AgentManagementHeaderProps {
     onImport: () => void;
     onSyncSjatr?: () => void;
     isSyncing?: boolean;
+    /** Opens the iDesk-vs-HRIS account check (switched-off accounts HRIS still lists as active). */
+    onCheckHrisAccounts?: () => void;
     onManagePresets: () => void;
     onAddUser: () => void;
     /** Account buttons (sync, presets, import, export, add) belong to the Pengguna tab only. */
@@ -32,6 +34,7 @@ export function AgentManagementHeader({
     onImport,
     onSyncSjatr,
     isSyncing = false,
+    onCheckHrisAccounts,
     onManagePresets,
     onAddUser,
     showAccountActions = true,
@@ -64,6 +67,11 @@ export function AgentManagementHeader({
                     {showAccountActions && onSyncSjatr && (
                         <Button variant="soft" onClick={onSyncSjatr} loading={isSyncing} aria-label="Sinkronisasi data user dari SJATR">
                             {!isSyncing && <RefreshCw aria-hidden="true" />}<span className="mg-hide-sm">Sync SJATR</span>
+                        </Button>
+                    )}
+                    {showAccountActions && onCheckHrisAccounts && (
+                        <Button variant="soft" onClick={onCheckHrisAccounts} aria-label="Cek status akun dibanding data HRIS">
+                            <SearchCheck aria-hidden="true" /><span className="mg-hide-sm">Cek Akun HRIS</span>
                         </Button>
                     )}
                     {showAccountActions && (

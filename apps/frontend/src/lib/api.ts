@@ -5,6 +5,7 @@ import { getErrorMessage, getErrorMessageFromStatus, resolveNetworkOrServerError
 import { shouldRetryRequest } from './retryPolicy';
 import { singleFlightRefresh, SessionCoordinationUnavailableError } from './sessionCoordinator';
 import { showApiErrorToast } from './toastDedupe';
+import { errorCodeOf, LOGOUT_NOTICES, logoutReasonFromErrorCode, type LogoutReason } from './sessionEndReason';
 
 declare module 'axios' {
     export interface AxiosRequestConfig {
@@ -135,7 +136,7 @@ export function resetLoginRedirectState(): void {
     hasRedirectedToLogin = false;
 }
 
-function forceLogout(): void {
+function forceLogout(reason: LogoutReason = 'expired'): void {
     if (hasRedirectedToLogin) return;
     hasRedirectedToLogin = true;
     try {
@@ -149,8 +150,8 @@ function forceLogout(): void {
     }
     const next = `${pathname}${window.location.search}${window.location.hash}`;
     const base = next && next !== '/login' ? `/login?next=${encodeURIComponent(next)}` : '/login';
-    const target = base.includes('?') ? `${base}&reason=expired` : `${base}?reason=expired`;
-    toast.error(getErrorMessage('SESSION_EXPIRED'));
+    const target = base.includes('?') ? `${base}&reason=${reason}` : `${base}?reason=${reason}`;
+    toast.error(reason === 'expired' ? getErrorMessage('SESSION_EXPIRED') : LOGOUT_NOTICES[reason].title);
     window.location.replace(target);
 }
 
@@ -213,7 +214,7 @@ api.interceptors.response.use(
                 } catch (refreshError) {
                     // A rate-limited refresh says nothing about the session; keep the user signed in.
                     if ((refreshError as AxiosError).response?.status === 401 && isCurrent()) {
-                        forceLogout();
+                        forceLogout(logoutReasonFromErrorCode(errorCodeOf(refreshError)));
                     } else if (isCurrent()) {
                         showApiErrorToast(refreshError instanceof SessionCoordinationUnavailableError ? refreshError.message : 'Pembaruan sesi gagal sementara. Periksa koneksi dan coba lagi.');
                     }

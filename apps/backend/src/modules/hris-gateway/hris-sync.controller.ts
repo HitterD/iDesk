@@ -1,4 +1,4 @@
-import { Controller, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
 import { UserRole } from '../users/enums/user-role.enum';
@@ -20,9 +20,16 @@ export class HrisSyncController {
         return this.hrisSyncService.syncAll();
     }
 
+    @Get('account-check')
+    @Roles(UserRole.ADMIN)
+    @ApiOperation({ summary: 'Bandingkan akun iDesk dengan HRIS: akun nonaktif yang masih aktif di HRIS, dan akun aktif yang tidak ada di HRIS' })
+    accountCheck() {
+        return this.hrisSyncService.accountCheck();
+    }
+
     @Post('disable-departed')
     @Roles(UserRole.ADMIN)
-    @ApiOperation({ summary: 'Disable (bukan hapus) user yang NIK-nya sudah tidak ada di HRIS Gateway' })
+    @ApiOperation({ summary: 'Nonaktifkan (bukan hapus) user yang di HRIS sudah punya tanggal keluar; yang tidak ada di HRIS hanya dilaporkan' })
     disableDeparted() {
         return this.hrisSyncService.disableDepartedEmployees();
     }

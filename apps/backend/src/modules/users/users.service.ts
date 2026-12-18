@@ -159,8 +159,8 @@ export class UsersService {
         return this.userCrudService.bulkDeleteUsers(userIds, adminId);
     }
 
-    async bulkUpdateStatus(userIds: string[], isActive: boolean): Promise<{ success: boolean; updated: number }> {
-        return this.userCrudService.bulkUpdateStatus(userIds, isActive);
+    async bulkUpdateStatus(userIds: string[], isActive: boolean, adminId?: string): Promise<{ success: boolean; updated: number }> {
+        return this.userCrudService.bulkUpdateStatus(userIds, isActive, adminId);
     }
 
     async getTechnicians(siteId?: string | null): Promise<Array<{ id: string; fullName: string }>> {

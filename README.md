@@ -314,7 +314,7 @@ Below is the complete reference of environment variables read by the backend, th
 | `FRONTEND_URL` | **Yes** | CORS origin validation fails; browser requests from the frontend client are blocked. |
 | `WS_CORS_ORIGIN` | **Yes** | WebSocket gateway rejects incoming real-time ticket/hardware connections. |
 | `REDIS_PASSWORD` | **Yes (Docker)** | Docker Compose and Redis container fail fast on boot if empty. |
-| `AUTH_REFRESH_SESSION_MODE` | Optional | Refresh session storage mode (`legacy`, `dual`, `redis`). Setting `redis`/`dual` without `REDIS_ENABLED=true` crashes boot. Defaults to `legacy`. |
+| `AUTH_REFRESH_SESSION_MODE` | Optional | Refresh session storage mode (`legacy`, `dual`, `redis`). Setting `redis`/`dual` without `REDIS_ENABLED=true` crashes boot. Defaults to `legacy` (one session per user: a sign-in on another device ends the first); the compose files default to `dual` (one session per device). |
 | `AUTH_LEGACY_REFRESH_DROP` | Optional | Safety gate for migration `1785000001000`. Migration skips dropping legacy `refreshToken` column unless set to `confirmed`. |
 | `DB_POOL_MIN`, `DB_POOL_MAX` | Optional | Database connection pool bounds. Falls back to 2 min / 10 max (or 5/20 in TypeORM). |
 | `SLOW_QUERY_THRESHOLD_MS` | Optional | Query logger threshold for slow query warnings. Falls back to `1000` ms. |

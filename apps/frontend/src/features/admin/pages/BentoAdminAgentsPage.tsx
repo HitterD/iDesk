@@ -14,6 +14,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { SyncSjatrDialog, type HrisSyncSummary } from '../components/SyncSjatrDialog';
+import { HrisAccountCheckDialog } from '../components/HrisAccountCheckDialog';
 import { toast } from 'sonner';
 import { Site, User, AgentStats, PaginatedResponse } from '@/types/admin.types';
 import { useAuth } from '@/stores/useAuth';
@@ -70,6 +71,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [isPdfExportOpen, setIsPdfExportOpen] = useState(false);
     const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
     const [syncSummary, setSyncSummary] = useState<HrisSyncSummary | null>(null);
+    const [isAccountCheckOpen, setIsAccountCheckOpen] = useState(false);
 
     const syncSjatrMutation = useMutation({
         mutationFn: async () => {
@@ -80,7 +82,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             setSyncSummary(data);
             queryClient.invalidateQueries({ queryKey: ['admin-agents'] });
             queryClient.invalidateQueries({ queryKey: ['users'] });
-            toast.success(`Sinkronisasi selesai: ${data.created} user baru ditambahkan`);
+            toast.success(`Sinkronisasi selesai: ${data.created} user baru${data.updated > 0 ? `, ${data.updated} akun diaktifkan lagi` : ''}`);
         },
         onError: (error: any) => {
             toast.error(error.response?.data?.message || 'Gagal menyinkronkan data dari SJATR');
@@ -515,6 +517,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     setIsSyncModalOpen(true);
                 }}
                 isSyncing={syncSjatrMutation.isPending}
+                onCheckHrisAccounts={() => setIsAccountCheckOpen(true)}
                 onManagePresets={() => setIsPresetManageOpen(true)}
                 onAddUser={() => setIsAddUserModalOpen(true)}
             />
@@ -710,6 +713,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 isLoading={syncSjatrMutation.isPending}
                 summary={syncSummary}
             />
+
+            <HrisAccountCheckDialog isOpen={isAccountCheckOpen} onClose={() => setIsAccountCheckOpen(false)} />
 
             {/* Keyboard Shortcuts Help */}
             <KeyboardShortcutsHelpDialog open={showKeyboardHelp} onClose={() => setShowKeyboardHelp(false)} />

@@ -14,6 +14,7 @@ import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { Department } from './department.entity';
 import { UserRole } from '../enums/user-role.enum';
+import { DeactivationReason } from '../account-status';
 import { Site } from '../../sites/entities/site.entity';
 import { PermissionPreset } from '../../permissions/entities/permission-preset.entity';
 
@@ -77,6 +78,18 @@ export class User {
 
     @Column({ default: true })
     isActive: boolean;
+
+    /** When the account was last switched off; cleared when it is switched back on. */
+    @Column({ type: 'timestamp', nullable: true })
+    deactivatedAt: Date | null;
+
+    /** User id of the admin who switched it off; null for the HRIS sweep. */
+    @Column({ type: 'varchar', nullable: true })
+    deactivatedBy: string | null;
+
+    /** A DeactivationReason (account-status.ts); null for accounts switched off before it was recorded. */
+    @Column({ type: 'varchar', length: 32, nullable: true })
+    deactivationReason: DeactivationReason | null;
 
     // M2: Last activity timestamp for activity indicator
     @Column({ type: 'timestamp', nullable: true })

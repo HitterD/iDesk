@@ -62,6 +62,10 @@ services:
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       REDIS_ENABLED: "true"
+      # Sesi login di Redis: tiap perangkat punya sesi sendiri, jadi login di perangkat lain tidak
+      # me-logout perangkat pertama. 'dual' juga menerima sesi lama (mode legacy) sekali, jadi
+      # perpindahan tidak me-logout semua user. 'legacy' = satu sesi per user.
+      AUTH_REFRESH_SESSION_MODE: ${AUTH_REFRESH_SESSION_MODE:-dual}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}

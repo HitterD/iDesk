@@ -15,6 +15,19 @@ describe('BentoLoginPage smoke', () => {
     expect(screen.getByRole('button', { name: /^masuk$/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['disabled', 'Akun Anda dinonaktifkan'],
+    ['replaced', 'Akun ini login di perangkat lain'],
+    ['expired', 'Sesi berakhir'],
+  ])('tells the user why they were signed out (reason=%s)', (reason, title) => {
+    render(
+      <MemoryRouter initialEntries={[`/login?reason=${reason}`]}>
+        <BentoLoginPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(title)).toBeInTheDocument();
+  });
+
   it('renders only the first two background slides, as compressed WebP', () => {
     const { container } = render(
       <MemoryRouter>

@@ -4,6 +4,7 @@ import api, { refreshSession } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { toast } from 'sonner';
 import { SessionCoordinationUnavailableError } from '../lib/sessionCoordinator';
+import { errorCodeOf, logoutReasonFromErrorCode } from '../lib/sessionEndReason';
 
 let restorePromise: Promise<boolean> | null = null;
 
@@ -93,7 +94,7 @@ export function restoreSession(): Promise<boolean> {
             // Refresh token missing or expired: if locally authenticated or expired, clean up
             if (state.isSessionExpired() || state.isAuthenticated) {
                 state.logout();
-                useAuth.setState({ sessionRejected: true });
+                useAuth.setState({ sessionRejected: true, sessionEndReason: logoutReasonFromErrorCode(errorCodeOf(error)) });
             }
         }
         return false;

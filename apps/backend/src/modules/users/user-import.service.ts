@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from './entities/user.entity';
@@ -12,6 +12,10 @@ import * as ExcelJS from 'exceljs';
 import { MailDispatchService } from '../../shared/mail/mail-dispatch.service';
 import { Site } from '../sites/entities/site.entity';
 import { Department } from './entities/department.entity';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '../audit/entities/audit-log.entity';
+import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
 
 /** Site codes offered in the import template (hint + dropdown); keep in sync with the frontend VALID_SITES. */
 const IMPORT_SITE_CODES = ['SPJ', 'KRW', 'SKD', 'SMG', 'JTB'] as const;
@@ -41,7 +45,29 @@ export class UserImportService {
         @InjectRepository(Department)
         private readonly departmentRepo: Repository<Department>,
         private readonly mailDispatch: MailDispatchService,
+        @Optional() private readonly auditService?: AuditService,
+        @Optional() private readonly eventEmitter?: EventEmitter2,
     ) {}
+
+    /**
+     * Status columns for an import row on an existing user. An unchanged status writes nothing, so the
+     * account's deactivation record stays; a change is recorded (reason IMPORT), audited, and a
+     * switched-off account loses its sessions like any other deactivation.
+     */
+    private importedStatus(existing: User, isActive: boolean): Partial<User> {
+        if ((existing.isActive !== false) === isActive) return {};
+        this.auditService?.logAsync({
+            userId: 'system',
+            action: AuditAction.USER_STATUS_TOGGLE,
+            entityType: 'user',
+            entityId: existing.id,
+            oldValue: { isActive: !isActive },
+            newValue: { isActive, reason: isActive ? null : DeactivationReason.IMPORT },
+            description: `User ${existing.fullName} ${isActive ? 'activated' : 'deactivated'} by user import`,
+        });
+        if (!isActive) this.eventEmitter?.emit(USER_SESSIONS_REVOKE_EVENT, { userId: existing.id });
+        return accountStatusFields(isActive, DeactivationReason.IMPORT, null);
+    }
 
     async importUsers(file: Express.Multer.File, upsert = false): Promise<any> {
         const results: any[] = [];
@@ -202,7 +228,7 @@ export class UserImportService {
                             phoneNumber: row.phoneNumber?.trim() || existingUser.phoneNumber,
                             ...(siteId ? { siteId } : {}),
                             ...(departmentId ? { departmentId } : {}),
-                            isActive,
+                            ...this.importedStatus(existingUser, isActive),
                         });
                         updatedCount++;
                     } else if (!existingUser) {

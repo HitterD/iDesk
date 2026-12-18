@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
@@ -12,6 +13,9 @@ import { HrisEmployee, HrisGatewayAdapter } from './hris-gateway.adapter';
 import { DEFAULT_HRIS_PASSWORD, resolveRole, resolveSiteCode } from './hris-mapping';
 import { PermissionsService } from '../permissions/permissions.service';
 import { maskIdentifier } from '../../shared/security/sensitive-data';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '../audit/entities/audit-log.entity';
+import { activationFields, deactivationFields, DeactivationReason, normalizeNik, USER_SESSIONS_REVOKE_EVENT } from '../users/account-status';
 
 export interface HrisSyncSummary {
     created: number;
@@ -20,10 +24,38 @@ export interface HrisSyncSummary {
     errors: string[];
 }
 
+/** A linked iDesk user, as listed in the HRIS sweep report and the admin's account check. */
+export interface HrisLinkedUser {
+    id: string;
+    fullName: string;
+    email: string;
+    employeeId: string;
+    deactivatedAt?: Date | null;
+    deactivationReason?: string | null;
+}
+
 export interface HrisDisableSummary {
     disabled: number;
+    /** Active users whose NIK is not in the HRIS roster at all: reported for an admin to check, never switched off. */
+    missing: HrisLinkedUser[];
     errors: string[];
 }
+
+export interface HrisAccountCheck {
+    /** Employees in the roster without a leaving date. */
+    activeEmployees: number;
+    /** Switched-off iDesk users whose NIK HRIS lists as active: an admin may switch them back on. */
+    reactivationCandidates: HrisLinkedUser[];
+    /** Active iDesk users whose NIK is not in the HRIS roster. */
+    missingFromHris: HrisLinkedUser[];
+    errors: string[];
+}
+
+/** Per normalised NIK: ACTIVE when any HRIS record for it has no leaving date (a rehire keeps the old record). */
+type HrisRoster = Map<string, 'ACTIVE' | 'DEPARTED'>;
+
+/** Reason a switched-off account was brought back by HRIS, for the audit trail. */
+export type HrisReactivationSource = 'sync' | 'login';
 
 const MAX_PAGES = 500;
 /** Abort the departed sweep if it would disable more than this share of active HRIS users at once. */
@@ -42,6 +74,8 @@ export class HrisSyncService {
         @InjectRepository(Site) private readonly siteRepo: Repository<Site>,
         @InjectRepository(Department) private readonly departmentRepo: Repository<Department>,
         private readonly permissionsService: PermissionsService,
+        @Optional() private readonly auditService?: AuditService,
+        @Optional() private readonly eventEmitter?: EventEmitter2,
     ) {}
 
     @Cron('0 2 * * *', { timeZone: 'Asia/Jakarta', name: 'hris-daily-sync' })
@@ -62,7 +96,14 @@ export class HrisSyncService {
 
         try {
             const summary = await this.disableDepartedEmployees();
-            this.logger.log(`HRIS disable-departed completed: disabled=${summary.disabled}, errors=${summary.errors.length}`);
+            this.logger.log(
+                `HRIS disable-departed completed: disabled=${summary.disabled}, missing=${summary.missing.length}, errors=${summary.errors.length}`,
+            );
+            if (summary.missing.length > 0) {
+                this.logger.warn(
+                    `HRIS roster has no record of ${summary.missing.length} active user(s); left active, see Akun vs HRIS in user management`,
+                );
+            }
         } catch (error: any) {
             this.logger.error(`HRIS scheduled disable-departed failed: ${error.message}`);
         }
@@ -121,9 +162,11 @@ export class HrisSyncService {
     ): Promise<'created' | 'updated' | 'skipped'> {
         if (!employee.nik_hris || employee.tgl_keluar) return 'skipped';
 
-        const existing = await this.userRepo.findOne({ where: { employeeId: employee.nik_hris } });
+        const existing = await this.userRepo.findOne({ where: { employeeId: employee.nik_hris.trim() } });
         if (existing) {
-            return 'skipped';
+            // Existing profiles are left as they are, except an account the sweep switched off while
+            // HRIS now lists the employee as active again.
+            return (await this.reactivateIfHrisDeactivated(existing, 'sync')) ? 'updated' : 'skipped';
         }
 
         await this.provisionEmployeeFromSiteMap(employee, siteByCode);
@@ -163,14 +206,15 @@ export class HrisSyncService {
     }
 
     /**
-     * Disables local users whose NIK no longer appears (or is marked resigned via
-     * tgl_keluar) in the HRIS Gateway. Never deletes — only isActive=false — and
-     * backfills appliedPresetId first so a disabled user is never left with no preset.
+     * Switches off local users whom HRIS lists with a leaving date (tgl_keluar). Never deletes, records
+     * the reason (HRIS_DEPARTED), audits it and ends the user's sessions at once. A user whose NIK is
+     * simply absent from the roster is only reported: an incomplete roster or a NIK typed differently
+     * must not lock out someone who still works here.
      */
     async disableDepartedEmployees(): Promise<HrisDisableSummary> {
-        const summary: HrisDisableSummary = { disabled: 0, errors: [] };
-        const activeNiks = await this.fetchActiveNiks(summary);
-        if (activeNiks === null) {
+        const summary: HrisDisableSummary = { disabled: 0, missing: [], errors: [] };
+        const roster = await this.fetchRoster(summary.errors);
+        if (roster === null) {
             return summary;
         }
 
@@ -179,7 +223,10 @@ export class HrisSyncService {
             .where('user.employeeId IS NOT NULL')
             .andWhere('user.isActive = :isActive', { isActive: true })
             .getMany();
-        const departedUsers = linkedUsers.filter((user) => !activeNiks.has(user.employeeId));
+        const departedUsers = linkedUsers.filter((user) => roster.get(normalizeNik(user.employeeId)) === 'DEPARTED');
+        summary.missing = linkedUsers
+            .filter((user) => !roster.has(normalizeNik(user.employeeId)))
+            .map((user) => this.toLinkedUser(user));
 
         // Fail closed: a Gateway glitch must not look like a mass resignation.
         if (
@@ -202,7 +249,20 @@ export class HrisSyncService {
                     }
                     await this.permissionsService.applyPresetToUser(user.id, presetId);
                 }
-                await this.userRepo.update(user.id, { isActive: false });
+                await this.userRepo.update(user.id, {
+                    ...deactivationFields(DeactivationReason.HRIS_DEPARTED, null),
+                    hashedRefreshToken: null,
+                });
+                this.eventEmitter?.emit(USER_SESSIONS_REVOKE_EVENT, { userId: user.id });
+                this.auditService?.logAsync({
+                    userId: 'system',
+                    action: AuditAction.USER_STATUS_TOGGLE,
+                    entityType: 'user',
+                    entityId: user.id,
+                    oldValue: { isActive: true },
+                    newValue: { isActive: false, reason: DeactivationReason.HRIS_DEPARTED },
+                    description: `User ${user.fullName} deactivated: HRIS lists a leaving date`,
+                });
                 summary.disabled++;
             } catch (error: any) {
                 summary.errors.push(`${maskIdentifier(user.employeeId || 'unknown')}: ${error.message}`);
@@ -212,15 +272,74 @@ export class HrisSyncService {
         return summary;
     }
 
-    private async fetchActiveNiks(summary: HrisDisableSummary): Promise<Set<string> | null> {
-        const niks = new Set<string>();
+    /**
+     * Compares iDesk accounts with the HRIS roster for the admin: switched-off users HRIS lists as
+     * active (they may be switched back on), and active users HRIS has no record of. Changes nothing.
+     */
+    async accountCheck(): Promise<HrisAccountCheck> {
+        const check: HrisAccountCheck = { activeEmployees: 0, reactivationCandidates: [], missingFromHris: [], errors: [] };
+        const roster = await this.fetchRoster(check.errors);
+        if (roster === null) return check;
+
+        check.activeEmployees = [...roster.values()].filter((status) => status === 'ACTIVE').length;
+        const linkedUsers = await this.userRepo
+            .createQueryBuilder('user')
+            .where('user.employeeId IS NOT NULL')
+            .orderBy('user.fullName', 'ASC')
+            .getMany();
+        for (const user of linkedUsers) {
+            const status = roster.get(normalizeNik(user.employeeId));
+            if (user.isActive === false && status === 'ACTIVE') {
+                check.reactivationCandidates.push(this.toLinkedUser(user));
+            } else if (user.isActive !== false && status === undefined) {
+                check.missingFromHris.push(this.toLinkedUser(user));
+            }
+        }
+        return check;
+    }
+
+    /**
+     * Switches an account back on when the HRIS sweep switched it off and HRIS now says the employee is
+     * active (sync) or eligible (login). Accounts an admin or an import switched off stay off.
+     */
+    async reactivateIfHrisDeactivated(user: User, source: HrisReactivationSource): Promise<boolean> {
+        if (user.isActive !== false || user.deactivationReason !== DeactivationReason.HRIS_DEPARTED) return false;
+
+        await this.userRepo.update(user.id, activationFields());
+        this.auditService?.logAsync({
+            userId: 'system',
+            action: AuditAction.USER_STATUS_TOGGLE,
+            entityType: 'user',
+            entityId: user.id,
+            oldValue: { isActive: false, reason: DeactivationReason.HRIS_DEPARTED },
+            newValue: { isActive: true },
+            description: `User ${user.fullName} reactivated: HRIS lists the employee as active (${source})`,
+        });
+        this.logger.log(`Reactivated HRIS-deactivated user ${maskIdentifier(user.employeeId || 'unknown')} (${source})`);
+        return true;
+    }
+
+    private toLinkedUser(user: User): HrisLinkedUser {
+        return {
+            id: user.id,
+            fullName: user.fullName,
+            email: user.email,
+            employeeId: user.employeeId,
+            deactivatedAt: user.deactivatedAt ?? null,
+            deactivationReason: user.deactivationReason ?? null,
+        };
+    }
+
+    /** Whole roster or null (with the reason in `errors`) when it cannot be trusted. */
+    private async fetchRoster(errors: string[]): Promise<HrisRoster | null> {
+        const roster: HrisRoster = new Map();
         let fetched = 0;
         let total = Number.MAX_SAFE_INTEGER;
 
         for (let page = 1; page <= MAX_PAGES && fetched < total; page++) {
             const result = await this.gateway.getEmployeesPage(page);
             if (!result || !Array.isArray(result.data)) {
-                summary.errors.push(`page ${page}: fetch failed`);
+                errors.push(`page ${page}: fetch failed`);
                 return null;
             }
 
@@ -229,22 +348,23 @@ export class HrisSyncService {
             if (result.data.length === 0) break;
 
             for (const employee of result.data) {
-                if (employee.nik_hris && !employee.tgl_keluar) {
-                    niks.add(employee.nik_hris);
-                }
+                const nik = normalizeNik(employee.nik_hris);
+                if (!nik) continue;
+                if (!employee.tgl_keluar) roster.set(nik, 'ACTIVE');
+                else if (!roster.has(nik)) roster.set(nik, 'DEPARTED');
             }
         }
 
         // An empty or truncated roster is a Gateway problem, not a mass departure.
-        if (niks.size === 0) {
-            summary.errors.push('aborted: Gateway returned no active employees');
+        if (![...roster.values()].includes('ACTIVE')) {
+            errors.push('aborted: Gateway returned no active employees');
             return null;
         }
         if (fetched < total) {
-            summary.errors.push(`aborted: roster truncated (${fetched}/${total})`);
+            errors.push(`aborted: roster truncated (${fetched}/${total})`);
             return null;
         }
-        return niks;
+        return roster;
     }
 
     private async loadSiteMap(): Promise<Map<string, Site>> {

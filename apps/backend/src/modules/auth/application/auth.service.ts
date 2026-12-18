@@ -9,7 +9,7 @@ import * as bcrypt from 'bcrypt';
 import { Request } from 'express';
 import { BCRYPT_ROUNDS } from '../../../shared/core/config/security.config';
 import { TokenService } from './token.service';
-import { SessionService, RefreshTokenReuseException } from './session.service';
+import { SessionService, RefreshTokenReuseException, SessionEndedException, SESSION_END_REASON } from './session.service';
 import { ValidatedUser } from './auth-user.types';
 import { toValidatedUser } from './auth-user.mapper';
 import { validatePasswordPolicy } from './password-policy';
@@ -138,7 +138,7 @@ export class AuthService {
             }
             if (error instanceof UnauthorizedException) throw error;
             if (error instanceof ServiceUnavailableException) throw error;
-            throw new UnauthorizedException('Refresh token is invalid or expired');
+            throw new SessionEndedException(SESSION_END_REASON.SESSION_EXPIRED, 'Refresh token is invalid or expired');
         }
     }
 

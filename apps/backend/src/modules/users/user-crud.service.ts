@@ -28,6 +28,7 @@ import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { activeTicketWhere, computeLiveWorkloads } from '../workload/live-workload.util';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
 import {
     buildUserSearchClause,
     parseRoleList,
@@ -45,8 +46,7 @@ interface UserListFilterOptions {
     status?: UserStatusFilter;
 }
 
-/** Emitted when a user's existing sessions must stop working (deactivation, role change). */
-export const USER_SESSIONS_REVOKE_EVENT = 'user.sessions.revoke';
+export { USER_SESSIONS_REVOKE_EVENT } from './account-status';
 
 const OPERATIONAL_AGENT_ROLES = [
     UserRole.AGENT,
@@ -689,7 +689,7 @@ export class UserCrudService implements OnModuleInit {
             throw new NotFoundException('User not found');
         }
 
-        const oldValue = { email: user.email, fullName: user.fullName, role: user.role };
+        const oldValue = { email: user.email, fullName: user.fullName, role: user.role, isActive: user.isActive };
 
         // If email is being changed, check for duplicates
         const isEmailChange = updateData.email && updateData.email !== user.email;
@@ -705,10 +705,14 @@ export class UserCrudService implements OnModuleInit {
 
         // An admin correcting an email is as deliberate as the user doing it, so
         // it is stamped the same way and the HRIS sync / CSV import leave it be.
+        const isStatusChange = typeof updateData.isActive === 'boolean' && updateData.isActive !== (user.isActive !== false);
         await this.userRepo.update(userId, {
             ...updateData,
             ...(isEmailChange
                 ? { emailOverriddenAt: new Date(), emailOverriddenBy: adminId ?? null }
+                : {}),
+            ...(isStatusChange
+                ? accountStatusFields(updateData.isActive as boolean, DeactivationReason.ADMIN, adminId ?? null)
                 : {}),
         });
         const updatedUser = await this.userRepo.findOne({ where: { id: userId }, relations: ['department'] });
@@ -724,7 +728,7 @@ export class UserCrudService implements OnModuleInit {
             entityType: 'user',
             entityId: userId,
             oldValue,
-            newValue: { email: updatedUser.email, fullName: updatedUser.fullName, role: updatedUser.role },
+            newValue: { email: updatedUser.email, fullName: updatedUser.fullName, role: updatedUser.role, isActive: updatedUser.isActive },
             description: isRoleChange
                 ? `Role changed for ${user.fullName}: ${user.role} → ${updatedUser.role}`
                 : `User ${user.fullName} updated`,
@@ -739,7 +743,7 @@ export class UserCrudService implements OnModuleInit {
             throw new NotFoundException('User not found');
         }
 
-        await this.userRepo.update(userId, { isActive });
+        await this.userRepo.update(userId, accountStatusFields(isActive, DeactivationReason.ADMIN, adminId ?? null));
         await this.cacheService?.delAsync(`pageAccess:${userId}`).catch(() => undefined);
         if (!isActive) await this.revokeSessions([userId]);
         const updatedUser = await this.userRepo.findOne({ where: { id: userId }, relations: ['department'] });
@@ -752,7 +756,7 @@ export class UserCrudService implements OnModuleInit {
             entityType: 'user',
             entityId: userId,
             oldValue: { isActive: user.isActive },
-            newValue: { isActive },
+            newValue: { isActive, reason: isActive ? null : DeactivationReason.ADMIN },
             description: `User ${user.fullName} ${isActive ? 'activated' : 'deactivated'}`,
         });
 
@@ -808,15 +812,31 @@ export class UserCrudService implements OnModuleInit {
         return { success: deleted > 0, deleted, errors };
     }
 
-    async bulkUpdateStatus(userIds: string[], isActive: boolean): Promise<{ success: boolean; updated: number }> {
-        const result = await this.userRepo.update(
-            { id: In(userIds) },
-            { isActive }
-        );
+    async bulkUpdateStatus(userIds: string[], isActive: boolean, adminId?: string): Promise<{ success: boolean; updated: number }> {
+        // Only users whose status actually changes, so an account's deactivation record and audit trail
+        // are not overwritten by a bulk action that leaves it as it was.
+        const users = userIds.length
+            ? await this.userRepo.find({ where: { id: In(userIds), isActive: !isActive }, select: ['id', 'fullName', 'isActive'] })
+            : [];
+        const changedIds = users.map((u) => u.id);
+        const result = changedIds.length
+            ? await this.userRepo.update({ id: In(changedIds) }, accountStatusFields(isActive, DeactivationReason.BULK, adminId ?? null))
+            : { affected: 0 };
         if (this.cacheService) {
-            await Promise.all(userIds.map((id) => this.cacheService!.delAsync(`pageAccess:${id}`).catch(() => undefined)));
+            await Promise.all(changedIds.map((id) => this.cacheService!.delAsync(`pageAccess:${id}`).catch(() => undefined)));
         }
-        if (!isActive) await this.revokeSessions(userIds);
+        if (!isActive) await this.revokeSessions(changedIds);
+        for (const user of users) {
+            this.auditService.logAsync({
+                userId: adminId || 'system',
+                action: AuditAction.USER_STATUS_TOGGLE,
+                entityType: 'user',
+                entityId: user.id,
+                oldValue: { isActive: !isActive },
+                newValue: { isActive, reason: isActive ? null : DeactivationReason.BULK },
+                description: `User ${user.fullName} ${isActive ? 'activated' : 'deactivated'} (bulk)`,
+            });
+        }
 
         return {
             success: true,
