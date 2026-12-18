@@ -11,15 +11,29 @@ import { Request, Response } from 'express';
 /**
  * Business fields of an object-bodied 4xx that clients may branch on (e.g. the
  * takeover 409 `{ code, currentAssignee }` / bulk `{ code, tickets }`). Explicit
- * allow-list so other bodies (login `errorCode`, renewal `existingId`) stay
- * unforwarded. 5xx bodies are never forwarded.
+ * allow-list so other bodies (e.g. renewal `existingId`) stay unforwarded.
+ * 5xx bodies are never forwarded.
  */
 const FORWARDED_BODY_KEYS = ['code', 'currentAssignee', 'tickets', 'overlap', 'phase', 'slotsOffered'] as const;
+
+/** Only public auth/session codes already consumed by the client, at their expected status. */
+const PUBLIC_AUTH_ERROR_CODES: Readonly<Record<number, readonly string[]>> = {
+    [HttpStatus.UNAUTHORIZED]: [
+        'WRONG_PASSWORD', 'ACCOUNT_DISABLED', 'IPOP_LOCKED',
+        'SESSION_EXPIRED', 'SESSION_REPLACED', 'SESSION_REVOKED',
+    ],
+    [HttpStatus.TOO_MANY_REQUESTS]: ['ACCOUNT_LOCKED'],
+};
 
 function businessFields(body: unknown, status: number): Record<string, unknown> {
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR || !body || typeof body !== 'object') return {};
     return Object.fromEntries(
-        Object.entries(body).filter(([key]) => (FORWARDED_BODY_KEYS as readonly string[]).includes(key)),
+        Object.entries(body).filter(([key, value]) => {
+            if (key === 'errorCode') {
+                return typeof value === 'string' && PUBLIC_AUTH_ERROR_CODES[status]?.includes(value);
+            }
+            return (FORWARDED_BODY_KEYS as readonly string[]).includes(key);
+        }),
     );
 }
 

@@ -6,6 +6,7 @@ import * as request from 'supertest';
 import { AuthService } from '../../application/auth.service';
 import { LocalAuthGuard } from '../guards/local-auth.guard';
 import { LocalStrategy } from './local.strategy';
+import { HttpExceptionFilter } from '../../../../shared/core/filters/http-exception.filter';
 
 @Controller('auth')
 class LoginTestController {
@@ -25,6 +26,7 @@ describe('Local login through a trusted proxy', () => {
             providers: [LocalStrategy, { provide: AuthService, useValue: { validateUserWithDetails } }],
         }).compile();
         app = moduleRef.createNestApplication();
+        app.useGlobalFilters(new HttpExceptionFilter());
         app.getHttpAdapter().getInstance().set('trust proxy', 1);
         await app.init();
     });
