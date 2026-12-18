@@ -24,7 +24,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     permissionAction = 'view',
     requiredPageAccess,
 }) => {
-    const { isAuthenticated, user, restoreError, sessionRejected, isRestoringSession } = useAuth();
+    const { isAuthenticated, user, restoreError, sessionRejected, sessionEndReason, isRestoringSession } = useAuth();
     const location = useLocation();
 
     // Check feature permission if specified
@@ -51,7 +51,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     if (!isAuthenticated || !user) {
         // ?next= is what the login page reads to return here (deep links from email/iPop).
         const next = `next=${encodeURIComponent(location.pathname + location.search)}`;
-        return <Navigate to={sessionRejected ? `/login?reason=expired&${next}` : `/login?${next}`} state={{ from: location }} replace />;
+        return <Navigate to={sessionRejected ? `/login?reason=${sessionEndReason ?? 'expired'}&${next}` : `/login?${next}`} state={{ from: location }} replace />;
     }
 
     // ADMIN bypasses all checks

@@ -27,7 +27,7 @@ describe('AuthService HRIS NIK login', () => {
         getUserIfRefreshTokenMatches: jest.Mock;
     };
     let gateway: { verifyPassword: jest.Mock; getEmployee: jest.Mock };
-    let sync: { provisionEmployee: jest.Mock };
+    let sync: { provisionEmployee: jest.Mock; reactivateIfHrisDeactivated: jest.Mock };
     let audit: { log: jest.Mock; logAsync: jest.Mock };
     let authEvents: { emit: jest.Mock };
 
@@ -53,7 +53,7 @@ describe('AuthService HRIS NIK login', () => {
             getUserIfRefreshTokenMatches: jest.fn(),
         };
         gateway = { verifyPassword: jest.fn(), getEmployee: jest.fn() };
-        sync = { provisionEmployee: jest.fn() };
+        sync = { provisionEmployee: jest.fn(), reactivateIfHrisDeactivated: jest.fn().mockResolvedValue(false) };
         audit = { log: jest.fn().mockResolvedValue({}), logAsync: jest.fn() };
 
         const module = await Test.createTestingModule({
@@ -177,6 +177,29 @@ describe('AuthService HRIS NIK login', () => {
     it('rejects locally disabled users after successful HRIS verification', async () => {
         gateway.verifyPassword.mockResolvedValue({ valid: true, eligible: true, match: true });
         users.findByEmployeeId.mockResolvedValue({ ...user, isActive: false });
+
+        await expect(service.validateUserWithDetails('00000024', 'hris-password')).resolves.toMatchObject({
+            success: false,
+            errorCode: 'ACCOUNT_DISABLED',
+        });
+    });
+
+    it('signs in an account the HRIS sweep switched off once HRIS confirms the employee is eligible', async () => {
+        gateway.verifyPassword.mockResolvedValue({ valid: true, eligible: true, match: true });
+        const disabled = { ...user, isActive: false, deactivationReason: 'HRIS_DEPARTED' };
+        users.findByEmployeeId.mockResolvedValue(disabled);
+        sync.reactivateIfHrisDeactivated.mockResolvedValue(true);
+
+        await expect(service.validateUserWithDetails('00000024', 'hris-password')).resolves.toMatchObject({
+            success: true,
+            user: expect.objectContaining({ id: 'user-1' }),
+        });
+        expect(sync.reactivateIfHrisDeactivated).toHaveBeenCalledWith(disabled, 'login');
+    });
+
+    it('keeps an account an admin switched off refused even when HRIS matches', async () => {
+        gateway.verifyPassword.mockResolvedValue({ valid: true, eligible: true, match: true });
+        users.findByEmployeeId.mockResolvedValue({ ...user, isActive: false, deactivationReason: 'ADMIN' });
 
         await expect(service.validateUserWithDetails('00000024', 'hris-password')).resolves.toMatchObject({
             success: false,

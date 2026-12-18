@@ -124,7 +124,13 @@ export class CredentialValidatorService {
             let user = await this.usersService.findByEmployeeId(nik);
             if (!user) user = await this.hrisProvisioning.provision(nik);
             if (!user) return this.logNikFailure(nik, 'USER_NOT_FOUND', 'profile unavailable for provisioning', request);
-            if (user.isActive === false) return this.logNikFailure(nik, 'ACCOUNT_DISABLED', 'account disabled locally', request, user.id);
+            if (user.isActive === false) {
+                // HRIS just confirmed the employee is eligible: undo a deactivation the HRIS sweep made.
+                if (!(await this.hrisSync.reactivateIfHrisDeactivated(user, 'login'))) {
+                    return this.logNikFailure(nik, 'ACCOUNT_DISABLED', 'account disabled locally', request, user.id);
+                }
+                user = { ...user, isActive: true, deactivatedAt: null, deactivatedBy: null, deactivationReason: null };
+            }
             return { success: true, user: toValidatedUser(user) };
         }
 

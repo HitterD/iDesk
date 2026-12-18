@@ -122,6 +122,12 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     </div>
                                 </div>
 
+                                {summary.updated > 0 && (
+                                    <p className="text-xs text-card-foreground p-3 rounded-xl bg-fill border border-border">
+                                        {summary.updated} akun yang dulu dinonaktifkan sinkron HRIS diaktifkan lagi karena HRIS mencatat karyawannya masih aktif.
+                                    </p>
+                                )}
+
                                 {summary.errors.length > 0 && (
                                     <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl space-y-1">
                                         <div className="text-xs font-semibold text-red-700 dark:text-red-400 flex items-center gap-1.5">
@@ -149,7 +155,7 @@ export const SyncSjatrDialog: React.FC<SyncSjatrDialogProps> = ({
                                     <div className="flex items-start gap-2.5 text-xs text-card-foreground">
                                         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                                         <span>
-                                            <strong className="font-semibold text-card-foreground">Mode Insert-Only:</strong> Data user yang sudah ada di iDesk (nama, role, password, departemen) tidak akan diubah atau dihapus.
+                                            <strong className="font-semibold text-card-foreground">Mode Insert-Only:</strong> Data user yang sudah ada di iDesk (nama, role, password, departemen) tidak akan diubah atau dihapus. Pengecualian: akun yang dulu dinonaktifkan sinkron HRIS diaktifkan lagi bila HRIS mencatat karyawannya masih aktif.
                                         </span>
                                     </div>
                                     <div className="flex items-start gap-2.5 text-xs text-card-foreground">

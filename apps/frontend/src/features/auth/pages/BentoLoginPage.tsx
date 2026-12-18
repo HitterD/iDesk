@@ -16,6 +16,7 @@ import { MustChangePasswordDialog } from '../components/MustChangePasswordDialog
 import { ForgotPasswordDialog } from '../components/ForgotPasswordDialog';
 import '../auth.css';
 import { ChristmasDrift, ChristmasGreeting, ChristmasOrnaments, ChristmasSanta, ChristmasSnow, ChristmasSprig } from '@/features/seasonal/ChristmasDecor';
+import { LOGOUT_NOTICES, parseLogoutReason } from '../../../lib/sessionEndReason';
 
 const ATTEMPT_WARNING_THRESHOLD = 3;
 const CLOCK_TICK_MS = 1_000;
@@ -81,9 +82,9 @@ export const BentoLoginPage = () => {
     const ssoError = useMemo(() => {
         try { const code = new URLSearchParams(location.search).get('sso_error'); return code ? (SSO_ERRORS[code] ?? SSO_ERRORS.ipop_failed) : null; } catch { return null; }
     }, [location.search]);
-    const expiredNotice = useMemo(() => {
-        try { return new URLSearchParams(location.search).get('reason') === 'expired'; } catch { return false; }
-    }, [location.search]);
+    const logoutReason = useMemo(() => parseLogoutReason(location.search), [location.search]);
+    const logoutNotice = logoutReason ? LOGOUT_NOTICES[logoutReason] : null;
+    const expiredNotice = logoutReason !== null;
 
     const [active, setActive] = useState(0);
     // Slide tertinggi yang sudah pernah tampil — slide sesudahnya belum dirender agar tidak ikut diunduh
@@ -476,12 +477,18 @@ export const BentoLoginPage = () => {
                         <p className="mt-3 text-[13px] text-[hsl(var(--idesk-text-secondary))]">Masuk untuk melanjutkan ke IT Helpdesk</p>
                     </div>
 
-                    {expiredNotice && !loginError && rateLimitSeconds === 0 && (
-                        <div role="status" className="flex items-start gap-3 p-3 mb-4 rounded-lg border bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-400">
+                    {logoutNotice && !loginError && rateLimitSeconds === 0 && (
+                        <div
+                            role="status"
+                            data-reason={logoutReason}
+                            className={logoutNotice.tone === 'error'
+                                ? 'flex items-start gap-3 p-3 mb-4 rounded-lg border bg-red-500/10 border-red-500/20 text-red-700 dark:text-red-400'
+                                : 'flex items-start gap-3 p-3 mb-4 rounded-lg border bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-400'}
+                        >
                             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                             <div>
-                                <p className="text-sm font-semibold">Sesi berakhir</p>
-                                <p className="text-xs mt-0.5 opacity-90">Silakan login kembali untuk melanjutkan.</p>
+                                <p className="text-sm font-semibold">{logoutNotice.title}</p>
+                                <p className="text-xs mt-0.5 opacity-90">{logoutNotice.details}</p>
                             </div>
                         </div>
                     )}

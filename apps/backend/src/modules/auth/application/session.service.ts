@@ -12,9 +12,29 @@ import { resolveRefreshSessionMode } from '../../../shared/core/config/security.
 
 const REFRESH_SESSION_MODE = resolveRefreshSessionMode();
 
-export class RefreshTokenReuseException extends UnauthorizedException {
+/**
+ * Why a refresh was refused, sent as `errorCode` so the login page can tell the user why they were
+ * signed out instead of just showing the form again.
+ */
+export const SESSION_END_REASON = {
+    ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+    /** Legacy mode keeps one session per user: a sign-in elsewhere replaced this one. */
+    SESSION_REPLACED: 'SESSION_REPLACED',
+    /** The session was ended on purpose: reuse of an old token, logout, password reset. */
+    SESSION_REVOKED: 'SESSION_REVOKED',
+    SESSION_EXPIRED: 'SESSION_EXPIRED',
+} as const;
+export type SessionEndReason = (typeof SESSION_END_REASON)[keyof typeof SESSION_END_REASON];
+
+export class SessionEndedException extends UnauthorizedException {
+    constructor(readonly reason: SessionEndReason, message: string) {
+        super({ statusCode: 401, message, errorCode: reason });
+    }
+}
+
+export class RefreshTokenReuseException extends SessionEndedException {
     constructor() {
-        super('Refresh token reuse detected');
+        super(SESSION_END_REASON.SESSION_REVOKED, 'Refresh token reuse detected');
     }
 }
 
@@ -47,30 +67,54 @@ export class SessionService {
     async rotate(token: string, claims: { sub: string; tokenId?: string; familyId?: string; rememberMe?: boolean }): Promise<User> {
         const isRotationToken = Boolean(claims.tokenId && claims.familyId);
         if (REFRESH_SESSION_MODE === 'redis' && !isRotationToken) {
-            throw new UnauthorizedException('Invalid token type');
+            throw new SessionEndedException(SESSION_END_REASON.SESSION_EXPIRED, 'Invalid token type');
         }
 
-        let user;
-        if (REFRESH_SESSION_MODE !== 'legacy' && isRotationToken) {
+        let user: User | null = null;
+        let checkLegacy = REFRESH_SESSION_MODE === 'legacy' || !isRotationToken;
+        if (!checkLegacy) {
             const consumed: RefreshConsumeResult = await this.refreshSessionStore.consume(claims.familyId!, claims.tokenId!);
             if (consumed.status === 'reused') {
                 await this.refreshSessionStore.invalidateFamily(claims.familyId!);
+                // In dual mode the legacy hash would otherwise let a stolen family back in through the fallback below.
+                if (REFRESH_SESSION_MODE === 'dual') await this.usersService.removeRefreshToken(claims.sub);
                 throw new RefreshTokenReuseException();
             }
-            if (consumed.status !== 'valid' || consumed.session.userId !== claims.sub) {
-                throw new UnauthorizedException('Invalid refresh token');
+            if (consumed.status === 'valid' && consumed.session.userId === claims.sub) {
+                user = (await this.usersService.findById(claims.sub)) ?? null;
+            } else if (consumed.status === 'missing' && REFRESH_SESSION_MODE === 'dual') {
+                // Sessions started while the server ran in legacy mode are not in Redis yet. Accept them
+                // once through the legacy hash, so switching to dual does not sign everyone out.
+                checkLegacy = true;
+            } else {
+                throw new SessionEndedException(SESSION_END_REASON.SESSION_EXPIRED, 'Invalid refresh token');
             }
-            user = await this.usersService.findById(claims.sub);
-        } else {
-            user = await this.usersService.getUserIfRefreshTokenMatches(token, claims.sub);
         }
-        if (!user) throw new UnauthorizedException('Invalid refresh token');
+        if (checkLegacy) {
+            user = await this.usersService.getUserIfRefreshTokenMatches(token, claims.sub);
+            if (!user) throw await this.legacyRefusal(claims.sub);
+        }
+        if (!user) throw new SessionEndedException(SESSION_END_REASON.SESSION_EXPIRED, 'Invalid refresh token');
         // A deactivated account must not keep minting tokens with an old refresh token.
         if (user.isActive === false) {
             await this.invalidateUser(user.id);
-            throw new UnauthorizedException('Account is disabled');
+            throw new SessionEndedException(SESSION_END_REASON.ACCOUNT_DISABLED, 'Account is disabled');
         }
         return user;
+    }
+
+    /**
+     * The legacy store keeps one refresh hash per user. A different hash means a sign-in elsewhere
+     * replaced this session; no hash means it was ended (logout, reset, deactivation).
+     */
+    private async legacyRefusal(userId: string): Promise<SessionEndedException> {
+        const owner = await this.usersService.findById(userId).catch(() => null);
+        if (owner?.isActive === false) {
+            return new SessionEndedException(SESSION_END_REASON.ACCOUNT_DISABLED, 'Account is disabled');
+        }
+        return owner?.hashedRefreshToken
+            ? new SessionEndedException(SESSION_END_REASON.SESSION_REPLACED, 'Signed in on another device')
+            : new SessionEndedException(SESSION_END_REASON.SESSION_REVOKED, 'Invalid refresh token');
     }
 
     /** Users module asks for this on deactivation and role change. */

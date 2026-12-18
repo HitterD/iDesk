@@ -201,6 +201,96 @@ describe('refresh session cutover — read path per mode', () => {
     });
 });
 
+/** errorCode the login page receives with a refused refresh. */
+async function refusalCode(promise: Promise<unknown>): Promise<string | undefined> {
+    return promise.then(
+        () => undefined,
+        (error) => (typeof error?.getResponse === 'function' ? (error.getResponse() as { errorCode?: string }).errorCode : undefined),
+    );
+}
+
+describe('refresh sessions on several devices', () => {
+    it('dual keeps two signed-in devices working: each refreshes its own family', async () => {
+        const m = mocks();
+        const session = sessionIn('dual', m);
+        m.users.findById.mockResolvedValue(USER);
+        m.store.consume.mockResolvedValue({ status: 'valid', session: { userId: 'user-1' } });
+
+        await expect(session.rotate('laptop.token', { ...ROTATION_CLAIMS, familyId: 'laptop' })).resolves.toEqual(USER);
+        await expect(session.rotate('phone.token', { ...ROTATION_CLAIMS, familyId: 'phone' })).resolves.toEqual(USER);
+        expect(m.store.consume).toHaveBeenCalledWith('laptop', 'token-1');
+        expect(m.store.consume).toHaveBeenCalledWith('phone', 'token-1');
+        expect(m.users.getUserIfRefreshTokenMatches).not.toHaveBeenCalled();
+    });
+
+    it('dual accepts a session started under legacy mode once, through the legacy hash', async () => {
+        const m = mocks();
+        configureRefreshToken(m);
+        m.store.consume.mockResolvedValue({ status: 'missing' });
+        m.users.getUserIfRefreshTokenMatches.mockResolvedValue(USER);
+
+        await serviceIn('dual', m).refreshToken('pre-switch.token');
+
+        expect(m.users.getUserIfRefreshTokenMatches).toHaveBeenCalledWith('pre-switch.token', 'user-1');
+        expect(m.store.create).toHaveBeenCalled();
+    });
+
+    it('dual clears the legacy hash on token reuse so the fallback cannot revive a stolen family', async () => {
+        const m = mocks();
+        configureRefreshToken(m);
+        m.store.consume.mockResolvedValue({ status: 'reused', session: { userId: 'user-1' } });
+
+        expect(await refusalCode(serviceIn('dual', m).refreshToken('rotation.token'))).toBe('SESSION_REVOKED');
+        expect(m.store.invalidateFamily).toHaveBeenCalledWith('family-1');
+        expect(m.users.removeRefreshToken).toHaveBeenCalledWith('user-1');
+    });
+
+    it('redis does not fall back to the legacy hash for a missing session', async () => {
+        const m = mocks();
+        configureRefreshToken(m);
+        m.store.consume.mockResolvedValue({ status: 'missing' });
+
+        expect(await refusalCode(serviceIn('redis', m).refreshToken('rotation.token'))).toBe('SESSION_EXPIRED');
+        expect(m.users.getUserIfRefreshTokenMatches).not.toHaveBeenCalled();
+    });
+});
+
+describe('refused refresh says why', () => {
+    it('legacy: a sign-in elsewhere replaced the session', async () => {
+        const m = mocks();
+        configureRefreshToken(m);
+        m.users.findById.mockResolvedValue({ ...USER, hashedRefreshToken: 'other-device-hash' });
+
+        expect(await refusalCode(serviceIn('legacy', m).refreshToken('old.token'))).toBe('SESSION_REPLACED');
+    });
+
+    it('legacy: a session that was ended has no hash left', async () => {
+        const m = mocks();
+        configureRefreshToken(m);
+        m.users.findById.mockResolvedValue({ ...USER, hashedRefreshToken: null });
+
+        expect(await refusalCode(serviceIn('legacy', m).refreshToken('old.token'))).toBe('SESSION_REVOKED');
+    });
+
+    it.each(['legacy', 'dual', 'redis'])('%s: a switched-off account is told so and its sessions end', async (mode) => {
+        const m = mocks();
+        configureRefreshToken(m);
+        const disabled = { ...USER, isActive: false };
+        m.users.getUserIfRefreshTokenMatches.mockResolvedValue(disabled);
+        m.users.findById.mockResolvedValue(disabled);
+        m.store.consume.mockResolvedValue({ status: 'valid', session: { userId: 'user-1' } });
+
+        expect(await refusalCode(serviceIn(mode, m).refreshToken('token'))).toBe('ACCOUNT_DISABLED');
+    });
+
+    it('an expired or forged token is SESSION_EXPIRED', async () => {
+        const m = mocks();
+        m.token.verifyRefreshToken.mockImplementation(() => { throw new Error('jwt expired'); });
+
+        expect(await refusalCode(serviceIn('dual', m).refreshToken('expired.token'))).toBe('SESSION_EXPIRED');
+    });
+});
+
 describe('refresh session cutover — invalidation', () => {
     it.each([
         ['legacy', false, true],

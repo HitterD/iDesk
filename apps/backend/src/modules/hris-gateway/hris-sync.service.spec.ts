@@ -8,6 +8,9 @@ import { Site } from '../sites/entities/site.entity';
 import { HrisEmployee, HrisGatewayAdapter } from './hris-gateway.adapter';
 import { HrisSyncService } from './hris-sync.service';
 import { PermissionsService } from '../permissions/permissions.service';
+import { AuditService } from '../audit/audit.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DeactivationReason } from '../users/account-status';
 
 const employee = (overrides: Partial<HrisEmployee> = {}): HrisEmployee => ({
     nik_hris: '00000024',
@@ -142,6 +145,16 @@ describe('HrisSyncService', () => {
         }));
     });
 
+    it('switches an HRIS-deactivated user back on when the roster lists the employee as active', async () => {
+        const existing = { id: 'existing-user', employeeId: '00000043', fullName: 'X', isActive: false, deactivationReason: DeactivationReason.HRIS_DEPARTED };
+        userRepo.findOne.mockImplementation(async ({ where }) => where.employeeId === '00000043' ? existing : null);
+        (userRepo as any).update = jest.fn().mockResolvedValue(undefined);
+        gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [employee({ nik_hris: '00000043' })] });
+
+        await expect(service.syncAll()).resolves.toMatchObject({ created: 0, updated: 1, skipped: 0 });
+        expect((userRepo as any).update).toHaveBeenCalledWith('existing-user', expect.objectContaining({ isActive: true, deactivationReason: null }));
+    });
+
     it('returns a page error without throwing when Gateway page fetch fails', async () => {
         gateway.getEmployeesPage.mockResolvedValue(null);
         await expect(service.syncAll()).resolves.toEqual({
@@ -158,21 +171,34 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
     let userRepo: { createQueryBuilder: jest.Mock; update: jest.Mock };
     let gateway: { getEmployeesPage: jest.Mock };
     let permissionsService: { resolveDefaultPresetId: jest.Mock; applyPresetToUser: jest.Mock };
-    let qb: { where: jest.Mock; andWhere: jest.Mock; getMany: jest.Mock };
+    let audit: { logAsync: jest.Mock };
+    let events: { emit: jest.Mock };
+    let qb: { where: jest.Mock; andWhere: jest.Mock; orderBy: jest.Mock; getMany: jest.Mock };
 
     const activeUser = (overrides: Partial<User> = {}): User => ({
         id: 'user-1',
         employeeId: '00000024',
+        fullName: 'Test User',
+        email: 'user@example.com',
         role: UserRole.USER,
         appliedPresetId: 'preset-user',
         isActive: true,
         ...overrides,
     } as User);
 
+    const departedUpdate = expect.objectContaining({
+        isActive: false,
+        deactivationReason: DeactivationReason.HRIS_DEPARTED,
+        deactivatedBy: null,
+        deactivatedAt: expect.any(Date),
+        hashedRefreshToken: null,
+    });
+
     beforeEach(async () => {
         qb = {
             where: jest.fn().mockReturnThis(),
             andWhere: jest.fn().mockReturnThis(),
+            orderBy: jest.fn().mockReturnThis(),
             getMany: jest.fn().mockResolvedValue([]),
         };
         userRepo = {
@@ -184,6 +210,8 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
             resolveDefaultPresetId: jest.fn().mockResolvedValue(null),
             applyPresetToUser: jest.fn(),
         };
+        audit = { logAsync: jest.fn() };
+        events = { emit: jest.fn() };
 
         const module = await Test.createTestingModule({
             providers: [
@@ -193,35 +221,48 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
                 { provide: getRepositoryToken(Site), useValue: { find: jest.fn().mockResolvedValue([]) } },
                 { provide: getRepositoryToken(Department), useValue: { findOne: jest.fn(), save: jest.fn(), create: jest.fn() } },
                 { provide: PermissionsService, useValue: permissionsService },
+                { provide: AuditService, useValue: audit },
+                { provide: EventEmitter2, useValue: events },
             ],
         }).compile();
         service = module.get(HrisSyncService);
     });
 
-    it('disables (never deletes) a local user whose NIK is gone from the Gateway', async () => {
+    it('only reports (never disables) a user whose NIK is missing from the roster', async () => {
         gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [{ nik_hris: '00000099', tgl_keluar: null }] });
         qb.getMany.mockResolvedValue([activeUser()]);
 
         const summary = await service.disableDepartedEmployees();
 
-        expect(userRepo.update).toHaveBeenCalledWith('user-1', { isActive: false });
-        expect(summary).toEqual({ disabled: 1, errors: [] });
+        expect(userRepo.update).not.toHaveBeenCalled();
+        expect(summary).toEqual({
+            disabled: 0,
+            missing: [expect.objectContaining({ id: 'user-1', employeeId: '00000024', fullName: 'Test User' })],
+            errors: [],
+        });
     });
 
     it('does not touch a user whose NIK is still present in the Gateway', async () => {
-        gateway.getEmployeesPage.mockResolvedValueOnce({
-            total: 1,
-            data: [{ nik_hris: '00000024', tgl_keluar: null }],
-        });
+        gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [{ nik_hris: '00000024', tgl_keluar: null }] });
         qb.getMany.mockResolvedValue([activeUser()]);
 
         const summary = await service.disableDepartedEmployees();
 
         expect(userRepo.update).not.toHaveBeenCalled();
-        expect(summary).toEqual({ disabled: 0, errors: [] });
+        expect(summary).toEqual({ disabled: 0, missing: [], errors: [] });
     });
 
-    it('treats tgl_keluar (resigned) as departed even if NIK still returned', async () => {
+    it('matches a NIK written with stray spaces or another letter case', async () => {
+        gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [{ nik_hris: ' sja00024 ', tgl_keluar: null }] });
+        qb.getMany.mockResolvedValue([activeUser({ employeeId: 'SJA00024 ' })]);
+
+        const summary = await service.disableDepartedEmployees();
+
+        expect(userRepo.update).not.toHaveBeenCalled();
+        expect(summary).toEqual({ disabled: 0, missing: [], errors: [] });
+    });
+
+    it('disables a user HRIS lists with a leaving date, records the reason, audits and ends the sessions', async () => {
         gateway.getEmployeesPage.mockResolvedValueOnce({
             total: 2,
             data: [
@@ -233,12 +274,39 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
 
         const summary = await service.disableDepartedEmployees();
 
-        expect(userRepo.update).toHaveBeenCalledWith('user-1', { isActive: false });
+        expect(userRepo.update).toHaveBeenCalledWith('user-1', departedUpdate);
+        expect(events.emit).toHaveBeenCalledWith('user.sessions.revoke', { userId: 'user-1' });
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            entityId: 'user-1',
+            newValue: { isActive: false, reason: DeactivationReason.HRIS_DEPARTED },
+        }));
         expect(summary.disabled).toBe(1);
     });
 
+    it('keeps a rehired employee active when HRIS also has the old record with a leaving date', async () => {
+        gateway.getEmployeesPage.mockResolvedValueOnce({
+            total: 2,
+            data: [
+                { nik_hris: '00000024', tgl_keluar: null },
+                { nik_hris: '00000024', tgl_keluar: '2020-01-01T00:00:00.000Z' },
+            ],
+        });
+        qb.getMany.mockResolvedValue([activeUser()]);
+
+        const summary = await service.disableDepartedEmployees();
+
+        expect(userRepo.update).not.toHaveBeenCalled();
+        expect(summary.disabled).toBe(0);
+    });
+
     it('backfills appliedPresetId before disabling so preset is never left empty', async () => {
-        gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [{ nik_hris: '00000099', tgl_keluar: null }] });
+        gateway.getEmployeesPage.mockResolvedValueOnce({
+            total: 2,
+            data: [
+                { nik_hris: '00000024', tgl_keluar: '2025-01-01T00:00:00.000Z' },
+                { nik_hris: '00000099', tgl_keluar: null },
+            ],
+        });
         qb.getMany.mockResolvedValue([activeUser({ appliedPresetId: null as any })]);
         permissionsService.resolveDefaultPresetId.mockResolvedValue('preset-user');
 
@@ -246,7 +314,7 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
 
         expect(permissionsService.resolveDefaultPresetId).toHaveBeenCalledWith(UserRole.USER);
         expect(permissionsService.applyPresetToUser).toHaveBeenCalledWith('user-1', 'preset-user');
-        expect(userRepo.update).toHaveBeenCalledWith('user-1', { isActive: false });
+        expect(userRepo.update).toHaveBeenCalledWith('user-1', departedUpdate);
     });
 
     it('reports Gateway fetch failure without disabling anyone', async () => {
@@ -254,7 +322,7 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
 
         const summary = await service.disableDepartedEmployees();
 
-        expect(summary).toEqual({ disabled: 0, errors: ['page 1: fetch failed'] });
+        expect(summary).toEqual({ disabled: 0, missing: [], errors: ['page 1: fetch failed'] });
         expect(userRepo.update).not.toHaveBeenCalled();
     });
 
@@ -281,7 +349,13 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
     });
 
     it('aborts when more than 20% of linked users would be disabled at once', async () => {
-        gateway.getEmployeesPage.mockResolvedValueOnce({ total: 1, data: [{ nik_hris: 'keep-0', tgl_keluar: null }] });
+        gateway.getEmployeesPage.mockResolvedValueOnce({
+            total: 10,
+            data: [
+                { nik_hris: 'keep-0', tgl_keluar: null },
+                ...Array.from({ length: 9 }, (_, i) => ({ nik_hris: `keep-${i + 1}`, tgl_keluar: '2025-01-01' })),
+            ],
+        });
         qb.getMany.mockResolvedValue(
             Array.from({ length: 10 }, (_, i) => activeUser({ id: `u-${i}`, employeeId: `keep-${i}` })),
         );
@@ -290,5 +364,65 @@ describe('HrisSyncService.disableDepartedEmployees', () => {
 
         expect(userRepo.update).not.toHaveBeenCalled();
         expect(summary.errors[0]).toMatch(/aborted: 9\/10/);
+    });
+
+    describe('accountCheck', () => {
+        it('lists switched-off users HRIS has as active, and active users HRIS has no record of', async () => {
+            gateway.getEmployeesPage.mockResolvedValueOnce({
+                total: 3,
+                data: [
+                    { nik_hris: '00000024', tgl_keluar: null },
+                    { nik_hris: '00000030', tgl_keluar: null },
+                    { nik_hris: '00000031', tgl_keluar: '2025-01-01' },
+                ],
+            });
+            qb.getMany.mockResolvedValue([
+                activeUser({ id: 'off-but-employed', employeeId: '00000024', isActive: false, deactivationReason: null }),
+                activeUser({ id: 'on-and-employed', employeeId: '00000030' }),
+                activeUser({ id: 'off-and-left', employeeId: '00000031', isActive: false }),
+                activeUser({ id: 'on-not-in-hris', employeeId: '00000077' }),
+            ]);
+
+            const check = await service.accountCheck();
+
+            expect(check.activeEmployees).toBe(2);
+            expect(check.reactivationCandidates.map((u) => u.id)).toEqual(['off-but-employed']);
+            expect(check.missingFromHris.map((u) => u.id)).toEqual(['on-not-in-hris']);
+            expect(userRepo.update).not.toHaveBeenCalled();
+        });
+
+        it('returns the Gateway error and no lists when the roster cannot be read', async () => {
+            gateway.getEmployeesPage.mockResolvedValue(null);
+
+            await expect(service.accountCheck()).resolves.toEqual({
+                activeEmployees: 0,
+                reactivationCandidates: [],
+                missingFromHris: [],
+                errors: ['page 1: fetch failed'],
+            });
+        });
+    });
+
+    describe('reactivateIfHrisDeactivated', () => {
+        it('switches back on an account the HRIS sweep switched off', async () => {
+            const user = activeUser({ isActive: false, deactivationReason: DeactivationReason.HRIS_DEPARTED });
+
+            await expect(service.reactivateIfHrisDeactivated(user, 'sync')).resolves.toBe(true);
+
+            expect(userRepo.update).toHaveBeenCalledWith('user-1', {
+                isActive: true, deactivatedAt: null, deactivatedBy: null, deactivationReason: null,
+            });
+            expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'user-1', newValue: { isActive: true } }));
+        });
+
+        it.each([DeactivationReason.ADMIN, DeactivationReason.BULK, DeactivationReason.IMPORT, null])(
+            'leaves an account switched off with reason %s alone',
+            async (deactivationReason) => {
+                const user = activeUser({ isActive: false, deactivationReason });
+
+                await expect(service.reactivateIfHrisDeactivated(user, 'login')).resolves.toBe(false);
+                expect(userRepo.update).not.toHaveBeenCalled();
+            },
+        );
     });
 });
