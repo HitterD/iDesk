@@ -152,10 +152,17 @@ describe('CredentialValidatorService', () => {
     describe('NIK + iPop password', () => {
         const ipop = { isPasswordLoginEnabled: jest.fn(), passwordGrant: jest.fn() } as any;
         const linker = { resolve: jest.fn() } as any;
-        const withIpop = new CredentialValidatorService(users, audit, gateway, sync, provisioning, authEvents, ipop, linker);
+        const failures = new Map<string, number>();
+        const cache = {
+            getAsync: jest.fn(async (key: string) => failures.get(key) ?? null),
+            setAsync: jest.fn(async (key: string, value: number) => { failures.set(key, value); }),
+            delAsync: jest.fn(async (key: string) => failures.delete(key)),
+        };
+        const withIpop = new CredentialValidatorService(users, audit, gateway, sync, provisioning, authEvents, ipop, linker, cache as any);
         const linked = { id: 'u1', email: 'a@santos.co.id', fullName: 'A', role: 'USER', mustChangePassword: true };
 
         beforeEach(() => {
+            failures.clear();
             ipop.isPasswordLoginEnabled.mockReturnValue(true);
             gateway.verifyPassword.mockResolvedValue({ valid: true, eligible: true, match: false });
             users.findByEmployeeId.mockResolvedValue({ id: 'u1', password: 'localHash', isActive: true });
@@ -177,7 +184,7 @@ describe('CredentialValidatorService', () => {
             await expect(withIpop.validate('00012345', 'ipop-pw')).resolves.toEqual({
                 success: true, user: { ...linked, mustChangePassword: false },
             });
-            expect(ipop.passwordGrant).toHaveBeenCalledWith('00012345', 'ipop-pw');
+            expect(ipop.passwordGrant).toHaveBeenCalledTimes(1);
         });
 
         it('keeps the original error when iPop rejects the password', async () => {
@@ -197,6 +204,65 @@ describe('CredentialValidatorService', () => {
             linker.resolve.mockResolvedValue({ ok: false, reason: 'NOT_LINKED' });
 
             await expect(withIpop.validate('00012345', 'ipop-pw')).resolves.toMatchObject({ success: false });
+        });
+
+        it.each(['Too many wrong passwords from this app. Try again later.', 'Too many attempts.'])('exposes a lockout: %s', async (description) => {
+            ipop.passwordGrant.mockRejectedValue(new IpopGrantRejectedError('invalid_grant', description));
+            await expect(withIpop.validate('00012345', 'nope')).resolves.toMatchObject({ success: false, errorCode: 'IPOP_LOCKED' });
+            expect(ipop.passwordGrant).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not call iPop for empty credentials, absent HRIS NIKs or disabled accounts with a wrong password', async () => {
+            await withIpop.validate('   ', 'pw');
+            await withIpop.validate('00012345', '');
+            gateway.verifyPassword.mockResolvedValue({ valid: false, eligible: false, match: false });
+            await withIpop.validate('00012345', 'pw');
+            gateway.verifyPassword.mockResolvedValue({ valid: true, eligible: true, match: false });
+            users.findByEmployeeId.mockResolvedValue({ id: 'u1', password: 'localHash', isActive: false });
+            await withIpop.validate('00012345', 'pw');
+            expect(ipop.passwordGrant).not.toHaveBeenCalled();
+        });
+
+        it('blocks the sixth iPop password attempt for the same NIK, but permits local sign-in', async () => {
+            ipop.passwordGrant.mockRejectedValue(new IpopGrantRejectedError('invalid_grant'));
+            for (let i = 0; i < 4; i++) await withIpop.validate('00012345', 'wrong');
+            await expect(withIpop.validate('00012345', 'wrong')).resolves.toMatchObject({ success: false, errorCode: 'IPOP_LOCKED' });
+            await expect(withIpop.validate(' 00012345 ', 'wrong')).resolves.toMatchObject({ success: false, errorCode: 'IPOP_LOCKED' });
+            expect(ipop.passwordGrant).toHaveBeenCalledTimes(5);
+            expect(cache.setAsync).toHaveBeenLastCalledWith(expect.any(String), 5, 900);
+            (verifyPassword as jest.Mock).mockResolvedValue(true);
+            await expect(withIpop.validate('00012345', 'local')).resolves.toMatchObject({ success: true });
+        });
+
+        it('does not overspend the per-NIK grant budget when requests overlap', async () => {
+            ipop.passwordGrant.mockRejectedValue(new IpopGrantRejectedError('invalid_grant'));
+            const results = await Promise.all(Array.from({ length: 6 }, () => withIpop.validate('00012345', 'wrong')));
+            expect(ipop.passwordGrant).toHaveBeenCalledTimes(5);
+            expect(results).toContainEqual({ success: false, errorCode: 'IPOP_LOCKED' });
+        });
+
+        it('rejects a NIK with no iDesk account before calling iPop', async () => {
+            users.findByEmployeeId.mockResolvedValue(undefined);
+            await expect(withIpop.validate('00012345', 'pw')).resolves.toMatchObject({ success: false });
+            expect(ipop.passwordGrant).not.toHaveBeenCalled();
+        });
+
+        it('resets iPop failures after a successful grant', async () => {
+            ipop.passwordGrant.mockRejectedValue(new IpopGrantRejectedError('invalid_grant'));
+            for (let i = 0; i < 4; i++) await withIpop.validate('00012345', 'wrong');
+            ipop.passwordGrant.mockResolvedValueOnce({ sub: 's', nik: '00012345' });
+            linker.resolve.mockResolvedValue({ ok: true, user: linked });
+            await expect(withIpop.validate('00012345', 'correct')).resolves.toMatchObject({ success: true });
+            await withIpop.validate('00012345', 'wrong');
+            await withIpop.validate('00012345', 'wrong');
+            expect(ipop.passwordGrant).toHaveBeenCalledTimes(7);
+        });
+
+        it('uses the Express-resolved IP rather than the raw forwarded header', async () => {
+            const req = { ip: '192.0.2.9', headers: { 'x-forwarded-for': '198.51.100.2, 192.0.2.9' } } as any;
+            ipop.passwordGrant.mockRejectedValue(new IpopGrantRejectedError('invalid_grant'));
+            await withIpop.validate('00012345', 'nope', req);
+            expect(ipop.passwordGrant).toHaveBeenCalledWith('00012345', 'nope', '192.0.2.9');
         });
 
         it('never asks iPop for email logins or disabled accounts', async () => {

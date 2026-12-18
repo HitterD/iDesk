@@ -27,6 +27,7 @@ import { extractClientIp } from '../../../shared/security/client-ip';
 import { IpopGrantRejectedError, IpopOidcClient, newAuthorizationSecrets } from '../infrastructure/ipop-oidc.client';
 import { safeReturnTo, ssoFailureUrl } from './return-to';
 import { IpopAccountLinker } from '../application/ipop-account-linker.service';
+import { IPOP_LOCKED_MESSAGE } from '../application/auth-validation.types';
 
 const OIDC_COOKIE_NAME = 'ipop_oidc';
 const OIDC_COOKIE_TTL_MS = 5 * 60 * 1000;
@@ -214,7 +215,7 @@ export class AuthController {
             return {
                 valid: false,
                 errorCode: result.errorCode || 'INVALID_CREDENTIALS',
-                message: 'NIK atau Password salah',
+                message: result.errorCode === 'IPOP_LOCKED' ? IPOP_LOCKED_MESSAGE : 'NIK atau Password salah',
             };
         }
 

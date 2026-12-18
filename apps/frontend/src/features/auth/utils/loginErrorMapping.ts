@@ -47,6 +47,8 @@ export const getErrorFromResponse = (err: unknown, currentAttempts: number): Log
           };
         case 'ACCOUNT_LOCKED':
           return { type: 'warning', message: 'Akun dikunci sementara', details: 'Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.', errorCode };
+        case 'IPOP_LOCKED':
+          return { type: 'warning', message: 'Percobaan masuk iPop dibatasi', details: 'Terlalu banyak percobaan password iPop dari iDesk. Tunggu 15 menit atau hubungi ICT.', errorCode };
         case 'ACCOUNT_DISABLED':
           return { type: 'error', message: 'Akun dinonaktifkan', details: 'Silakan hubungi administrator sistem.', errorCode };
       }
