@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { builtInSignoff, emptySlot, moveSlot, signoffTypeOf, withSignoff } from './signoff';
 
 describe('signoff helpers', () => {
-    it('recognises the three report PDFs and nothing else', () => {
+    it('recognises the report PDFs and nothing else', () => {
         expect(signoffTypeOf('/reports/export/pdf/monthly?month=10&year=2026')).toBe('monthly');
         expect(signoffTypeOf('/reports/export/pdf/agent-performance?startDate=a')).toBe('agent-performance');
         expect(signoffTypeOf('/reports/export/pdf/ticket-volume')).toBe('ticket-volume');
+        expect(signoffTypeOf('/reports/export/pdf/summary?startDate=a')).toBe('monthly');
+        expect(signoffTypeOf('/reports/export/pdf/agents?startDate=a')).toBe('agent-performance');
+        expect(signoffTypeOf('/reports/export/pdf/summaryx')).toBeNull();
         expect(signoffTypeOf('/tickets/123/pdf')).toBeNull();
     });
 

@@ -8,6 +8,8 @@ import { DAILY_TREND_CAPTION, REPORT_COHORT } from './report-pdf-canvas';
 import { SignoffLayout, defaultSignoff } from './report-signoff';
 import { drawMonthlySlaPdfSections, type MonthlySlaPdfData } from '../pdf/monthly-summary.section';
 import { drawAgentPerformanceTable } from '../pdf/agent-performance.section';
+import { drawOverviewAgents, drawOverviewSummary, periodLine } from '../overview/report-overview.pdf';
+import type { ReportOverview } from '../overview/report-overview.types';
 import {
     BarRow,
     Cell,
@@ -101,6 +103,34 @@ export class PDFGeneratorService {
     private close(doc: any, canvas: ReportCanvas): void {
         canvas.finish();
         doc.end();
+    }
+
+    /** Report for management from the Reports page: headlines on page 1, detail after. */
+    async generateOverviewSummaryPDF(res: Response, overview: ReportOverview, options: PDFReportOptions): Promise<void> {
+        const { doc, canvas } = this.open(res, `laporan-layanan-ti-${overview.period.startDate}_${overview.period.endDate}.pdf`);
+        canvas.header({
+            title: 'Laporan Layanan TI',
+            period: periodLine(overview),
+            scope: overview.scopeLabel,
+            docNo: options.docNo || `REP-SUM-${overview.period.startDate.replace(/-/g, '')}`,
+        });
+        drawOverviewSummary(canvas, overview);
+        canvas.signOff(options.signoff ?? defaultSignoff(options.author || 'IT Service Desk', 'IT Operations Manager'));
+        this.close(doc, canvas);
+    }
+
+    /** Per-technician report from the Reports page, landscape so the wide table fits. */
+    async generateOverviewAgentsPDF(res: Response, overview: ReportOverview, options: PDFReportOptions): Promise<void> {
+        const { doc, canvas } = this.open(res, `kinerja-teknisi-${overview.period.startDate}_${overview.period.endDate}.pdf`, true);
+        canvas.header({
+            title: 'Laporan Kinerja Teknisi',
+            period: periodLine(overview),
+            scope: overview.scopeLabel,
+            docNo: options.docNo || `REP-AGT-${overview.period.startDate.replace(/-/g, '')}`,
+        });
+        drawOverviewAgents(canvas, overview);
+        canvas.signOff(options.signoff ?? defaultSignoff(options.author || 'IT Service Desk', 'IT Operations Manager'));
+        this.close(doc, canvas);
     }
 
     async generateMonthlySummaryPDF(

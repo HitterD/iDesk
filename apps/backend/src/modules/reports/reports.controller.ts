@@ -12,6 +12,7 @@ import { Roles } from '../../shared/core/decorators/roles.decorator';
 import { UserRole } from '../users/enums/user-role.enum';
 import { SIGNOFF_REPORT_TYPES, ReportSignoffService, SignoffReportType } from './services/report-signoff.service';
 import { parseSignoffParam } from './generators/report-signoff';
+import { ReportOverviewService } from './overview/report-overview.service';
 
 /**
  * Every endpoint accepts `team` and `siteId`. They are resolved against the
@@ -27,6 +28,7 @@ export class ReportsController {
     constructor(
         private readonly reportsService: ReportsService,
         private readonly signoffService: ReportSignoffService,
+        private readonly overviewService: ReportOverviewService,
     ) { }
 
     /** One-off layout from the preview dialog wins; otherwise the saved default for this site (or undefined = built-in). */
@@ -54,6 +56,79 @@ export class ReportsController {
     // ==========================================
     // JSON Reports (Data)
     // ==========================================
+
+    @Get('overview')
+    @ApiOperation({ summary: 'Everything the Reports page shows for a period: KPIs with the previous period, daily trend, breakdowns, SLA, attention lists and technicians' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-12-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
+    @ApiQuery({ name: 'siteId', type: String, required: false })
+    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
+    async getOverview(
+        @Req() req: any,
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+        @Query('siteId') siteId?: string,
+        @Query('team') team?: string,
+    ) {
+        return this.overviewService.getOverview(startDate, endDate, this.scopeFor(req, team, siteId));
+    }
+
+    @Get('export/pdf/summary')
+    @ApiOperation({ summary: 'Download the Reports page summary as PDF' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-12-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
+    @ApiQuery({ name: 'siteId', type: String, required: false })
+    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
+    @ApiQuery({ name: 'signoff', type: String, required: false, description: 'One-off sign-off layout (JSON)' })
+    async exportOverviewSummaryPDF(
+        @Res() res: Response,
+        @Req() req: any,
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+        @Query('siteId') siteId?: string,
+        @Query('team') team?: string,
+        @Query('signoff') signoff?: string,
+    ) {
+        const scope = this.scopeFor(req, team, siteId);
+        return this.overviewService.exportSummaryPdf(res, startDate, endDate, scope, this.userIdOf(req), await this.signoffFor('monthly', scope, signoff));
+    }
+
+    @Get('export/pdf/agents')
+    @ApiOperation({ summary: 'Download the technician performance report as PDF' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-12-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
+    @ApiQuery({ name: 'siteId', type: String, required: false })
+    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
+    @ApiQuery({ name: 'signoff', type: String, required: false, description: 'One-off sign-off layout (JSON)' })
+    async exportOverviewAgentsPDF(
+        @Res() res: Response,
+        @Req() req: any,
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+        @Query('siteId') siteId?: string,
+        @Query('team') team?: string,
+        @Query('signoff') signoff?: string,
+    ) {
+        const scope = this.scopeFor(req, team, siteId);
+        return this.overviewService.exportAgentsPdf(res, startDate, endDate, scope, this.userIdOf(req), await this.signoffFor('agent-performance', scope, signoff));
+    }
+
+    @Get('export/excel/report')
+    @ApiOperation({ summary: 'Download the Reports page workbook: Ringkasan, Kinerja Teknisi, Harian, Rincian Tiket, Melewati SLA' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-12-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
+    @ApiQuery({ name: 'siteId', type: String, required: false })
+    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
+    async exportOverviewExcel(
+        @Res() res: Response,
+        @Req() req: any,
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+        @Query('siteId') siteId?: string,
+        @Query('team') team?: string,
+    ) {
+        return this.overviewService.exportExcel(res, startDate, endDate, this.scopeFor(req, team, siteId), this.userIdOf(req));
+    }
 
     @Get('monthly')
     @ApiOperation({ summary: 'Get monthly ticket statistics' })
