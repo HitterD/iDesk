@@ -64,7 +64,7 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
         const result = await this.authService.validateUserWithDetails(email, pass, request);
 
         if (!result.success) {
-            if (result.errorCode === 'USER_NOT_FOUND' || result.errorCode === 'WRONG_PASSWORD') {
+            if (result.errorCode === 'USER_NOT_FOUND' || result.errorCode === 'WRONG_PASSWORD' || result.errorCode === 'IPOP_LOCKED') {
                 await this.cache?.setAsync(key, failures + 1, LOCKOUT_WINDOW_SECONDS);
             }
             switch (result.errorCode) {

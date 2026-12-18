@@ -36,6 +36,16 @@ describe('LocalStrategy', () => {
         expect(a).toEqual(b);
     });
 
+    it('still locks the iDesk account after repeated failures when the iPop fallback is locked', async () => {
+        const auth = { validateUserWithDetails: jest.fn().mockResolvedValue({ success: false, errorCode: 'IPOP_LOCKED' }) };
+        const strategy = new LocalStrategy(auth as never, makeCache() as never);
+        for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
+            await expect(strategy.validate({} as any, '00012345', 'bad')).rejects.toMatchObject({ status: 401 });
+        }
+        await expect(strategy.validate({} as any, '00012345', 'bad')).rejects.toMatchObject({ status: 429 });
+        expect(auth.validateUserWithDetails).toHaveBeenCalledTimes(MAX_FAILED_LOGINS);
+    });
+
     it('locks the account after too many failures, case-insensitively, and resets on success', async () => {
         const cache = makeCache();
         const auth = { validateUserWithDetails: jest.fn().mockResolvedValue({ success: false, errorCode: 'WRONG_PASSWORD' }) };
