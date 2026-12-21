@@ -128,8 +128,10 @@ export function presetDates(from: string, code: string): string | null {
     return date.toISOString().slice(0, 10);
 }
 
-/** The first thing still missing or wrong, in the words the form shows; empty when it can be sent. */
-export function efMissing(form: EformForm, editing = false, requesterName = '', requesterId = ''): string {
+/** The form's sections that can be incomplete, in the order the form checks them. */
+export type EformSection = 'detail' | 'period' | 'reason' | 'terms' | 'approvers' | 'signature';
+
+function detailProblem(form: EformForm): string {
     const { kind } = form;
     if (kind === 'VPN' && !form.need) return 'Pilih kebutuhan VPN';
     if (kind === 'WEBSITE' && !form.websites.trim()) return 'Isi website yang diminta';
@@ -138,15 +140,37 @@ export function efMissing(form: EformForm, editing = false, requesterName = '', 
     if (kind === 'EMAIL' && !form.email) return 'Isi usulan alamat email';
     if (kind === 'SYNOLOGY_NAS' && form.folders.length === 0 && form.shotUrls.length === 0) return 'Tambahkan minimal satu folder atau screenshot';
     if (kind === 'SYNOLOGY_NAS' && form.acct === 'EXISTING' && !form.acctName.trim()) return 'Isi nama akun Synology';
-    if (!form.to && !PERMANENT_KINDS.includes(kind)) return 'Isi tanggal selesai';
-    if (form.to && form.to < form.from) return 'Tanggal selesai sebelum mulai';
-    if (form.to && MAX12_KINDS.includes(kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
-    if (!form.reason.trim()) return 'Isi keperluan';
-    if (!editing && !form.terms) return 'Setujui syarat penggunaan';
-    const approvers = editing ? '' : approverProblem(form, requesterName, requesterId);
-    if (approvers) return approvers;
-    if (!editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature) return 'Tanda tangan dulu';
     return '';
+}
+
+function periodProblem(form: EformForm): string {
+    if (!form.to && !PERMANENT_KINDS.includes(form.kind)) return 'Isi tanggal selesai';
+    if (form.to && form.to < form.from) return 'Tanggal selesai sebelum mulai';
+    if (form.to && MAX12_KINDS.includes(form.kind) && durationDays(form.from, form.to) > MAX_DAYS) return 'Maksimal 12 bulan';
+    return '';
+}
+
+/** What each section still lacks (empty when it is complete), in the order the form checks them. */
+export function efSectionProblems(form: EformForm, editing = false, requesterName = '', requesterId = ''): Array<[EformSection, string]> {
+    return [
+        ['detail', detailProblem(form)],
+        ['period', periodProblem(form)],
+        ['reason', form.reason.trim() ? '' : 'Isi keperluan'],
+        ['terms', !editing && !form.terms ? 'Setujui syarat penggunaan' : ''],
+        ['approvers', editing ? '' : approverProblem(form, requesterName, requesterId)],
+        ['signature', !editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature ? 'Tanda tangan dulu' : ''],
+    ];
+}
+
+/** The first thing still missing or wrong and the section it is in; null when the form can be sent. */
+export function efFirstMissing(form: EformForm, editing = false, requesterName = '', requesterId = ''): { section: EformSection; problem: string } | null {
+    const hit = efSectionProblems(form, editing, requesterName, requesterId).find(([, problem]) => problem);
+    return hit ? { section: hit[0], problem: hit[1] } : null;
+}
+
+/** The first thing still missing or wrong, in the words the form shows; empty when it can be sent. */
+export function efMissing(form: EformForm, editing = false, requesterName = '', requesterId = ''): string {
+    return efFirstMissing(form, editing, requesterName, requesterId)?.problem ?? '';
 }
 
 /** Adds a folder unless it is empty or the same path is already asked on that server (any letter case). */

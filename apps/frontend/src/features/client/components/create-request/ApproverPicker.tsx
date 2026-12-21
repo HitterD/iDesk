@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Info } from 'lucide-react';
 import api from '@/lib/api';
 import { emptyApprover, type ApproverPick } from './eformRules';
 
@@ -7,6 +8,8 @@ interface ApproverOption { id: string; fullName: string; jobTitle: string; depar
 
 interface ApproverPickerProps {
     label: string;
+    /** A short rule under the label, such as the lowest rank this signer may have. */
+    hint?: string;
     value: ApproverPick;
     onChange: (next: ApproverPick) => void;
 }
@@ -15,7 +18,7 @@ const SEARCH_DELAY_MS = 250;
 const MANUAL_LABEL = '+ Nama tidak ada di daftar (isi manual)';
 
 /** Searchable list of employees of my own site (the server never returns other sites); picking fills name and job title. */
-export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) {
+export function ApproverPicker({ label, hint, value, onChange }: ApproverPickerProps) {
     const id = useId();
     const [open, setOpen] = useState(false);
     const [term, setTerm] = useState('');
@@ -47,6 +50,7 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
     };
     const startManual = () => { onChange({ ...emptyApprover(), manual: true }); setOpen(false); setTerm(''); };
     const clear = () => onChange(emptyApprover());
+    const hintId = hint ? `${id}-hint` : undefined;
 
     return (
         <div
@@ -55,9 +59,10 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
             onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}
         >
             <span className="apk__label" id={`${id}-label`}>{label} *</span>
+            {hint && <small className="apk__rule" id={hintId}><Info aria-hidden="true" />{hint}</small>}
             {value.manual ? (
                 <div className="apk__manual">
-                    <input aria-label={`Nama lengkap ${label}`} placeholder="Nama lengkap" maxLength={120} value={value.name}
+                    <input aria-label={`Nama lengkap ${label}`} aria-describedby={hintId} placeholder="Nama lengkap" maxLength={120} value={value.name}
                         onChange={(event) => onChange({ ...value, userId: undefined, name: event.target.value })} />
                     <input aria-label={`Jabatan ${label}`} placeholder="Jabatan" maxLength={120} value={value.jobTitle}
                         onChange={(event) => onChange({ ...value, userId: undefined, jobTitle: event.target.value })} />
@@ -75,7 +80,7 @@ export function ApproverPicker({ label, value, onChange }: ApproverPickerProps) 
                 </div>
             ) : (
                 <div className="apk__search">
-                    <input role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label`} aria-autocomplete="list"
+                    <input role="combobox" aria-describedby={hintId} aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label`} aria-autocomplete="list"
                         placeholder="Cari nama atau jabatan…" value={term} onFocus={() => setOpen(true)}
                         onChange={(event) => { setTerm(event.target.value); setOpen(true); }} />
                     {open && (

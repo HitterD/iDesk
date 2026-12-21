@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, Check, Info, Loader2 } from 'lucide-react';
 import './eform-create.css';
 import { ApproverPicker } from './ApproverPicker';
 import { SignaturePicker } from '@/components/ui/SignaturePicker';
@@ -13,7 +13,23 @@ import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { approverSlotLabels, efMissing, emptyApprover, emptyEform, isLegacyEform, needsApprovers, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
+import { approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
+
+const ATTENTION_MS = 1400;
+const reducedMotion = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+/** A numbered section; its number turns into a check once the section is complete. */
+function Section({ id, n, title, done, attn, children }: { id: string; n: number; title: string; done?: boolean; attn?: boolean; children: ReactNode }) {
+    return (
+        <section className={`req-fsec${done ? ' is-done' : ''}${attn ? ' is-attn' : ''}`} data-sec={id} aria-labelledby={`ef-sec-${id}`}>
+            <h3 id={`ef-sec-${id}`}><span className={done ? 'is-done' : undefined} aria-hidden="true">{done ? <Check /> : n}</span>{title}{done && <>{' '}<span className="sr-only">(lengkap)</span></>}</h3>
+            {children}
+        </section>
+    );
+}
+
+/** The first signer must hold at least this rank; shown as a hint, not checked. */
+const FIRST_SIGNER_RULE = 'Minimal Assistant Manager atau Manager';
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
     { group: 'Konektivitas & perangkat', kinds: [{ kind: 'VPN', label: 'VPN' }, { kind: 'WEBSITE', label: 'Website' }, { kind: 'NETWORK', label: 'Network' }, { kind: 'FLASHDISK', label: 'Flashdisk' }] },
@@ -42,7 +58,7 @@ interface EformRequestFormProps {
     onCancel: () => void;
 }
 
-/** The E-Form request form: simple wet-signature flow by default (except Synology NAS), with optional legacy app-approval toggle. */
+/** The E-Form request form: wet-signature flow for every kind but Synology NAS, which signs in the app. The old app-approval switch is hidden. */
 export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
     const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
@@ -61,6 +77,10 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
             setForm({ ...form, dept: form.dept || userDepartment, jobTitle: form.jobTitle || userJobTitle });
         }
     }, [edit, userDepartment, userJobTitle]);
+    useEffect(() => {
+        // The app-approval switch is hidden: a draft saved while it was on goes back to the paper flow.
+        if (!edit && form.useAppApproval) setForm({ ...form, useAppApproval: false });
+    }, [edit, form.useAppApproval]);
     const patch = (change: Partial<EformForm>) => { setError(''); setForm({ ...form, ...change }); };
     const isLegacyFlow = edit ? false : isLegacyEform(form);
 
@@ -68,8 +88,43 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
         setSignedFiles([]);
         patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId, manager: form.manager, gm: form.gm });
     };
-    // The button stays locked while anything is missing; the reason is printed next to it.
-    const blocker = efMissing(form, Boolean(edit), userName, userId);
+    // The button stays locked while anything is missing; the reason is printed next to it, with a way to jump there.
+    const first = efFirstMissing(form, Boolean(edit), userName, userId);
+    const blocker = first?.problem ?? '';
+    const problems = new Map(efSectionProblems(form, Boolean(edit), userName, userId));
+    const sectionDone = {
+        kind: kindChosen,
+        detail: kindChosen && !problems.get('detail'),
+        period: !problems.get('period'),
+        reason: !problems.get('reason'),
+        approvers: !problems.get('approvers'),
+        terms: !problems.get('terms') && !problems.get('signature'),
+    };
+    const counted = (Object.keys(sectionDone) as Array<keyof typeof sectionDone>).filter((key) => (key !== 'approvers' || needsApprovers(form.kind)) && (!edit || (key !== 'terms' && key !== 'approvers')));
+    const doneCount = counted.filter((key) => sectionDone[key]).length;
+    const sectionOf = (section: string): string => (section === 'signature' ? 'terms' : section);
+    const [attn, setAttn] = useState('');
+    const rootRef = useRef<HTMLDivElement>(null);
+    const showMissing = () => {
+        if (!first) return;
+        const id = sectionOf(first.section);
+        const el = rootRef.current?.querySelector<HTMLElement>(`[data-sec="${id}"]`);
+        el?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        el?.querySelector<HTMLElement>('input:not([disabled]), textarea, button:not([disabled]), [tabindex="0"]')?.focus({ preventScroll: true });
+        setAttn(id);
+    };
+    useEffect(() => {
+        if (!attn) return undefined;
+        const timer = window.setTimeout(() => setAttn(''), ATTENTION_MS);
+        return () => window.clearTimeout(timer);
+    }, [attn]);
+    // Each autosave briefly shows a check next to "Isian tersimpan otomatis".
+    const [saveTick, setSaveTick] = useState(0);
+    const firstSave = useRef(true);
+    useEffect(() => {
+        if (firstSave.current) { firstSave.current = false; return; }
+        setSaveTick((tick) => tick + 1);
+    }, [form]);
     const submit = async () => {
         if (blocker) return;
         setBusy(true);
@@ -91,10 +146,10 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
     );
 
     return (
-        <div className="req-form">
+        <div className="req-form req-form--ef" ref={rootRef}>
             {renew && <div className="req-banner">Mode perpanjangan — isian disalin dari akses sebelumnya. Periksa tanggal lalu kirim.</div>}
 
-            <section className="req-fsec"><h3><span>1</span>Akses apa yang dibutuhkan?</h3>
+            <Section id="kind" n={1} title="Akses apa yang dibutuhkan?" done={sectionDone.kind}>
                 {edit || renew ? EFORM_KINDS.map(({ group, kinds }) => (
                     <div key={group}><small>{group}</small><div className="req-kindgrid">{kinds.map(kindButton)}</div></div>
                 )) : (
@@ -105,106 +160,83 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                 {!edit && (kindChosen
                     ? <RequestGuidePanel kind={form.kind} userId={userId} />
                     : <p className="gd-wait"><Info aria-hidden="true" />Pilih jenis akses untuk melihat alur dan ketentuannya.</p>)}
-            </section>
+            </Section>
 
-            <section className="req-fsec"><h3><span>2</span>Detail akses {LABEL[form.kind]}</h3>
+            <Section id="detail" n={2} title={`Detail akses ${LABEL[form.kind]}`} done={sectionDone.detail} attn={attn === 'detail'}>
                 <EformTypeFields form={form} patch={patch} />
-            </section>
+            </Section>
 
-            <section className="req-fsec"><h3><span>3</span>Berapa lama?</h3>
+            <Section id="period" n={3} title="Berapa lama?" done={sectionDone.period} attn={attn === 'period'}>
                 <small>{['VPN', 'NETWORK', 'FLASHDISK'].includes(form.kind) ? 'Maksimal 12 bulan. Bisa diperpanjang nanti.' : 'Boleh permanen.'}</small>
                 <PeriodPicker kind={form.kind} from={form.from} to={form.to} onChange={({ from, to }) => patch({ from, to })} />
-            </section>
+            </Section>
 
-            <section className="req-fsec"><h3><span>4</span>Untuk keperluan apa?</h3>
+            <Section id="reason" n={4} title="Untuk keperluan apa?" done={sectionDone.reason} attn={attn === 'reason'}>
                 <div className="req-period__chips">
-                    {(REASONS[form.kind] ?? []).map((reason) => <button key={reason} type="button" onClick={() => patch({ reason })}>{reason}</button>)}
+                    {(REASONS[form.kind] ?? []).map((reason) => (
+                        <button key={reason} type="button" className={form.reason === reason ? 'is-on' : ''} aria-pressed={form.reason === reason} onClick={() => patch({ reason })}>{reason}</button>
+                    ))}
                 </div>
                 <textarea aria-label="Keperluan" placeholder="Jelaskan singkat" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
                 <div className="req-period__dates">
                     <EformIdentityFields dept={form.dept} division={form.division} jobTitle={form.jobTitle} onChange={patch} hint={!edit} />
                 </div>
-            </section>
+            </Section>
 
             {!edit && needsApprovers(form.kind) && (
-                <section className="req-fsec"><h3><span>5</span>Persetujuan Tanda Tangan</h3>
+                <Section id="approvers" n={5} title="Persetujuan Tanda Tangan" done={sectionDone.approvers} attn={attn === 'approvers'}>
                     <small>Pilih dua penandatangan form. Jabatan terisi otomatis dan bisa diubah bila berbeda; bila nama tidak ada di daftar, isi manual.</small>
                     <div className="apk-grid">
-                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
+                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} hint={FIRST_SIGNER_RULE} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
                         <ApproverPicker label={approverSlotLabels(form.kind)[1]} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
                     </div>
-                </section>
+                </Section>
             )}
 
-            {!edit && <section className="req-fsec"><h3><span>{needsApprovers(form.kind) ? 6 : 5}</span>Syarat & tanda tangan</h3>
-                <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
+            {!edit && (
+                <Section id="terms" n={needsApprovers(form.kind) ? 6 : 5} title="Syarat & tanda tangan" done={sectionDone.terms} attn={attn === 'terms'}>
+                    <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
 
-                {form.kind !== 'SYNOLOGY_NAS' && (
-                    <div className="old-flow">
-                        <button
-                            type="button"
-                            role="switch"
-                            aria-checked={Boolean(form.useAppApproval)}
-                            aria-label="Minta persetujuan lewat aplikasi (alur lama)"
-                            className={`old-flow__sw${form.useAppApproval ? ' on' : ''}`}
-                            onClick={() => patch({ useAppApproval: !form.useAppApproval })}
-                        >
-                            <i />
-                        </button>
-                        <div>
-                            <b>Minta persetujuan lewat aplikasi (alur lama)</b>
-                            <small>Atasan dan GM menandatangani di iDesk, tanpa cetak form. Untuk kebutuhan khusus; default mati.</small>
-                        </div>
-                    </div>
-                )}
-
-                {isLegacyFlow ? (
-                    <div className={form.kind !== 'SYNOLOGY_NAS' ? 'old-flow__body' : undefined} style={form.kind === 'SYNOLOGY_NAS' ? { marginTop: 10 } : undefined}>
-                        {form.kind !== 'SYNOLOGY_NAS' && (
-                            <p className="sp-hint">
-                                Alur lama: {form.kind === 'VPN' ? 'atasan lalu GM' : 'atasan'} menandatangani di aplikasi. TTD pemohon wajib.
-                            </p>
-                        )}
-                        <SignaturePicker
-                            signerName={userName}
-                            submitActionLabel="Kirim permintaan"
-                            onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
-                        />
-                    </div>
-                ) : (
-                    <div className="opt-sig">
-                        <span className="opt-tag">OPSIONAL</span>
-                        <b>Tanda tangan saya di form</b>
-                        <small>TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.</small>
-                        <label className="opt-sig__c">
-                            <input
-                                type="checkbox"
-                                checked={Boolean(form.useSavedSignatureOpt)}
-                                disabled={!savedSig.loading && !savedSig.hasSignature}
-                                onChange={(e) => patch({ useSavedSignatureOpt: e.target.checked })}
+                    {isLegacyFlow ? (
+                        <div className="req-sig">
+                            <SignaturePicker
+                                signerName={userName}
+                                submitActionLabel="Kirim permintaan"
+                                onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
                             />
-                            <span>Tempelkan TTD tersimpan saya di kolom Pemohon</span>
-                        </label>
-                        {!savedSig.loading && !savedSig.hasSignature && (
-                            <small>Belum ada TTD tersimpan di Pengaturan — Anda tetap dapat menandatangani di form kertas.</small>
-                        )}
-                        {form.useSavedSignatureOpt && savedSig.previewUrl && (
-                            <img src={savedSig.previewUrl} alt="Pratinjau TTD tersimpan" className="opt-sig__preview" />
-                        )}
-                    </div>
-                )}
-            </section>}
+                        </div>
+                    ) : (
+                        <div className="opt-sig">
+                            <div className="opt-sig__head"><b>Tanda tangan saya di form</b><span className="opt-tag">OPSIONAL</span></div>
+                            <small>TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.</small>
+                            <label className="opt-sig__c">
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(form.useSavedSignatureOpt)}
+                                    disabled={!savedSig.loading && !savedSig.hasSignature}
+                                    onChange={(e) => patch({ useSavedSignatureOpt: e.target.checked })}
+                                />
+                                <span>Tempelkan TTD tersimpan saya di kolom Pemohon</span>
+                            </label>
+                            {!savedSig.loading && !savedSig.hasSignature && (
+                                <small>Belum ada TTD tersimpan di Pengaturan — Anda tetap dapat menandatangani di form kertas.</small>
+                            )}
+                            {form.useSavedSignatureOpt && savedSig.previewUrl && (
+                                <img src={savedSig.previewUrl} alt="Pratinjau TTD tersimpan" className="opt-sig__preview" />
+                            )}
+                        </div>
+                    )}
+                </Section>
+            )}
 
             {!edit && !isLegacyFlow && (
                 <>
-                    <section className="req-fsec">
-                        <h3><span>7</span>Form terisi (pratinjau)</h3>
+                    <Section id="preview" n={needsApprovers(form.kind) ? 7 : 6} title="Form terisi (pratinjau)">
                         <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
-                    </section>
-                    <section className="req-fsec">
-                        <h3><span>8</span>Form ber-TTD (boleh menyusul)</h3>
+                    </Section>
+                    <Section id="upload" n={needsApprovers(form.kind) ? 8 : 7} title="Form ber-TTD (boleh menyusul)" done={signedFiles.length > 0}>
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
-                    </section>
+                    </Section>
                 </>
             )}
 
@@ -212,13 +244,31 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                 <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>
             )}
             {error && <p role="alert" className="req-dialog__error">{error}</p>}
-            {blocker && <p role="status" className="req-note req-ffoot__why">Belum bisa dikirim: {blocker}.</p>}
-            <div className="req-ffoot">
-                <span>{edit ? "Perubahan belum dikirim" : "Isian tersimpan otomatis"}</span>
-                <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
-                <button type="button" className="req-btn req-btn--primary req-btn--efb" disabled={busy || Boolean(blocker)} onClick={() => void submit()}>
-                    {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : (!isLegacyFlow && signedFiles.length === 0 ? 'Kirim tanpa upload (menyusul)' : 'Kirim permintaan')}
-                </button>
+            <div className="req-ffoot req-ffoot--ef">
+                <div className="req-ffoot__state">
+                    <div className="req-progress" role="progressbar" aria-label="Bagian yang sudah lengkap" aria-valuemin={0} aria-valuemax={counted.length} aria-valuenow={doneCount}>
+                        <i style={{ width: `${(doneCount / Math.max(counted.length, 1)) * 100}%` }} />
+                    </div>
+                    {blocker ? (
+                        <p role="status" className="req-note req-ffoot__why">
+                            Belum bisa dikirim: {blocker}.{' '}
+                            <button type="button" className="req-ffoot__jump" onClick={showMissing}><ArrowDown aria-hidden="true" />Tunjukkan</button>
+                        </p>
+                    ) : (
+                        <p className="req-note req-ffoot__ok"><Check aria-hidden="true" />Semua bagian wajib sudah lengkap</p>
+                    )}
+                    <span className="req-ffoot__saved">
+                        {doneCount} dari {counted.length} bagian lengkap · {edit ? 'Perubahan belum dikirim' : 'Isian tersimpan otomatis'}
+                        {!edit && saveTick > 0 && <Check key={saveTick} className="req-ffoot__tick" aria-hidden="true" />}
+                    </span>
+                </div>
+                <div className="req-ffoot__btns">
+                    <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
+                    <button type="button" className={`req-btn req-btn--primary req-btn--efb${blocker ? '' : ' is-ready'}`} disabled={busy || Boolean(blocker)} onClick={() => void submit()}>
+                        {busy && <Loader2 className="req-spin" aria-hidden="true" />}
+                        {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : (!isLegacyFlow && signedFiles.length === 0 ? 'Kirim tanpa upload (menyusul)' : 'Kirim permintaan')}
+                    </button>
+                </div>
             </div>
         </div>
     );

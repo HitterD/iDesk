@@ -20,14 +20,17 @@ export function PeriodPicker({ kind, from, to, onChange }: PeriodPickerProps) {
     return (
         <div className="req-period">
             <div className="req-period__chips">
-                {periodPresets(kind).map(([label, code]) => (
-                    <button
-                        key={code} type="button" className={code === 'perm' && !to ? 'is-on' : ''}
-                        onClick={() => onChange({ from, to: presetDates(from, code) ?? '' })}
-                    >
-                        {label}
-                    </button>
-                ))}
+                {periodPresets(kind).map(([label, code]) => {
+                    const on = code === 'perm' ? !to : presetDates(from, code) === to;
+                    return (
+                        <button
+                            key={code} type="button" className={on ? 'is-on' : ''} aria-pressed={on}
+                            onClick={() => onChange({ from, to: presetDates(from, code) ?? '' })}
+                        >
+                            {label}
+                        </button>
+                    );
+                })}
             </div>
             <div className="req-period__dates">
                 <label className="req-dialog__field">

@@ -141,23 +141,49 @@ describe('EformRequestForm', () => {
         expect(onSubmit.mock.calls[0][0].endDate).toBeUndefined();
     });
 
-    it('toggle alur lama keeps both signers + required signature and sends useAppApproval=true', async () => {
+    it('hides the old app-approval switch; a draft saved with it on goes back to the paper flow', async () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('VPN', '2026-11-23'), dept: 'QC', useAppApproval: true }));
         const onSubmit = vi.fn(async () => undefined);
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
-        fireEvent.click(screen.getByRole('switch', { name: /Minta persetujuan lewat aplikasi/i }));
-        expect(screen.getByText('Persetujuan Tanda Tangan')).toBeInTheDocument();
-        expect(screen.queryByText('Form terisi (pratinjau)')).toBeNull();
+        expect(screen.queryByRole('switch')).toBeNull();
+        expect(screen.queryByText(/alur lama/i)).toBeNull();
+        expect(screen.getByText('Form terisi (pratinjau)')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         click('+1 bln');
-        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Butuh app' } });
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Remote' } });
         acceptTerms();
         await pickApprover('Atasan', 'Budi Santoso');
         await pickApprover('GM', 'Sari Dewi');
-        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
-        expect(screen.getByRole('status')).toHaveTextContent('Tanda tangan dulu');
-        fireEvent.click(screen.getByText('Simpan tanda tangan'));
-        click('Kirim permintaan');
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ useAppApproval: true })));
+        click('Kirim tanpa upload (menyusul)');
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ useAppApproval: false })));
+    });
+
+    it('marks a section complete, counts progress, and "Tunjukkan" moves focus to what is missing', () => {
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        const bar = screen.getByRole('progressbar', { name: 'Bagian yang sudah lengkap' });
+        click(/^VPN$/);
+        const before = Number(bar.getAttribute('aria-valuenow'));
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        expect(screen.getByRole('heading', { name: /Detail akses VPN \(lengkap\)/ })).toBeInTheDocument();
+        expect(Number(bar.getAttribute('aria-valuenow'))).toBe(before + 1);
+        expect(screen.getByRole('status')).toHaveTextContent('Isi tanggal selesai');
+        click('Tunjukkan');
+        expect(document.activeElement?.closest('[data-sec]')?.getAttribute('data-sec')).toBe('period');
+    });
+
+    it('the period preset that matches the end date reads as chosen', () => {
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        click('+3 bln');
+        expect(screen.getByRole('button', { name: '+3 bln' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: '+1 bln' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('the first signer shows the lowest rank allowed, the second does not', () => {
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByRole('combobox', { name: /^Atasan \*$/ })).toHaveAccessibleDescription('Minimal Assistant Manager atau Manager');
+        expect(screen.getByRole('combobox', { name: /^GM \*$/ })).not.toHaveAccessibleDescription();
+        click('Email');
+        expect(screen.getByRole('combobox', { name: /^Atasan langsung \*$/ })).toHaveAccessibleDescription('Minimal Assistant Manager atau Manager');
     });
 
     it('attaching a PDF file switches submit label to "Kirim permintaan" and forwards files to onSubmit', async () => {

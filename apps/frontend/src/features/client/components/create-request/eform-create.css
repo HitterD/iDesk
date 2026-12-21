@@ -36,60 +36,18 @@
     border-radius: 5px;
     justify-self: start;
 }
-.old-flow {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 10px 12px;
-    border: 1px solid hsl(var(--border));
-    border-radius: 12px;
-    margin-top: 8px;
-}
-.old-flow b { display: block; font-size: 13px; }
-.old-flow small { display: block; color: hsl(var(--muted-foreground)); font-size: 12px; }
-.old-flow__sw {
-    width: 40px;
-    height: 24px;
-    border-radius: 12px;
-    background: hsl(var(--muted-foreground) / .35);
-    position: relative;
-    flex: none;
-    margin-top: 2px;
-    border: 0;
-    cursor: pointer;
-    transition: background .2s;
-}
-.old-flow__sw i {
-    position: absolute;
-    left: 2px;
-    top: 2px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: #fff;
-    transition: transform .2s;
-    box-shadow: 0 1px 3px rgb(0 0 0 / .3);
-}
-.old-flow__sw.on { background: hsl(var(--req-ef)); }
-.old-flow__sw.on i { transform: translateX(16px); }
-.old-flow__body {
-    margin-top: 10px;
-    padding: 12px;
-    border-radius: 12px;
-    background: hsl(var(--muted) / .5);
-    display: grid;
-    gap: 10px;
-}
+.req-sig { margin-top: 2px; }
 .opt-sig {
-    margin-top: 8px;
-    padding: 10px 12px;
+    margin-top: 4px;
+    padding: 12px 14px;
     border: 1px dashed hsl(var(--border));
     border-radius: 12px;
     display: grid;
     gap: 4px;
     font-size: 12.5px;
 }
-.opt-sig b { font-size: 13px; }
+.opt-sig__head { display: flex; align-items: center; gap: 8px; }
+.opt-sig b { font-size: 13.5px; }
 .opt-sig small { color: hsl(var(--muted-foreground)); }
 .opt-sig__c { display: flex; gap: 8px; align-items: center; margin-top: 4px; cursor: pointer; }
 .opt-sig__preview { max-height: 44px; max-width: 160px; border: 1px solid hsl(var(--border)); border-radius: 6px; background: #fff; padding: 3px 6px; margin-top: 4px; }
@@ -151,6 +109,8 @@
 /* Approver picker (Persetujuan Tanda Tangan) */
 .apk { display: grid; gap: 6px; min-width: 0; }
 .apk__label { font-size: 12px; font-weight: 600; color: var(--text-secondary, #475569); }
+.apk__rule { display: flex; align-items: center; gap: 5px; margin-top: -2px; font-size: 11.5px; color: hsl(var(--muted-foreground)); }
+.apk__rule svg { width: 13px; height: 13px; flex: none; }
 .apk__search { position: relative; }
 .apk input { width: 100%; min-width: 0; }
 .apk__list { position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 4px); max-height: 260px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 12px 28px -12px rgb(0 0 0 / .3); }
@@ -164,3 +124,92 @@
 .apk__manual { display: grid; gap: 6px; }
 .apk-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 640px) { .apk-grid { grid-template-columns: 1fr; } }
+
+/* E-Form request form: section states, progress footer and micro interactions.
+   Motion only plays when the viewer has not asked for reduced motion. */
+.req-form--ef .req-fsec { transition: border-color .2s ease, box-shadow .2s ease; scroll-margin: 96px; }
+.req-form--ef .req-fsec:focus-within { border-color: hsl(var(--req-ef-line)); box-shadow: 0 0 0 3px hsl(var(--req-ef-bg)); }
+.req-form--ef .req-fsec.is-attn { border-color: hsl(38 92% 50%); box-shadow: 0 0 0 3px hsl(38 92% 50% / .25); }
+.req-form--ef .req-fsec h3 > span { transition: background-color .2s ease; }
+.req-form--ef .req-fsec h3 > span svg { width: 14px; height: 14px; stroke-width: 3; }
+.req-form--ef .req-fsec :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="file"]) { transition: border-color .15s ease, box-shadow .15s ease; }
+.req-form--ef .req-fsec :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible { outline: none; border-color: hsl(var(--req-ef)); box-shadow: 0 0 0 3px hsl(var(--req-ef) / .18); }
+.req-form--ef :is(.req-kindgrid button, .req-period__chips button, .req-dialog__seg button, .req-dialog__choices button, .req-btn) {
+    transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
+}
+.req-form--ef :is(.req-kindgrid button, .req-period__chips button):not(.is-on):not(:disabled):hover { border-color: hsl(var(--req-ef-line)); background: hsl(var(--req-ef-bg) / .5); }
+.req-form--ef .req-period__chips button.is-on { box-shadow: 0 4px 10px -6px hsl(var(--req-ef)); }
+.req-form--ef .req-btn:not(:disabled):hover { border-color: hsl(var(--req-ef-line)); }
+.req-form--ef .req-btn--primary:not(:disabled):hover { filter: brightness(1.06); box-shadow: 0 10px 22px -10px hsl(var(--req-ef)); }
+.req-form--ef .req-btn--primary:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+.req-form--ef .req-dialog__choices button.is-on { border-color: hsl(var(--req-ef)); box-shadow: inset 0 0 0 1px hsl(var(--req-ef)); background: hsl(var(--req-ef-bg)); }
+.req-form--ef .req-dialog__choices button:not(.is-on):hover { border-color: hsl(var(--req-ef-line)); }
+.req-form--ef .apk__chosen { border-color: hsl(var(--req-ef-line)); background: hsl(var(--req-ef-bg) / .35); }
+
+.req-ffoot--ef {
+    position: sticky;
+    bottom: 0;
+    z-index: 15;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    margin-inline: -4px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 14px;
+    background: hsl(var(--card) / .94);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 -8px 24px -18px rgb(0 0 0 / .35);
+}
+.req-ffoot--ef .req-ffoot__state { flex: 1 1 260px; display: grid; gap: 6px; min-width: 0; }
+.req-ffoot--ef .req-ffoot__btns { display: flex; gap: 10px; align-items: center; margin-left: auto; }
+.req-ffoot--ef .req-ffoot__why, .req-ffoot--ef .req-ffoot__ok { margin: 0; font-size: 13px; }
+.req-ffoot--ef .req-ffoot__why { color: hsl(30 70% 32%); }
+.dark .req-ffoot--ef .req-ffoot__why { color: hsl(38 90% 72%); }
+.req-ffoot--ef .req-ffoot__ok { display: flex; align-items: center; gap: 6px; color: hsl(var(--req-ef-ink)); font-weight: 650; }
+.req-ffoot--ef .req-ffoot__ok svg { width: 15px; height: 15px; }
+.req-ffoot__jump { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; font-size: 12px; font-weight: 700; color: inherit; background: transparent; cursor: pointer; }
+.req-ffoot__jump svg { width: 12px; height: 12px; }
+.req-ffoot__jump:hover { background: hsl(38 92% 50% / .12); }
+.req-ffoot--ef .req-ffoot__saved { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.req-ffoot__tick { width: 13px; height: 13px; color: hsl(var(--req-ef)); }
+.req-progress { height: 5px; border-radius: 999px; background: hsl(var(--muted)); overflow: hidden; }
+.req-progress i { display: block; height: 100%; border-radius: inherit; background: hsl(var(--req-ef)); transition: width .35s ease; }
+.req-spin { width: 16px; height: 16px; }
+/* Under the client portal's bottom bar (below 1024px) the footer stops above it; on phones it is not pinned at all. */
+@media (max-width: 1023px) { .ct-page .req-ffoot--ef { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 640px) {
+    .req-ffoot--ef, .ct-page .req-ffoot--ef { position: static; margin-inline: 0; box-shadow: none; backdrop-filter: none; }
+    .req-ffoot--ef .req-ffoot__btns { width: 100%; }
+    .req-ffoot--ef .req-ffoot__btns .req-btn--primary { flex: 1; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .req-form--ef > .req-fsec { animation: ef-rise .34s cubic-bezier(.2, .7, .2, 1) both; }
+    .req-form--ef > .req-fsec:nth-of-type(2) { animation-delay: 30ms; }
+    .req-form--ef > .req-fsec:nth-of-type(3) { animation-delay: 60ms; }
+    .req-form--ef > .req-fsec:nth-of-type(4) { animation-delay: 90ms; }
+    .req-form--ef > .req-fsec:nth-of-type(n+5) { animation-delay: 120ms; }
+    .req-form--ef .req-fsec h3 > span.is-done svg { animation: ef-check .38s cubic-bezier(.3, 1.6, .5, 1) both; }
+    .req-form--ef .req-fsec.is-attn > h3 { animation: ef-attn .45s ease 2; }
+    .req-form--ef :is(.req-kindgrid button, .req-period__chips button, .req-dialog__seg button, .req-dialog__choices button, .req-btn):not(:disabled):hover { transform: translateY(-1px); }
+    .req-form--ef :is(.req-kindgrid button, .req-period__chips button, .req-dialog__seg button, .req-dialog__choices button, .req-btn):not(:disabled):active { transform: scale(.97); }
+    .req-form--ef :is(.req-kindgrid button, .req-period__chips button).is-on { animation: ef-pick .24s ease; }
+    .req-form--ef .apk__list { animation: ef-drop .16s ease-out; transform-origin: top; }
+    .req-form--ef :is(.apk__chosen, .apk__manual, .opt-sig__preview, .req-dialog__error, .req-ffoot__why, .req-ffoot__ok) { animation: ef-fade .22s ease-out; }
+    .req-form--ef .req-terms__check input:checked { animation: ef-pick .24s ease; }
+    .req-form--ef .req-btn--primary.is-ready:not(:disabled) { animation: ef-ready .9s ease-out 1; }
+    .req-ffoot__tick { animation: ef-saved 1.6s ease forwards; }
+    .req-spin { animation: ef-spin .8s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .req-ffoot__tick { opacity: .9; }
+    .req-progress i { transition: none; }
+}
+@keyframes ef-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ef-fade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@keyframes ef-drop { from { opacity: 0; transform: scaleY(.96) translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes ef-pick { 0% { transform: scale(.94); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes ef-check { from { opacity: 0; transform: scale(.3) rotate(-20deg); } to { opacity: 1; transform: none; } }
+@keyframes ef-attn { 0%, 100% { transform: none; } 30% { transform: translateX(-3px); } 60% { transform: translateX(3px); } }
+@keyframes ef-ready { 0% { box-shadow: 0 0 0 0 hsl(var(--req-ef) / .55); } 100% { box-shadow: 0 0 0 12px hsl(var(--req-ef) / 0); } }
+@keyframes ef-saved { 0% { opacity: 0; transform: scale(.5); } 20% { opacity: 1; transform: scale(1.15); } 35% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: .25; } }
+@keyframes ef-spin { to { transform: rotate(360deg); } }
