@@ -1,8 +1,28 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import AppRoutes from '../../routes/AppRoutes';
+
+// AppRoutes mounts the real layout, whose notification, presence and kanban hooks
+// open socket.io through lib/socket and the feature sockets. With the real client
+// every test here dialled localhost and kept reconnecting with no limit, and a
+// reconnect timer could fire after jsdom was torn down and fail CI at random.
+// One inert socket stands in for all of them: it never connects or emits events.
+const fakeSocket = vi.hoisted(() => {
+    const socket: Record<string, unknown> = {
+        connected: false,
+        active: false,
+        id: undefined,
+    };
+    for (const method of ['on', 'off', 'once', 'emit', 'connect', 'disconnect', 'removeAllListeners']) {
+        socket[method] = vi.fn(() => socket);
+    }
+    socket.io = { on: vi.fn(), off: vi.fn() };
+    return socket;
+});
+
+vi.mock('socket.io-client', () => ({ io: vi.fn(() => fakeSocket) }));
 
 vi.mock('@/lib/api', () => ({
     default: {
@@ -66,6 +86,10 @@ const LocationDisplay = () => {
 
 describe('Oracle K2 Route & Redirection Access', () => {
     beforeEach(() => {
+        // The layout also polls the SJA desktop notifier on 127.0.0.1. Answer as if it is
+        // not running, so no request leaves the test and a notifier running on a
+        // developer's PC never has its pending redirect consumed.
+        vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('fetch failed'))));
         mockPageAccess = {
             my_dashboard: true,
             oracle_k2_tickets: true,
@@ -77,6 +101,10 @@ describe('Oracle K2 Route & Redirection Access', () => {
             fullName: 'Oracle Agent',
             email: 'oracle@idesk.local',
         };
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
     it('allows AGENT_ORACLE to access /tickets/oracle-k2', async () => {
