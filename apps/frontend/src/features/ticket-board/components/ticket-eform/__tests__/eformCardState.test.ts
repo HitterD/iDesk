@@ -6,10 +6,10 @@ const up = (status: SignedUploadVersion['status']) => ({ status } as SignedUploa
 
 describe('eformCardState', () => {
     it('the latest pending version waits for ICT; an older one is history', () => {
-        expect(versionState(up('PENDING_REVIEW'), true)).toEqual({ label: 'Menunggu pemeriksaan ICT', tone: 'pending' });
-        expect(versionState(up('PENDING_REVIEW'), false)).toEqual({ label: 'Digantikan', tone: 'old' });
-        expect(versionState(up('REVISION_REQUESTED'), false).tone).toBe('rej');
-        expect(versionState(up('VALIDATED'), true).tone).toBe('ok');
+        expect(versionState(up('PENDING_REVIEW'), true)).toEqual({ label: 'Menunggu pemeriksaan', tone: 'amber' });
+        expect(versionState(up('PENDING_REVIEW'), false)).toEqual({ label: 'Digantikan', tone: 'neutral' });
+        expect(versionState(up('REVISION_REQUESTED'), false).tone).toBe('red');
+        expect(versionState(up('VALIDATED'), true).tone).toBe('green');
     });
 
     it('sizes read in Indonesian', () => {

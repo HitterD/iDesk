@@ -70,7 +70,7 @@ describe('SimpleEFormCard signed form: view and download are two choices', () =>
         renderCard();
         expect(screen.getAllByText(pdf.fileName)).toHaveLength(1);
         expect(screen.getByText('PDF · 597 KB')).toBeInTheDocument();
-        expect(screen.getByText('Menunggu pemeriksaan ICT')).toBeInTheDocument();
+        expect(screen.getByText('Menunggu pemeriksaan')).toBeInTheDocument();
     });
 
     it('older versions fold into a history, each still openable', async () => {

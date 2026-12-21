@@ -17,14 +17,12 @@ export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[
     return { text: 'Menunggu form ber-TTD', tone: 'amber', step: 1 };
 }
 
-export type VersionTone = 'pending' | 'ok' | 'rej' | 'old';
-
-/** How one signed version reads: the latest pending one waits for ICT, a replaced one is history. */
-export function versionState(up: SignedUploadVersion, isLatest: boolean): { label: string; tone: VersionTone } {
-    if (up.status === 'VALIDATED') return { label: 'Tervalidasi', tone: 'ok' };
-    if (up.status === 'REVISION_REQUESTED') return { label: 'Diminta revisi', tone: 'rej' };
-    if (up.status === 'SUPERSEDED' || !isLatest) return { label: 'Digantikan', tone: 'old' };
-    return { label: 'Menunggu pemeriksaan ICT', tone: 'pending' };
+/** How one signed version reads, in the shared pill tones: the latest pending one waits for ICT, a replaced one is history. */
+export function versionState(up: SignedUploadVersion, isLatest: boolean): { label: string; tone: TicketPillTone } {
+    if (up.status === 'VALIDATED') return { label: 'Tervalidasi', tone: 'green' };
+    if (up.status === 'REVISION_REQUESTED') return { label: 'Diminta revisi', tone: 'red' };
+    if (up.status === 'SUPERSEDED' || !isLatest) return { label: 'Digantikan', tone: 'neutral' };
+    return { label: 'Menunggu pemeriksaan', tone: 'amber' };
 }
 
 export const fmtSize = (bytes: number): string =>

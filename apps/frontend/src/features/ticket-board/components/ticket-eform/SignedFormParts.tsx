@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, Download, Eye, FileImage, FileText, History, RefreshCw, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { TicketPill } from '@/components/ui/ticket-pill';
 import type { SignedUploadFileMeta, SignedUploadVersion } from '../request-flow/flowTypes';
 import { fmtShort, fmtSize, originalOf, versionState } from './eformCardState';
 import { fetchSignedFile, isImageFile } from './signedFormFiles';
@@ -84,10 +85,10 @@ interface LatestProps {
 export function LatestSignedVersion({ ticketId, upload, onView, onDownload }: LatestProps) {
     const state = versionState(upload, true);
     return (
-        <section className={cn('tef-ver', `tef-ver--${state.tone}`)} aria-label={`Form ber-TTD v${upload.version}`}>
+        <section className="tef-ver" aria-label={`Form ber-TTD v${upload.version}`}>
             <header className="tef-ver__head">
                 <span className="tef-ver__v">v{upload.version}</span>
-                <span className="tef-ver__state"><span className="tef-dot" aria-hidden="true" />{state.label}</span>
+                <TicketPill tone={state.tone} className="tef-pill">{state.label}</TicketPill>
                 <span className="tef-ver__when">
                     {upload.uploadedByName ? `${upload.uploadedByName} · ` : ''}{fmtShort(upload.createdAt)}
                 </span>
@@ -124,11 +125,14 @@ export function VersionHistory({ versions, onView, onDownload }: HistoryProps) {
                         const state = versionState(up, false);
                         const first = up.files[0];
                         return (
-                            <li key={up.id} className={cn('tef-hist__row', `is-${state.tone}`)}>
+                            <li key={up.id} className="tef-hist__row">
                                 <span className="tef-ver__v">v{up.version}</span>
                                 <span className="tef-hist__t">
-                                    <b><span className="tef-dot" aria-hidden="true" />{state.label}</b>
-                                    <small>{fmtShort(up.createdAt)}{first ? ` · ${up.files.map((f) => f.fileName).join(', ')}` : ''}</small>
+                                    <span className="tef-hist__top">
+                                        <TicketPill tone={state.tone} className="tef-pill">{state.label}</TicketPill>
+                                        <small>{fmtShort(up.createdAt)}</small>
+                                    </span>
+                                    {first && <small className="tef-hist__name">{up.files.map((f) => f.fileName).join(', ')}</small>}
                                     {up.revisionReason && <small className="tef-hist__why">Alasan: {up.revisionReason}</small>}
                                 </span>
                                 <span className="tef-file__acts">
@@ -152,7 +156,7 @@ export function VersionHistory({ versions, onView, onDownload }: HistoryProps) {
 export function NoSignedForm({ isRequester, actionsAbove }: { isRequester: boolean; actionsAbove: boolean }) {
     return (
         <div className="tef-empty">
-            <Upload aria-hidden="true" />
+            <span className="tef-file__ico"><Upload aria-hidden="true" /></span>
             <p>
                 <b>Belum ada form ber-TTD</b>
                 <span>

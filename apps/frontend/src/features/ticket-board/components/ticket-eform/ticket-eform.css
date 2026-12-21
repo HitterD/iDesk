@@ -10,91 +10,69 @@
 .thw-card-ico.is-eform { background: hsl(152 60% 40% / .12); color: hsl(152 60% 32%); }
 .dark .thw-card-ico.is-eform { color: hsl(152 55% 62%); }
 
-/* ---------- Simple E-Form chat card ---------- */
-.tef-card { --tef-amber: 36 92% 44%; --tef-green: 142 64% 34%; --tef-red: 0 72% 48%; gap: 12px; }
-.dark .tef-card { --tef-amber: 40 90% 60%; --tef-green: 142 55% 58%; --tef-red: 0 80% 68%; }
-.tef-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.tef-head__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.tef-head__t > b { font-size: 14px; font-weight: 650; line-height: 1.3; color: hsl(var(--idesk-text)); }
-.tef-state.ticket-pill { flex: none; min-height: 22px; padding: 0 9px; font-size: 11.5px; white-space: nowrap; }
-.tef-docno { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.tef-docno__v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; font-weight: 500;
-  color: hsl(var(--idesk-text-secondary)); font-variant-numeric: tabular-nums; }
-.tef-docno__edit { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 6px; border: 0; border-radius: 6px;
-  background: transparent; font-size: 11.5px; font-weight: 600; line-height: 1; color: hsl(var(--idesk-sapphire)); cursor: pointer;
+/* ---------- Simple E-Form chat card: same language as the other chat cards (.thw-*) ---------- */
+.tef-sub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+.tef-docno__edit { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; margin-left: 2px; border: 0; border-radius: 6px;
+  background: var(--td-accent-soft); font-size: 11px; font-weight: 600; line-height: 1; color: hsl(var(--idesk-sapphire)); cursor: pointer;
   transition: background-color var(--dur-1) var(--ease-out); }
-.tef-docno__edit svg { width: 11px; height: 11px; }
-.tef-docno__edit:hover { background: hsl(var(--idesk-sapphire) / .1); }
-.tef-docno__edit:focus-visible, .tef-linkbtn:focus-visible, .tef-hist__toggle:focus-visible { outline: 2px solid hsl(var(--idesk-sapphire) / .6); outline-offset: 1px; }
-.tef-steps { padding: 2px 4px 0; }
+.tef-docno__edit svg { width: 10px; height: 10px; }
+.tef-docno__edit:hover { background: hsl(var(--idesk-sapphire) / .16); }
+.tef-docno__edit:focus-visible, .tef-linkbtn:focus-visible, .tef-hist__toggle:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.thw-card-note b { font-weight: 600; }
 
-.tef-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.45;
-  color: hsl(var(--idesk-text)); background: var(--td-fill); }
-.tef-note svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
-.tef-note--rej { background: hsl(var(--tef-red) / .08); box-shadow: inset 0 0 0 1px hsl(var(--tef-red) / .2); }
-.tef-note--rej svg { color: hsl(var(--tef-red)); }
-
-.tef-ver { --tone: var(--tef-amber); border-radius: 12px; background: var(--td-fill); box-shadow: inset 0 0 0 1px var(--td-line); overflow: hidden; }
-.tef-ver--ok { --tone: var(--tef-green); }
-.tef-ver--rej { --tone: var(--tef-red); }
-.tef-ver--old { --tone: 220 9% 46%; }
-.tef-ver__head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-bottom: .5px solid var(--td-line);
-  background: hsl(var(--tone) / .07); }
-.tef-ver__v { display: grid; place-items: center; flex: none; min-width: 26px; height: 20px; padding: 0 5px; border-radius: 6px;
-  background: hsl(var(--idesk-surface)); box-shadow: inset 0 0 0 1px var(--td-line-strong); font-size: 11px; font-weight: 700; color: hsl(var(--idesk-text)); }
-.tef-ver__state { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 650; color: hsl(var(--tone)); white-space: nowrap; }
-.tef-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+/* Latest version: one filled block, like .thw-card-items. */
+.tef-ver { border-radius: 12px; background: var(--td-fill); padding: 2px 12px; }
+.tef-ver__head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 0 7px; border-bottom: .5px solid var(--td-line); }
+.tef-ver__v { flex: none; font-size: 12px; font-weight: 650; color: hsl(var(--idesk-text)); font-variant-numeric: tabular-nums; }
+.tef-pill.ticket-pill { flex: none; min-height: 20px; padding: 0 8px; font-size: 11px; }
 .tef-ver__when { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px;
   color: var(--td-text-3); font-variant-numeric: tabular-nums; }
 .tef-files { list-style: none; margin: 0; padding: 0; }
 .tef-file + .tef-file { border-top: .5px solid var(--td-line); }
-.tef-file__row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; }
-.tef-file__ico { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: hsl(var(--idesk-surface));
-  box-shadow: inset 0 0 0 1px var(--td-line); color: hsl(var(--tef-red)); }
-.tef-file__ico svg { width: 16px; height: 16px; }
-.tef-file__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.tef-file__t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: hsl(var(--idesk-text)); }
-.tef-file__t small { font-size: 11.5px; color: var(--td-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tef-file__row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 0; }
+.tef-file__ico { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 9px; background: var(--td-accent-soft); color: hsl(var(--idesk-sapphire)); }
+.tef-file__ico svg { width: 15px; height: 15px; }
+.tef-file__t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tef-file__t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: hsl(var(--idesk-text)); }
+.tef-file__t small { font-size: 11.5px; color: hsl(var(--idesk-text-secondary)); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tef-file__acts { display: flex; align-items: center; gap: 2px; flex: none; }
 .tef-icon-btn.req-btn { width: 30px; padding: 0; justify-content: center; }
-.tef-renum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 0 10px 9px 50px; font-size: 11.5px; line-height: 1.4;
+.tef-renum { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; padding: 0 0 9px 38px; font-size: 12px; line-height: 1.4;
   color: hsl(var(--idesk-text-secondary)); }
 .tef-renum svg { width: 12px; height: 12px; flex: none; color: hsl(var(--idesk-sapphire)); }
-.tef-renum b { font-family: var(--font-mono); font-weight: 500; }
-.tef-linkbtn { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: hsl(var(--idesk-sapphire)); cursor: pointer; }
+.tef-renum b { font-weight: 600; color: hsl(var(--idesk-text)); font-variant-numeric: tabular-nums; }
+.tef-linkbtn { padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; font-weight: 600; color: hsl(var(--idesk-sapphire)); cursor: pointer; }
 .tef-linkbtn:hover { text-decoration: underline; }
-.tef-thumb { display: flex; justify-content: center; width: calc(100% - 20px); margin: 0 10px 10px; padding: 8px; border: 0; border-radius: 10px;
-  background: hsl(var(--idesk-surface)); box-shadow: inset 0 0 0 1px var(--td-line); cursor: zoom-in; }
+.tef-thumb { display: flex; justify-content: center; width: 100%; margin: 0 0 10px; padding: 8px; border: 0; border-radius: 10px;
+  background: hsl(var(--idesk-surface)); cursor: zoom-in; }
 .tef-thumb img { max-width: 100%; max-height: 200px; object-fit: contain; border-radius: 6px; }
 .tef-thumb--loading { height: 120px; cursor: default; background: linear-gradient(90deg, var(--td-fill) 0%, hsl(var(--idesk-surface)) 50%, var(--td-fill) 100%);
   background-size: 200% 100%; animation: tef-shimmer 1.4s linear infinite; }
-.tef-thumb--msg { margin: 0 10px 10px; cursor: default; font-size: 11.5px; color: var(--td-text-3); }
+.tef-thumb--msg { cursor: default; font-size: 11.5px; color: var(--td-text-3); }
 @keyframes tef-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .tef-thumb--loading { animation: none; } }
-.tef-muted { margin: 0; padding: 10px; font-size: 12px; color: var(--td-text-3); }
+.tef-muted { margin: 0; padding: 8px 0; font-size: 12px; color: var(--td-text-3); }
 
-.tef-hist__toggle { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 26px; padding: 0 8px; margin: -4px 0 0 -2px;
-  border: 0; border-radius: 7px; background: transparent; font-size: 12px; font-weight: 600; color: hsl(var(--idesk-text-secondary)); cursor: pointer; }
-.tef-hist__toggle:hover { background: var(--td-fill); }
+/* Earlier versions, folded. */
+.tef-hist__toggle { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 26px; padding: 0 8px; margin: -2px 0 0 -8px;
+  border: 0; border-radius: 8px; background: transparent; font-size: 12px; font-weight: 600; color: hsl(var(--idesk-text-secondary)); cursor: pointer; }
+.tef-hist__toggle:hover { background: var(--td-fill); color: hsl(var(--idesk-text)); }
 .tef-hist__toggle svg { width: 13px; height: 13px; }
 .tef-hist__chev { transition: transform var(--dur-1) var(--ease-out); }
 .tef-hist__chev.is-open { transform: rotate(180deg); }
-.tef-hist__list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
-.tef-hist__row { --tone: 220 9% 46%; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 6px 6px 10px; border-radius: 10px;
-  box-shadow: inset 0 0 0 1px var(--td-line); }
-.tef-hist__row.is-rej { --tone: var(--tef-red); }
-.tef-hist__row.is-ok { --tone: var(--tef-green); }
-.tef-hist__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.tef-hist__t b { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: hsl(var(--tone)); }
-.tef-hist__t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--td-text-3); }
-.tef-hist__t .tef-hist__why { white-space: normal; color: hsl(var(--idesk-text-secondary)); }
+.tef-hist__list { list-style: none; margin: 4px 0 0; padding: 2px 12px; border-radius: 12px; background: var(--td-fill); }
+.tef-hist__row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 0; }
+.tef-hist__row + .tef-hist__row { border-top: .5px solid var(--td-line); }
+.tef-hist__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tef-hist__top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tef-hist__t small { font-size: 11.5px; color: var(--td-text-3); font-variant-numeric: tabular-nums; }
+.tef-hist__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tef-hist__t .tef-hist__why { color: hsl(var(--idesk-text-secondary)); }
 
-.tef-empty { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 12px; border: 1px dashed var(--td-line-strong); }
-.tef-empty > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--td-text-3); }
-.tef-empty p { margin: 0; display: flex; flex-direction: column; gap: 2px; }
-.tef-empty b { font-size: 12.5px; font-weight: 650; color: hsl(var(--idesk-text)); }
+.tef-empty { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--td-fill); }
+.tef-empty p { margin: 0; display: flex; flex-direction: column; gap: 1px; }
+.tef-empty b { font-size: 13px; font-weight: 600; color: hsl(var(--idesk-text)); }
 .tef-empty span { font-size: 12px; line-height: 1.45; color: hsl(var(--idesk-text-secondary)); }
-.tef-foot { padding-top: 10px; }
 
 /* Signed-form viewer: wide dialog, pages scroll inside, header and buttons stay put. */
 .ticket-action-dialog.sfv-dialog { width: min(900px, calc(100vw - 24px)); }
@@ -114,8 +92,6 @@
 .sfv__renum b { font-family: var(--font-mono); font-weight: 500; color: hsl(var(--foreground)); }
 
 @media (max-width: 560px) {
-    .tef-head { flex-wrap: wrap; }
-    .tef-state.ticket-pill { order: 3; margin-left: 44px; }
     .tef-ver__head { flex-wrap: wrap; }
     .tef-ver__when { flex-basis: 100%; margin-left: 0; }
     .sfv { height: calc(100dvh - 34px); }

@@ -21,6 +21,8 @@ import { EFORM_STAGES, cardBadge, renumberToast, type CardBadge, type RenumberOu
 import { LatestSignedVersion, NoSignedForm, VersionHistory } from './SignedFormParts';
 import { SignedFormViewerDialog } from './SignedFormViewerDialog';
 import { downloadSignedFile } from './signedFormFiles';
+// The card's layout (.thw-card, .thw-steps, .thw-card-foot) comes from the shared chat-card sheet: import it here too.
+import '../ticket-hardware/ticket-hardware.css';
 import './ticket-eform.css';
 
 interface SimpleEFormCardProps {
@@ -36,7 +38,7 @@ type Dialog = 'upload' | 'revise' | 'valid' | 'number' | null;
 
 function Stepper({ badge, status }: { badge: CardBadge; status: TicketEFormRequest['status'] }) {
     return (
-        <ol className={cn('thw-steps tef-steps', isStopped(status) && 'is-stopped')} aria-label="Progres E-Form">
+        <ol className={cn('thw-steps', isStopped(status) && 'is-stopped')} aria-label="Progres E-Form">
             {EFORM_STAGES.map((label, idx) => {
                 const state = status === 'CONFIRMED' || idx < badge.step ? 'done' : idx === badge.step ? 'current' : 'todo';
                 return (
@@ -116,7 +118,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     if (isNarrow && !cardExpanded) {
         const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, EFORM_STAGES.length) : EFORM_STAGES.length;
         return (
-            <article className="thw-card cc-mini tef-card" aria-label={`E-Form ${number}`}>
+            <article className="thw-card cc-mini" aria-label={`E-Form ${number}`}>
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
                 <div className="cc-mini__t">
                     <b>E-Form {type.label} · {number}</b>
@@ -130,37 +132,39 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     }
 
     return (
-        <article className="thw-card tef-card" aria-label={`E-Form ${number}`}>
-            <header className="tef-head">
+        <article className="thw-card" aria-label={`E-Form ${number}`}>
+            <header className="thw-card-head">
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
-                <div className="tef-head__t">
+                <span className="thw-card-title">
                     <b>E-Form {type.label}</b>
-                    <span className="tef-docno">
-                        <span className="tef-docno__v" title="Nomor dokumen">{number}</span>
+                    <small className="tef-sub">
+                        <span title="Nomor dokumen">{number}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatMessageTime(createdAt)}</span>
                         {canEditNumber && (
                             <button type="button" className="tef-docno__edit" aria-label="Ubah nomor dokumen" title="Ubah nomor dokumen" onClick={() => setDlg('number')}>
                                 <Pencil aria-hidden="true" /> Ubah
                             </button>
                         )}
-                    </span>
-                </div>
-                <TicketPill tone={badge.tone} className="tef-state">{badge.text}</TicketPill>
+                    </small>
+                </span>
                 {isNarrow && (
-                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={() => setCardExpanded(false)}>
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
                         Tutup<ChevronUp aria-hidden="true" />
                     </button>
                 )}
             </header>
 
+            <TicketPill tone={badge.tone} className="thw-card-state">{badge.text}</TicketPill>
+
             <Stepper badge={badge} status={request.status} />
 
             {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
-                <p className="tef-note" role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+                <p className="thw-card-note" role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
             )}
             {revReason && (
-                <p className="tef-note tef-note--rej" role="note">
-                    <Undo2 aria-hidden="true" />
-                    <span><b>Alasan revisi{latest?.reviewedByName ? ` (${latest.reviewedByName})` : ''}:</b> {revReason}</span>
+                <p className="thw-card-note" role="note">
+                    <b>Alasan revisi{latest?.reviewedByName ? ` (${latest.reviewedByName})` : ''}:</b> {revReason}
                 </p>
             )}
 
@@ -169,7 +173,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 : !isStopped(request.status) && <NoSignedForm isRequester={isRequester} actionsAbove={Boolean(flowView)} />}
             <VersionHistory versions={uploads.slice(1)} onView={(uploadId) => setViewing({ uploadId })} onDownload={(id, f) => void download(id, f)} />
 
-            <footer className="thw-card-foot tef-foot">
+            <footer className="thw-card-foot">
                 <span className="thw-card-meta">
                     {actorName ? `Diajukan ${toDisplayName(actorName)}` : 'Diajukan pemohon'} · {formatMessageTime(createdAt)}
                 </span>
