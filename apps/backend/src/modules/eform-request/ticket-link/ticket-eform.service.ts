@@ -44,7 +44,11 @@ export interface TicketEFormSummary {
         status: string;
         revisionReason: string | null;
         createdAt: Date;
-        files: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
+        files: Array<{
+            id: string; fileName: string; mimeType: string; sizeBytes: number;
+            numberUpdate?: { from: string; to: string; at: string };
+            original?: { id: string; sizeBytes: number };
+        }>;
     }>;
 }
 
@@ -148,7 +152,11 @@ export class TicketEFormService {
                             status: u.status,
                             revisionReason: u.revisionReason ?? null,
                             createdAt: u.createdAt,
-                            files: (u.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes })),
+                            files: (u.files ?? []).map((f) => ({
+                                id: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes,
+                                ...(f.numberUpdate ? { numberUpdate: f.numberUpdate } : {}),
+                                ...(f.original ? { original: { id: f.original.id, sizeBytes: f.original.sizeBytes } } : {}),
+                            })),
                         })),
                     }
                     : {}),
