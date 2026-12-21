@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScheduledReportsTab } from '../ScheduledReportsTab';
@@ -66,6 +66,8 @@ const mockConfigs = [
         targetTeam: null,
         isActive: true,
         lastRunAt: '2026-08-20T08:00:00.000Z',
+        nextRunAt: '2026-08-21T01:00:00.000Z',
+        lastExecution: { status: 'FAILED', executedAt: '2026-08-20T01:00:00.000Z', recipientsCount: 2, emailsSent: 0, errorMessage: 'SMTP menolak koneksi' },
         createdAt: '2026-08-01T00:00:00.000Z',
         updatedAt: '2026-08-01T00:00:00.000Z',
     },
@@ -85,9 +87,9 @@ describe('ScheduledReportsTab', () => {
     it.each([true, false])('exposes responsive actions with canManage=%s', async (canManage) => {
         vi.mocked(api.get).mockImplementation(async (url) => ({ data: url === '/reports/scheduled' ? { success: true, data: mockConfigs } : [] }));
         render(<ScheduledReportsTab canManage={canManage} currentSiteId="site-1" />, { wrapper: createWrapper() });
-        const history = await screen.findByRole('button', { name: /Riwayat eksekusi Daily/ });
+        const history = await screen.findByRole('button', { name: /Riwayat kirim Daily/ });
         expect(history.closest('.res-hide-m')).toBeNull();
-        for (const action of ['Kirim sekarang', 'Edit', 'Hapus']) {
+        for (const action of ['Kirim sekarang', 'Ubah', 'Hapus']) {
             const button = screen.queryByRole('button', { name: `${action} Daily Summary Operations` });
             if (canManage) {
                 expect(button).toBeInTheDocument();
@@ -112,8 +114,43 @@ describe('ScheduledReportsTab', () => {
         });
 
         expect(await screen.findByText('Daily Summary Operations')).toBeInTheDocument();
-        expect(screen.getByText('Active Schedules')).toBeInTheDocument();
-        expect(screen.getByText('New Schedule')).toBeInTheDocument();
+        expect(screen.getByText('Jadwal aktif')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Jadwal baru/ })).toBeInTheDocument();
+        expect(screen.getByText('2 penerima')).toBeInTheDocument();
+        // the last send failed: the badge says so and carries the reason
+        const failed = screen.getByText(/^Gagal ·/);
+        expect(failed.closest('[title]')).toHaveAttribute('title', 'SMTP menolak koneksi');
+        expect(screen.getAllByText('Kirim berikutnya').length).toBeGreaterThanOrEqual(2); // stat card and column
+    });
+
+    it('shows a paused schedule as Dijeda with no next send', async () => {
+        vi.mocked(api.get).mockImplementation(async (url) => ({
+            data: url === '/reports/scheduled'
+                ? { success: true, data: [{ ...mockConfigs[0], isActive: false, nextRunAt: null, lastExecution: null }] }
+                : [],
+        }));
+        render(<ScheduledReportsTab canManage currentSiteId="site-1" />, { wrapper: createWrapper() });
+        expect(await screen.findByText('Dijeda', { selector: '.res-muted' })).toBeInTheDocument();
+    });
+
+    it('asks before sending a report now and only sends on confirm', async () => {
+        const user = userEvent.setup();
+        vi.mocked(api.get).mockImplementation(async (url) => ({ data: url === '/reports/scheduled' ? { success: true, data: mockConfigs } : [] }));
+        vi.mocked(api.post).mockResolvedValue({ data: { success: true } });
+        render(<ScheduledReportsTab canManage currentSiteId="site-1" />, { wrapper: createWrapper() });
+
+        await user.click(await screen.findByRole('button', { name: 'Kirim sekarang Daily Summary Operations' }));
+        expect(await screen.findByText('Kirim laporan sekarang?')).toBeInTheDocument();
+        expect(screen.getByText(/ke 2 penerima/)).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.click(within(screen.getByRole('alertdialog')).getAllByRole('button', { name: 'Batal' }).at(-1)!);
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: 'Kirim sekarang Daily Summary Operations' }));
+        const dialog = await screen.findByRole('alertdialog');
+        await user.click(within(dialog).getByRole('button', { name: 'Kirim sekarang' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/reports/scheduled/cfg-1/trigger'));
     });
 
     it('opens create modal with modern recipient picker and search filter', async () => {
@@ -135,11 +172,10 @@ describe('ScheduledReportsTab', () => {
             wrapper: createWrapper(),
         });
 
-        const newScheduleBtn = await screen.findByText('New Schedule');
-        await user.click(newScheduleBtn);
+        await user.click(await screen.findByRole('button', { name: /Jadwal baru/ }));
 
-        expect(await screen.findByText('New Scheduled Report')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Filter agents by name or email...')).toBeInTheDocument();
+        expect(await screen.findByText('Jadwal kirim baru')).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('Cari nama atau email…')).toBeInTheDocument();
         expect(await screen.findByText('Bagas IT Support')).toBeInTheDocument();
         expect(await screen.findByText('Fendy Oracle Support')).toBeInTheDocument();
     });

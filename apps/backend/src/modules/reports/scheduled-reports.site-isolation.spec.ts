@@ -120,6 +120,28 @@ describe('ScheduledReports site isolation', () => {
 
       expect(qb.andWhere).toHaveBeenCalledWith('cfg.siteId = :requested', { requested: SITE_SMG });
     });
+
+    it('adds the next send and how the last send went to each schedule', async () => {
+      setupQb([makeConfig({ id: 'cfg-1' }), makeConfig({ id: 'cfg-2', isActive: false })]);
+      const failed = { configId: 'cfg-1', status: 'FAILED', executedAt: new Date('2026-12-18T01:00:00Z'), recipientsCount: 3, emailsSent: 0, errorMessage: 'SMTP down' };
+      const execQb: any = {
+        distinctOn: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([failed]),
+      };
+      executionRepo.createQueryBuilder = jest.fn().mockReturnValue(execQb);
+
+      const [active, paused] = (await service.list(makeActor(UserRole.ADMIN, null))) as any[];
+
+      expect(execQb.where).toHaveBeenCalledWith('e.configId IN (:...ids)', { ids: ['cfg-1', 'cfg-2'] });
+      expect(active.nextRunAt).toBeInstanceOf(Date);
+      expect(active.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+      expect(active.lastExecution).toEqual({ status: 'FAILED', executedAt: failed.executedAt, recipientsCount: 3, emailsSent: 0, errorMessage: 'SMTP down' });
+      expect(paused.nextRunAt).toBeNull();
+      expect(paused.lastExecution).toBeNull();
+    });
   });
 
   describe('listRecipientCandidates', () => {

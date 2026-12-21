@@ -260,10 +260,10 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                         </div>
                         <div>
                             <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
-                                {editingConfig ? 'Edit Scheduled Report' : 'New Scheduled Report'}
+                                {editingConfig ? 'Ubah jadwal kirim' : 'Jadwal kirim baru'}
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Configure recurring report frequency and recipient agents for automated dispatch.
+                                Atur laporan yang dikirim otomatis lewat email: jenisnya, kapan dikirim, dan siapa penerimanya.
                             </p>
                         </div>
                     </div>
@@ -273,7 +273,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                         onClick={onClose}
                         disabled={isSaving}
                         className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        title="Close (Esc)"
+                        title="Tutup (Esc)"
                     >
                         <X className="w-5 h-5" />
                     </button>
@@ -291,13 +291,13 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             {/* Schedule Name */}
                             <div>
                                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                                    Schedule Name <span className="text-red-500">*</span>
+                                    Nama jadwal <span className="text-red-500">*</span>
                                 </label>
                                 <input
                                     type="text"
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
-                                    placeholder="e.g., Daily Summary — Sepanjang"
+                                    placeholder="mis. Ringkasan harian Sepanjang"
                                     required
                                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                                 />
@@ -306,7 +306,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             {/* Target Site */}
                             <div>
                                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                                    Target Site <span className="text-red-500">*</span>
+                                    Site <span className="text-red-500">*</span>
                                 </label>
                                 <div className="relative">
                                     <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -319,7 +319,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                         required
                                         className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                                     >
-                                        <option value="" disabled>Select target site...</option>
+                                        <option value="" disabled>Pilih site…</option>
                                         {sitesData.map((s) => (
                                              <option key={s.id} value={s.id}>
                                                 {s.code} — {s.name}
@@ -329,35 +329,35 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                 </div>
                                 <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
                                     <Info className="w-3 h-3 text-slate-400 shrink-0" />
-                                    Data & recipients are strictly site-isolated.
+                                    Data dan penerima hanya dari site ini.
                                 </p>
                             </div>
 
                             {/* Report Type Tiles */}
                             <div>
                                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
-                                    Report Type <span className="text-red-500">*</span>
+                                    Jenis laporan <span className="text-red-500">*</span>
                                 </label>
                                 <div className="space-y-2">
                                     {[
                                         {
                                             type: 'MONTHLY_SUMMARY' as ReportType,
-                                            label: 'Monthly Summary',
-                                            desc: 'Volume & performance overview',
+                                            label: 'Ringkasan',
+                                            desc: 'Tiket masuk, selesai, SLA dan perlu perhatian',
                                             icon: FileSpreadsheet,
                                             color: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60',
                                         },
                                         {
                                             type: 'AGENT_PERFORMANCE' as ReportType,
-                                            label: 'Agent Performance',
-                                            desc: 'Resolution rates, SLA & workload',
+                                            label: 'Kinerja teknisi',
+                                            desc: 'Penyelesaian, SLA dan beban kerja per teknisi',
                                             icon: Users,
                                             color: 'text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60',
                                         },
                                         {
                                             type: 'TICKET_VOLUME' as ReportType,
-                                            label: 'Ticket Volume',
-                                            desc: 'Daily trends & category distribution',
+                                            label: 'Volume tiket',
+                                            desc: 'Tren harian dan sebaran kategori',
                                             icon: BarChart3,
                                             color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60',
                                         },
@@ -429,13 +429,13 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             <div className="space-y-3 pt-1">
                                 <div>
                                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                                        Frequency Cadence <span className="text-red-500">*</span>
+                                        Frekuensi <span className="text-red-500">*</span>
                                     </label>
                                     <div className="grid grid-cols-3 gap-1.5">
                                         {[
-                                            { value: 'DAILY' as ScheduleType, label: 'Daily' },
-                                            { value: 'WEEKLY' as ScheduleType, label: 'Weekly (Mon)' },
-                                            { value: 'MONTHLY' as ScheduleType, label: 'Monthly (1st)' },
+                                            { value: 'DAILY' as ScheduleType, label: 'Harian' },
+                                            { value: 'WEEKLY' as ScheduleType, label: 'Mingguan (Senin)' },
+                                            { value: 'MONTHLY' as ScheduleType, label: 'Bulanan (tgl 1)' },
                                         ].map((item) => (
                                             <button
                                                 key={item.value}
@@ -456,7 +456,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
 
                                 <div>
                                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                                        Send Time <span className="text-red-500">*</span>
+                                        Jam kirim <span className="text-red-500">*</span>
                                     </label>
                                     <div className="flex items-center gap-2">
                                         <div className="relative flex-1">
@@ -483,10 +483,10 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             <div className="flex items-center justify-between">
                                 <div>
                                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                                        Recipients (Site Agents) <span className="text-red-500">*</span>
+                                        Penerima <span className="text-red-500">*</span>
                                     </label>
                                     <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                                        Choose active agents who will receive email dispatches.
+                                        Pilih teknisi aktif yang menerima laporan lewat email.
                                     </p>
                                 </div>
                                 <span className={cn(
@@ -506,7 +506,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                     type="text"
                                     value={recipientSearch}
                                     onChange={(e) => setRecipientSearch(e.target.value)}
-                                    placeholder="Filter agents by name or email..."
+                                    placeholder="Cari nama atau email…"
                                     className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-primary"
                                 />
                                 {recipientSearch && (
@@ -533,7 +533,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                                 : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                                         )}
                                     >
-                                        All ({siteUsers.length})
+                                        Semua ({siteUsers.length})
                                     </button>
                                     <button
                                         type="button"
@@ -567,7 +567,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                         onClick={() => selectAllInList(filteredAgents)}
                                         className="text-[11px] font-semibold text-primary hover:underline"
                                     >
-                                        Select All
+                                        Pilih semua
                                     </button>
                                     <span className="text-slate-300 dark:text-slate-700">•</span>
                                     <button
@@ -575,7 +575,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                         onClick={() => clearAllInList(filteredAgents)}
                                         className="text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                                     >
-                                        Clear
+                                        Kosongkan
                                     </button>
                                 </div>
                             </div>
@@ -585,15 +585,15 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                 {recipientsLoading ? (
                                     <div className="h-full flex flex-col items-center justify-center text-slate-400">
                                         <Loader2 className="w-5 h-5 animate-spin text-primary mb-1.5" />
-                                        <span className="text-xs">Loading site agents...</span>
+                                        <span className="text-xs">Memuat teknisi…</span>
                                     </div>
                                 ) : filteredAgents.length === 0 ? (
                                     <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs p-4 text-center">
                                         {recipientSearch
                                             ? `No agents matching "${recipientSearch}"`
                                             : siteId
-                                            ? 'No active agents found at this site.'
-                                            : 'Please select a target site first.'}
+                                            ? 'Tidak ada teknisi aktif di site ini.'
+                                            : 'Pilih site dulu.'}
                                     </div>
                                 ) : (
                                     filteredAgents.map((u) => {
@@ -648,7 +648,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                                                                         : "bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60"
                                                                     )}
                                                             >
-                                                                {isOracle ? 'Oracle' : 'Regular'}
+                                                                {isOracle ? 'Oracle' : 'IT Support'}
                                                             </span>
                                                         </div>
                                                         <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate block">
@@ -670,11 +670,11 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                     <div className="text-xs">
                         {recipientUserIds.length > 0 ? (
                             <span className="text-slate-600 dark:text-slate-400">
-                                Ready to dispatch to <strong className="text-primary font-bold">{recipientUserIds.length}</strong> site agent{recipientUserIds.length !== 1 ? 's' : ''}.
+                                Akan dikirim ke <strong className="text-primary font-bold">{recipientUserIds.length}</strong> penerima.
                             </span>
                         ) : (
                             <span className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                                <Info className="w-3.5 h-3.5" /> Please select at least 1 recipient
+                                <Info className="w-3.5 h-3.5" /> Pilih minimal 1 penerima
                             </span>
                         )}
                     </div>
@@ -686,7 +686,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             disabled={isSaving}
                             className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                         >
-                            Cancel
+                            Batal
                         </button>
                         <button
                             type="submit"
@@ -695,7 +695,7 @@ export const ScheduledReportModal: React.FC<ScheduledReportModalProps> = ({
                             className="px-5 py-2 text-xs font-semibold rounded-xl bg-primary text-white hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm flex items-center gap-2"
                         >
                             {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>{editingConfig ? 'Save Changes' : 'Create Schedule'}</span>
+                            <span>{editingConfig ? 'Simpan perubahan' : 'Buat jadwal'}</span>
                         </button>
                     </div>
                 </div>

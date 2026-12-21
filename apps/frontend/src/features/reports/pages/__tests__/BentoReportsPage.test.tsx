@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, beforeAll } from 'vitest';
+import type { OverviewKpis, ReportOverview } from '../../overview/types';
 
 const auth = { user: { id: 'me', role: 'ADMIN', siteId: 's1' } as { id: string; role: string; siteId: string } };
 vi.mock('@/stores/useAuth', () => ({ useAuth: () => auth }));
@@ -14,10 +16,38 @@ vi.mock('recharts', async (orig) => {
     return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div style={{ width: 600, height: 200 }}>{children}</div> };
 });
 
-const volume = {
-    daily: [{ date: '2026-10-01', created: 4, resolved: 2, pending: 2 }, { date: '2026-10-02', created: 6, resolved: 5, pending: 1 }],
-    byPriority: { CRITICAL: 1, MEDIUM: 9 }, byCategory: {}, byStatus: { TODO: 3, IN_PROGRESS: 2, RESOLVED: 5 },
-    summary: { totalCreated: 10, totalResolved: 7, totalPending: 3, avgPerDay: 5, peakDay: '2026-10-02', peakCount: 6 },
+const kpis = (over: Partial<OverviewKpis> = {}): OverviewKpis => ({
+    created: 139, cancelled: 2, eligible: 137, resolved: 122, pending: 15, waitingVendor: 2, resolutionRate: 89.05,
+    slaEvaluated: 123, slaMet: 114, slaBreached: 9, slaRate: 92.68,
+    firstResponseEvaluated: 135, firstResponseMet: 129, firstResponseRate: 95.56,
+    avgResponseMinutes: 81, avgResolutionMinutes: 979, avgPerDay: 7.7, ...over,
+});
+
+const ticket = { id: 't1', ticketNumber: 'TKT-0101', title: 'Printer gudang macet', priority: 'URGENT', status: 'IN_PROGRESS', category: 'Hardware', requester: 'Rina', department: 'Gudang', assignee: 'Andi Pratama', createdAt: '2026-12-02T02:00:00.000Z', resolvedAt: null, overdueMinutes: 300, ageMinutes: 1200 };
+const agent = {
+    agentId: 'a1', name: 'Andi Pratama', assigned: 30, resolved: 27, pending: 3, resolutionRate: 90,
+    avgResponseMinutes: 40, firstResponseEvaluated: 29, firstResponseMet: 28, firstResponseRate: 96.55, avgResolutionMinutes: 600,
+    slaEvaluated: 27, slaMet: 25, slaBreached: 2, slaRate: 92.59, ratingAvg: 4.7, ratingCount: 12,
+    byPriority: [{ priority: 'URGENT', label: 'Urgent', assigned: 6, resolved: 5, slaEvaluated: 5, slaMet: 4, slaRate: 80 }],
+    breachedTickets: [ticket],
+};
+const { agentId: _id, name: _n, byPriority: _p, breachedTickets: _b, ...agentTotals } = agent;
+
+const overview: ReportOverview = {
+    generatedAt: '2026-12-18T08:00:00.000Z',
+    period: { startDate: '2026-12-01', endDate: '2026-12-31', label: 'Desember 2026', shortLabel: 'Des' },
+    previousPeriod: { startDate: '2026-11-01', endDate: '2026-11-18', label: '1-18 November 2026', shortLabel: '1-18 Nov' },
+    scopeLabel: 'Sepanjang, Semua Tim', periodInProgress: true,
+    kpis: kpis(), previous: kpis({ created: 130, resolved: 110 }),
+    daily: [{ date: '2026-12-01', created: 8, resolved: 7, pending: 1 }, { date: '2026-12-02', created: 6, resolved: 5, pending: 1 }],
+    byStatus: [{ key: 'RESOLVED', label: 'Selesai', total: 122, resolved: 122, pending: 0, slaBreached: 7 }],
+    byPriority: [], slaByPriority: [{ priority: 'URGENT', label: 'Urgent', total: 20, evaluated: 18, met: 16, breached: 2, rate: 88.89, firstResponseRate: 95, avgResolutionMinutes: 300 }],
+    byCategory: [{ key: 'Hardware', label: 'Hardware', total: 40, resolved: 35, pending: 5, slaBreached: 3 }],
+    byDepartment: [{ key: 'Gudang', label: 'Gudang', total: 25, resolved: 20, pending: 5, slaBreached: 2 }],
+    byTeam: [], bySite: [],
+    attention: { breached: [ticket], breachedTotal: 9, oldest: [ticket] },
+    agents: [agent], agentTotals,
+    highlights: ['139 tiket masuk, naik 7% dari 1-18 Nov.'],
 };
 
 const { BentoReportsPage } = await import('../BentoReportsPage');
@@ -28,64 +58,106 @@ const renderAt = (path: string) => render(
         </QueryClientProvider>
     </MemoryRouter>,
 );
+const reportCalls = () => get.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/reports/'));
 
-describe('BentoReportsPage (round-2 layout)', () => {
+beforeAll(() => {
+    // Radix menus use pointer capture and scrollIntoView, which jsdom lacks.
+    Object.assign(Element.prototype, {
+        hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined,
+    });
+});
+
+describe('BentoReportsPage', () => {
     beforeEach(() => {
         auth.user = { id: 'me', role: 'ADMIN', siteId: 's1' };
         get.mockReset();
+        preview.mockReset();
         get.mockImplementation((url: string) => {
-            if (url.startsWith('/reports/monthly')) return Promise.resolve({ data: { month: 10, year: 2026, totalTickets: 277, resolvedTickets: 214, openTickets: 63, cancelledTickets: 0, eligibleTickets: 277, resolutionRate: 77, avgResolutionTimeHours: 4.33 } });
-            if (url.startsWith('/reports/ticket-volume')) return Promise.resolve({ data: { data: volume } });
-            if (url.startsWith('/reports/agent-performance')) return Promise.resolve({ data: { data: [] } });
+            if (url.startsWith('/reports/overview')) return Promise.resolve({ data: overview });
+            if (url.startsWith('/reports/export/')) return Promise.resolve({ data: new Blob(['x']) });
+            if (url === '/reports/scheduled') return Promise.resolve({ data: { success: true, data: [] } });
             return Promise.resolve({ data: [] });
         });
     });
 
-    it('shows monthly cards from /reports/monthly and breakdown from the month ticket-volume range', async () => {
+    it('loads one overview for the month and shows the KPIs with the comparison', async () => {
         renderAt('/reports');
-        expect(await screen.findByText('277')).toBeInTheDocument();
-        expect(screen.getByText(/77% resolution rate/)).toBeInTheDocument();
-        expect(screen.getByText('4j 20m')).toBeInTheDocument();
-        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/ticket-volume\?startDate=\d{4}-\d{2}-01&endDate=/)));
-        expect(await screen.findByRole('img', { name: /Per status: Open 3, In Progress 2/ })).toBeInTheDocument();
-        for (const name of ['Pratinjau PDF', 'PDF', 'Excel']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+        expect(await screen.findByText('Tiket masuk')).toBeInTheDocument();
+        expect((await screen.findAllByText('139')).length).toBeGreaterThan(0);
+        expect(screen.getAllByText('92,7%').length).toBeGreaterThan(0);
+        await waitFor(() => expect(reportCalls()).toEqual([expect.stringMatching(/^\/reports\/overview\?startDate=\d{4}-\d{2}-01&endDate=\d{4}-\d{2}-\d{2}&siteId=s1/)]));
+        expect(screen.getByText('Perlu perhatian')).toBeInTheDocument();
+        expect(screen.getAllByRole('link', { name: /TKT-0101/ })[0]).toHaveAttribute('href', '/tickets/t1');
         expect(screen.getByRole('button', { name: 'Pilih tim' })).toBeInTheDocument();
     });
 
-    it('scopes monthly JSON, breakdown and exports explicitly to own site', async () => {
+    it('exports the tab PDF and the monthly Excel with the same scope', async () => {
+        const user = userEvent.setup();
+        globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
+        globalThis.URL.revokeObjectURL = vi.fn();
         renderAt('/reports');
-        await screen.findByText('277');
-        const requests = get.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/reports/'));
-        expect(requests.length).toBeGreaterThanOrEqual(2);
-        expect(requests.every(url => url.includes('siteId=s1'))).toBe(true);
-        fireEvent.click(screen.getByRole('button', { name: 'Pratinjau PDF' }));
-        expect(preview).toHaveBeenCalledWith(expect.stringContaining('siteId=s1'), expect.any(String), expect.any(String));
-        fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
-        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/export\/excel\?.*siteId=s1/), { responseType: 'blob' }));
+        await screen.findByText('Tiket masuk');
+
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau PDF' }));
+        expect(preview).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/pdf\/summary\?.*siteId=s1/), expect.stringMatching(/^ringkasan-layanan-ti_.*\.pdf$/), expect.any(String));
+
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Unduh Excel' }));
+        // A whole month on Ringkasan keeps the monthly workbook the page always had.
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\?month=\d+&year=\d{4}&siteId=s1$/), { responseType: 'blob' }));
+    });
+
+    it('exports the technician PDF and the comprehensive Excel from Kinerja Teknisi', async () => {
+        const user = userEvent.setup();
+        renderAt('/reports?tab=agent');
+        const row = await screen.findByRole('button', { name: /Andi Pratama/ });
+        expect(screen.getByText('Total tim')).toBeInTheDocument();
+        await user.click(row);
+        expect(row).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getAllByText('Printer gudang macet').length).toBeGreaterThan(0);
+
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau PDF' }));
+        expect(preview).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/pdf\/agents\?/), expect.stringMatching(/^kinerja-teknisi_/), expect.any(String));
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Unduh Excel' }));
+        // The technician tab keeps the comprehensive workbook for the date range.
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/custom\?startDate=.*&endDate=/), { responseType: 'blob' }));
     });
 
     it('does not fetch reports for restricted users without a site', async () => {
         auth.user = { id: 'me', role: 'AGENT', siteId: '' };
         renderAt('/reports');
         await waitFor(() => expect(screen.getByText('Site akun belum tersedia')).toBeInTheDocument());
-        expect(get.mock.calls.some(([url]) => String(url).startsWith('/reports/'))).toBe(false);
+        expect(reportCalls()).toEqual([]);
     });
 
-    it('opens the tab from ?tab= and shows the locked team for agents', async () => {
+    it('maps the old ?tab= values and shows the locked team for agents', async () => {
         auth.user = { id: 'me', role: 'AGENT_ORACLE', siteId: 's1' };
         renderAt('/reports?tab=volume');
-        expect(await screen.findByText('Total Created')).toBeInTheDocument();
-        expect(await screen.findByText('6 tiket')).toBeInTheDocument();
+        expect(await screen.findByText('Tiket masuk')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Ringkasan/, pressed: true })).toBeInTheDocument();
         expect(screen.getByLabelText('Tim ICT: Oracle / K2')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Pilih tim' })).not.toBeInTheDocument();
+        await waitFor(() => expect(reportCalls()[0]).toMatch(/team=ORACLE_DEV/));
     });
 
-    it('gives the manager the admin layout across sites, without Scheduled Reports', async () => {
+    it('lets the manager widen to every site, without Jadwal Kirim', async () => {
+        const user = userEvent.setup();
         auth.user = { id: 'mgr', role: 'MANAGER', siteId: 's1' };
         renderAt('/manager/reports?tab=scheduled');
-        expect(await screen.findByText('277')).toBeInTheDocument();
+        expect(await screen.findByText('Tiket masuk')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Pilih tim' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Semua site/ })).toBeInTheDocument();
-        expect(screen.queryByText('Scheduled Reports')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Jadwal Kirim/ })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Semua site' }));
+        await waitFor(() => expect(reportCalls().at(-1)).not.toMatch(/siteId=/));
+    });
+
+    it('shows Jadwal Kirim to admins without loading the overview', async () => {
+        renderAt('/reports?tab=scheduled');
+        expect(await screen.findByText('Belum ada jadwal kirim')).toBeInTheDocument();
+        expect(reportCalls().some((url) => url.startsWith('/reports/overview'))).toBe(false);
+        expect(within(screen.getByRole('group', { name: 'Jenis laporan' })).getByRole('button', { name: /Jadwal Kirim/, pressed: true })).toBeInTheDocument();
     });
 });

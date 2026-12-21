@@ -23,6 +23,16 @@ export interface ScheduledReportConfig {
     targetTeam?: ReportTeam | null;
     isActive: boolean;
     lastRunAt?: string | null;
+    /** When it sends next; null while paused. */
+    nextRunAt?: string | null;
+    /** How the most recent run went, if it ever ran. */
+    lastExecution?: {
+        status: 'SUCCESS' | 'PARTIAL' | 'FAILED';
+        executedAt: string;
+        recipientsCount: number;
+        emailsSent: number;
+        errorMessage?: string | null;
+    } | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -52,3 +62,6 @@ export interface SiteOption {
     code: string;
     name: string;
 }
+
+/** Last-run status in the report's words; shared by the schedule list and its history. */
+export const EXECUTION_STATUS_LABEL: Readonly<Record<string, string>> = { SUCCESS: 'Berhasil', PARTIAL: 'Sebagian terkirim', FAILED: 'Gagal' };
