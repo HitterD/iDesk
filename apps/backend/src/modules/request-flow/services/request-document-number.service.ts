@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { DataSource, Not } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
@@ -13,6 +13,7 @@ import { RequestStatus } from '../../hardware-request/domain/enums/request-statu
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentService } from './request-document.service';
+import { EformSignedUploadService, type SignedFormRenumber } from './eform-signed-upload.service';
 import { RequestFlowReader } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 
@@ -30,22 +31,33 @@ const MESSAGES = {
 
 const invalidMessage = (max: number): string => `Nomor dokumen hanya boleh huruf, angka, dan / . _ - (maks. ${max} karakter)`;
 
+export interface DocumentNumberResult {
+    documentNumber: string;
+    /** The latest signed form still shows the old number and has to be signed again. */
+    signedFormStale: boolean;
+    /** What became of the latest signed version, when there is one. */
+    signedForm: SignedFormRenumber | null;
+}
+
 /** IT edits the document number of a request ticket: the e-form's document number or the hardware request's number. */
 @Injectable()
 export class RequestDocumentNumberService {
+    private readonly logger = new Logger(RequestDocumentNumberService.name);
+
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
         private readonly audit: AuditService,
         private readonly documents: RequestDocumentService,
+        private readonly signedUploads: EformSignedUploadService,
     ) {}
 
-    async update(actor: FlowActor, ticketId: string, raw: string): Promise<{ documentNumber: string; signedFormStale: boolean }> {
+    async update(actor: FlowActor, ticketId: string, raw: string): Promise<DocumentNumberResult> {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         const value = raw?.trim() ?? '';
 
-        return this.dataSource.transaction(async (manager) => {
+        const changed = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, ctx.ticket.siteId);
             const status = (ctx.hardware ?? ctx.eform)!.status as string;
@@ -54,7 +66,7 @@ export class RequestDocumentNumberService {
             const max = ctx.hardware ? HARDWARE_NUMBER_MAX : DOCUMENT_NUMBER_MAX;
             if (!value || value.length > max || !DOCUMENT_NUMBER_PATTERN.test(value)) throw new BadRequestException(invalidMessage(max));
             const previous = ctx.number;
-            if (value === previous) return { documentNumber: value, signedFormStale: false };
+            if (value === previous) return null;
             if (ctx.eform) {
                 // Same lock as numbering a new submission: two edits cannot both pass the jump limit on a stale maximum.
                 await lockDocumentNumbering(manager, ctx.eform.formType);
@@ -89,9 +101,24 @@ export class RequestDocumentNumberService {
                     description: 'Changed E-Form document number', oldValue: { documentNumber: previous }, newValue: { documentNumber: value },
                 });
             }
-            // A signed paper already uploaded carries the old number: tell IT so it is signed again.
-            const signedFormStale = ctx.eform ? await manager.exists(EFormSignedUpload, { where: { eformRequestId: id } }) : false;
-            return { documentNumber: value, signedFormStale };
+            return { eformId: ctx.eform?.id ?? null, previous };
         });
+        if (!changed?.eformId) return { documentNumber: value, signedFormStale: false, signedForm: null };
+        if (!changed.previous) return { documentNumber: value, signedFormStale: await this.hasSignedForm(changed.eformId), signedForm: null };
+
+        // The signed form already uploaded carries the old number: print the new one over it where the file allows.
+        let signedForm: SignedFormRenumber | null;
+        try {
+            signedForm = await this.signedUploads.renumberLatest(changed.eformId, changed.previous, value, actor.userId);
+        } catch (err: any) {
+            this.logger.warn(`Renumbering the signed form of ${ticketId} failed: ${err?.message ?? err}`);
+            return { documentNumber: value, signedFormStale: await this.hasSignedForm(changed.eformId), signedForm: null };
+        }
+        // Only a version with no file updated still needs a new signature (photos, scans, digitally signed PDFs).
+        return { documentNumber: value, signedFormStale: Boolean(signedForm && signedForm.updated === 0), signedForm };
+    }
+
+    private hasSignedForm(eformRequestId: string): Promise<boolean> {
+        return this.dataSource.manager.exists(EFormSignedUpload, { where: { eformRequestId } });
     }
 }

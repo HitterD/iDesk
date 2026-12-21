@@ -170,6 +170,7 @@ describe('EFormRequestCard', () => {
             isRequester: false,
         });
         expect(screen.getByText('Menunggu konfirmasi ICT')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Riwayat versi · 1 sebelumnya/ }));
         expect(screen.getByText('Digantikan')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Minta revisi/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Form valid/ })).toBeInTheDocument();

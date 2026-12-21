@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Download, FileText } from 'lucide-react';
+import { AlertCircle, Download, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { TicketActionDialog } from '../ticket-detail/TicketActionDialog';
 import type { SignedUploadFileMeta } from '../request-flow/flowTypes';
 import { downloadSignedFile, fetchSignedFile, isImageFile, isPdfFile } from './signedFormFiles';
+import { fmtSize, originalOf } from './eformCardState';
 
 interface SignedFormViewerDialogProps {
     ticketId: string;
@@ -32,6 +33,8 @@ export function SignedFormViewerDialog({ ticketId, uploadId, files, initialFileI
     const [fileId, setFileId] = useState(initialFileId ?? files[0]?.id ?? '');
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [saving, setSaving] = useState(false);
+    /** Bumped by Coba lagi to fetch the same file again. */
+    const [attempt, setAttempt] = useState(0);
     const file = files.find((f) => f.id === fileId) ?? files[0];
 
     const fid = file?.id ?? '';
@@ -65,13 +68,18 @@ export function SignedFormViewerDialog({ ticketId, uploadId, files, initialFileI
             cancelled = true;
             if (objectUrl) URL.revokeObjectURL(objectUrl);
         };
-    }, [ticketId, uploadId, fid, mimeType, fileName]);
+    }, [ticketId, uploadId, fid, mimeType, fileName, attempt]);
 
-    const download = async () => {
-        if (!file) return;
+    const retry = () => {
+        setLoaded(null);
+        setAttempt((n) => n + 1);
+    };
+    const original = file ? originalOf(file) : null;
+    const download = async (target = file) => {
+        if (!target) return;
         setSaving(true);
         try {
-            await downloadSignedFile(ticketId, uploadId, file);
+            await downloadSignedFile(ticketId, uploadId, target);
         } catch (err) {
             toast.error(getApiErrorMessage(err, 'Gagal mengunduh form ber-TTD'));
         } finally {
@@ -86,7 +94,12 @@ export function SignedFormViewerDialog({ ticketId, uploadId, files, initialFileI
             <div className="ticket-action-inner req-dialog sfv">
                 <div>
                     <h2>{title}</h2>
-                    <p className="req-dialog__intro sfv__name">{file?.fileName ?? 'Tidak ada file'}</p>
+                    <p className="req-dialog__intro sfv__name" title={file?.fileName}>
+                        {file ? `${file.fileName} · ${fmtSize(file.sizeBytes)}` : 'Tidak ada file'}
+                    </p>
+                    {file?.numberUpdate && (
+                        <p className="sfv__renum">Nomor dokumen diperbarui otomatis dari <b>{file.numberUpdate.from}</b> ke <b>{file.numberUpdate.to}</b>.</p>
+                    )}
                     {files.length > 1 && (
                         <div className="sfv__files" role="tablist" aria-label="File dalam versi ini">
                             {files.map((f, idx) => (
@@ -99,18 +112,25 @@ export function SignedFormViewerDialog({ ticketId, uploadId, files, initialFileI
                     )}
                 </div>
                 <div className="sfv__body" aria-busy={!current}>
-                    {!current && <p className="sp-hint">Memuat form…</p>}
+                    {!current && <p className="sfv__msg" role="status"><Loader2 aria-hidden="true" className="sfv__spin" /> Memuat form…</p>}
                     {current?.kind === 'pdf' && <PdfCanvasViewer data={current.data} label={`Pratinjau ${file?.fileName ?? 'form'}`} maxWidth={820} />}
                     {current?.kind === 'image' && <img src={current.url} alt={file?.fileName ?? 'Form ber-TTD'} className="sfv__img" />}
                     {current?.kind === 'other' && (
                         <p className="sp-hint sfv__msg"><FileText aria-hidden="true" /> File jenis ini tidak bisa ditampilkan di sini. Unduh untuk membukanya.</p>
                     )}
                     {current?.kind === 'error' && (
-                        <p role="alert" className="req-dialog__error">Form gagal dimuat. Coba lagi, atau unduh filenya.</p>
+                        <div role="alert" className="sfv__msg sfv__msg--err">
+                            <AlertCircle aria-hidden="true" />
+                            <span>Form gagal dimuat. Coba lagi, atau unduh filenya.</span>
+                            <button type="button" className="req-btn req-btn--sm" onClick={retry}><RefreshCw aria-hidden="true" /> Coba lagi</button>
+                        </div>
                     )}
                 </div>
                 <div className="req-dialog__foot">
                     <button type="button" className="req-btn" onClick={onClose}>Tutup</button>
+                    {original && (
+                        <button type="button" className="req-btn" onClick={() => void download(original)} disabled={saving}>Unduh file asli</button>
+                    )}
                     <button type="button" className="req-btn req-btn--primary req-btn--navy" onClick={() => void download()} disabled={!file || saving}>
                         <Download size={14} aria-hidden="true" /> {saving ? 'Mengunduh…' : 'Unduh'}
                     </button>

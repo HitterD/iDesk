@@ -16,6 +16,7 @@ import type { ApproverPickDto } from '../dto/approver-pick.dto';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload, type SignedUploadFileMeta } from '../../eform-request/entities/eform-signed-upload.entity';
+import { stampDocumentNumber } from '../../eform-request/signed-form-number-stamp';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserSignatureService } from '../../users/user-signature.service';
@@ -51,6 +52,22 @@ const mimeFromExt = (nameOrPath: string): string => {
 };
 
 const SAFE_STORED_NAME = /^[0-9a-f-]{36}\.(pdf|jpe?g|png)$/i;
+const PDF_MIME = 'application/pdf';
+const ORIGINAL_SUFFIX = ' (asli)';
+
+/** What became of the latest signed version when IT changed the document number. */
+export interface SignedFormRenumber {
+    version: number;
+    /** Files that now show the new number. */
+    updated: number;
+    /** Files that could not take it (photos, scans, digitally signed PDFs). */
+    skipped: number;
+}
+
+const originalName = (fileName: string): string => {
+    const ext = extname(fileName);
+    return `${fileName.slice(0, fileName.length - ext.length)}${ORIGINAL_SUFFIX}${ext}`;
+};
 const FILE_NAME_MAX = 200;
 
 export function signedFormFileFilter(
@@ -365,14 +382,79 @@ export class EformSignedUploadService {
             where: { id: uploadId, eformRequestId: ctx.eform.id },
         });
         const meta = upload?.files.find((f) => f.id === fileId);
-        if (!meta || !SAFE_STORED_NAME.test(meta.storedName)) {
+        const asOriginal = meta ? null : upload?.files.find((f) => f.original?.id === fileId) ?? null;
+        const storedName = meta?.storedName ?? asOriginal?.original?.storedName;
+        if (!storedName || !SAFE_STORED_NAME.test(storedName)) {
             throw new NotFoundException(MESSAGES.fileNotFound);
         }
         return {
-            path: join(SIGNED_FORM_UPLOAD_PATH, meta.storedName),
-            fileName: meta.fileName,
-            mimeType: mimeFromExt(meta.storedName),
+            path: join(SIGNED_FORM_UPLOAD_PATH, storedName),
+            fileName: meta ? meta.fileName : originalName(asOriginal!.fileName),
+            mimeType: mimeFromExt(storedName),
         };
+    }
+
+    /**
+     * After IT changed the document number: prints the new number over the old one in each PDF of the latest signed
+     * version. The uploader's file is kept as `original`; older versions stay as they were uploaded. A file that cannot
+     * take it (photo, scan, digitally signed PDF) is left alone. Returns null when nothing was uploaded yet.
+     */
+    async renumberLatest(eformRequestId: string, oldNo: string, newNo: string, actorId: string): Promise<SignedFormRenumber | null> {
+        const latest = await this.dataSource.manager.findOne(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
+        if (!latest) return null;
+        const outcome = await Promise.all(latest.files.map((f) => this.renumberFile(f, oldNo, newNo)));
+        const files = outcome.map((o) => o.meta);
+        const updated = outcome.filter((o) => o.changed).length;
+        if (updated > 0) {
+            await this.dataSource.manager.update(EFormSignedUpload, { id: latest.id }, { files });
+            await Promise.all(outcome.map((o) => (o.discard ? this.removeStored(o.discard) : undefined)));
+            this.audit?.logAsync({
+                userId: actorId, action: AuditAction.EFORM_DOCUMENT_NUMBER_UPDATE, entityType: 'EFormRequest', entityId: eformRequestId,
+                description: `Rewrote document number in signed E-Form v${latest.version}`,
+                oldValue: { documentNumber: oldNo }, newValue: { documentNumber: newNo, files: updated },
+            });
+        }
+        return { version: latest.version, updated, skipped: latest.files.length - updated };
+    }
+
+    /** One file of the version: a new stamped copy, the original back (number changed back to the paper's), or as is. */
+    private async renumberFile(f: SignedUploadFileMeta, oldNo: string, newNo: string): Promise<{ meta: SignedUploadFileMeta; changed: boolean; discard?: string }> {
+        const unchanged = { meta: f, changed: false };
+        if (f.mimeType !== PDF_MIME || !SAFE_STORED_NAME.test(f.storedName)) return unchanged;
+        if (f.original && f.numberUpdate?.from === newNo) {
+            const { numberUpdate: _n, original, ...rest } = f;
+            return { meta: { ...rest, id: original.id, storedName: original.storedName, sizeBytes: original.sizeBytes }, changed: true, discard: f.storedName };
+        }
+        let source: Buffer;
+        try {
+            source = await fs.readFile(join(SIGNED_FORM_UPLOAD_PATH, f.storedName));
+        } catch (err: any) {
+            this.logger.warn(`Signed form ${f.storedName} unreadable for renumbering: ${err?.message ?? err}`);
+            return unchanged;
+        }
+        const stamped = await stampDocumentNumber(source, oldNo, newNo);
+        if (!stamped.ok) return unchanged;
+        const storedName = `${randomUUID()}.pdf`;
+        await fs.writeFile(join(SIGNED_FORM_UPLOAD_PATH, storedName), stamped.buffer);
+        return {
+            meta: {
+                ...f,
+                id: randomUUID(),
+                storedName,
+                sizeBytes: stamped.buffer.length,
+                numberUpdate: { from: f.numberUpdate?.from ?? oldNo, to: newNo, at: new Date().toISOString() },
+                original: f.original ?? { id: f.id, storedName: f.storedName, sizeBytes: f.sizeBytes },
+            },
+            changed: true,
+            // An earlier stamped copy is iDesk's own output, not evidence: only the uploader's file is kept.
+            discard: f.original ? f.storedName : undefined,
+        };
+    }
+
+    private async removeStored(storedName: string): Promise<void> {
+        await fs.unlink(join(SIGNED_FORM_UPLOAD_PATH, basename(storedName))).catch((err) => {
+            if (err?.code !== 'ENOENT') this.logger.warn(`Failed removing stamped copy ${storedName}: ${err?.message ?? err}`);
+        });
     }
 
     private isSiteIct(actor: FlowActor, siteId: string | null | undefined): boolean {

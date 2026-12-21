@@ -12,12 +12,22 @@ import { EFormRequest } from './eform-request.entity';
 
 export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED';
 
+/** The file as the uploader sent it, kept when iDesk rewrote the document number in the copy shown. */
+export interface SignedUploadOriginalFile {
+  id: string;
+  storedName: string;
+  sizeBytes: number;
+}
+
 export interface SignedUploadFileMeta {
   id: string;
   storedName: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  /** Set when IT changed the document number and iDesk printed it over the old one: `from` is the number on the paper. */
+  numberUpdate?: { from: string; to: string; at: string };
+  original?: SignedUploadOriginalFile;
 }
 
 /**

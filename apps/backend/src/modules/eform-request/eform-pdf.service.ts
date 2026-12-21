@@ -41,7 +41,7 @@ const CONT_TOP = 54;
 export const DRAFT_DOC_NO = 'DRAFT - belum bernomor';
 
 /** Above this many characters the document number is printed smaller so it fits the header cell. */
-const DOC_NO_FIT_CHARS = 18;
+export const DOC_NO_FIT_CHARS = 18;
 
 const FORM_TITLES: Record<EFormType, string> = {
   [EFormType.VPN]: 'Permintaan Akses VPN',
