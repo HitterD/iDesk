@@ -79,17 +79,6 @@ export interface OverviewTicketRef {
     ageMinutes: number | null;
 }
 
-/** One row of the workbook's ticket detail sheet. Only exports ask for these. */
-export interface OverviewTicketDetail extends OverviewTicketRef {
-    team: string | null;
-    site: string | null;
-    source: string | null;
-    /** met, breached, running (inside its target so far) or excluded (cancelled or without SLA). */
-    slaState: 'met' | 'breached' | 'running' | 'excluded';
-    responseMinutes: number | null;
-    resolutionMinutes: number | null;
-}
-
 export interface OverviewAgentPriority {
     priority: string;
     label: string;
@@ -158,8 +147,6 @@ export interface ReportOverview {
     };
     agents: OverviewAgentRow[];
     agentTotals: OverviewAgentTotals;
-    /** Every ticket in the period, for exports only (absent on the page). */
-    tickets?: OverviewTicketDetail[];
     /** Up to three plain-language sentences for page 1 of the PDF and the top of the page. */
     highlights: string[];
 }

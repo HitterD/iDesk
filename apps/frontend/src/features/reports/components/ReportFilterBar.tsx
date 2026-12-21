@@ -106,14 +106,16 @@ export const TeamPop: React.FC<TeamPopProps> = ({ locked, value, onChange }) => 
 interface ExportMenuProps {
     /** Which PDF the current tab prints: "ringkasan" or "kinerja teknisi". */
     pdfName: string;
+    /** Which Excel workbook the current period gives: "bulanan" or "lengkap". */
+    excelName: string;
     disabled?: boolean;
     onPreview: () => void;
     onPdf: () => void;
     onExcel: () => void;
 }
 
-/** One "Ekspor" button: preview or download the tab's PDF, or the one Excel workbook with every sheet. */
-export const ExportMenu: React.FC<ExportMenuProps> = ({ pdfName, disabled, onPreview, onPdf, onExcel }) => (
+/** One "Ekspor" button: preview or download the tab's PDF, or download its Excel workbook. */
+export const ExportMenu: React.FC<ExportMenuProps> = ({ pdfName, excelName, disabled, onPreview, onPdf, onExcel }) => (
     <DropdownMenu>
         <DropdownMenuTrigger asChild>
             <Button variant="primary" disabled={disabled} aria-label="Ekspor laporan"><Download aria-hidden="true" />Ekspor<ChevronDown aria-hidden="true" /></Button>
@@ -123,7 +125,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({ pdfName, disabled, onPre
             <DropdownMenuItem onSelect={onPreview}><Eye aria-hidden="true" />Pratinjau PDF</DropdownMenuItem>
             <DropdownMenuItem onSelect={onPdf}><FileText aria-hidden="true" />Unduh PDF</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Excel, semua sheet</DropdownMenuLabel>
+            <DropdownMenuLabel>Excel {excelName}</DropdownMenuLabel>
             <DropdownMenuItem onSelect={onExcel}><Sheet aria-hidden="true" />Unduh Excel</DropdownMenuItem>
         </DropdownMenuContent>
     </DropdownMenu>

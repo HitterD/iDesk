@@ -16,7 +16,7 @@ import { ExportMenu, PeriodPop, TeamPop } from '../components/ReportFilterBar';
 import { SummaryTab } from '../components/SummaryTab';
 import { AgentsTab } from '../components/AgentsTab';
 import { lockedTeamForRole, type ReportTeam } from '../reportTeams';
-import { scopeQuery, thisMonth, type ReportPeriod } from '../overview/period';
+import { scopeQuery, thisMonth, wholeMonth, type ReportPeriod } from '../overview/period';
 import type { ReportOverview } from '../overview/types';
 import '../reports.css';
 
@@ -94,6 +94,13 @@ export const BentoReportsPage: React.FC = () => {
         ? { path: 'agents', file: `kinerja-teknisi_${fileStem(period)}.pdf`, title: 'Laporan Kinerja Teknisi', name: 'kinerja teknisi' }
         : { path: 'summary', file: `ringkasan-layanan-ti_${fileStem(period)}.pdf`, title: 'Laporan Layanan TI', name: 'ringkasan' };
     const pdfUrl = `/reports/export/pdf/${pdf.path}?${query}`;
+    // Excel stays the workbooks the page had before: the monthly one for a whole month on Ringkasan,
+    // otherwise the comprehensive one for the date range.
+    const month = isAgents ? null : wholeMonth(period);
+    const scopeParams = scopeQuery(period, siteId, team).replace(/^startDate=[^&]*&endDate=[^&]*/, '');
+    const excel = month
+        ? { url: `/reports/export/excel?month=${month.month}&year=${month.year}${scopeParams}`, file: `monthly-report-${month.month}-${month.year}.xlsx`, name: 'bulanan' }
+        : { url: `/reports/export/excel/custom?${query}`, file: `comprehensive-report-${period.startDate}-to-${period.endDate}.xlsx`, name: 'lengkap' };
 
     const tabs: SegmentedOption<ReportTab>[] = [
         { value: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
@@ -127,7 +134,7 @@ export const BentoReportsPage: React.FC = () => {
                             <ExportMenu pdfName={pdf.name} disabled={exporting || isLoading || !overview}
                                 onPreview={() => pdfPreview.openPreview(pdfUrl, pdf.file, pdf.title)}
                                 onPdf={() => downloadFile(pdfUrl, pdf.file, `PDF ${pdf.name}`)}
-                                onExcel={() => downloadFile(`/reports/export/excel/report?${query}`, `laporan-layanan-ti_${fileStem(period)}.xlsx`, 'Excel laporan')} />
+                                excelName={excel.name} onExcel={() => downloadFile(excel.url, excel.file, `Excel ${excel.name}`)} />
                         </div>
                         <p className="rep-scope">
                             {overview ? <><b>{overview.scopeLabel}</b> · {overview.period.label}{overview.periodInProgress ? `, data sampai ${timeOf(overview.generatedAt)}` : ''} · dibandingkan dengan {overview.previousPeriod.label}</> : 'Memuat…'}

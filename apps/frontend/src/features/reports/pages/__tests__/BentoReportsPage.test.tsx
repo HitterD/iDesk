@@ -91,7 +91,7 @@ describe('BentoReportsPage', () => {
         expect(screen.getByRole('button', { name: 'Pilih tim' })).toBeInTheDocument();
     });
 
-    it('exports the tab PDF and the one Excel workbook with the same scope', async () => {
+    it('exports the tab PDF and the monthly Excel with the same scope', async () => {
         const user = userEvent.setup();
         globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
         globalThis.URL.revokeObjectURL = vi.fn();
@@ -104,10 +104,11 @@ describe('BentoReportsPage', () => {
 
         await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
         await user.click(await screen.findByRole('menuitem', { name: 'Unduh Excel' }));
-        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/report\?.*siteId=s1/), { responseType: 'blob' }));
+        // A whole month on Ringkasan keeps the monthly workbook the page always had.
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\?month=\d+&year=\d{4}&siteId=s1$/), { responseType: 'blob' }));
     });
 
-    it('prints the technician PDF from the Kinerja Teknisi tab and opens the agent detail', async () => {
+    it('exports the technician PDF and the comprehensive Excel from Kinerja Teknisi', async () => {
         const user = userEvent.setup();
         renderAt('/reports?tab=agent');
         const row = await screen.findByRole('button', { name: /Andi Pratama/ });
@@ -119,6 +120,10 @@ describe('BentoReportsPage', () => {
         await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
         await user.click(await screen.findByRole('menuitem', { name: 'Pratinjau PDF' }));
         expect(preview).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/pdf\/agents\?/), expect.stringMatching(/^kinerja-teknisi_/), expect.any(String));
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Unduh Excel' }));
+        // The technician tab keeps the comprehensive workbook for the date range.
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/custom\?startDate=.*&endDate=/), { responseType: 'blob' }));
     });
 
     it('does not fetch reports for restricted users without a site', async () => {

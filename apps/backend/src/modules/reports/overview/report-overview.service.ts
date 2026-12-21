@@ -10,7 +10,6 @@ import { PDFGeneratorService } from '../generators/pdf-generator.service';
 import { SignoffLayout } from '../generators/report-signoff';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
-import { buildOverviewWorkbook, overviewWorkbookFilename } from './report-overview.excel';
 import { ReportScope, applyTeamFilter } from '../utils/report-team-scope.util';
 import { buildReportOverview, type OverviewRating } from './report-overview.builder';
 import { resolveOverviewPeriods } from './report-overview.period';
@@ -42,16 +41,6 @@ export class ReportOverviewService {
         this.audit(userId, 'Agents-PDF', `Unduh PDF Kinerja Teknisi ${overview.period.label} (${overview.scopeLabel})`);
     }
 
-    async exportExcel(res: Response, startDate: string, endDate: string, scope: ReportScope, userId?: string): Promise<void> {
-        const overview = await this.getExportData(startDate, endDate, scope, true);
-        const workbook = buildOverviewWorkbook(overview);
-        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=${overviewWorkbookFilename(overview)}`);
-        this.audit(userId, 'Excel', `Unduh Excel Laporan Layanan TI ${overview.period.label} (${overview.scopeLabel})`);
-        await workbook.xlsx.write(res);
-        res.end();
-    }
-
     private audit(userId: string | undefined, kind: string, description: string): void {
         if (!userId) return;
         this.auditService.logAsync({ userId, action: AuditAction.REPORT_EXPORT, entityType: 'Report', entityId: `Overview-${kind}`, description });
@@ -64,11 +53,11 @@ export class ReportOverviewService {
     }
 
     /** The same report for a PDF or workbook: every breached ticket and, on request, every ticket. Built fresh, never cached. */
-    getExportData(startDate: string, endDate: string, scope: ReportScope = {}, includeTickets = false): Promise<ReportOverview> {
-        return this.build(startDate, endDate, scope, { attentionLimit: Number.POSITIVE_INFINITY, includeTickets });
+    getExportData(startDate: string, endDate: string, scope: ReportScope = {}): Promise<ReportOverview> {
+        return this.build(startDate, endDate, scope, { attentionLimit: Number.POSITIVE_INFINITY });
     }
 
-    private async build(startDate: string, endDate: string, scope: ReportScope, options: { attentionLimit?: number; includeTickets?: boolean } = {}): Promise<ReportOverview> {
+    private async build(startDate: string, endDate: string, scope: ReportScope, options: { attentionLimit?: number } = {}): Promise<ReportOverview> {
         const asOf = new Date();
         const { period, previous } = resolveOverviewPeriods(startDate, endDate, asOf);
         const [tickets, previousTickets, scopeLabel] = await Promise.all([

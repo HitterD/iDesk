@@ -6,7 +6,7 @@ import { humanize } from '../generators/report-pdf-canvas';
 import { overviewStatusLabel } from './report-overview.format';
 import type {
     OverviewAgentPriority, OverviewAgentRow, OverviewAgentTotals, OverviewBreakdownRow, OverviewDay,
-    OverviewKpis, OverviewPeriod, OverviewPrioritySla, OverviewTicketDetail, OverviewTicketRef, ReportOverview,
+    OverviewKpis, OverviewPeriod, OverviewPrioritySla, OverviewTicketRef, ReportOverview,
 } from './report-overview.types';
 
 const TZ = 'Asia/Jakarta';
@@ -206,21 +206,6 @@ function ticketRef(f: TicketFacts): OverviewTicketRef {
     };
 }
 
-function ticketDetail(f: TicketFacts): OverviewTicketDetail {
-    const t = f.t;
-    const slaState: OverviewTicketDetail['slaState'] = f.sla === 1 ? 'met' : f.sla === 0 ? 'breached'
-        : f.cancelled || !t.slaTarget || t.isNonSla ? 'excluded' : f.done ? 'excluded' : 'running';
-    return {
-        ...ticketRef(f),
-        team: t.handlingTeam ? (REPORT_TEAM_LABELS[t.handlingTeam as ReportTeam] ?? humanize(t.handlingTeam)) : null,
-        site: t.site?.code ?? t.site?.name ?? null,
-        source: t.source ?? null,
-        slaState,
-        responseMinutes: f.responseMinutes == null ? null : Math.round(f.responseMinutes),
-        resolutionMinutes: f.resolutionMinutes == null ? null : Math.round(f.resolutionMinutes),
-    };
-}
-
 function agentRows(facts: TicketFacts[], ratings: readonly OverviewRating[], scope: BuildOverviewInput['scope']): { rows: OverviewAgentRow[]; totals: OverviewAgentTotals } {
     // Same rule as the agent-performance report: in a site report, IT Support tickets count only for
     // that site's own agents; dev teams work across sites and always count.
@@ -306,7 +291,7 @@ function highlightsFor(k: OverviewKpis, prev: OverviewKpis, prevLabel: string, b
     return lines.slice(0, 3);
 }
 
-export function buildReportOverview(input: BuildOverviewInput, options: { attentionLimit?: number; includeTickets?: boolean } = {}): ReportOverview {
+export function buildReportOverview(input: BuildOverviewInput, options: { attentionLimit?: number } = {}): ReportOverview {
     const attentionLimit = options.attentionLimit ?? ATTENTION_LIMIT;
     const facts = factsFor(input, input.tickets);
     const prevFacts = factsFor(input, input.previousTickets);
@@ -375,7 +360,6 @@ export function buildReportOverview(input: BuildOverviewInput, options: { attent
         },
         agents: agents.rows,
         agentTotals: agents.totals,
-        ...(options.includeTickets ? { tickets: facts.map(ticketDetail) } : {}),
         highlights: highlightsFor(kpis, previous, input.previousPeriod.label, byCategory, slaByPriority),
     };
 }

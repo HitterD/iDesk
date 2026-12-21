@@ -113,23 +113,6 @@ export class ReportsController {
         return this.overviewService.exportAgentsPdf(res, startDate, endDate, scope, this.userIdOf(req), await this.signoffFor('agent-performance', scope, signoff));
     }
 
-    @Get('export/excel/report')
-    @ApiOperation({ summary: 'Download the Reports page workbook: Ringkasan, Kinerja Teknisi, Harian, Rincian Tiket, Melewati SLA' })
-    @ApiQuery({ name: 'startDate', type: String, example: '2026-12-01' })
-    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
-    @ApiQuery({ name: 'siteId', type: String, required: false })
-    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
-    async exportOverviewExcel(
-        @Res() res: Response,
-        @Req() req: any,
-        @Query('startDate') startDate: string,
-        @Query('endDate') endDate: string,
-        @Query('siteId') siteId?: string,
-        @Query('team') team?: string,
-    ) {
-        return this.overviewService.exportExcel(res, startDate, endDate, this.scopeFor(req, team, siteId), this.userIdOf(req));
-    }
-
     @Get('monthly')
     @ApiOperation({ summary: 'Get monthly ticket statistics' })
     @ApiQuery({ name: 'month', type: Number, example: 11 })
