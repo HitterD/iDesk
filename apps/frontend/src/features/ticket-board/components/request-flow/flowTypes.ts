@@ -6,10 +6,14 @@ export type FlowPhase =
 
 export interface SignedUploadFileMeta {
     id: string;
-    storedName: string;
+    storedName?: string;
     fileName: string;
     mimeType: string;
     sizeBytes: number;
+    /** iDesk printed a changed document number over the one on the paper (`from`). */
+    numberUpdate?: { from: string; to: string; at: string };
+    /** The file as uploaded, kept when the number was rewritten. */
+    original?: { id: string; sizeBytes: number };
 }
 
 export interface SignedUploadVersion {

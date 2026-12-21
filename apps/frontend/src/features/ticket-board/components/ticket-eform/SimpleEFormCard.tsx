@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Download, Eye, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, KeyRound, Pencil, Undo2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { TicketPill, type TicketPillTone } from '@/components/ui/ticket-pill';
+import { TicketPill } from '@/components/ui/ticket-pill';
 import { useAuth } from '@/stores/useAuth';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { getTypeConfig } from '@/features/request-center/components/eform/eform-vocabulary';
 import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread';
-import type { SignedUploadVersion } from '../request-flow/flowTypes';
+import type { SignedUploadFileMeta } from '../request-flow/flowTypes';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from '../request-flow/useRequestFlow';
 import { DocNumberDialog } from '../request-flow/dialogs/DocNumberDialog';
 import { FulfillDialog } from '../request-flow/dialogs/FulfillDialog';
@@ -17,7 +17,8 @@ import { ReviseSignedFormDialog } from '../request-flow/dialogs/ReviseSignedForm
 import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedFormDialog';
 import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import { isStopped, type TicketEFormRequest } from './eformFlow';
-import { UploadedFilePreview } from './UploadedFilePreview';
+import { EFORM_STAGES, cardBadge, renumberToast, type CardBadge, type RenumberOutcome } from './eformCardState';
+import { LatestSignedVersion, NoSignedForm, VersionHistory } from './SignedFormParts';
 import { SignedFormViewerDialog } from './SignedFormViewerDialog';
 import { downloadSignedFile } from './signedFormFiles';
 import './ticket-eform.css';
@@ -31,32 +32,56 @@ interface SimpleEFormCardProps {
     isRequester: boolean;
 }
 
-const STAGES = ['Pengajuan', 'Form ber-TTD', 'Konfirmasi ICT', 'Selesai'];
+type Dialog = 'upload' | 'revise' | 'valid' | 'number' | null;
 
-const fmtShort = (iso: string) =>
-    new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
-
-function statusBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean): { text: string; tone: TicketPillTone; step: number } {
-    if (req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 3 };
-    if (req.status === 'AWAITING_CONFIRMATION') return { text: 'Menunggu konfirmasi pemohon', tone: 'amber', step: 3 };
-    if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason?.trim() ? 'Ditutup tanpa pemberian akses' : 'Dibatalkan', tone: 'neutral', step: -1 };
-    if (req.status === 'REJECTED') return { text: 'Ditolak', tone: 'red', step: -1 };
-    if (uploads[0]?.status === 'REVISION_REQUESTED') return { text: 'Revisi diminta', tone: 'red', step: 1 };
-    if (req.status === 'PENDING_ICT') {
-        return { text: isRequester ? 'Form diterima, menunggu ICT' : 'Menunggu konfirmasi ICT', tone: 'amber', step: 2 };
-    }
-    return { text: 'Menunggu form ber-TTD', tone: 'amber', step: 1 };
+function Stepper({ badge, status }: { badge: CardBadge; status: TicketEFormRequest['status'] }) {
+    return (
+        <ol className={cn('thw-steps tef-steps', isStopped(status) && 'is-stopped')} aria-label="Progres E-Form">
+            {EFORM_STAGES.map((label, idx) => {
+                const state = status === 'CONFIRMED' || idx < badge.step ? 'done' : idx === badge.step ? 'current' : 'todo';
+                return (
+                    <li key={label} className={`is-${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+                        <span className="thw-dot">{state === 'done' && <Check aria-hidden="true" />}</span>
+                        <span className="thw-step-label">{label}</span>
+                    </li>
+                );
+            })}
+        </ol>
+    );
 }
 
-/** Chat card rendered on simple wet-signature E-Form tickets: compact 1-row below 1440 px, full card on wide screens or when expanded. */
+interface FallbackActionsProps { request: TicketEFormRequest; isRequester: boolean; hasUploads: boolean; revision: boolean; open: (d: Dialog) => void }
+
+/** Only when the ticket has no status bar above (older tickets): the bar is where these actions live otherwise. */
+function FallbackActions({ request, isRequester, hasUploads, revision, open }: FallbackActionsProps) {
+    if (isRequester) {
+        if (request.status !== 'AWAITING_SIGNED_UPLOAD' && request.status !== 'PENDING_ICT') return null;
+        return (
+            <button type="button" className="req-btn req-btn--sm req-btn--primary req-btn--efb" onClick={() => open('upload')}>
+                <Upload aria-hidden="true" />{revision ? 'Upload ulang' : hasUploads ? 'Ganti form' : 'Upload form ber-TTD'}
+            </button>
+        );
+    }
+    if (request.status !== 'PENDING_ICT') return null;
+    return (
+        <>
+            {hasUploads && (
+                <button type="button" className="req-btn req-btn--sm" onClick={() => open('revise')}><Undo2 aria-hidden="true" /> Minta revisi</button>
+            )}
+            <button type="button" className="req-btn req-btn--sm req-btn--primary req-btn--green" onClick={() => open('valid')}><Check aria-hidden="true" /> Form valid</button>
+        </>
+    );
+}
+
+/** Chat card on simple wet-signature E-Form tickets: compact 1-row below 1440 px, full card on wide screens or when expanded. */
 export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, event, actorName, createdAt, request, isRequester }) => {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const { data: flowView } = useRequestFlow(ticketId, true);
-    const fulfillAction = useRequestFlowAction(ticketId);
+    const flowAction = useRequestFlowAction(ticketId);
     const isNarrow = useIsNarrowInspector();
     const [cardExpanded, setCardExpanded] = useState(false);
-    const [dlg, setDlg] = useState<'upload' | 'revise' | 'valid' | 'number' | null>(null);
+    const [dlg, setDlg] = useState<Dialog>(null);
     /** The signed-form version (and file) open in the viewer. */
     const [viewing, setViewing] = useState<{ uploadId: string; fileId?: string } | null>(null);
 
@@ -64,164 +89,92 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const latest = uploads[0] ?? null;
     const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
     const type = getTypeConfig(request.formType ?? event.formType);
-    const badge = statusBadge(request, uploads, isRequester);
-    const canUpload = isRequester && (request.status === 'AWAITING_SIGNED_UPLOAD' || request.status === 'PENDING_ICT');
-    const canIctAct = !isRequester && request.status === 'PENDING_ICT';
+    const badge = cardBadge(request, uploads, isRequester);
+    const number = request.documentNumber ?? event.code;
     const canEditNumber = !isRequester && !isStopped(request.status) && request.status !== 'CONFIRMED' && Boolean(request.documentNumber);
-    const editNumber = async (value: string) => {
-        const result = (await fulfillAction.mutateAsync(flowCalls.documentNumber(ticketId, value))) as { signedFormStale?: boolean };
-        if (result?.signedFormStale) toast.warning('Nomor diubah. Form ber-TTD yang sudah diunggah masih memakai nomor lama, minta pemohon menandatangani ulang.');
-        invalidateAll();
-    };
 
     const invalidateAll = () => {
-        void queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId] });
-        void queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
-        void queryClient.invalidateQueries({ queryKey: ['ticket', ticketId, 'eform-requests'] });
-        void queryClient.invalidateQueries({ queryKey: ['tickets'] });
-        void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
+        for (const queryKey of [['request-flow', ticketId], ['ticket', ticketId], ['ticket', ticketId, 'eform-requests'], ['tickets'], ['my-tickets']]) {
+            void queryClient.invalidateQueries({ queryKey });
+        }
     };
-
-    const downloadVersion = async (up: SignedUploadVersion) => {
-        const first = up.files[0];
-        if (!first) return;
+    const editNumber = async (value: string) => {
+        const result = (await flowAction.mutateAsync(flowCalls.documentNumber(ticketId, value))) as RenumberOutcome | undefined;
+        const note = renumberToast(result);
+        toast[note.kind](note.text);
+        invalidateAll();
+    };
+    const download = async (uploadId: string, file: SignedUploadFileMeta) => {
         try {
-            await downloadSignedFile(ticketId, up.id, first);
+            await downloadSignedFile(ticketId, uploadId, file);
         } catch (err) {
-            toast.error(getApiErrorMessage(err, 'Gagal mengunduh versi form'));
+            toast.error(getApiErrorMessage(err, 'Gagal mengunduh form ber-TTD'));
         }
     };
     const viewingUpload = viewing ? uploads.find((u) => u.id === viewing.uploadId) ?? null : null;
 
     if (isNarrow && !cardExpanded) {
-        const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, STAGES.length) : STAGES.length;
+        const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, EFORM_STAGES.length) : EFORM_STAGES.length;
         return (
-            <article className="thw-card cc-mini" aria-label={`E-Form ${request.documentNumber ?? event.code}`}>
+            <article className="thw-card cc-mini tef-card" aria-label={`E-Form ${number}`}>
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
                 <div className="cc-mini__t">
-                    <b>E-Form {type.label} · {request.documentNumber ?? event.code}</b>
-                    <small>{badge.step >= 0 ? `Tahap ${stageNum}/${STAGES.length} · ` : ''}{badge.text}</small>
+                    <b>E-Form {type.label} · {number}</b>
+                    <small>{badge.step >= 0 ? `Tahap ${stageNum}/${EFORM_STAGES.length} · ` : ''}{badge.text}</small>
                 </div>
-                <TicketPill tone={badge.tone}>{badge.text}</TicketPill>
                 <button type="button" className="req-btn req-btn--sm" onClick={() => setCardExpanded(true)}>
-                    Lihat detail
-                    <ChevronDown aria-hidden="true" />
+                    Lihat detail<ChevronDown aria-hidden="true" />
                 </button>
             </article>
         );
     }
 
     return (
-        <article className="thw-card" aria-label={`E-Form ${request.documentNumber ?? event.code}`}>
-            <header className="thw-card-head">
+        <article className="thw-card tef-card" aria-label={`E-Form ${number}`}>
+            <header className="tef-head">
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
-                <span className="thw-card-title">
+                <div className="tef-head__t">
                     <b>E-Form {type.label}</b>
-                    <small>{request.documentNumber ?? event.code} · {formatMessageTime(createdAt)}</small>
-                </span>
-                {canEditNumber && (
-                    <button type="button" className="req-link" aria-label="Ubah nomor dokumen" onClick={() => setDlg('number')}>
-                        <Pencil size={12} aria-hidden="true" /> Ubah nomor
-                    </button>
-                )}
+                    <span className="tef-docno">
+                        <span className="tef-docno__v" title="Nomor dokumen">{number}</span>
+                        {canEditNumber && (
+                            <button type="button" className="tef-docno__edit" aria-label="Ubah nomor dokumen" title="Ubah nomor dokumen" onClick={() => setDlg('number')}>
+                                <Pencil aria-hidden="true" /> Ubah
+                            </button>
+                        )}
+                    </span>
+                </div>
+                <TicketPill tone={badge.tone} className="tef-state">{badge.text}</TicketPill>
                 {isNarrow && (
-                    <button type="button" className="req-btn req-btn--sm req-btn--ghost ml-auto" onClick={() => setCardExpanded(false)}>
-                        Tutup
-                        <ChevronUp aria-hidden="true" />
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={() => setCardExpanded(false)}>
+                        Tutup<ChevronUp aria-hidden="true" />
                     </button>
                 )}
             </header>
 
-            <TicketPill tone={badge.tone} className="thw-card-state">{badge.text}</TicketPill>
-
-            <ol className={cn('thw-steps', isStopped(request.status) && 'is-stopped')} aria-label="Progres E-Form">
-                {STAGES.map((label, idx) => {
-                    const state = request.status === 'CONFIRMED' || idx < badge.step ? 'done' : idx === badge.step ? 'current' : 'todo';
-                    return (
-                        <li key={label} className={`is-${state}`} aria-current={state === 'current' ? 'step' : undefined}>
-                            <span className="thw-dot">{state === 'done' && <Check aria-hidden="true" />}</span>
-                            <span className="thw-step-label">{label}</span>
-                        </li>
-                    );
-                })}
-            </ol>
+            <Stepper badge={badge} status={request.status} />
 
             {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
-                <p role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
+                <p className="tef-note" role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
             )}
             {revReason && (
-                <div className="req-statuscard__ret" role="note">
+                <p className="tef-note tef-note--rej" role="note">
                     <Undo2 aria-hidden="true" />
                     <span><b>Alasan revisi{latest?.reviewedByName ? ` (${latest.reviewedByName})` : ''}:</b> {revReason}</span>
-                </div>
+                </p>
             )}
 
-            {latest?.files?.map((f) => (
-                <UploadedFilePreview key={f.id} ticketId={ticketId} uploadId={latest.id} file={f} onView={() => setViewing({ uploadId: latest.id, fileId: f.id })} />
-            ))}
+            {latest
+                ? <LatestSignedVersion ticketId={ticketId} upload={latest} onView={(uploadId, fileId) => setViewing({ uploadId, fileId })} onDownload={(id, f) => void download(id, f)} />
+                : !isStopped(request.status) && <NoSignedForm isRequester={isRequester} actionsAbove={Boolean(flowView)} />}
+            <VersionHistory versions={uploads.slice(1)} onView={(uploadId) => setViewing({ uploadId })} onDownload={(id, f) => void download(id, f)} />
 
-            {uploads.length > 0 && (
-                <ul className="ver-list" aria-label="Riwayat versi form ber-TTD">
-                    {uploads.map((up, idx) => {
-                        const rowCls = up.status === 'REVISION_REQUESTED' ? 'is-rej' : up.status === 'SUPERSEDED' ? '' : idx === 0 ? 'is-cur' : '';
-                        const stateLabel = up.status === 'VALIDATED'
-                            ? 'Tervalidasi'
-                            : up.status === 'REVISION_REQUESTED'
-                            ? 'Diminta revisi'
-                            : up.status === 'SUPERSEDED'
-                            ? 'Digantikan'
-                            : idx === 0
-                            ? 'Terbaru'
-                            : 'Tersimpan';
-                        return (
-                            <li key={up.id} className={cn('ver-row', rowCls)}>
-                                <span className="ver-v">v{up.version}</span>
-                                <div className="ver-t">
-                                    <b>{up.files.map((f) => f.fileName).join(', ')}</b>
-                                    <small>Diunggah {fmtShort(up.createdAt)}</small>
-                                </div>
-                                <span className="ver-s">{stateLabel}</span>
-                                <span className="ver-acts">
-                                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Lihat v${up.version}`} title="Lihat" disabled={up.files.length === 0} onClick={() => setViewing({ uploadId: up.id })}>
-                                        <Eye aria-hidden="true" /> Lihat
-                                    </button>
-                                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Unduh v${up.version}`} title="Unduh" disabled={up.files.length === 0} onClick={() => void downloadVersion(up)}>
-                                        <Download aria-hidden="true" />
-                                    </button>
-                                </span>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
-
-            <footer className="thw-card-foot">
+            <footer className="thw-card-foot tef-foot">
                 <span className="thw-card-meta">
                     {actorName ? `Diajukan ${toDisplayName(actorName)}` : 'Diajukan pemohon'} · {formatMessageTime(createdAt)}
                 </span>
-                {!isRequester && (
-                    canIctAct ? (
-                        <>
-                            {uploads.length > 0 && (
-                                <button type="button" className="req-btn" onClick={() => setDlg('revise')}>
-                                    <Undo2 size={14} aria-hidden="true" /> Minta revisi
-                                </button>
-                            )}
-                            <button type="button" className="req-btn req-btn--primary req-btn--green" onClick={() => setDlg('valid')}>
-                                <Check size={14} aria-hidden="true" /> Form valid
-                            </button>
-                        </>
-                    ) : request.status !== 'CONFIRMED' && request.status !== 'AWAITING_CONFIRMATION' && !isStopped(request.status) ? (
-                        <button type="button" className="req-btn" disabled>
-                            {revReason ? 'Menunggu unggah ulang' : 'Menunggu form ber-TTD'}
-                        </button>
-                    ) : null
-                )}
-                {canUpload && (
-                    <button type="button" className="req-btn req-btn--primary req-btn--efb" onClick={() => setDlg('upload')}>
-                        <Upload size={14} aria-hidden="true" />
-                        {revReason ? 'Upload ulang' : uploads.length > 0 ? 'Ganti form' : 'Upload form ber-TTD'}
-                    </button>
+                {!flowView && (
+                    <FallbackActions request={request} isRequester={isRequester} hasUploads={uploads.length > 0} revision={Boolean(revReason)} open={setDlg} />
                 )}
             </footer>
 
@@ -273,7 +226,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     endDate={flowView?.eform?.endDate}
                     approvalMode="PAPER_UPLOAD"
                     onSubmit={async (payload) => {
-                        await fulfillAction.mutateAsync(flowCalls.fulfill(ticketId, payload));
+                        await flowAction.mutateAsync(flowCalls.fulfill(ticketId, payload));
                         invalidateAll();
                     }}
                 />

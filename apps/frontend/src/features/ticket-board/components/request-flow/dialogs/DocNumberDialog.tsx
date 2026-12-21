@@ -22,7 +22,8 @@ export function DocNumberDialog({ open, onClose, current, signedUploaded, onSubm
         >
             {signedUploaded && (
                 <p role="note" className="req-warn">
-                    Form ber-TTD sudah diunggah dengan nomor lama. Kertas itu tidak berubah; minta pemohon mencetak dan menandatangani ulang dengan nomor baru.
+                    Nomor baru juga ditulis ke form ber-TTD terbaru bila berupa PDF dari iDesk; file aslinya tetap disimpan.
+                    Bila berupa foto atau scan, nomornya tidak bisa diganti dan pemohon perlu menandatangani ulang.
                 </p>
             )}
             <label className="req-dialog__field">

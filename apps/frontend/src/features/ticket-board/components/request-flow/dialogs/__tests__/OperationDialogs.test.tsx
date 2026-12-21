@@ -146,11 +146,12 @@ describe('DocNumberDialog', () => {
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('F/ICT/04/0999'));
     });
 
-    it('warns when a signed copy was already uploaded under the old number', () => {
+    it('says what happens to a signed copy already uploaded under the old number', () => {
         const { rerender } = render(<DocNumberDialog open onClose={vi.fn()} current="F/1" onSubmit={vi.fn()} />);
-        expect(screen.queryByText(/nomor lama/i)).toBeNull();
+        expect(screen.queryByText(/form ber-TTD terbaru/i)).toBeNull();
         rerender(<DocNumberDialog open onClose={vi.fn()} current="F/1" signedUploaded onSubmit={vi.fn()} />);
-        expect(screen.getByText(/ber-TTD sudah diunggah dengan nomor lama/i)).toBeInTheDocument();
+        expect(screen.getByText(/ditulis ke form ber-TTD terbaru/i)).toBeInTheDocument();
+        expect(screen.getByText(/foto atau scan.*menandatangani ulang/i)).toBeInTheDocument();
     });
 
     it('warns that a new number makes a new document version', () => {
