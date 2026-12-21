@@ -54,6 +54,8 @@ vi.mock('@/stores/useAuth', () => ({
 vi.mock('@/hooks/useTicketSocket', () => ({
     useTicketListSocket: vi.fn(() => ({ isConnected: true })),
 }));
+// The Kanban view reads the shared socket; without this it dials a real server that is not there.
+vi.mock('@/lib/socket', () => ({ useSocket: () => ({ isConnected: true }) }));
 
 describe('BentoWebDevTicketsPage', () => {
     it('renders Web Developer Request page header and action buttons', () => {
