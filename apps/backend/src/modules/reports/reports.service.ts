@@ -73,7 +73,7 @@ export class ReportsService {
         private readonly businessHoursService?: BusinessHoursService,
     ) { }
 
-    private async loadMonthlySlaContext(tickets: readonly Ticket[]) {
+    async loadMonthlySlaContext(tickets: readonly Ticket[]) {
         const defaultSchedule: BusinessSchedule = {
             workDays: [1, 2, 3, 4, 5],
             startTime: 480,

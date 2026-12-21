@@ -36,10 +36,14 @@ export const builtInSignoff = (type: SignoffReportType): SignoffLayout => ({
     ],
 });
 
+/** The summary and technician PDFs of the Reports page keep the sign-off saved for the reports they replace. */
+const SIGNOFF_ALIASES: Readonly<Record<string, SignoffReportType>> = { summary: 'monthly', agents: 'agent-performance' };
+
 /** Which report type a preview URL belongs to, or null for PDFs that have no sign-off block (tickets, forms). */
 export const signoffTypeOf = (pdfUrl: string): SignoffReportType | null => {
-    const match = /^\/reports\/export\/pdf\/(monthly|agent-performance|ticket-volume)(?:\?|$)/.exec(pdfUrl);
-    return match ? (match[1] as SignoffReportType) : null;
+    const match = /^\/reports\/export\/pdf\/(monthly|agent-performance|ticket-volume|summary|agents)(?:\?|$)/.exec(pdfUrl);
+    if (!match) return null;
+    return (SIGNOFF_ALIASES[match[1]] ?? match[1]) as SignoffReportType;
 };
 
 /** The preview URL with a one-off layout attached. */

@@ -138,7 +138,8 @@ export const toneForRate = (rate: number | null, good = 90, warn = 75): Tone =>
 // ─── Canvas ──────────────────────────────────────────────────
 
 export interface HeaderInfo { title: string; period: string; scope: string; docNo: string }
-export interface Kpi { label: string; value: string; note?: string; tone?: Tone }
+/** `delta` is an optional third line comparing with an earlier period ("+12 vs Nov"). */
+export interface Kpi { label: string; value: string; note?: string; tone?: Tone; delta?: { text: string; tone?: Tone } }
 export interface Column { header: string; width: number; align?: 'left' | 'right' | 'center' }
 export interface Cell { text: string; color?: string; bold?: boolean }
 export interface MiniStat { label: string; value: string; tone?: Tone }
@@ -327,7 +328,7 @@ export class ReportCanvas {
     kpis(cards: Kpi[]): void {
         const { doc } = this;
         const gap = 10;
-        const h = 68;
+        const h = cards.some((c) => c.delta) ? 82 : 68;
         const w = (this.contentW - gap * (cards.length - 1)) / cards.length;
         this.ensure(h + 16);
         cards.forEach((card, i) => {
@@ -349,6 +350,10 @@ export class ReportCanvas {
                 }
                 this.font(false, 8, color);
                 this.line(card.note, noteX, this.y + 51, w - (noteX - x) - 10);
+            }
+            if (card.delta) {
+                this.font(false, 7.5, card.delta.tone ? TONE_COLOR[card.delta.tone] : INK.tertiary);
+                this.line(card.delta.text, x + 12, this.y + 65, w - 22);
             }
         });
         this.y += h + 18;

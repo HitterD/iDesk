@@ -16,7 +16,7 @@ import {
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock';
-import { ScheduledReportConfig, ScheduledReportExecution } from './types';
+import { EXECUTION_STATUS_LABEL, ScheduledReportConfig, ScheduledReportExecution } from './types';
 import { formatDistanceToNow, format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 
@@ -93,14 +93,14 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                         <div>
                             <div className="flex items-center gap-2">
                                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                                    Execution History
+                                    Riwayat kirim
                                 </h3>
                                 <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                                     {config.schedule} • {config.sendTime} WIB
                                 </span>
                             </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                Audit logs and delivery metrics for <strong className="text-slate-700 dark:text-slate-200">{config.name}</strong>
+                                Setiap kali laporan dikirim untuk <strong className="text-slate-700 dark:text-slate-200">{config.name}</strong>
                             </p>
                         </div>
                     </div>
@@ -118,7 +118,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                 <div className="shrink-0 grid grid-cols-3 gap-3 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
-                            Total Executions
+                            Jumlah kirim
                         </span>
                         <div className="text-xl font-extrabold text-slate-900 dark:text-white">
                             {totalRuns}
@@ -126,7 +126,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
-                            Success Rate
+                            Berhasil
                         </span>
                         <div className={cn(
                             "text-xl font-extrabold",
@@ -139,7 +139,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
                         <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
-                            Total Emails Sent
+                            Email terkirim
                         </span>
                         <div className="text-xl font-extrabold text-primary">
                             {totalEmailsSent}
@@ -163,10 +163,10 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                         <div className="text-center py-12 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
                             <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
                             <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                                No Executions Yet
+                                Belum pernah dikirim
                             </h4>
                             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto mt-1">
-                                This scheduled report has not been triggered yet. It will run according to its cadence or when triggered manually.
+                                Laporan ini belum pernah dikirim. Laporan akan dikirim sesuai jadwal, atau saat kamu menekan Kirim sekarang.
                             </p>
                         </div>
                     ) : (
@@ -223,25 +223,25 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                                                     isFailed && "bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-200 dark:border-red-800/60"
                                                 )}
                                             >
-                                                {ex.status}
+                                                {EXECUTION_STATUS_LABEL[ex.status] ?? ex.status}
                                             </span>
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-100 dark:border-slate-800/80">
                                             <div className="flex items-center gap-1.5">
                                                 <Users className="w-3.5 h-3.5 text-slate-400" />
-                                                <span>Target Recipients: <strong>{ex.recipientsCount}</strong></span>
+                                                <span>Penerima: <strong>{ex.recipientsCount}</strong></span>
                                             </div>
                                             <div className="flex items-center gap-1.5">
                                                 <Mail className="w-3.5 h-3.5 text-slate-400" />
-                                                <span>Emails Delivered: <strong>{ex.emailsSent}</strong></span>
+                                                <span>Email terkirim: <strong>{ex.emailsSent}</strong></span>
                                             </div>
                                         </div>
 
                                         {ex.errorMessage && (
                                             <div className="mt-1 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 font-mono break-all">
                                                 <div className="font-semibold mb-0.5 text-red-700 dark:text-red-300 font-sans">
-                                                    Failure Details:
+                                                    Penyebab gagal:
                                                 </div>
                                                 {ex.errorMessage}
                                             </div>
@@ -259,7 +259,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                         onClick={onClose}
                         className="px-4 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                     >
-                        Close
+                        Tutup
                     </button>
                 </div>
             </div>
