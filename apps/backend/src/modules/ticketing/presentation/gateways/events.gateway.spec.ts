@@ -280,7 +280,8 @@ describe('EventsGateway presence', () => {
         expect(resolveClientIp(handshake)).toBe('192.0.2.9');
         process.env.TRUST_PROXY = 'false';
         expect(resolveClientIp(handshake)).toBe('172.18.0.5');
-        process.env.TRUST_PROXY = previous;
+        if (previous === undefined) delete process.env.TRUST_PROXY;
+        else process.env.TRUST_PROXY = previous;
     });
 
     const connectBehindProxy = (gw: EventsGateway, i: number) => {
