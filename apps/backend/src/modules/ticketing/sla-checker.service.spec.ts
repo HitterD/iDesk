@@ -2,6 +2,8 @@ import { SlaCheckerService } from './sla-checker.service';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 
+jest.mock('./sla-first-response-live', () => ({ ensureFirstResponseLiveSince: jest.fn().mockResolvedValue(new Date(0)) }));
+
 describe('SlaCheckerService', () => {
     let ticketRepo: any;
     let mail: any;

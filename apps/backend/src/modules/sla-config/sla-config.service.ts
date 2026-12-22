@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SlaConfig } from '../../modules/ticketing/entities/sla-config.entity';
@@ -8,6 +8,7 @@ import { CacheService } from '../../shared/core/cache/cache.service';
 import { DEFAULT_SLA_CONFIGS, SLA_CONFIG_CACHE_KEY } from './sla-defaults';
 
 export interface SlaConfigChanges { resolutionTimeMinutes?: number; responseTimeMinutes?: number; businessHoursOnly?: boolean }
+export interface NewSlaConfig extends SlaConfigChanges { priority: string; resolutionTimeMinutes: number }
 
 @Injectable()
 export class SlaConfigService implements OnModuleInit {
@@ -62,6 +63,50 @@ export class SlaConfigService implements OnModuleInit {
 
         await this.cacheService.delAsync(SlaConfigService.CACHE_KEY).catch(() => undefined);
         return this.slaConfigRepo.findOne({ where: { id } });
+    }
+
+    async create(body: NewSlaConfig, userId?: string): Promise<SlaConfig> {
+        const priority = body.priority.trim().toUpperCase();
+        if (await this.slaConfigRepo.findOne({ where: { priority } })) {
+            throw new BadRequestException('SLA Configuration for this priority already exists');
+        }
+        // Fields left out get the column defaults.
+        const saved = await this.slaConfigRepo.save(this.slaConfigRepo.create({
+            priority,
+            resolutionTimeMinutes: body.resolutionTimeMinutes,
+            responseTimeMinutes: body.responseTimeMinutes,
+            businessHoursOnly: body.businessHoursOnly,
+        }));
+
+        if (userId) {
+            this.auditService.logAsync({
+                userId,
+                action: AuditAction.SLA_CONFIG_CHANGE,
+                entityType: 'SlaConfig',
+                entityId: saved.id,
+                description: `Created SLA Config ${priority}`,
+                newValue: { ...body, priority },
+            });
+        }
+
+        await this.cacheService.delAsync(SlaConfigService.CACHE_KEY).catch(() => undefined);
+        return saved;
+    }
+
+    async remove(id: string, userId?: string): Promise<void> {
+        await this.slaConfigRepo.delete(id);
+
+        if (userId) {
+            this.auditService.logAsync({
+                userId,
+                action: AuditAction.SLA_CONFIG_CHANGE,
+                entityType: 'SlaConfig',
+                entityId: id,
+                description: `Deleted SLA Config`,
+            });
+        }
+
+        await this.cacheService.delAsync(SlaConfigService.CACHE_KEY).catch(() => undefined);
     }
 
     async resetDefaults(userId?: string) {
