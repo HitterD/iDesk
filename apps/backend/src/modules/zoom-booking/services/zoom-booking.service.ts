@@ -13,6 +13,7 @@ import { Repository, Between, In, LessThanOrEqual, MoreThanOrEqual, DataSource, 
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { ZoomBooking, ZoomAccount, ZoomMeeting, ZoomParticipant, ZoomSettings, ZoomAuditLog } from '../entities';
+import { pickAccountWithRoom, toMinutes as toMinutesOf, type FreeAccountCandidate } from './account-pick';
 import { withOpenBookingWindow } from './booking-window';
 import { BookingStatus } from '../enums/booking-status.enum';
 import { CreateBookingDto, CancelBookingDto, SendReminderDto } from '../dto';
@@ -596,6 +597,7 @@ export class ZoomBookingService {
         let selectedAccountId: string | null = null;
         let isDoubleBookingMeeting = false;
 
+        const freeAccounts: ZoomAccount[] = [];
         for (const account of accountsToTry) {
             const conflict = await this.bookingRepo
                 .createQueryBuilder('booking')
@@ -609,9 +611,18 @@ export class ZoomBookingService {
                 .getOne();
 
             if (!conflict) {
-                selectedAccountId = account.id;
-                break;
+                // An account the caller named keeps priority when it is free.
+                if (dto.zoomAccountId && account.id === dto.zoomAccountId) {
+                    selectedAccountId = account.id;
+                    break;
+                }
+                freeAccounts.push(account);
             }
+        }
+
+        // Zoom ends a meeting when the same account's next booking starts: prefer an account with room after the end.
+        if (!selectedAccountId && freeAccounts.length > 0) {
+            selectedAccountId = await this._pickFreeAccountWithRoom(freeAccounts, dateStr, endTime);
         }
 
         if (!selectedAccountId && dto.allowDoubleBooking) {
@@ -637,7 +648,7 @@ export class ZoomBookingService {
 
         if (!selectedAccountId) {
             throw new ConflictException(
-                `Zoom yang Anda pilih pada tanggal ${dateStr} jam ${dto.startTime} tidak tersedia dan sudah penuh di 10 akun. Mohon menghubungi admin di 1607.`
+                `Zoom yang Anda pilih pada tanggal ${dateStr} jam ${dto.startTime} tidak tersedia dan sudah penuh di ${allAccounts.length} akun. Hubungi ICT di 1607 (Alfith) untuk dibantu buat Zoom.`
             );
         }
 
@@ -652,6 +663,27 @@ export class ZoomBookingService {
             null,
             isDoubleBookingMeeting,
         );
+    }
+
+    /**
+     * Among accounts free for the requested time, the first with room after `endTime`
+     * (see pickAccountWithRoom), so the meeting is not cut off by the next booking.
+     */
+    private async _pickFreeAccountWithRoom(freeAccounts: ZoomAccount[], dateStr: string, endTime: string): Promise<string | null> {
+        if (freeAccounts.length === 1) return freeAccounts[0].id;
+        const candidates: FreeAccountCandidate<ZoomAccount>[] = [];
+        for (const account of freeAccounts) {
+            const next = await this.bookingRepo
+                .createQueryBuilder('booking')
+                .select('MIN(booking.startTime)', 'nextStart')
+                .where('booking.zoomAccountId = :accountId', { accountId: account.id })
+                .andWhere('booking.bookingDate = :date', { date: dateStr })
+                .andWhere('booking.status IN (:...statuses)', { statuses: [BookingStatus.PENDING, BookingStatus.CONFIRMED] })
+                .andWhere('booking.startTime >= :endTime', { endTime })
+                .getRawOne<{ nextStart: string | null }>();
+            candidates.push({ account, nextStart: next?.nextStart ? toMinutesOf(String(next.nextStart)) : null });
+        }
+        return pickAccountWithRoom(candidates, toMinutesOf(endTime))?.id ?? freeAccounts[0].id;
     }
 
     /**
@@ -793,7 +825,7 @@ export class ZoomBookingService {
 
         if (!selectedAccount) {
             throw new ConflictException(
-                `Zoom pada jam ${dto.startTime} tidak tersedia di seluruh jadwal berulang (${datesToBook.length} pertemuan). Silakan pilih jam lain atau hubungi admin di 1607.`
+                `Zoom pada jam ${dto.startTime} tidak tersedia di seluruh jadwal berulang (${datesToBook.length} pertemuan). Silakan pilih jam lain atau hubungi ICT di 1607 (Alfith) untuk dibantu buat Zoom.`
             );
         }
 

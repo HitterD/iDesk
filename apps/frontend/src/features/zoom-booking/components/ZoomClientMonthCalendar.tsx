@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     format,
     addMonths,
@@ -11,31 +11,36 @@ import {
     isSameMonth,
     isToday,
     isPast,
-    isSameDay,
     parseISO,
 } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import {
     ChevronLeft,
     ChevronRight,
-    Calendar as CalendarIcon,
-    Clock,
     Plus,
     Video,
-    CheckCircle2,
     CalendarCheck,
+    CalendarPlus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { ZoomBooking } from '../types';
+import './zoom-client.css';
 
 interface ZoomClientMonthCalendarProps {
     bookings: ZoomBooking[];
     selectedDate?: string;
     onDateSelect?: (dateStr: string) => void;
     onBookingClick?: (bookingId: string) => void;
+    /** Month on screen when the parent controls it (so it can load how full each day is). */
+    month?: Date;
+    onMonthChange?: (month: Date) => void;
+    /** How full all Zoom accounts are per day (0..1), by yyyy-MM-dd. */
+    loads?: Map<string, number>;
+    /** A booking just made, pulsed twice. */
+    highlightId?: string | null;
 }
 
 const WEEK_DAYS = [
@@ -56,13 +61,34 @@ function normalizeDateStr(rawDate: string | Date | undefined): string {
     return format(new Date(rawDate), 'yyyy-MM-dd');
 }
 
+function loadWord(fraction: number): string {
+    if (fraction >= 0.75) return 'akun Zoom hampir penuh';
+    if (fraction >= 0.4) return 'akun Zoom cukup ramai';
+    if (fraction > 0) return 'akun Zoom longgar';
+    return 'akun Zoom kosong';
+}
+
 export function ZoomClientMonthCalendar({
     bookings,
     selectedDate,
     onDateSelect,
     onBookingClick,
+    month,
+    onMonthChange,
+    loads,
+    highlightId,
 }: ZoomClientMonthCalendarProps) {
-    const [currentMonth, setCurrentMonth] = useState<Date>(() => new Date());
+    const [ownMonth, setOwnMonth] = useState<Date>(() => new Date());
+    const currentMonth = month ?? ownMonth;
+    const setCurrentMonth = (next: Date) => {
+        if (onMonthChange) onMonthChange(next);
+        else setOwnMonth(next);
+    };
+
+    // Months slide in from the side you moved to.
+    const lastMonth = useRef(currentMonth);
+    const direction = currentMonth.getTime() >= lastMonth.current.getTime() ? 1 : -1;
+    useEffect(() => { lastMonth.current = currentMonth; }, [currentMonth]);
 
     // Map bookings by date string YYYY-MM-DD
     const bookingsByDate = useMemo(() => {
@@ -75,14 +101,12 @@ export function ZoomClientMonthCalendar({
             }
             map.get(dateStr)!.push(b);
         }
-        // Sort bookings by startTime ascending
         for (const list of map.values()) {
             list.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
         }
         return map;
     }, [bookings]);
 
-    // Generate days grid for the current month
     const calendarDays = useMemo(() => {
         const monthStart = startOfMonth(currentMonth);
         const monthEnd = endOfMonth(currentMonth);
@@ -91,53 +115,55 @@ export function ZoomClientMonthCalendar({
         return eachDayOfInterval({ start: gridStart, end: gridEnd });
     }, [currentMonth]);
 
-    // Calculate total bookings in this month
+    // Your meetings in this month (cancelled ones left out, as the chips strike them through).
     const thisMonthBookingsCount = useMemo(() => {
         let count = 0;
         for (const day of calendarDays) {
             if (isSameMonth(day, currentMonth)) {
                 const dateStr = format(day, 'yyyy-MM-dd');
-                count += (bookingsByDate.get(dateStr) || []).length;
+                count += (bookingsByDate.get(dateStr) || []).filter((b) => b.status !== 'CANCELLED').length;
             }
         }
         return count;
     }, [calendarDays, currentMonth, bookingsByDate]);
 
-    const handlePrevMonth = () => setCurrentMonth((prev) => subMonths(prev, 1));
-    const handleNextMonth = () => setCurrentMonth((prev) => addMonths(prev, 1));
-    const handleToday = () => setCurrentMonth(new Date());
+    const monthName = format(currentMonth, 'MMMM', { locale: idLocale });
+    const canBookThisMonth = !isPast(endOfMonth(currentMonth));
 
     return (
-        <div className="flex flex-col h-full select-none">
+        <div className="zc flex flex-col h-full select-none">
             {/* Header: Month Navigation and Summary */}
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border/40 bg-muted/20">
                 <div className="flex items-center gap-2.5">
-                    <h3 className="text-base font-bold text-foreground capitalize tracking-tight flex items-center gap-2">
-                        <span>{format(currentMonth, 'MMMM yyyy', { locale: idLocale })}</span>
+                    <h3 className="text-base font-bold text-foreground capitalize tracking-tight">
+                        {format(currentMonth, 'MMMM yyyy', { locale: idLocale })}
                     </h3>
                     <Badge
+                        key={thisMonthBookingsCount}
                         variant="secondary"
-                        className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200/60 dark:border-blue-800/60"
+                        className="zc-badge-pop text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200/60 dark:border-blue-800/60"
                     >
-                        {thisMonthBookingsCount} meeting
+                        {thisMonthBookingsCount} meeting Anda
                     </Badge>
                 </div>
 
                 <div className="flex items-center gap-1">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleToday}
-                        className="h-8 px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-background/80 shadow-2xs border-border/60"
-                    >
-                        Hari Ini
-                    </Button>
+                    {!isSameMonth(currentMonth, new Date()) && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCurrentMonth(new Date())}
+                            className="h-8 px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-background/80 shadow-2xs border-border/60"
+                        >
+                            Bulan ini
+                        </Button>
+                    )}
                     <div className="flex items-center rounded-lg border border-border/60 bg-background p-0.5 shadow-2xs">
                         <Button
                             variant="ghost"
                             size="icon"
-                            onClick={handlePrevMonth}
-                            className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+                            onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+                            className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground active:scale-90 transition-transform"
                             aria-label="Bulan Sebelumnya"
                         >
                             <ChevronLeft className="h-4 w-4" />
@@ -145,8 +171,8 @@ export function ZoomClientMonthCalendar({
                         <Button
                             variant="ghost"
                             size="icon"
-                            onClick={handleNextMonth}
-                            className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+                            onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+                            className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground active:scale-90 transition-transform"
                             aria-label="Bulan Berikutnya"
                         >
                             <ChevronRight className="h-4 w-4" />
@@ -172,7 +198,12 @@ export function ZoomClientMonthCalendar({
             </div>
 
             {/* Calendar Days Matrix */}
-            <div className="grid grid-cols-7 flex-1 auto-rows-fr gap-px bg-border/40 overflow-y-auto">
+            <div className="relative flex-1 flex flex-col min-h-0">
+            <div
+                key={format(currentMonth, 'yyyy-MM')}
+                className="zc-month grid grid-cols-7 flex-1 auto-rows-fr gap-px bg-border/40 overflow-y-auto"
+                style={{ ['--dir' as string]: direction }}
+            >
                 {calendarDays.map((day) => {
                     const dateStr = format(day, 'yyyy-MM-dd');
                     const dayBookings = bookingsByDate.get(dateStr) || [];
@@ -180,10 +211,23 @@ export function ZoomClientMonthCalendar({
                     const isCurrentDay = isToday(day);
                     const isPastDay = isPast(day) && !isToday(day);
                     const isSelected = selectedDate === dateStr;
+                    const bookable = isCurrentMonth && !isPastDay;
+                    const load = loads?.get(dateStr);
+                    const dayLabel = `${format(day, 'EEEE d MMMM', { locale: idLocale })}: ${dayBookings.length ? `${dayBookings.length} meeting Anda` : 'belum ada meeting Anda'}${load !== undefined ? `, ${loadWord(load)}` : ''}${bookable ? '. Pilih untuk booking di tanggal ini.' : ''}`;
 
                     return (
                         <div
                             key={dateStr}
+                            role={bookable ? 'button' : undefined}
+                            tabIndex={bookable ? 0 : undefined}
+                            aria-label={dayLabel}
+                            aria-pressed={bookable ? isSelected : undefined}
+                            onKeyDown={(e) => {
+                                if (bookable && (e.key === 'Enter' || e.key === ' ')) {
+                                    e.preventDefault();
+                                    onDateSelect?.(dateStr);
+                                }
+                            }}
                             onClick={() => {
                                 if (isPastDay) {
                                     toast.info('Tanggal ini sudah lewat. Pilih hari ini atau tanggal mendatang.');
@@ -192,22 +236,24 @@ export function ZoomClientMonthCalendar({
                                 onDateSelect?.(dateStr);
                             }}
                             className={cn(
-                                "group relative flex flex-col p-1.5 sm:p-2 transition-all duration-150 min-h-[85px] sm:min-h-[105px]",
-                                isPastDay ? "cursor-default opacity-60 bg-slate-50/40 dark:bg-slate-900/30" : "cursor-pointer",
+                                "zc-day group relative flex flex-col p-1.5 sm:p-2 pb-3 sm:pb-3.5 min-h-[85px] sm:min-h-[105px]",
+                                isPastDay ? "cursor-default bg-slate-50/40 dark:bg-slate-900/30" : "cursor-pointer",
                                 isCurrentMonth ? "bg-card hover:bg-muted/30" : "bg-muted/20 text-muted-foreground/40",
-                                isSelected && "ring-2 ring-blue-500 ring-inset bg-blue-50/20 dark:bg-blue-950/20",
+                                bookable && "is-bookable",
+                                isSelected && "is-picked",
                                 isCurrentDay && !isSelected && "bg-blue-50/15 dark:bg-blue-950/10"
                             )}
                         >
-                            {/* Day Number Header */}
                             <div className="flex items-center justify-between mb-1">
                                 <span
                                     className={cn(
-                                        "inline-flex items-center justify-center text-xs font-semibold rounded-full w-6 h-6 transition-all",
+                                        "zc-num inline-flex items-center justify-center text-xs font-semibold rounded-full w-6 h-6 transition-all",
                                         isCurrentDay
                                             ? "bg-blue-600 text-white font-bold shadow-xs"
                                             : isSelected
                                             ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 font-bold"
+                                            : isPastDay
+                                            ? "text-muted-foreground/60"
                                             : isCurrentMonth
                                             ? "text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400"
                                             : "text-muted-foreground/50"
@@ -223,22 +269,23 @@ export function ZoomClientMonthCalendar({
                                 )}
                             </div>
 
-                            {/* Booking Badges / Chips */}
-                            <div className="flex-1 flex flex-col gap-1 overflow-hidden">
+                            <div className={cn("flex-1 flex flex-col gap-1 overflow-hidden", isPastDay && "opacity-70")}>
                                 {dayBookings.slice(0, 3).map((b) => {
                                     const accColor = b.zoomAccount?.colorHex || '#3b82f6';
                                     const timeDisplay = b.startTime ? b.startTime.slice(0, 5) : '';
 
                                     return (
-                                        <div
+                                        <button
+                                            type="button"
                                             key={b.id}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 onBookingClick?.(b.id);
                                             }}
                                             className={cn(
-                                                "flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border border-border/50 shadow-2xs hover:shadow-xs transition-all duration-150 cursor-pointer overflow-hidden text-foreground bg-background hover:border-blue-400/80 group/chip",
-                                                b.status === 'CANCELLED' && "opacity-60 line-through bg-muted/40"
+                                                "zc-chip flex w-full items-center gap-1 px-1.5 py-0.5 rounded text-left text-[10px] font-medium border border-border/50 shadow-2xs hover:shadow-xs cursor-pointer overflow-hidden text-foreground bg-background hover:border-blue-400/80 group/chip",
+                                                b.status === 'CANCELLED' && "opacity-60 line-through bg-muted/40",
+                                                highlightId === b.id && "is-new"
                                             )}
                                             style={{
                                                 borderLeftWidth: '3px',
@@ -263,7 +310,7 @@ export function ZoomClientMonthCalendar({
                                                     <span className="hidden xl:inline">REC</span>
                                                 </span>
                                             )}
-                                        </div>
+                                        </button>
                                     );
                                 })}
 
@@ -280,35 +327,37 @@ export function ZoomClientMonthCalendar({
                                 )}
                             </div>
 
-                            {/* Hover Quick Add button for future/today dates */}
-                            {isCurrentMonth && !isPastDay && dayBookings.length === 0 && (
-                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-auto">
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            onDateSelect?.(dateStr);
-                                        }}
-                                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-white/95 dark:bg-slate-800/95 backdrop-blur-xs px-2.5 py-1 rounded-full shadow-sm border border-blue-300/80 dark:border-blue-700/80 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white transition-all cursor-pointer transform hover:scale-105 active:scale-95"
-                                        title={`Buat jadwal meeting pada ${format(day, 'd MMMM yyyy', { locale: idLocale })}`}
-                                    >
-                                        <Plus className="w-3 h-3" /> Buat di sini
-                                    </button>
-                                </div>
+                            {bookable && <span className="zc-add" aria-hidden="true"><Plus /></span>}
+
+                            {isCurrentMonth && load !== undefined && !isPastDay && (
+                                <span className={cn('zc-load', load >= 0.75 ? 'is-high' : load >= 0.4 ? 'is-mid' : '')} aria-hidden="true">
+                                    <i style={{ width: `${Math.max(load > 0 ? 6 : 0, Math.round(load * 100))}%` }} />
+                                </span>
                             )}
                         </div>
                     );
                 })}
             </div>
 
+            {thisMonthBookingsCount === 0 && (
+                <div className="zc-empty" key={`empty-${format(currentMonth, 'yyyy-MM')}`}>
+                    <div>
+                        <CalendarPlus aria-hidden="true" />
+                        <b>Belum ada meeting Anda di {monthName}</b>
+                        <p>{canBookThisMonth ? 'Klik tanggal untuk booking. Jam mulai langsung terisi dengan jam kosong pertama.' : 'Bulan ini sudah lewat.'}</p>
+                    </div>
+                </div>
+            )}
+            </div>
+
             {/* Bottom Context Info Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-t border-border/40 bg-muted/10 text-xs text-muted-foreground">
                 <div className="flex items-center gap-1.5">
                     <CalendarCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    <span>Klik meeting untuk melihat detail atau klik tanggal untuk membuat booking baru.</span>
+                    <span>Klik tanggal untuk booking, klik meeting untuk detail.{loads ? ' Garis di bawah tanggal: seberapa penuh akun Zoom hari itu.' : ''}</span>
                 </div>
                 {selectedDate && (
-                    <div className="flex items-center gap-1.5 font-medium text-foreground text-[11px] bg-background border border-border px-2 py-0.5 rounded-md shadow-2xs">
+                    <div key={selectedDate} className="zc-badge-pop flex items-center gap-1.5 font-medium text-foreground text-[11px] bg-background border border-border px-2 py-0.5 rounded-md shadow-2xs">
                         <span className="text-muted-foreground">Tanggal dipilih:</span>
                         <strong className="text-blue-600 dark:text-blue-400">
                             {format(parseISO(selectedDate), 'EEEE, d MMMM yyyy', { locale: idLocale })}

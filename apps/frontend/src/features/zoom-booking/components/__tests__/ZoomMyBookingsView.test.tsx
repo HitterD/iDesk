@@ -72,6 +72,9 @@ vi.mock('../../hooks', () => ({
         mutate: vi.fn(),
         isPending: false,
     }),
+    usePublicZoomSettings: () => ({
+        data: { slotStartTime: '07:00', slotEndTime: '18:00', slotIntervalMinutes: 30, workingDays: [1, 2, 3, 4, 5] },
+    }),
 }));
 
 vi.mock('@/stores/useAuth', () => ({
@@ -88,23 +91,27 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 describe('ZoomMyBookingsView', () => {
-    it('defaults to Calendar view and displays calendar month header', () => {
+    it('defaults to Kalender Saya and names the tabs for what they hold', () => {
+        renderWithClient(<ZoomMyBookingsView onPickSlot={vi.fn()} />);
+
+        expect(screen.getByRole('tab', { name: /Kalender Saya/i })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: /Jam Kosong/i })).toBeInTheDocument();
+        // The badge counts upcoming meetings only (today and next week), not the past one.
+        expect(screen.getByRole('tab', { name: /Bookingan Saya/i })).toHaveTextContent('2');
+        expect(screen.queryByRole('tab', { name: /Matrix Semua Akun/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Bulan Berikutnya/i })).toBeInTheDocument();
+    });
+
+    it('leaves Jam Kosong out when nothing can take a picked hour', () => {
         renderWithClient(<ZoomMyBookingsView />);
-
-        // Should display Kalender, Matrix, and Bookingan Saya toggle buttons
-        expect(screen.getByRole('button', { name: /Kalender/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Matrix Semua Akun/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Bookingan Saya/i })).toBeInTheDocument();
-
-        // Calendar should show month navigation and today button
-        expect(screen.getByRole('button', { name: /Hari Ini/i })).toBeInTheDocument();
+        expect(screen.queryByRole('tab', { name: /Jam Kosong/i })).not.toBeInTheDocument();
     });
 
     it('allows toggling between Calendar and List view', () => {
         renderWithClient(<ZoomMyBookingsView />);
 
         // Switch to List view
-        fireEvent.click(screen.getByRole('button', { name: /Bookingan Saya/i }));
+        fireEvent.click(screen.getByRole('tab', { name: /Bookingan Saya/i }));
 
         // Now tabs and search should appear
         expect(screen.getByRole('button', { name: /^Mendatang/i })).toBeInTheDocument();
@@ -113,15 +120,16 @@ describe('ZoomMyBookingsView', () => {
         expect(screen.getByPlaceholderText(/Cari judul, akun Zoom/i)).toBeInTheDocument();
     });
 
-    it('allows toggling to Matrix Semua Akun view', () => {
-        renderWithClient(<ZoomMyBookingsView />);
+    it('opens Jam Kosong and hands a picked hour to the form', async () => {
+        const onPickSlot = vi.fn();
+        renderWithClient(<ZoomMyBookingsView onPickSlot={onPickSlot} />);
 
-        // Switch to Matrix view
-        fireEvent.click(screen.getByRole('button', { name: /Matrix Semua Akun/i }));
-
-        // Matrix month header and toolbar should be visible
-        expect(screen.getByRole('button', { name: /Bulan berikutnya/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Bulan sebelumnya/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: /Jam Kosong/i }));
+        expect(screen.getByRole('button', { name: /Minggu berikutnya/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Minggu berikutnya/i }));
+        const open = (await screen.findAllByRole('button', { name: /akun kosong/i })).filter((b) => !(b as HTMLButtonElement).disabled);
+        fireEvent.click(open[0]);
+        expect(onPickSlot).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), '07:00');
     });
 
     it('shows count badges on tabs in list mode', () => {

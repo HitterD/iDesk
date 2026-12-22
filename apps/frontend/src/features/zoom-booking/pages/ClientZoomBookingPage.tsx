@@ -1,7 +1,6 @@
-import { useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { format, parseISO, isFuture, isToday, isPast } from 'date-fns';
-import { id as idLocale } from 'date-fns/locale';
 import { CalendarPlus, Video, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -13,6 +12,8 @@ import { NotificationCategory } from '@/components/notifications/types/notificat
 
 /** Opening this page counts as reading its notifications. */
 const ZOOM_NOTIFICATIONS = { category: NotificationCategory.CATEGORY_ZOOM };
+/** How long a just-made booking stays highlighted after its detail window closes. */
+const HIGHLIGHT_MS = 2400;
 
 export function ClientZoomBookingPage() {
     useMarkNotificationsRead(ZOOM_NOTIFICATIONS);
@@ -37,41 +38,60 @@ export function ClientZoomBookingPage() {
         return count;
     }, [bookings]);
 
-    const handleDateSelectFromCalendar = (dateStr: string) => {
+    // Date or hour picked outside the form: the form fills itself (start time included) and glows once.
+    const [prefill, setPrefill] = useState<{ date: string; time?: string; key: number } | undefined>();
+    const [formStart, setFormStart] = useState('');
+    const [flashing, setFlashing] = useState(false);
+
+    const fillForm = useCallback((dateStr: string, time?: string) => {
         const date = parseISO(dateStr);
         if (isPast(date) && !isToday(date)) {
             toast.warning('Tanggal ini sudah lewat. Silakan pilih hari ini atau tanggal mendatang.');
             return;
         }
-
         setSelectedDate(dateStr);
-        // Ensure form is visible if it was hidden
+        setPrefill((p) => ({ date: dateStr, time, key: (p?.key ?? 0) + 1 }));
         setIsFormVisible(true);
-        toast.success(`Tanggal ${format(date, 'EEEE, d MMMM yyyy', { locale: idLocale })} dipilih. Silakan lengkapi judul meeting.`, {
-            duration: 3500,
-        });
+        setFlashing(true);
 
-        // If on small screen, switch to form so user can immediately schedule
-        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-            setMobileTab('form');
-        }
+        // On a phone the form is its own tab: go there so the next step is in view.
+        const isSmall = typeof window !== 'undefined' && window.innerWidth < 1024;
+        if (isSmall) setMobileTab('form');
 
-        // Focus the title input and scroll smoothly
         setTimeout(() => {
             const formSection = document.getElementById('booking-form-section');
-            if (formSection) {
-                formSection.classList.add('ring-2', 'ring-blue-500', 'ring-offset-2');
-                setTimeout(() => {
-                    formSection.classList.remove('ring-2', 'ring-blue-500', 'ring-offset-2');
-                }, 1500);
+            const rect = formSection?.getBoundingClientRect();
+            if (formSection && rect && (isSmall || rect.top < 0 || rect.bottom > window.innerHeight)) {
+                formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
             const titleInput = document.getElementById('simple-booking-title') as HTMLInputElement | null;
-            if (titleInput) {
-                titleInput.focus();
-                titleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
+            if (titleInput && !titleInput.value) titleInput.focus({ preventScroll: true });
         }, 150);
-    };
+    }, []);
+
+    const handleDateSelectFromCalendar = useCallback((dateStr: string) => fillForm(dateStr), [fillForm]);
+    const handlePickSlot = useCallback((dateStr: string, time: string) => fillForm(dateStr, time), [fillForm]);
+
+    // A booking made here pulses in "Kalender Saya" once its detail window closes.
+    const pendingHighlight = useRef<string | null>(null);
+    const [highlightId, setHighlightId] = useState<string | null>(null);
+    useEffect(() => {
+        if (!highlightId) return;
+        const timer = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
+        return () => clearTimeout(timer);
+    }, [highlightId]);
+    const handleBookingCreated = useCallback((id: string) => {
+        pendingHighlight.current = id;
+        setDetailBookingId(id);
+    }, []);
+    const closeDetail = useCallback(() => {
+        setDetailBookingId(null);
+        if (pendingHighlight.current) {
+            setHighlightId(pendingHighlight.current);
+            pendingHighlight.current = null;
+            setMobileTab('bookings');
+        }
+    }, []);
 
     return (
         <div className="w-full space-y-4 lg:space-y-6">
@@ -178,7 +198,9 @@ export function ClientZoomBookingPage() {
                 <section
                     id="booking-form-section"
                     aria-labelledby="booking-form-heading"
+                    onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFlashing(false); }}
                     className={cn(
+                        flashing && "zc-flash",
                         "rounded-2xl bg-card p-5 shadow-[0_14px_35px_rgba(15,23,42,0.055)] dark:shadow-none border border-border/50 lg:sticky lg:top-6 lg:w-[320px] xl:w-[340px] lg:shrink-0",
                         mobileTab === 'form' ? 'block' : 'hidden',
                         isFormVisible ? 'lg:block' : 'lg:hidden'
@@ -217,7 +239,9 @@ export function ClientZoomBookingPage() {
                     <SimpleBookingForm
                         selectedDate={selectedDate}
                         onDateChange={setSelectedDate}
-                        onBookingCreated={setDetailBookingId}
+                        prefill={prefill}
+                        onStartTimeChange={setFormStart}
+                        onBookingCreated={handleBookingCreated}
                     />
                 </section>
 
@@ -231,7 +255,10 @@ export function ClientZoomBookingPage() {
                 >
                     <ZoomMyBookingsView
                         selectedDate={selectedDate}
+                        selectedTime={formStart}
                         onDateSelect={handleDateSelectFromCalendar}
+                        onPickSlot={handlePickSlot}
+                        highlightId={highlightId}
                     />
                 </section>
             </div>
@@ -240,7 +267,7 @@ export function ClientZoomBookingPage() {
                 <BookingDetailsModal
                     isOpen
                     bookingId={detailBookingId}
-                    onClose={() => setDetailBookingId(null)}
+                    onClose={closeDetail}
                 />
             )}
         </div>

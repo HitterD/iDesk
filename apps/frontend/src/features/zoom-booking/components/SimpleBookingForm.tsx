@@ -1,6 +1,7 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { addDays, format, parseISO, isSameDay } from 'date-fns';
-import { CheckCircle2, Loader2, Video, XCircle, AlertTriangle, Clock } from 'lucide-react';
+import { id as idLocale } from 'date-fns/locale';
+import { CheckCircle2, Loader2, Video, XCircle, AlertTriangle, Clock, Phone, TimerOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,12 +15,18 @@ import {
     useDurationOptions,
     usePublicZoomSettings,
     useDaySlotsAvailability,
+    useZoomAccounts,
+    useZoomMergedCalendar,
 } from '../hooks';
+import type { MergedCalendarDay } from '../hooks/useZoomBooking';
+import { accountAvailability, formatClock, indexMergedDays, toMinutes } from '../utils/scheduleMatrix';
+import { ICT_ZOOM_HELP, ICT_ZOOM_HELP_TEXT } from '../constants/ictContact';
 import type { CreateBookingDto } from '../types';
 import { SimpleRecurringField } from './SimpleRecurringField';
 import { ZoomTimeSelect, type TimeSlotOption } from './ZoomTimeSelect';
 import { ZoomEndTimeSelect, type EndTimeOption } from './ZoomEndTimeSelect';
 import { ZoomParticipantPicker } from './ZoomParticipantPicker';
+import './zoom-client.css';
 
 
 const DEFAULT_SLOT_INTERVAL_MINUTES = 30;
@@ -213,12 +220,28 @@ interface SimpleBookingFormProps {
     onBookingCreated?: (bookingId: string) => void;
     selectedDate?: string;
     onDateChange?: (date: string) => void;
+    /**
+     * Fill the date and start time from outside (calendar date, "Jam Kosong" hour).
+     * Without a time, the first free start time of that day is picked once its slots load.
+     * A new `key` repeats the fill even for the same date.
+     */
+    prefill?: { date: string; time?: string; key: number };
+    /** Called with the start time whenever it changes, so the page can mark it in "Jam Kosong". */
+    onStartTimeChange?: (time: string) => void;
+    /**
+     * Offer the emergency double booking when every account is full. Off for requesters:
+     * they contact ICT instead, so nobody books a clash by themselves.
+     */
+    allowEmergencyDoubleBooking?: boolean;
 }
 
 export function SimpleBookingForm({
     onBookingCreated,
     selectedDate,
     onDateChange,
+    prefill,
+    onStartTimeChange,
+    allowEmergencyDoubleBooking = false,
 }: SimpleBookingFormProps = {}) {
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -273,6 +296,22 @@ export function SimpleBookingForm({
         if (currentSlot && !currentSlot.available) return true;
         return false;
     }, [bookingDate, startTime, currentSlot, availability.data]);
+
+    // Zoom ends a meeting when the next booking on the same account starts. When every account
+    // free for this time is booked again right at the end time, say so before it is booked.
+    const { data: zoomAccounts } = useZoomAccounts();
+    const dayCalendar = useZoomMergedCalendar(bookingDate || undefined, bookingDate || undefined);
+    const backToBack = useMemo(() => {
+        if (!bookingDate || !startTime || !endTime || !zoomAccounts?.length || !dayCalendar.data) return null;
+        const start = toMinutes(startTime);
+        const end = toMinutes(endTime);
+        if (end <= start) return null;
+        const index = indexMergedDays(dayCalendar.data as MergedCalendarDay[]);
+        const free = accountAvailability(zoomAccounts, index, bookingDate, start, end - start, { start: 0, end: 24 * 60 }).filter((r) => r.free);
+        if (free.length === 0) return null;
+        const tight = free.filter((r) => r.until === end).length;
+        return { all: tight === free.length, some: tight > 0, end };
+    }, [bookingDate, startTime, endTime, zoomAccounts, dayCalendar.data]);
 
     const totalAccountsCount = currentSlot?.totalAccountsCount || daySlotsQuery.data?.totalAccounts || 10;
 
@@ -389,6 +428,48 @@ export function SimpleBookingForm({
         }
     }, [endTimeOptions, startTime, endTime]);
 
+    // Filled from outside (calendar date, "Jam Kosong" hour): the date at once, the start time
+    // once that day's slots are known, so it lands on a time that is still free.
+    const pendingStart = useRef<{ date: string; time?: string } | null>(null);
+    const [filled, setFilled] = useState(false);
+    useEffect(() => {
+        if (!prefill) return;
+        pendingStart.current = { date: prefill.date, time: prefill.time };
+        setBookingDate(prefill.date);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [prefill?.key]);
+    useEffect(() => {
+        const pending = pendingStart.current;
+        const day = daySlotsQuery.data;
+        if (!pending || bookingDate !== pending.date || !day || (day.date && day.date !== pending.date)) return;
+        pendingStart.current = null;
+        if (!day.slots?.length) {
+            setFilled(true);
+            toast.info(day.reason || 'Tanggal ini tidak bisa dibooking. Coba tanggal lain.');
+            return;
+        }
+        const open = timeOptions.filter((o) => !o.isUnavailable);
+        // An hour picked as full keeps its time, so the form explains who to call instead of jumping away.
+        const asked = pending.time ? timeOptions.find((o) => o.time === pending.time) : undefined;
+        const keepFull = asked && asked.isUnavailable && !asked.exceedsOperatingHours && asked.reason !== 'Waktu sudah terlewat';
+        const pick = pending.time
+            ? (keepFull ? asked : open.find((o) => o.time === pending.time) ?? open.find((o) => o.time > pending.time!))
+            : open[0];
+        if (pick) {
+            handleStartTimeChange(pick.time);
+        } else {
+            setStartTime('');
+            setEndTime('');
+            toast.info('Semua jam di tanggal ini sudah penuh atau lewat. Coba tanggal lain.');
+        }
+        setFilled(true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [daySlotsQuery.data, timeOptions, bookingDate]);
+
+    useEffect(() => {
+        onStartTimeChange?.(startTime);
+    }, [startTime, onStartTimeChange]);
+
     // If selected startTime exceeds operating hours when duration or date changes
     useEffect(() => {
         if (!startTime || !daySlotsQuery.data?.slots?.length) return;
@@ -434,7 +515,7 @@ export function SimpleBookingForm({
             return;
         }
         if ((availability.data?.available === false || isAllAccountsFull) && !allowDoubleBooking) {
-            toast.error(availability.data?.reason || 'Jam ini tidak tersedia (seluruh akun penuh). Hubungi admin di 1607 atau gunakan opsi dobel booking.');
+            toast.error(`${availability.data?.reason || 'Jam ini tidak tersedia, semua akun Zoom penuh.'} Hubungi ${ICT_ZOOM_HELP_TEXT} untuk dibantu buat Zoom${allowEmergencyDoubleBooking ? ', atau pakai opsi dobel booking' : ''}.`);
             return;
         }
 
@@ -516,8 +597,11 @@ export function SimpleBookingForm({
                 </div>
             </div>
 
-            {/* Section 2: Jadwal & Waktu */}
-            <div className="space-y-3 rounded-xl bg-slate-50/50 dark:bg-slate-900/40 p-3 border border-slate-200/60 dark:border-slate-800/60">
+            {/* Section 2: Jadwal & Waktu (glows once when a date or hour fills it from outside) */}
+            <div
+                onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFilled(false); }}
+                className={cn("space-y-3 rounded-xl bg-slate-50/50 dark:bg-slate-900/40 p-3 border border-slate-200/60 dark:border-slate-800/60", filled && "zc-filled")}
+            >
                 {/* Tanggal (1 baris penuh) */}
                 <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -586,7 +670,7 @@ export function SimpleBookingForm({
                         ) : daySlotsQuery.data?.isFullyBooked ? (
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-bold text-[11px]">
                                 <XCircle className="w-3.5 h-3.5" />
-                                <span>Semua jam pada tanggal ini penuh terpakai ({daySlotsQuery.data.totalAccounts}/{daySlotsQuery.data.totalAccounts} akun)</span>
+                                <span>Semua jam pada tanggal ini penuh terpakai ({daySlotsQuery.data.totalAccounts}/{daySlotsQuery.data.totalAccounts} akun). Hubungi {ICT_ZOOM_HELP_TEXT} untuk dibantu buat Zoom.</span>
                             </div>
                         ) : daySlotsQuery.data ? (
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium text-[11px]">
@@ -633,6 +717,31 @@ export function SimpleBookingForm({
                     </div>
                 )}
 
+                {/* Zoom ends on its own when the same account is booked right after */}
+                {startTime && endTime && !isAllAccountsFull && (
+                    <div
+                        data-testid="zoom-auto-end-warning"
+                        className={cn(
+                            "zc-badge-pop flex items-start gap-2 rounded-xl border p-2.5 text-[11px] leading-relaxed",
+                            backToBack?.all
+                                ? "border-amber-300 bg-amber-50/90 text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-100"
+                                : "border-slate-200/80 bg-white/60 text-slate-600 dark:border-slate-700/60 dark:bg-slate-900/40 dark:text-slate-300"
+                        )}
+                    >
+                        <TimerOff className={cn("h-3.5 w-3.5 shrink-0 mt-0.5", backToBack?.all ? "text-amber-600 dark:text-amber-400" : "text-slate-400")} aria-hidden="true" />
+                        {backToBack?.all ? (
+                            <p>
+                                <strong className="font-semibold">Zoom akan berhenti otomatis tepat {formatClock(backToBack.end)}.</strong>{' '}
+                                Semua akun yang masih kosong sudah dibooking orang lain mulai jam itu, jadi meeting tidak bisa molor. Pilih jam selesai yang cukup, atau jam lain.
+                            </p>
+                        ) : (
+                            <p>
+                                Zoom berhenti otomatis di jam selesai kalau akun yang sama sudah dibooking orang lain setelahnya. Beri sedikit waktu lebih kalau meeting bisa molor.
+                            </p>
+                        )}
+                    </div>
+                )}
+
                 {/* 1607 Admin Alert & Emergency Double Booking when all accounts are full */}
                 {isAllAccountsFull && (
                     <div className="space-y-2.5 pt-0.5">
@@ -645,21 +754,23 @@ export function SimpleBookingForm({
                                 <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
                                 <div className="space-y-1 flex-1">
                                     <p className="font-bold text-xs leading-tight text-rose-950 dark:text-rose-100">
-                                        Slot Zoom Penuh di Seluruh Akun
+                                        Semua akun Zoom penuh di jam ini
                                     </p>
                                     <p className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-300">
-                                        Zoom pada tanggal <strong>{bookingDate}</strong> jam <strong>{startTime}</strong> sudah penuh di seluruh {totalAccountsCount} akun.
+                                        Jam <strong>{startTime}</strong> pada <strong>{format(parseISO(bookingDate), 'd MMMM yyyy', { locale: idLocale })}</strong> sudah terpakai di seluruh {totalAccountsCount} akun. Hubungi ICT, nanti dibantu buatkan Zoom.
                                     </p>
                                     <div className="pt-0.5">
-                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600 text-white font-bold text-[11px] shadow-2xs">
-                                            📞 Mohon menghubungi admin di 1607
+                                        <span className="zc-badge-pop inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600 text-white font-bold text-[11px] shadow-2xs">
+                                            <Phone className="h-3 w-3" aria-hidden="true" />
+                                            Hubungi ICT di {ICT_ZOOM_HELP.extension} ({ICT_ZOOM_HELP.name})
                                         </span>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Emergency Double Booking Option */}
+                        {/* Emergency Double Booking Option (not for requesters) */}
+                        {allowEmergencyDoubleBooking && (
                         <div
                             data-testid="emergency-double-booking-card"
                             className={cn(
@@ -695,6 +806,7 @@ export function SimpleBookingForm({
                                 </p>
                             </div>
                         </div>
+                        )}
                     </div>
                 )}
             </div>
