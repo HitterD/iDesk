@@ -68,7 +68,7 @@ describeDatabase('ticket createdBy PostgreSQL regression', () => {
             const service = new IpopTicketService(
                 orm.createEntityManager(runner).getRepository('FixtureTicket') as Repository<Ticket>,
                 {} as Repository<User>, {} as Repository<TicketMessage>, {} as any,
-                { createTicket } as any, new ConfigService(), {} as any,
+                { createTicket } as any, new ConfigService(), {} as any, {} as any,
             );
             const ebbk = { ...IPOP_SCOPE, source: 'EBBK', ownTicketsOnly: true };
             for (const [scope, id] of [[IPOP_SCOPE, 1], [ebbk, 3]] as const) {

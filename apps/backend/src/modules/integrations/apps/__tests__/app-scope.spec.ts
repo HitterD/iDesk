@@ -20,7 +20,7 @@ describe('connected app scope', () => {
 
     it('refuses a module the admin did not allow, before touching anything', async () => {
         const repo = { findOne: jest.fn(async () => null) };
-        const service = new IpopTicketService(repo as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+        const service = new IpopTicketService(repo as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
         const dto = { externalRef: 'BBK-1', module: 'it-support', priority: 'MEDIUM', title: 'Wifi mati', description: 'x', requester: { nik: '1' } } as any;
 
         await expect(service.create(dto, ebbk)).rejects.toBeInstanceOf(ForbiddenException);
