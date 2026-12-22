@@ -53,9 +53,15 @@ export const useTicketSocket = ({ ticketId, onNewMessage, onStatusChange }: UseT
             }
         };
 
+        // A Hardware / E-Form page reads its stage from this query; other tickets have none, so this does nothing there.
+        const refreshRequestFlow = () => {
+            queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId], refetchType: 'active' });
+        };
+
         // After a reconnect, anything sent while we were offline was missed: refetch it.
         const handleReconnect = () => {
             joinTicketRoom();
+            refreshRequestFlow();
             queryClient.invalidateQueries({ queryKey: ['ticket', ticketId], refetchType: 'active' });
             queryClient.invalidateQueries({ queryKey: ['ticket-messages', ticketId], refetchType: 'active' });
         };
@@ -71,6 +77,7 @@ export const useTicketSocket = ({ ticketId, onNewMessage, onStatusChange }: UseT
             if (resyncTimer) return;
             resyncTimer = setTimeout(() => {
                 resyncTimer = null;
+                refreshRequestFlow();
                 queryClient.invalidateQueries({ queryKey: ['ticket', ticketId], refetchType: 'active' });
                 if (resyncMessages) queryClient.invalidateQueries({ queryKey: ['ticket-messages', ticketId], refetchType: 'active' });
                 resyncMessages = false;
@@ -158,6 +165,7 @@ export const useTicketSocket = ({ ticketId, onNewMessage, onStatusChange }: UseT
         const handleTicketUpdate = (data: { ticketId: string }) => {
             if (data.ticketId === ticketId) {
                 // For general updates, we still invalidate to ensure full consistency
+                refreshRequestFlow();
                 queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
             }
         };
