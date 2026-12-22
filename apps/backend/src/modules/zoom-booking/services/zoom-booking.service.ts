@@ -15,6 +15,13 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ZoomBooking, ZoomAccount, ZoomMeeting, ZoomParticipant, ZoomSettings, ZoomAuditLog } from '../entities';
 import { pickAccountWithRoom, toMinutes as toMinutesOf, type FreeAccountCandidate } from './account-pick';
 import { withOpenBookingWindow } from './booking-window';
+import {
+    OTHER_BOOKER_LABEL,
+    OTHER_BOOKING_TITLE,
+    createBookingIdMasker,
+    mayDoubleBook,
+    seesOthersBookings,
+} from './calendar-privacy';
 import { BookingStatus } from '../enums/booking-status.enum';
 import { CreateBookingDto, CancelBookingDto, SendReminderDto } from '../dto';
 import { ZoomApiAdapter } from '../adapters/zoom-api.adapter';
@@ -69,6 +76,14 @@ export interface MergedCalendarSlot {
     bookings: MergedCalendarBooking[];
     bookingsOverflow: number;
     isMyBooking: boolean;
+}
+
+interface CalendarViewer {
+    userId: string;
+    /** May see other people's titles and names (ICT staff, managers). */
+    full: boolean;
+    /** Stand-in id for someone else's booking. */
+    maskId: (realId: string) => string;
 }
 
 export interface MergedCalendarDay {
@@ -238,6 +253,7 @@ export class ZoomBookingService {
         startDate: Date,
         endDate: Date,
         currentUserId: string,
+        viewerRole?: string,
     ): Promise<CalendarDay[]> {
         const settings = await this.getSettings();
         const account = await this.accountRepo.findOne({ where: { id: zoomAccountId } });
@@ -289,6 +305,7 @@ export class ZoomBookingService {
 
         const calendar: CalendarDay[] = [];
         const current = new Date(startDate);
+        const viewer = this.calendarViewer(currentUserId, viewerRole);
 
         while (current <= endDate) {
             // Use local date format (YYYY-MM-DD) to avoid timezone issues
@@ -309,7 +326,7 @@ export class ZoomBookingService {
                 settings.slotIntervalMinutes,
                 dateStr,
                 dayBookings,
-                currentUserId,
+                viewer,
                 isWorkingDay && !isBlocked,
             );
 
@@ -331,6 +348,7 @@ export class ZoomBookingService {
         startDate: Date,
         endDate: Date,
         currentUserId: string,
+        viewerRole?: string,
     ): Promise<MergedCalendarDay[]> {
         const settings = await this.getSettings();
         const startDateStr = startDate.toLocaleDateString('en-CA');
@@ -366,6 +384,7 @@ export class ZoomBookingService {
 
         const calendar: MergedCalendarDay[] = [];
         const current = new Date(startDate);
+        const viewer = this.calendarViewer(currentUserId, viewerRole);
         while (current <= endDate) {
             const date = current.toLocaleDateString('en-CA');
             const dayOfWeek = current.getDay();
@@ -385,7 +404,7 @@ export class ZoomBookingService {
                     settings.slotIntervalMinutes,
                     date,
                     dayBookings,
-                    currentUserId,
+                    viewer,
                     isWorkingDay && !isBlocked,
                 ),
             });
@@ -394,15 +413,38 @@ export class ZoomBookingService {
         return calendar;
     }
 
+    /** Who is reading a calendar, and whether they may see other people's bookings. */
+    private calendarViewer(userId: string, role?: string): CalendarViewer {
+        return { userId, full: seesOthersBookings(role), maskId: createBookingIdMasker() };
+    }
+
+    /**
+     * Someone else's booking as a requester sees it: the account is busy from start to end.
+     * No title, name, email, user id, join link or real booking id.
+     */
+    private busyOnlyBooking(booking: ZoomBooking, viewer: CalendarViewer): NonNullable<CalendarSlot['booking']> {
+        return {
+            id: viewer.maskId(booking.id),
+            title: OTHER_BOOKING_TITLE,
+            bookedBy: booking.isExternal ? 'External Meeting' : OTHER_BOOKER_LABEL,
+            durationMinutes: booking.durationMinutes,
+            startTime: booking.startTime.substring(0, 5),
+            endTime: booking.endTime.substring(0, 5),
+            isExternal: booking.isExternal,
+            isDoubleBooking: booking.isDoubleBooking,
+        };
+    }
+
     private generateMergedTimeSlots(
         startTime: string,
         endTime: string,
         intervalMinutes: number,
         date: string,
         bookings: ZoomBooking[],
-        currentUserId: string,
+        viewer: CalendarViewer,
         isAvailable: boolean,
     ): MergedCalendarSlot[] {
+        const { userId: currentUserId } = viewer;
         const slots: MergedCalendarSlot[] = [];
         const [startHour, startMin] = startTime.split(':').map(Number);
         const [endHour, endMin] = endTime.split(':').map(Number);
@@ -418,6 +460,13 @@ export class ZoomBookingService {
                 .sort((a, b) => Number(b.bookedByUserId === currentUserId) - Number(a.bookedByUserId === currentUserId))
                 .map((booking): MergedCalendarBooking => {
                     const isMy = booking.bookedByUserId === currentUserId;
+                    if (!isMy && !viewer.full) {
+                        return {
+                            ...this.busyOnlyBooking(booking, viewer),
+                            zoomAccountId: booking.zoomAccountId,
+                            accountColorHex: booking.zoomAccount?.colorHex || '#3b82f6',
+                        };
+                    }
                     return {
                         id: booking.id,
                         title: booking.title,
@@ -463,9 +512,10 @@ export class ZoomBookingService {
         intervalMinutes: number,
         date: string,
         bookings: ZoomBooking[],
-        currentUserId: string,
+        viewer: CalendarViewer,
         isAvailable: boolean,
     ): CalendarSlot[] {
+        const { userId: currentUserId } = viewer;
         const slots: CalendarSlot[] = [];
         const [startHour, startMin] = startTime.split(':').map(Number);
         const [endHour, endMin] = endTime.split(':').map(Number);
@@ -499,16 +549,19 @@ export class ZoomBookingService {
                 } else {
                     status = overlappingBooking.bookedByUserId === currentUserId ? 'my_booking' : 'booked';
                 }
-                booking = {
-                    id: overlappingBooking.id,
-                    title: overlappingBooking.title,
-                    bookedBy: overlappingBooking.isExternal ? 'External Meeting' : (overlappingBooking.bookedByUser?.fullName || 'Unknown'),
-                    durationMinutes: overlappingBooking.durationMinutes,
-                    startTime: normalizeTime(overlappingBooking.startTime),
-                    endTime: normalizeTime(overlappingBooking.endTime),
-                    isExternal: overlappingBooking.isExternal,
-                    joinUrl: overlappingBooking.meeting?.joinUrl,
-                };
+                const isMine = overlappingBooking.bookedByUserId === currentUserId;
+                booking = !isMine && !viewer.full
+                    ? this.busyOnlyBooking(overlappingBooking, viewer)
+                    : {
+                        id: overlappingBooking.id,
+                        title: overlappingBooking.title,
+                        bookedBy: overlappingBooking.isExternal ? 'External Meeting' : (overlappingBooking.bookedByUser?.fullName || 'Unknown'),
+                        durationMinutes: overlappingBooking.durationMinutes,
+                        startTime: normalizeTime(overlappingBooking.startTime),
+                        endTime: normalizeTime(overlappingBooking.endTime),
+                        isExternal: overlappingBooking.isExternal,
+                        joinUrl: overlappingBooking.meeting?.joinUrl,
+                    };
             } else {
                 status = 'available';
             }
@@ -625,7 +678,7 @@ export class ZoomBookingService {
             selectedAccountId = await this._pickFreeAccountWithRoom(freeAccounts, dateStr, endTime);
         }
 
-        if (!selectedAccountId && dto.allowDoubleBooking) {
+        if (!selectedAccountId && dto.allowDoubleBooking && mayDoubleBook(user.role)) {
             for (const account of accountsToTry) {
                 const count = await this.bookingRepo
                     .createQueryBuilder('booking')
@@ -796,7 +849,7 @@ export class ZoomBookingService {
             }
         }
 
-        if (!selectedAccount && dto.allowDoubleBooking) {
+        if (!selectedAccount && dto.allowDoubleBooking && mayDoubleBook(user.role)) {
             for (const account of accountsToTry) {
                 let canDoubleBookAll = true;
                 for (const dateStr of datesToBook) {
@@ -1573,6 +1626,11 @@ export class ZoomBookingService {
                 where: { zoomBookingId: bookingId },
             });
             return { ...booking, meeting } as ZoomBooking & { meeting?: ZoomMeeting };
+        }
+
+        // A requester only opens bookings they made or were invited to.
+        if (!seesOthersBookings(user.role)) {
+            throw new ForbiddenException('Anda tidak memiliki akses ke detail booking ini');
         }
 
         // EXPLICITLY ensure no meeting data is returned for others
