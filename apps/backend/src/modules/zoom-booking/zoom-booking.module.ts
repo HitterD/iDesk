@@ -45,6 +45,7 @@ import { ZoomGateway } from './gateways';
 
 // Seeders
 import { ZoomBootstrapSeeder } from './seeders/zoom-bootstrap.seeder';
+import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationModule } from '../notifications/notification.module';
 
@@ -60,6 +61,7 @@ import { NotificationModule } from '../notifications/notification.module';
             ZoomAuditLog,
             User,
         ]),
+        AuthModule, // JwtService: ZoomGateway verifies the access cookie
         AuditModule,
         // NotificationService: booking notifications reach the bell, toast and push like every other module.
         NotificationModule,

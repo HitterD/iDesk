@@ -7,28 +7,50 @@ import {
     SubscribeMessage,
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
+import { buildWsCorsOrigin } from '../../../shared/security/ws-origin';
+import { readCookie } from '../../ticketing/presentation/gateways/events.gateway';
+
+const ACCESS_COOKIE_NAME = 'access_token';
 
 /**
  * WebSocket Gateway for real-time Zoom calendar updates
- * Handles room-based subscriptions per Zoom account
+ * Handles room-based subscriptions per Zoom account. Only signed-in users may connect.
  */
 @WebSocketGateway({
     namespace: '/zoom',
-    cors: {
-        origin: '*',
-    },
+    cors: { origin: buildWsCorsOrigin(), credentials: true },
 })
 export class ZoomGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
     @WebSocketServer() server: Server;
     private logger = new Logger('ZoomGateway');
+
+    constructor(
+        private readonly jwtService: JwtService,
+        private readonly configService: ConfigService,
+    ) { }
 
     afterInit(server: Server) {
         this.logger.log('Zoom WebSocket Gateway initialized');
     }
 
     handleConnection(client: Socket) {
-        this.logger.log(`Client connected: ${client.id}`);
+        try {
+            const token = readCookie(client.handshake.headers?.cookie, ACCESS_COOKIE_NAME);
+            if (!token) throw new Error('Missing token');
+            const payload = this.jwtService.verify<{ sub?: string; type?: string }>(token, {
+                secret: this.configService.get('JWT_SECRET'),
+            });
+            if (!payload.sub) throw new Error('Invalid claims');
+            if (payload.type && payload.type !== 'access') throw new Error('Invalid token type');
+            client.data.userId = payload.sub;
+            this.logger.log(`Client connected: ${client.id}`);
+        } catch {
+            this.logger.warn(`Rejected unauthenticated Zoom socket ${client.id}`);
+            client.disconnect(true);
+        }
     }
 
     handleDisconnect(client: Socket) {
@@ -40,6 +62,7 @@ export class ZoomGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
      */
     @SubscribeMessage('subscribe:account')
     handleSubscribeAccount(client: Socket, accountId: string) {
+        if (!client.data.userId) return { success: false };
         client.join(`zoom:account:${accountId}`);
         this.logger.debug(`Client ${client.id} subscribed to account ${accountId}`);
         return { success: true, room: `zoom:account:${accountId}` };
