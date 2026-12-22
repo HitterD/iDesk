@@ -44,8 +44,6 @@ import { ReportsModule } from '../reports/reports.module';
 import { KnowledgeBaseModule } from '../knowledge-base/knowledge-base.module';
 import { MailerModule } from '@nestjs-modules/mailer';
 import { SlaConfig } from './entities/sla-config.entity';
-import { SlaConfigService } from './sla-config.service';
-import { SlaConfigController } from './presentation/sla-config.controller';
 import { AuthModule } from '../auth/auth.module';
 import { Site } from '../sites/entities/site.entity';
 import { SiteHandlingModule } from '../sites/handling-site.module';
@@ -153,7 +151,6 @@ import { AgentRatingsController } from './presentation/agent-ratings.controller'
         TicketMentionsController,
         TicketTemplatesController,
         TicketModulesController,
-        SlaConfigController,
         SavedRepliesController,
         UserTicketTemplatesController,
         RequesterDeviceController,
@@ -192,7 +189,6 @@ import { AgentRatingsController } from './presentation/agent-ratings.controller'
         TicketAutoCloseCron,
 
         SlaCheckerService,
-        SlaConfigService,
         SavedRepliesService,
         UserTicketTemplatesService,
         RequesterDeviceService,

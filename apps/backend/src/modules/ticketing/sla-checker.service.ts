@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,6 +11,7 @@ import { UserRole } from '../users/enums/user-role.enum';
 import { User } from '../users/entities/user.entity';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { isSlaTicketSql } from './utils/non-sla-ticket.util';
+import { ensureFirstResponseLiveSince } from './sla-first-response-live';
 
 type BreachKind = 'resolution' | 'first_response';
 
@@ -23,7 +24,7 @@ const SLA_ESCALATION_ROLES = [UserRole.MANAGER];
  * (UPDATE ... RETURNING), so several instances never notify the same breach twice.
  */
 @Injectable()
-export class SlaCheckerService {
+export class SlaCheckerService implements OnApplicationBootstrap {
     private readonly logger = new Logger(SlaCheckerService.name);
 
     constructor(
@@ -33,6 +34,12 @@ export class SlaCheckerService {
         private readonly notificationService: NotificationService,
         private readonly notificationCenter: NotificationCenterService,
     ) { }
+
+    /** Records the go-live moment at startup rather than at the first cron run, up to 10 minutes later. */
+    async onApplicationBootstrap(): Promise<void> {
+        await ensureFirstResponseLiveSince(this.ticketRepo.manager).catch(err =>
+            this.logger.error(`Could not record the first-response SLA start: ${err.message}`));
+    }
 
     @Cron(CronExpression.EVERY_10_MINUTES)
     async checkSla() {
@@ -44,7 +51,7 @@ export class SlaCheckerService {
 
     /** Resolution SLA: only tickets whose SLA clock started; a vendor wait pauses it. */
     private async checkResolutionSla(): Promise<void> {
-        const ids = await this.claim(
+        const claimed = await this.claim<{ id: string }>(
             `UPDATE "tickets" SET "isOverdue" = true
              WHERE "status" IN ($1, $2) AND "isOverdue" = false
                AND "slaTarget" IS NOT NULL AND "slaStartedAt" IS NOT NULL AND "slaTarget" < $3
@@ -52,30 +59,34 @@ export class SlaCheckerService {
              RETURNING "id"`,
             [TicketStatus.IN_PROGRESS, TicketStatus.TODO, new Date()],
         );
-        await this.notifyAll(ids, 'resolution');
+        await this.notifyAll(claimed.map(row => row.id), 'resolution');
     }
 
-    /** First response SLA: tickets nobody has answered yet. */
+    /** First response SLA: tickets nobody has answered yet. Breaches from before the check went live are only marked. */
     private async checkFirstResponseSla(): Promise<void> {
+        const liveSince = await ensureFirstResponseLiveSince(this.ticketRepo.manager);
         const excluded = [...TICKET_INACTIVE_STATUSES, TicketStatus.WAITING_VENDOR];
-        const ids = await this.claim(
+        const claimed = await this.claim<{ id: string; isBacklog: boolean }>(
             `UPDATE "tickets" SET "isFirstResponseBreached" = true
              WHERE "firstResponseAt" IS NULL AND "firstResponseTarget" IS NOT NULL
                AND "isFirstResponseBreached" = false AND "firstResponseTarget" < $1
-               AND "status" <> ALL($2::text[])
+               AND "status"::text <> ALL($2::text[])
                AND ${isSlaTicketSql('"tickets"')}
-             RETURNING "id"`,
-            [new Date(), excluded],
+             RETURNING "id", ("firstResponseTarget" < $3) AS "isBacklog"`,
+            [new Date(), excluded, liveSince],
         );
-        await this.notifyAll(ids, 'first_response');
+        const fresh = claimed.filter(row => !row.isBacklog);
+        if (fresh.length < claimed.length) {
+            this.logger.log(`Marked ${claimed.length - fresh.length} first-response breach(es) from before ${liveSince.toISOString()} without notifying`);
+        }
+        await this.notifyAll(fresh.map(row => row.id), 'first_response');
     }
 
-    /** Runs the marking UPDATE and returns the ids this instance claimed. */
-    private async claim(sql: string, params: unknown[]): Promise<string[]> {
+    /** Runs the marking UPDATE and returns the rows this instance claimed. */
+    private async claim<T>(sql: string, params: unknown[]): Promise<T[]> {
         const result = await this.ticketRepo.query(sql, params);
         // pg returns [rows, count] for UPDATE ... RETURNING through TypeORM; tolerate a plain row list too.
-        const rows: Array<{ id: string }> = Array.isArray(result?.[0]) ? result[0] : result ?? [];
-        return rows.map(r => r.id);
+        return Array.isArray(result?.[0]) ? result[0] : result ?? [];
     }
 
     private async notifyAll(ids: string[], kind: BreachKind): Promise<void> {

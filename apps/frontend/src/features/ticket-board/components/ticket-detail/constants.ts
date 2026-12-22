@@ -29,8 +29,8 @@ export const PRIORITY_CONFIG: Record<string, { label: string; shortLabel?: strin
 const MINUTES_PER_HOUR = 60;
 
 /**
- * Priority choices come from PRIORITY_CONFIG, not from SLA configs: agents cannot read
- * /sla-config (admin/manager only), so options built from it left the dropdown empty.
+ * Priority choices come from PRIORITY_CONFIG, not from SLA configs, so the dropdown still works
+ * while /sla-config is loading or failed; the configs only add the target next to each priority.
  */
 export const buildPriorityOptions = (
     slaConfigs: { priority: string; resolutionTimeMinutes: number }[],
