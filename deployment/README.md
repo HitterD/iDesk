@@ -21,7 +21,6 @@ deployment/
 │   └── README.md                # Panduan alur migrasi database dev & prod
 └── nginx/
     ├── idesk.santos.co.id.conf  # Virtual host configuration lengkap Nginx standalone
-    ├── npm-advanced-snippet.txt # Snippet siap pakai untuk tab Advanced di Nginx Proxy Manager
     └── README.md                # Panduan langkah konfigurasi reverse proxy
 ```
 

@@ -1,6 +1,6 @@
-# Panduan Setup Nginx / Nginx Proxy Manager (NPM) untuk iDesk
+# Panduan Reverse Proxy untuk iDesk (Zoraxy)
 
-Panduan ini mengatur reverse proxy agar domain internal/eksternal **`idesk.santos.co.id`** mengarah ke server Production iDesk di Coolify.
+Domain **`idesk.santos.co.id`** dilayani **Zoraxy** (`192.168.2.2`) yang meneruskan ke server Production iDesk di Coolify.
 
 ---
 
@@ -9,54 +9,38 @@ Panduan ini mengatur reverse proxy agar domain internal/eksternal **`idesk.santo
 Browser Client
      │
      ▼
-Nginx Proxy Manager (NPM) / Nginx Host
+Zoraxy (192.168.2.2) : HTTPS, menambahkan X-Forwarded-For
      │
      ▼ (Forward ke IP Coolify:Port Frontend)
 http://192.168.2.136:3080
      │
-     ├──> [Frontend Nginx Container] (Port 8080) -> Melayani Vue/React SPA
-     └──> [Backend NestJS Container] (Port 5050) -> Otomatis di-proxy via /v1, /api/v1, /socket.io
+     └──> [Frontend Nginx Container] (Port 8080) -> SPA React
+              └──> [Backend NestJS Container] (Port 5050) -> /v1, /api/v1, /uploads, /socket.io
 ```
 
 ---
 
-## Opsi A: Setup Menggunakan Nginx Proxy Manager (NPM GUI)
+## Setup di Zoraxy
 
-1. Buka dashboard Nginx Proxy Manager.
-2. Masuk ke menu **Hosts** > **Proxy Hosts** > **Add Proxy Host**.
-3. **Tab Details:**
-   - **Domain Names:** `idesk.santos.co.id`
-   - **Scheme:** `http`
-   - **Forward Hostname / IP:** `192.168.2.136`
-   - **Forward Port:** `3080`
-   - **Cache Assets:** `OFF`
-   - **Block Common Exploits:** `ON`
-   - **Websockets Support:** `ON` (Wajib aktif untuk Socket.io / notifikasi real-time)
-4. **Tab SSL:**
-   - Pilih sertifikat SSL perusahaan Anda (Wildcard `*.santos.co.id` atau Let's Encrypt).
-   - Centang **Force SSL** dan **HTTP/2 Support**.
-   - **Force SSL wajib ON**: notifikasi browser (Windows toast untuk chat tiket) hanya bisa aktif di HTTPS.
-5. **Tab Advanced:**
-   - Salin isi dari file `deployment/nginx/npm-advanced-snippet.txt` dan tempelkan ke kotak teks.
-6. Klik **Save**.
+- Aturan HTTP Proxy: host `idesk.santos.co.id` ke target `192.168.2.136:3080` (target tanpa TLS).
+- Sertifikat SSL perusahaan, dan paksa redirect HTTP ke HTTPS.
+- WebSocket (Socket.io) harus tetap diteruskan.
+- Header `X-Forwarded-For` bawaan Zoraxy **jangan dihapus atau ditimpa**.
+
+## IP asli user
+
+- `apps/frontend/nginx.conf` hanya mempercayai `X-Forwarded-For` dari `192.168.2.2` (`set_real_ip_from`), lalu meneruskan **satu** alamat itu ke backend. Karena itu `TRUSTED_PROXY_COUNT` tetap `1`.
+- Akses langsung ke `:3080` memakai IP PC itu sendiri; `X-Forwarded-For` kiriman browser dibuang.
+- **Kalau IP Zoraxy berubah**, ubah `set_real_ip_from` lalu build ulang image frontend.
+- **Kalau Zoraxy tidak meneruskan `X-Forwarded-For`**, semua user lewat domain tercatat sebagai `192.168.2.2` (audit, iPop, rate limit).
+- Kalau ada proxy atau NAT lain **di depan** Zoraxy, yang tercatat adalah alamat proxy/NAT tersebut.
+- Cek setelah deploy: login sebagai ADMIN lalu buka `https://idesk.santos.co.id/v1/auth/ip-debug`; `expressIp` harus IP PC Anda.
 
 ---
 
-## Opsi B: Setup Menggunakan Standalone Nginx (`nginx.conf`)
+## Alternatif: Nginx Standalone
 
-1. Salin file `idesk.santos.co.id.conf` ke folder konfigurasi Nginx server Anda:
-   ```bash
-   sudo cp idesk.santos.co.id.conf /etc/nginx/conf.d/
-   ```
-2. Sesuaikan sertifikat SSL jika menggunakan HTTPS.
-3. Test konfigurasi:
-   ```bash
-   sudo nginx -t
-   ```
-4. Reload Nginx:
-   ```bash
-   sudo nginx -s reload
-   ```
+Hanya bila Zoraxy diganti. `idesk.santos.co.id.conf` adalah contoh konfigurasinya; sesuaikan sertifikat, jalankan `sudo nginx -t`, lalu reload. Ganti juga `set_real_ip_from` di `apps/frontend/nginx.conf` dengan IP host Nginx itu.
 
 ---
 
@@ -64,8 +48,8 @@ http://192.168.2.136:3080
 
 Browser hanya mengizinkan notifikasi (Web Push / Windows toast) di koneksi aman. User yang membuka iDesk lewat `http://192.168.2.136:3080` atau `http://idesk.santos.co.id` tidak akan pernah menerima notifikasi chat. Di halaman itu iDesk menampilkan banner yang mengarahkan ke `https://idesk.santos.co.id`.
 
-- Pastikan `http://idesk.santos.co.id` di-redirect ke HTTPS (Force SSL di NPM, atau blok `listen 80` di `idesk.santos.co.id.conf`).
-- Sebaiknya port `3080` di `192.168.2.136` hanya bisa diakses dari host NPM (firewall), supaya user tidak terbiasa membuka lewat IP.
+- Pastikan `http://idesk.santos.co.id` di-redirect ke HTTPS (di Zoraxy, atau blok `listen 80` di `idesk.santos.co.id.conf`).
+- Sebaiknya port `3080` di `192.168.2.136` hanya bisa diakses dari Zoraxy `192.168.2.2` (firewall), supaya user tidak terbiasa membuka lewat IP.
 
 ### Kunci VAPID (sekali saja)
 

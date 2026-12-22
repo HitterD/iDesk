@@ -5,7 +5,7 @@ describe('RequesterDeviceController', () => {
     const devices = { forTicket: jest.fn(async () => ({ requesterIp: '10.10.6.45' })), recordHeartbeat: jest.fn(async () => ({ ok: true })) };
     const ticketQuery = { assertCanView: jest.fn() };
     const controller = new RequesterDeviceController(devices as any, ticketQuery as any);
-    const req = (role: string) => ({ user: { userId: 'u-1', role, siteId: 's-1' }, headers: { 'x-forwarded-for': '10.10.6.45' } });
+    const req = (role: string) => ({ user: { userId: 'u-1', role, siteId: 's-1' }, ip: '10.10.6.45', headers: { 'x-forwarded-for': '6.6.6.6, 10.10.6.45' } });
 
     beforeEach(() => jest.clearAllMocks());
 

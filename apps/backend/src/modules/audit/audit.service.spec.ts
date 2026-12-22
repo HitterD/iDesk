@@ -37,10 +37,10 @@ describe('AuditService', () => {
         expect(service).toBeDefined();
     });
 
-    it('should log audit event with extracted client IP from X-Forwarded-For', async () => {
+    it('should log audit event with the proxy-written X-Forwarded-For entry, not a forged one', async () => {
         const mockRequest: any = {
             headers: {
-                'x-forwarded-for': '203.0.113.195, 192.168.127.1',
+                'x-forwarded-for': '6.6.6.6, 203.0.113.195',
                 'user-agent': 'Mozilla/5.0 Chrome/120.0',
             },
             socket: { remoteAddress: '192.168.127.1' },
@@ -67,7 +67,7 @@ describe('AuditService', () => {
         expect(mockRepo.save).toHaveBeenCalled();
     });
 
-    it('should log audit event with X-Real-IP when X-Forwarded-For is absent', async () => {
+    it('should log audit event with the peer address when X-Forwarded-For is absent', async () => {
         const mockRequest: any = {
             headers: {
                 'x-real-ip': '10.20.30.40',
@@ -84,7 +84,7 @@ describe('AuditService', () => {
 
         expect(mockRepo.create).toHaveBeenCalledWith(
             expect.objectContaining({
-                ipAddress: '10.20.30.40',
+                ipAddress: '192.168.127.1',
             })
         );
     });

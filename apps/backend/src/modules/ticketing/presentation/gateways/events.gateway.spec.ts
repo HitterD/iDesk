@@ -1,4 +1,4 @@
-import { EventsGateway, TICKET_CROSS_SITE_ROOM, buildCorsOrigin, ticketStaffRoom } from './events.gateway';
+import { EventsGateway, TICKET_CROSS_SITE_ROOM, buildCorsOrigin, resolveClientIp, ticketStaffRoom } from './events.gateway';
 import { UserRole } from '../../../users/enums/user-role.enum';
 import { HandlingTeam, TicketType } from '../../entities/ticket.entity';
 
@@ -271,6 +271,16 @@ describe('EventsGateway presence', () => {
         expect(results[0]).toEqual({ status: 'ok', userId: 'user-1' });
         expect(results.some((r) => r?.status === 'error' && r.message === 'Rate limited')).toBe(true);
         expect(client.disconnect).not.toHaveBeenCalled();
+    });
+
+    it('takes the proxy-written entry, not a forged one, as the WebSocket client IP', () => {
+        const previous = process.env.TRUST_PROXY;
+        const handshake = { address: '::ffff:172.18.0.5', headers: { 'x-forwarded-for': '6.6.6.6, ::ffff:192.0.2.9' } };
+        process.env.TRUST_PROXY = 'true';
+        expect(resolveClientIp(handshake)).toBe('192.0.2.9');
+        process.env.TRUST_PROXY = 'false';
+        expect(resolveClientIp(handshake)).toBe('172.18.0.5');
+        process.env.TRUST_PROXY = previous;
     });
 
     const connectBehindProxy = (gw: EventsGateway, i: number) => {
