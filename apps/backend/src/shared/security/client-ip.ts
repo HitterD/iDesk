@@ -29,64 +29,36 @@ export function isValidIp(value: string): boolean {
 }
 
 export type ClientIpRequest = {
-    headers?: Record<string, string | string[] | undefined>;
+    headers?: Record<string, unknown>;
     ip?: string;
     socket?: { remoteAddress?: string };
+    /** Peer address of a socket.io handshake, which never goes through Express. */
+    address?: string;
 } | Request | null | undefined;
 
+/** Reverse proxies trusted in front of the app; feeds Express `trust proxy` (bundled nginx = 1). */
+export function getTrustedProxyHops(): number {
+    const hops = Number(process.env.TRUSTED_PROXY_COUNT);
+    return Number.isInteger(hops) && hops > 0 ? hops : 1;
+}
+
 /**
- * Extracts the true originating client IP address from standard headers and socket.
+ * The client IP, by the same rule as Express `request.ip`: only the
+ * X-Forwarded-For entries written by the trusted proxies count. Anything left of
+ * them, and X-Real-IP / CF-Connecting-IP, can be set by the client.
  */
 export function extractClientIp(request: ClientIpRequest): string {
     if (!request) return 'unknown';
 
-    const headers = request.headers || {};
+    const { headers, ip, socket, address } = request as Exclude<ClientIpRequest, Request | null | undefined>;
+    const peer = socket?.remoteAddress ?? address;
+    const forwarded = headers?.['x-forwarded-for'];
+    // Ordered peer -> client, as Express walks it.
+    const chain = [peer, ...(typeof forwarded === 'string' ? forwarded.split(',').reverse() : [])];
+    const byHops = chain[Math.min(getTrustedProxyHops(), chain.length - 1)];
 
-    // 1. X-Forwarded-For
-    const forwarded = headers['x-forwarded-for'];
-    if (forwarded) {
-        const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-        if (typeof raw === 'string') {
-            const ips = raw.split(',').map(s => normalizeIp(s)).filter(isValidIp);
-            if (ips.length > 0) {
-                return ips[0];
-            }
-        }
-    }
-
-    // 2. X-Real-IP
-    const realIp = headers['x-real-ip'];
-    if (realIp) {
-        const raw = Array.isArray(realIp) ? realIp[0] : realIp;
-        if (typeof raw === 'string') {
-            const normalized = normalizeIp(raw);
-            if (isValidIp(normalized)) return normalized;
-        }
-    }
-
-    // 3. CF-Connecting-IP
-    const cfIp = headers['cf-connecting-ip'];
-    if (cfIp) {
-        const raw = Array.isArray(cfIp) ? cfIp[0] : cfIp;
-        if (typeof raw === 'string') {
-            const normalized = normalizeIp(raw);
-            if (isValidIp(normalized)) return normalized;
-        }
-    }
-
-    // 4. Express request.ip
-    if (request.ip) {
-        const normalized = normalizeIp(request.ip);
-        if (isValidIp(normalized)) return normalized;
-    }
-
-    // 5. Direct socket address
-    if (request.socket?.remoteAddress) {
-        const normalized = normalizeIp(request.socket.remoteAddress);
-        if (isValidIp(normalized)) return normalized;
-    }
-
-    return 'unknown';
+    const found = [ip, byHops, peer].map(normalizeIp).find(isValidIp);
+    return found ?? 'unknown';
 }
 
 /**
@@ -153,8 +125,8 @@ function extractDirectClientIp(request: Request): string {
     }
 
     // 3. X-Real-IP / CF-Connecting-IP when present — these are set by the proxy
-    //    itself (not attacker-controlled in the same way as XFF) and mirror the
-    //    direct path used by extractClientIp. Only consulted when no count is set.
+    //    itself (not attacker-controlled in the same way as XFF). Only consulted
+    //    when there is no socket address at all.
     const realIp = request.headers?.['x-real-ip'];
     if (realIp) {
         const raw = Array.isArray(realIp) ? realIp[0] : realIp;

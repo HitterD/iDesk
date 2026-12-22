@@ -11,6 +11,7 @@ import { tap, catchError } from 'rxjs/operators';
 import { Request, Response } from 'express';
 import { TraceCollectorService } from '../../../modules/health/services/trace-collector.service';
 import { TraceClientInfo } from '../../../modules/health/dto/trace.dto';
+import { extractClientIp } from '../../security/client-ip';
 
 @Injectable()
 export class ApmTracingInterceptor implements NestInterceptor {
@@ -80,7 +81,7 @@ export class ApmTracingInterceptor implements NestInterceptor {
 
     private extractClientInfo(req: Request): TraceClientInfo {
         const ua = req.headers['user-agent'] || 'Unknown Browser';
-        const ip = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket?.remoteAddress || '127.0.0.1';
+        const ip = extractClientIp(req);
 
         // Extract simplified browser name
         let browser = 'Browser';

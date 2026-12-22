@@ -57,15 +57,12 @@ export function readCookie(header: string | undefined, name: string): string | u
 }
 
 /**
- * Resolve the originating client IP for rate limiting.
- * `X-Forwarded-For` is only honoured when TRUST_PROXY is enabled, because the
- * header is client-controlled on a directly exposed deployment.
+ * Client IP of a socket.io handshake, by the same hop rule as HTTP `request.ip`.
+ * TRUST_PROXY=false ignores forwarding headers (directly exposed deployment).
  */
 export function resolveClientIp(handshake: { address?: string; headers?: Record<string, unknown> }): string {
-    const directAddress = handshake.address || 'unknown';
-    if (process.env.TRUST_PROXY !== 'true') return directAddress;
-    const resolved = extractClientIp(handshake as any);
-    return resolved !== 'unknown' ? resolved : directAddress;
+    const trustsProxy = process.env.TRUST_PROXY === 'true';
+    return extractClientIp(trustsProxy ? handshake : { address: handshake.address });
 }
 
 export function buildCorsOrigin() {

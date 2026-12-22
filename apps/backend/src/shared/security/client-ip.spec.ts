@@ -1,4 +1,6 @@
-import { getTrustedClientIp } from './client-ip';
+import * as express from 'express';
+import * as supertest from 'supertest';
+import { extractClientIp, getTrustedClientIp, getTrustedProxyHops } from './client-ip';
 
 function request(remoteAddress: string, forwarded?: string): any {
     return {
@@ -55,5 +57,56 @@ describe('getTrustedClientIp', () => {
         expect(
             getTrustedClientIp(request('10.0.0.2', '203.0.113.5')),
         ).toBe('203.0.113.5');
+    });
+});
+
+// Through Zoraxy and directly on :3080 the bundled nginx is the only hop the
+// backend sees, so only the entry it wrote (rightmost) may be believed.
+describe('extractClientIp', () => {
+    const previous = process.env.TRUSTED_PROXY_COUNT;
+
+    beforeEach(() => { process.env.TRUSTED_PROXY_COUNT = '1'; });
+    afterAll(() => {
+        if (previous === undefined) delete process.env.TRUSTED_PROXY_COUNT;
+        else process.env.TRUSTED_PROXY_COUNT = previous;
+    });
+
+    async function throughExpress(headers: Record<string, string>): Promise<{ ip: string; reqIp: string }> {
+        const app = express();
+        app.set('trust proxy', getTrustedProxyHops());
+        app.get('/', (req, res) => { res.json({ ip: extractClientIp(req), reqIp: req.ip }); });
+        return (await supertest(app).get('/').set(headers).expect(200)).body;
+    }
+
+    it.each([
+        ['via Zoraxy', '192.0.2.9'],
+        ['via Zoraxy with a forged entry', '6.6.6.6, 192.0.2.9'],
+        ['directly on :3080 with a forged entry', '6.6.6.6,192.0.2.9'],
+        ['with an IPv4-mapped IPv6 entry', '6.6.6.6, ::ffff:192.0.2.9'],
+    ])('returns the same client as request.ip over HTTP %s', async (_path, forwarded) => {
+        const result = await throughExpress({ 'X-Forwarded-For': forwarded });
+        expect(result.ip).toBe('192.0.2.9');
+        expect(result.reqIp.replace('::ffff:', '')).toBe(result.ip);
+    });
+
+    it('ignores X-Real-IP and CF-Connecting-IP, which a client can set', async () => {
+        const result = await throughExpress({ 'X-Real-IP': '6.6.6.6', 'CF-Connecting-IP': '7.7.7.7' });
+        expect(result.ip).toBe('127.0.0.1');
+    });
+
+    it('applies the same hop rule to a handshake that never went through Express', () => {
+        const handshake = { address: '::ffff:172.18.0.5', headers: { 'x-forwarded-for': '6.6.6.6, ::ffff:192.0.2.9' } };
+        expect(extractClientIp(handshake)).toBe('192.0.2.9');
+        process.env.TRUSTED_PROXY_COUNT = '2';
+        expect(extractClientIp(handshake)).toBe('6.6.6.6');
+    });
+
+    it('falls back to the peer address when the trusted entry is not an IP', () => {
+        expect(extractClientIp({ address: '::ffff:172.18.0.5', headers: { 'x-forwarded-for': '6.6.6.6, junk' } })).toBe('172.18.0.5');
+    });
+
+    it('trusts one hop when TRUSTED_PROXY_COUNT is unset, as main.ts does', () => {
+        delete process.env.TRUSTED_PROXY_COUNT;
+        expect(getTrustedProxyHops()).toBe(1);
     });
 });

@@ -19,6 +19,7 @@ import * as express from 'express';
 import { validateAuthEnvironment } from './config/auth.config';
 import { createUploadsFileHandler } from './modules/ticketing/presentation/middleware/uploads-file.handler';
 import { TicketAttachmentAccessService } from './modules/ticketing/services/ticket-attachment-access.service';
+import { getTrustedProxyHops } from './shared/security/client-ip';
 
 function validateEnvironment(): void {
     validateAuthEnvironment(process.env);
@@ -46,8 +47,7 @@ async function bootstrap() {
     // to correctly extract client IP from X-Forwarded-* headers and req.ip
     // Trust exactly the configured number of proxy hops (bundled nginx = 1).
     // `true` would trust every X-Forwarded-For entry, so req.ip could be forged.
-    const trustedProxyHops = Number(process.env.TRUSTED_PROXY_COUNT);
-    app.set('trust proxy', Number.isInteger(trustedProxyHops) && trustedProxyHops > 0 ? trustedProxyHops : 1);
+    app.set('trust proxy', getTrustedProxyHops());
 
     // Enable API Versioning for backward compatibility
     app.enableVersioning({
