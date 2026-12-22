@@ -19,6 +19,9 @@ import {
 import { FALLBACK_ACCOUNT_COLOR, ZoomBlockTooltip, type BlockTip } from './ZoomBlockTooltip';
 import './zoom-matrix.css';
 
+/** What a click on an empty hour books, when it fits. */
+const DEFAULT_LENGTH = 60;
+
 export interface ZoomDayTimelineProps {
     date: Date;
     index: MatrixIndex;
@@ -35,7 +38,9 @@ export interface ZoomDayTimelineProps {
     /** Dims everyone else's blocks. */
     onlyMine: boolean;
     onOpenBooking: (bookingId: string) => void;
-    onBook: (accountId: string, date: string, time: string) => void;
+    onBook: (accountId: string, date: string, time: string, durationMinutes?: number) => void;
+    /** A booking just made; its block pulses once. */
+    highlightId?: string | null;
 }
 
 /** One day: every Zoom account is a row, every hour a labelled column, each meeting a block that says its time. */
@@ -110,7 +115,7 @@ interface AccountRowProps extends ZoomDayTimelineProps {
 
 function AccountRow({
     account, dateKey, index, window, bookingWindow, step, query, onlyMine, bookable, blocked, offDay,
-    isToday, nowMinute, pastFraction, closedBefore, closedAfter, onOpenBooking, onBook, onTip,
+    isToday, nowMinute, pastFraction, closedBefore, closedAfter, onOpenBooking, onBook, onTip, highlightId,
 }: AccountRowProps) {
     const [hoverMinute, setHoverMinute] = useState<number | null>(null);
     const bookings = bookingsOf(index, account.id, dateKey);
@@ -131,7 +136,13 @@ function AccountRow({
     const handleClick = (e: MouseEvent<HTMLDivElement>) => {
         if (!bookable) return;
         const minute = slotAt(e);
-        if (minute !== null) onBook(account.id, dateKey, fromMinutes(minute));
+        if (minute !== null) onBook(account.id, dateKey, fromMinutes(minute), lengthAt(minute));
+    };
+
+    /** An hour, or less when the next meeting or closing time comes sooner. */
+    const lengthAt = (minute: number): number => {
+        const limit = Math.min(bookingWindow.end, ...bookings.filter((b) => b.start >= minute + step).map((b) => b.start));
+        return Math.max(step, Math.min(DEFAULT_LENGTH, Math.floor((limit - minute) / step) * step));
     };
 
     // Keyboard: Enter books the next free slot of this row.
@@ -141,7 +152,7 @@ function AccountRow({
         const first = Math.max(bookingWindow.start, isToday ? Math.ceil(nowMinute / step) * step : bookingWindow.start);
         for (let m = first; m + step <= bookingWindow.end; m += step) {
             if (!bookings.some((b) => b.start < m + step && b.end > m)) {
-                onBook(account.id, dateKey, fromMinutes(m));
+                onBook(account.id, dateKey, fromMinutes(m), lengthAt(m));
                 return;
             }
         }
@@ -176,14 +187,14 @@ function AccountRow({
                 {closedAfter > 0 && <span className="zt-closed" style={{ right: 0, width: `${closedAfter * 100}%` }} aria-hidden="true" />}
                 {pastFraction > 0 && <span className="zt-past" style={{ width: `${pastFraction * 100}%` }} aria-hidden="true" />}
                 {bookings.map((b) => (
-                    <TimelineBlock key={b.id} booking={b} color={color} window={window}
+                    <TimelineBlock key={b.id} booking={b} color={color} window={window} isNew={b.id === highlightId}
                         dim={(onlyMine && !b.isMine) || !bookingMatches(b, account.name, query)}
                         onOpen={onOpenBooking} onTip={onTip} />
                 ))}
                 {ghost !== null && (
                     <span className="zt-ghost" aria-hidden="true"
-                        style={{ left: `${fractionOf(ghost, window) * 100}%`, width: `${(step / span) * 100}%`, ['--c' as string]: color }}>
-                        <em>+ {formatClock(ghost)}</em>
+                        style={{ left: `${fractionOf(ghost, window) * 100}%`, width: `${(lengthAt(ghost) / span) * 100}%`, ['--c' as string]: color }}>
+                        <em><span className="zt-ghost-verb">Book </span>{formatClock(ghost)}</em>
                     </span>
                 )}
                 {isToday && pastFraction > 0 && pastFraction < 1 && (
@@ -194,8 +205,8 @@ function AccountRow({
     );
 }
 
-function TimelineBlock({ booking, color, window, dim, onOpen, onTip }: {
-    booking: MatrixBooking; color: string; window: TimeWindow; dim: boolean;
+function TimelineBlock({ booking, color, window, dim, isNew, onOpen, onTip }: {
+    booking: MatrixBooking; color: string; window: TimeWindow; dim: boolean; isNew?: boolean;
     onOpen: (id: string) => void; onTip: (booking: MatrixBooking | null, rect?: DOMRect) => void;
 }) {
     const left = fractionOf(booking.start, window);
@@ -203,7 +214,7 @@ function TimelineBlock({ booking, color, window, dim, onOpen, onTip }: {
     if (right <= left) return null;
     const style = { left: `${left * 100}%`, width: `${(right - left) * 100}%`, ['--c' as string]: color } as CSSProperties;
     return (
-        <button type="button" className={cn('zt-block', booking.isMine && 'is-mine', dim && 'is-dim')} style={style}
+        <button type="button" className={cn('zt-block', booking.isMine && 'is-mine', dim && 'is-dim', isNew && 'is-new')} style={style}
             data-testid="timeline-block" data-mine={booking.isMine ? 'true' : undefined} tabIndex={-1} aria-hidden="true"
             onMouseEnter={(e) => onTip(booking, e.currentTarget.getBoundingClientRect())}
             onMouseLeave={() => onTip(null)}

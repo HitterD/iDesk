@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay, startOfDay } from 'date-fns';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarPlus, Keyboard, Settings, Video } from 'lucide-react';
@@ -52,6 +52,8 @@ const ZOOM_NOTIFICATIONS = { category: NotificationCategory.CATEGORY_ZOOM };
 const NOW_TICK_MS = 60_000;
 const DEFAULT_DURATION = 60;
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+/** How long a just-made booking stays highlighted after its form closes. */
+const HIGHLIGHT_MS = 2400;
 
 function useNow(): Date {
     const [now, setNow] = useState(() => new Date());
@@ -89,7 +91,7 @@ export function ZoomCalendarPage() {
     const { data: settings } = usePublicZoomSettings();
     const { data: upcomingBookings = [], isLoading: upcomingLoading } = useMyUpcomingBookings();
     // Every account's changes refresh the matrix (no account filter any more).
-    const { isConnected: socketConnected } = useZoomSocket(undefined);
+    const { isConnected: socketConnected, hasTried: socketTried } = useZoomSocket(undefined);
 
     const isMatrix = view === 'matrix';
     const merged = useZoomMergedCalendar(isMatrix ? dateRange.start : undefined, isMatrix ? dateRange.end : undefined);
@@ -131,6 +133,28 @@ export function ZoomCalendarPage() {
     const todaySlot = defaultFreeSlot(now, bookingWindow, step);
     const todayMerged = useZoomMergedCalendar(todaySlot.date, todaySlot.date);
     const todayIndex = useMemo(() => indexMergedDays(todayMerged.data as MergedCalendarDay[] | undefined), [todayMerged.data]);
+
+    // A booking made here is highlighted in the schedule once its form closes.
+    const pendingHighlight = useRef<string | null>(null);
+    const [highlightId, setHighlightId] = useState<string | null>(null);
+    useEffect(() => {
+        if (!highlightId) return;
+        const timer = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
+        return () => clearTimeout(timer);
+    }, [highlightId]);
+    const handleBookingCreated = useCallback((id: string) => {
+        pendingHighlight.current = id;
+        panel.openDetail(id);
+    }, [panel]);
+    const closePanel = useCallback(() => {
+        panel.close();
+        if (pendingHighlight.current) { setHighlightId(pendingHighlight.current); pendingHighlight.current = null; }
+    }, [panel]);
+
+    // Views slide in the direction you moved: later dates from the right, earlier from the left.
+    const lastDate = useRef(currentDate);
+    const direction = currentDate.getTime() >= lastDate.current.getTime() ? 1 : -1;
+    useEffect(() => { lastDate.current = currentDate; }, [currentDate]);
 
     const openBooking = useCallback((zoomAccountId: string, date: string, time: string, durationMinutes?: number) => {
         if (!canBook) {
@@ -181,6 +205,7 @@ export function ZoomCalendarPage() {
             {isDay ? (
                 <>
                     <ZoomDateStrip days={days} selected={currentDate} now={now} loads={loads} blockedDates={blockedDates} onSelect={navigateToDate} />
+                    <div key={`day-${dayKey}`} className="zm-view" style={{ ['--dir' as string]: direction }}>
                     <ZoomDayTimeline
                         date={currentDate}
                         index={index}
@@ -193,12 +218,18 @@ export function ZoomCalendarPage() {
                         query={searchQuery}
                         onlyMine={onlyMine}
                         onOpenBooking={panel.openDetail}
-                        onBook={(accountId, date, time) => openBooking(accountId, date, time)}
+                        onBook={openBooking}
+                        highlightId={highlightId}
                     />
+                    </div>
                 </>
             ) : (
-                <ZoomOccupancyGrid days={days} index={index} accounts={safeAccounts} window={window} now={now}
-                    onlyMine={onlyMine} compact={range === 'month'} onOpenDay={openDay} />
+                <div key={`${range}-${dateRange.start}`} className="zm-view" style={{ ['--dir' as string]: direction }}>
+                    <ZoomOccupancyGrid days={days} index={index} accounts={safeAccounts} window={window}
+                        bookingWindow={bookingWindow} step={step} now={now} canBook={canBook}
+                        onlyMine={onlyMine} compact={range === 'month'} highlightId={highlightId}
+                        onOpenDay={openDay} onOpenBooking={panel.openDetail} onBook={openBooking} />
+                </div>
             )}
             <div className="zm-foot">
                 <span>{countText}</span>
@@ -211,7 +242,7 @@ export function ZoomCalendarPage() {
                     <span className="zm-key"><i className="is-load" />Makin pekat, makin penuh</span>
                 )}
                 <span className="zm-key"><i className="is-blocked" />Diblokir</span>
-                <span className="zm-hint">{isDay ? (canBook ? 'Klik jam kosong untuk booking' : 'Arahkan ke blok untuk melihat detail') : 'Klik sel untuk membuka jadwal per jam hari itu'}</span>
+                <span className="zm-hint">{isDay ? (canBook ? 'Klik jam kosong untuk booking' : 'Arahkan ke blok untuk melihat detail') : (canBook ? 'Klik sel kosong untuk booking, sel berisi untuk lihat jadwal dan jam kosong' : 'Klik sel untuk melihat jadwal')}</span>
                 <span className="res-spacer" />
                 <button type="button" className="res-icon-btn" onClick={() => setShortcutsOpen(true)} aria-label="Pintasan keyboard" title="Pintasan keyboard (?)"><Keyboard aria-hidden="true" /></button>
                 {openSettings && <button type="button" className="res-icon-btn" onClick={openSettings} aria-label="Pengaturan Zoom" title="Pengaturan Zoom"><Settings aria-hidden="true" /></button>}
@@ -224,7 +255,8 @@ export function ZoomCalendarPage() {
             <div className="res-page pb-24 lg:pb-0">
                 <ResHead icon={Video} tone="blue" title="Zoom Calendar"
                     description={`Booking ruang meeting Zoom untuk ${safeAccounts.length || 'semua'} akun perusahaan`}
-                    titleAdornment={<DashLive connected={socketConnected} />}
+                    titleAdornment={<DashLive connected={socketConnected} pending={!socketTried}
+                        title={socketConnected ? 'Jadwal diperbarui otomatis' : socketTried ? 'Update otomatis terputus. Booking tetap bisa; segarkan halaman untuk jadwal terbaru.' : undefined} />}
                     actions={canBook ? <Button variant="primary" onClick={openQuickBooking}><CalendarPlus aria-hidden="true" />Book Meeting</Button> : undefined} />
                 <ZoomCalendarHeader
                     view={view}
@@ -264,14 +296,15 @@ export function ZoomCalendarPage() {
                                 canBook={canBook}
                                 onBook={openBooking}
                             />
-                            <ZoomUpcomingPanel bookings={upcomingBookings} accounts={safeAccounts} onOpen={panel.openDetail} isLoading={upcomingLoading} />
+                            <ZoomUpcomingPanel bookings={upcomingBookings} accounts={safeAccounts} onOpen={panel.openDetail} isLoading={upcomingLoading}
+                                onBook={canBook ? openQuickBooking : undefined} />
                         </aside>
                     </div>
                 )}
                 <ZoomShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
                 <ZoomBookingModal
                     open={panel.isOpen}
-                    onClose={panel.close}
+                    onClose={closePanel}
                     mode={panel.mode ?? 'booking'}
                     zoomAccountId={panel.context.zoomAccountId}
                     preselectedDate={panel.context.preselectedDate}
@@ -282,7 +315,7 @@ export function ZoomCalendarPage() {
                     accounts={safeAccounts}
                     onReschedule={panel.openReschedule}
                     onRescheduleSuccess={panel.close}
-                    onBookingCreated={panel.openDetail}
+                    onBookingCreated={handleBookingCreated}
                 />
             </div>
         </ZoomErrorBoundary>

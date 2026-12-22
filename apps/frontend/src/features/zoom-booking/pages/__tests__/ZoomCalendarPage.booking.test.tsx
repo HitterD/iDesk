@@ -162,7 +162,7 @@ describe('ZoomCalendarPage', () => {
         expect(mocks.navigateToDate).toHaveBeenCalledWith(new Date(2026, 5, 19));
     });
 
-    it('week view sums each account per day and opens the day on click', async () => {
+    it('week view sums each account per day; a busy cell opens a card with free hours to book', async () => {
         mocks.range = 'week';
         mocks.merged = [busyDay('2026-06-18', [
             { id: 'b1', account: 'zoom-1', start: '09:00', end: '10:00' },
@@ -174,7 +174,32 @@ describe('ZoomCalendarPage', () => {
         expect(cell).toHaveTextContent('2');
         expect(cell).toHaveTextContent('2 jam 30 menit');
         await user.click(cell);
+        const card = screen.getByRole('dialog');
+        expect(mocks.openDay).not.toHaveBeenCalled();
+        expect(card).toHaveTextContent('2 meeting');
+        // Now is 09.10, so the free hours start at 10.00 (after b1) and 14.30 (after b2).
+        await user.click(within(card).getByRole('button', { name: /mulai 10\.00/ }));
+        expect(screen.getByTestId('zoom-booking-modal')).toHaveTextContent(/^booking:zoom-1:2026-06-18:10:00:60:/);
+    });
+
+    it('the cell card links to the hour view of that day', async () => {
+        mocks.range = 'week';
+        mocks.merged = [busyDay('2026-06-18', [{ id: 'b1', account: 'zoom-1', start: '09:00', end: '10:00' }])];
+        const user = userEvent.setup();
+        renderPage();
+        await user.click(screen.getByTestId('occupancy-zoom-1-2026-06-18'));
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /lihat jadwal per jam/i }));
         expect(mocks.openDay).toHaveBeenCalledWith(new Date(2026, 5, 18));
+    });
+
+    it('an empty week cell books that account and day straight away', async () => {
+        mocks.range = 'week';
+        mocks.merged = [busyDay('2026-06-18', [])];
+        const user = userEvent.setup();
+        renderPage();
+        await user.click(screen.getByTestId('occupancy-zoom-2-2026-06-19'));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByTestId('zoom-booking-modal')).toHaveTextContent(/^booking:zoom-2:2026-06-19:08:00:60:/);
     });
 
     it('Book Meeting opens the form on the first account free at the next slot', async () => {
