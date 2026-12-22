@@ -183,7 +183,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .req-form--ef > .req-fsec { animation: ef-rise .34s cubic-bezier(.2, .7, .2, 1) both; }
+    /* Fill must be backwards and the signer section stays still: a transform on a card traps the signer list under the next card. */
+    .req-form--ef > .req-fsec:not([data-sec="approvers"]) { animation: ef-rise .34s cubic-bezier(.2, .7, .2, 1) backwards; }
     .req-form--ef > .req-fsec:nth-of-type(2) { animation-delay: 30ms; }
     .req-form--ef > .req-fsec:nth-of-type(3) { animation-delay: 60ms; }
     .req-form--ef > .req-fsec:nth-of-type(4) { animation-delay: 90ms; }
