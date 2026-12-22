@@ -301,6 +301,8 @@ This project is proprietary software. All rights reserved.
 
 ## ⚙️ Environment variables required in production
 
+> **Production must use `docker-compose.prod.yml`.** `docker-compose.yml` publishes backend port `5050`, so clients can bypass Nginx and forge `X-Forwarded-For`.
+
 Below is the complete reference of environment variables read by the backend, their production requirement level, and the impact if missing:
 
 | Variable | Required? | What breaks if missing / unset |
@@ -318,7 +320,7 @@ Below is the complete reference of environment variables read by the backend, th
 | `AUTH_LEGACY_REFRESH_DROP` | Optional | Safety gate for migration `1785000001000`. Migration skips dropping legacy `refreshToken` column unless set to `confirmed`. |
 | `DB_POOL_MIN`, `DB_POOL_MAX` | Optional | Database connection pool bounds. Falls back to 2 min / 10 max (or 5/20 in TypeORM). |
 | `SLOW_QUERY_THRESHOLD_MS` | Optional | Query logger threshold for slow query warnings. Falls back to `1000` ms. |
-| `TRUSTED_PROXY_COUNT` | Optional (Reverse Proxy) | Number of trusted reverse proxy hops for HTTP rate limiting (`client-ip.ts`). **Critical two-sided operational impact:** (1) If unset or `0` behind a reverse proxy, `X-Forwarded-For` is ignored and socket IP is used, so all users resolve to the proxy IP and share ONE rate-limit bucket (throttling legitimate users); (2) If set too high, clients can forge `X-Forwarded-For` entries and evade rate limiting (e.g. login brute-force). **Rule for choosing N:** Set N to the exact count of trusted reverse proxies in front of the backend (e.g. `1` for a single Nginx reverse proxy, `2` for Cloudflare in front of Nginx). |
+| `TRUSTED_PROXY_COUNT` | Optional (Reverse Proxy) | Set to `1` or leave empty (`docker-compose.prod.yml` turns empty into `1`). The bundled Nginx already resolves the real user IP (including behind Zoraxy) and forwards a single `X-Forwarded-For` address. **Do not set `0`:** rate limiting then ignores `X-Forwarded-For`, so every anonymous request shares the Nginx container IP. **Do not set `2`:** an extra proxy in front of Nginx is configured in `apps/frontend/nginx.conf` (`set_real_ip_from`), not here; a higher value only trusts client-supplied entries. Outside Docker Compose, an empty value also makes rate limiting use the socket IP, so set `1` behind a proxy. |
 | `TRUST_PROXY` | Optional (WebSocket) | Set to `'true'` only when the backend sits behind a trusted reverse proxy that always overwrites `X-Forwarded-For` (e.g. bundled Nginx). Enables real client IP extraction for WebSocket gateway rate limiting (`events.gateway.ts`). Leave unset if directly exposed. |
 | `THROTTLE_TTL`, `THROTTLE_LIMIT` | Optional | Rate limiter threshold. Falls back to 100 requests per 60,000 ms. |
 | `PAGE_ACCESS_CACHE_TTL`, `PAGE_ACCESS_MAX_DENIALS`, `PAGE_ACCESS_LOCKOUT_MINUTES` | Optional | Page access security lockout thresholds. Falls back to 300s cache / 10 denials / 15 min lockout. |
