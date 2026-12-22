@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { IpopAuthGuard } from './ipop-auth.guard';
 import { IpopCatalogService, IpopModuleInfo } from './ipop-catalog.service';
 import { IpopMessagesView, IpopTicketService, IpopTicketView } from './ipop-ticket.service';
-import { IpopCreateTicketDto, IpopReplyDto, IpopTicketQueryDto } from './dto/ipop-ticket.dto';
+import { IpopConfirmResolutionDto, IpopCreateTicketDto, IpopReplyDto, IpopTicketQueryDto } from './dto/ipop-ticket.dto';
 import { IpopZoomBookingService, IpopZoomBookingView } from './ipop-zoom-booking.service';
 import { IpopZoomBookingQueryDto } from './dto/ipop-zoom-booking.dto';
 import { IPOP_HEADERS } from './ipop-signature';
@@ -16,7 +16,7 @@ const IPOP_RATE_LIMIT = { limit: 120, ttl: 60_000 };
 /**
  * Server-to-server API for the iPop app (ipop.santos.co.id): create tickets in the
  * queue the user picked, read their progress and public chat, and reply to that chat from the iPop
- * Notifier (as the requester or the assigned agent).
+ * Notifier (as the requester or the assigned agent). The requester can also confirm a resolved ticket.
  * Zoom bookings are exposed read-only so iPop can fill its users' calendars.
  * See docs/integrations/ipop-api.md.
  */
@@ -77,6 +77,20 @@ export class IpopController {
     @ApiResponse({ status: 422, description: 'No active iDesk account for this NIK' })
     reply(@Param('ref') ref: string, @Body() dto: IpopReplyDto): Promise<{ id: string; createdAt: string }> {
         return this.tickets.reply(ref, dto);
+    }
+
+    @Post('tickets/:ticketId/confirm-resolution')
+    @HttpCode(200)
+    @ApiOperation({ summary: 'Confirm a RESOLVED ticket as its requester (NIK); closes it like the confirm button in iDesk' })
+    @ApiResponse({ status: 400, description: 'Not awaiting confirmation, already closed, or ticketId mismatch' })
+    @ApiResponse({ status: 403, description: 'That person is not the requester of the ticket' })
+    @ApiResponse({ status: 409, description: 'The hardware/access request behind the ticket is still running' })
+    @ApiResponse({ status: 422, description: 'No active iDesk account for this NIK' })
+    confirmResolution(
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Body() dto: IpopConfirmResolutionDto,
+    ): Promise<IpopTicketView> {
+        return this.tickets.confirmResolution(ticketId, dto);
     }
 
     @Get('zoom-bookings')

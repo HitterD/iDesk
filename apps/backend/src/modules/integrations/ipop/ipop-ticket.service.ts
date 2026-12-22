@@ -18,13 +18,14 @@ import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.
 import { User } from '../../users/entities/user.entity';
 import { TicketCreateService } from '../../ticketing/services/ticket-create.service';
 import { TicketMessagingService } from '../../ticketing/services/ticket-messaging.service';
+import { TicketResolutionService } from '../../ticketing/services/ticket-resolution.service';
 import { isTicketRequesterSide } from '../../ticketing/utils/oracle-ticket-access.util';
 import { CreateTicketDto } from '../../ticketing/dto/create-ticket.dto';
 import type { AttachmentInfo } from '../../ticketing/entities/ticket-message.entity';
 import { ATTACHMENT_EXTENSIONS, validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import { UPLOAD_ROOT } from '../../ticketing/presentation/interceptors/attachment-upload.interceptor';
 import { IpopCatalogService } from './ipop-catalog.service';
-import { IPOP_MAX_ATTACHMENT_BYTES, IpopAttachmentDto, IpopCreateTicketDto, IpopReplyDto, IpopTicketQueryDto } from './dto/ipop-ticket.dto';
+import { IPOP_MAX_ATTACHMENT_BYTES, IpopAttachmentDto, IpopConfirmResolutionDto, IpopCreateTicketDto, IpopReplyDto, IpopTicketQueryDto } from './dto/ipop-ticket.dto';
 import { pickPublicBaseUrl } from '../../../shared/mail/app-url.util';
 
 export const IPOP_SOURCE = 'IPOP';
@@ -125,6 +126,7 @@ export class IpopTicketService {
         private readonly ticketCreate: TicketCreateService,
         private readonly config: ConfigService,
         private readonly messaging: TicketMessagingService,
+        private readonly resolution: TicketResolutionService,
     ) {}
 
     async create(dto: IpopCreateTicketDto, scope: PartnerScope = IPOP_SCOPE): Promise<IpopCreateResult> {
@@ -222,14 +224,28 @@ export class IpopTicketService {
         const where = UUID.test(ref) ? { id: ref } : { ticketNumber: ref };
         const ticket = await this.ticketRepo.findOne({ where, relations: [...VIEW_RELATIONS, 'participants'] });
         if (!ticket || !isVisibleTo(scope, ticket)) throw new NotFoundException(`No ticket ${ref} visible to this app`);
-        const user = await this.userRepo.findOne({ where: { employeeId: dto.nik } });
-        if (!user || user.isActive === false) throw new UnprocessableEntityException('No active iDesk account for this NIK');
+        const user = await this.activeUserByNik(dto.nik);
         const allowed = isTicketRequesterSide(user.id, ticket) || ticket.assignedToId === user.id;
         if (!allowed) throw new ForbiddenException('Only the requester side or the assigned agent can reply from this app');
         const content = dto.content.trim();
         if (!content) throw new BadRequestException('Message cannot be empty');
         const saved = await this.messaging.replyToTicket(ticket.id, user.id, content);
         return { id: saved.id, createdAt: new Date(saved.createdAt).toISOString() };
+    }
+
+    /**
+     * Confirms a RESOLVED ticket as the person with this NIK, through the same service as iDesk's own confirm
+     * button. That service allows only the ticket's requester (403 otherwise) and closes the ticket.
+     */
+    async confirmResolution(ticketId: string, dto: IpopConfirmResolutionDto): Promise<IpopTicketView> {
+        // The iPop signature does not cover the URL: closing is final, so the signed body must name the ticket.
+        if (dto.ticketId.toLowerCase() !== ticketId.toLowerCase()) {
+            throw new BadRequestException('ticketId in the body does not match the URL');
+        }
+        const ticket = await this.loadTicket(ticketId);
+        if (!ticket || !isVisibleTo(IPOP_SCOPE, ticket)) throw new NotFoundException(`No ticket ${ticketId} visible to this app`);
+        const user = await this.activeUserByNik(dto.nik);
+        return this.toView(await this.resolution.confirmResolution(ticket.id, user.id));
     }
 
     async find(query: IpopTicketQueryDto, scope: PartnerScope = IPOP_SCOPE): Promise<IpopTicketView[]> {
@@ -295,6 +311,12 @@ export class IpopTicketService {
             where: { externalSource: scope.source, externalRef },
             relations: VIEW_RELATIONS,
         });
+    }
+
+    private async activeUserByNik(nik: string): Promise<User> {
+        const user = await this.userRepo.findOne({ where: { employeeId: nik } });
+        if (!user || user.isActive === false) throw new UnprocessableEntityException('No active iDesk account for this NIK');
+        return user;
     }
 
     /** The person must already exist in iDesk (HRIS is the single source of users). */

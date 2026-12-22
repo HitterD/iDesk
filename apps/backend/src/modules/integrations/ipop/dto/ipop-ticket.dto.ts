@@ -11,6 +11,7 @@ import {
     IsNotEmpty,
     IsOptional,
     IsString,
+    IsUUID,
     Matches,
     MaxLength,
     MinLength,
@@ -166,6 +167,20 @@ export class IpopTicketQueryDto {
     @IsOptional()
     @IsIn(['open', 'all'])
     state?: 'open' | 'all';
+}
+
+/** The requester confirming, from the iPop dashboard, that a RESOLVED ticket is solved. */
+export class IpopConfirmResolutionDto {
+    @ApiProperty({ example: '00000024', description: 'HRIS NIK of the logged-in iPop user (must be the requester)' })
+    @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+    @IsString()
+    @IsNotEmpty()
+    @MaxLength(50)
+    nik: string;
+
+    @ApiProperty({ description: 'Same iDesk ticket id as in the URL; the signature covers the body only, so this binds it to the ticket' })
+    @IsUUID()
+    ticketId: string;
 }
 
 /** A chat reply typed in the iPop Notifier (Windows toast), sent as the person with this NIK. */

@@ -56,6 +56,7 @@ function build(opts: { existing?: any; user?: any; createError?: Error; messages
         ticketRepo as any, userRepo as any, messageRepo as any, catalog as any, ticketCreate as any,
         { get: (k: string) => (k === 'FRONTEND_URL' ? 'https://idesk.santos.co.id' : undefined) } as any,
         messaging as any,
+        {} as any,
     );
     return { service, ticketRepo, userRepo, messageRepo, catalog, ticketCreate, messaging };
 }

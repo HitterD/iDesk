@@ -5,7 +5,8 @@
 
 iPop (`https://ipop.santos.co.id`) creates iDesk tickets and shows their progress.
 iPop is told when a new chat message arrives (a short preview, section 5.1), can read the
-public conversation (section 4.1) and post text replies to it (section 4.2). Adding
+public conversation (section 4.1), post text replies to it (section 4.2) and confirm a
+resolved ticket for its requester (section 4.3). Adding
 attachments and reopening happen in iDesk; every ticket carries a link to open it there.
 Internal notes never leave iDesk.
 
@@ -151,7 +152,7 @@ Responses:
 ```
 
 `status`: `TODO` (open) -> `IN_PROGRESS` -> `WAITING_VENDOR` -> `RESOLVED` (waiting for the
-requester to confirm in iDesk) -> `CLOSED` (final). `CANCELLED` is final too.
+requester to confirm, in iDesk or from iPop with section 4.3) -> `CLOSED` (final). `CANCELLED` is final too.
 
 `assignee.nik`: the PIC's HRIS NIK, `null` when their iDesk account has none (`assignee` is `null`
 while nobody is assigned).
@@ -217,6 +218,39 @@ message typed in iDesk.
   `400` for an empty message or a closed ticket.
 - Plain text only, at most 4000 characters. Files are added in iDesk.
 - Answer `201`: `{ "id": "…", "createdAt": "…" }`.
+
+### 4.3 `POST /tickets/{ticketId}/confirm-resolution`
+
+The requester confirms, from the iPop dashboard, that a `RESOLVED` ticket is solved. Same result as
+the confirm button in iDesk: the ticket becomes `CLOSED` (final), with the same history entry,
+notifications and webhook (`ticket.closed`, `closedReason: "confirmed"`).
+
+```json
+{ "nik": "00000024", "ticketId": "bb4ed960-03e1-4428-8f64-136f60340381" }
+```
+
+- `nik`: NIK of the **logged-in iPop user**, taken from the iPop session on the server, never from the
+  browser's input. iDesk only accepts the ticket's requester (`requester.nik`); participants, the staff
+  who filed it and agents get `403`.
+- `ticketId`: the same iDesk ticket id (UUID, not the ticket number) as in the URL. The signature covers
+  the body only, so this binds the signed request to one ticket.
+- Show the button only while `status` is `RESOLVED`.
+- Answer `200` with the ticket (section 4), now `CLOSED`.
+
+| Status | Meaning | iPop action |
+|---|---|---|
+| `400` | not `RESOLVED` (reopened), already `CLOSED`, or invalid/mismatched body | reload the ticket (section 4) and show its current status |
+| `401` | wrong signature or timestamp | configuration problem, do not retry |
+| `403` | this NIK is not the requester | hide the button |
+| `404` | ticket does not exist or is not shared with iPop | hide the ticket |
+| `409` | the hardware/access request behind the ticket is still running | show `message`, open `url` |
+| `422` | no active iDesk account for this NIK | show `message` |
+| `429` | rate limit | retry later |
+| `503` | integration not configured in iDesk | retry later |
+
+Errors are `{ "statusCode": 400, "message": "…", "timestamp": "…", "path": "…" }`; `message` is a string,
+or an array of strings for body validation. After a timeout, read the ticket first: `CLOSED` means the
+confirmation went through (a second confirmation answers `400`).
 
 ## 5. Webhook (iDesk -> iPop)
 

@@ -213,6 +213,7 @@ import { AgentRatingsController } from './presentation/agent-ratings.controller'
         SlaClockService,
         TicketVendorVisitService,
         TicketMessagingService,
+        TicketResolutionService,
         TicketQueryService,
         TicketTemplateService,
         TicketModulesService,
