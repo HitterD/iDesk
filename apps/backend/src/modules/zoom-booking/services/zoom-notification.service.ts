@@ -129,9 +129,9 @@ export class ZoomNotificationService {
             `Booking "${booking.title}" pada ${booking.bookingDate} pukul ${booking.startTime} sudah dikonfirmasi.`);
 
         // Emit via ZoomGateway for real-time calendar update
+        // The Zoom socket is not tied to a signed-in user, so the event carries no title.
         this.zoomGateway.emitBookingCreated(booking.zoomAccountId, {
             id: booking.id,
-            title: booking.title,
             date: booking.bookingDate,
             startTime: booking.startTime,
             endTime: booking.endTime,

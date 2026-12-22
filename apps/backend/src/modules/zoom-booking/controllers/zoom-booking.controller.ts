@@ -68,6 +68,7 @@ export class ZoomBookingController {
             new Date(startDate),
             new Date(endDate),
             user.userId,
+            user.role,
         );
     }
 
@@ -85,6 +86,7 @@ export class ZoomBookingController {
             new Date(startDate),
             new Date(endDate),
             user.userId,
+            user.role,
         );
     }
 

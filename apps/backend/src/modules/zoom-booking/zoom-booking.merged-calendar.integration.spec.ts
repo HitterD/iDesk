@@ -244,7 +244,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
             status: BookingStatus.CONFIRMED,
         } as any));
 
-        const merged = await service.getMergedCalendar(testDate, testDate, userAId);
+        const merged = await service.getMergedCalendar(testDate, testDate, userAId, 'ADMIN');
         expect(merged).toHaveLength(1);
         const day = merged[0];
         expect(day.date).toBe(testDateStr);
@@ -288,7 +288,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
             status: BookingStatus.CONFIRMED,
         } as any));
 
-        const merged = await service.getMergedCalendar(testDate, testDate, userAId);
+        const merged = await service.getMergedCalendar(testDate, testDate, userAId, 'ADMIN');
         const slot = findSlot(merged[0], '14:00');
         expect(slot).toBeDefined();
         expect(slot!.bookings).toHaveLength(2);
@@ -316,7 +316,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
             } as any));
         }
 
-        const merged = await service.getMergedCalendar(testDate, testDate, userAId);
+        const merged = await service.getMergedCalendar(testDate, testDate, userAId, 'ADMIN');
         const slot = findSlot(merged[0], '16:00');
         expect(slot).toBeDefined();
         expect(slot!.bookings).toHaveLength(6);
@@ -367,7 +367,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
                 status: BookingStatus.CONFIRMED,
             } as any));
 
-            const merged = await service.getMergedCalendar(testDate, testDate, userAId);
+            const merged = await service.getMergedCalendar(testDate, testDate, userAId, 'ADMIN');
             const slot = findSlot(merged[0], '09:00');
             expect(slot).toBeDefined();
             // Only the one CONFIRMED booking on an active account survives.
@@ -383,7 +383,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
     it('returns one day per date in the requested range', async () => {
         const start = new Date('2099-06-15T00:00:00Z'); // Mon
         const end = new Date('2099-06-17T00:00:00Z');   // Wed (3 days)
-        const merged = await service.getMergedCalendar(start, end, userAId);
+        const merged = await service.getMergedCalendar(start, end, userAId, 'ADMIN');
         expect(merged).toHaveLength(3);
         expect(merged.map((d) => d.date)).toEqual(['2099-06-15', '2099-06-16', '2099-06-17']);
     });
