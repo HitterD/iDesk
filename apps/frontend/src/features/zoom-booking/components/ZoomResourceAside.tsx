@@ -1,6 +1,7 @@
 import { format, parseISO, isToday, isTomorrow } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
-import { DashEmpty, DashPanel, DashSkeletonList, cssVars } from '@/features/dashboard/components/DashboardParts';
+import { CalendarPlus } from 'lucide-react';
+import { DashPanel, DashSkeletonList, cssVars } from '@/features/dashboard/components/DashboardParts';
 import type { ZoomAccount, ZoomBooking } from '../types';
 import { formatZoomAccountName } from '../utils';
 
@@ -15,12 +16,21 @@ const dayLabel = (dateStr: string) => {
 };
 
 /** Mockup zoom.html aside: "Upcoming Meetings" (own upcoming bookings, NEXT on the first). */
-export function ZoomUpcomingPanel({ bookings, accounts, onOpen, isLoading }: { bookings: ZoomBooking[]; accounts: ZoomAccount[]; onOpen: (id: string) => void; isLoading?: boolean }) {
+export function ZoomUpcomingPanel({ bookings, accounts, onOpen, isLoading, onBook }: {
+    bookings: ZoomBooking[]; accounts: ZoomAccount[]; onOpen: (id: string) => void; isLoading?: boolean;
+    /** Shown in the empty state when the viewer may book. */
+    onBook?: () => void;
+}) {
     const colorOf = (b: ZoomBooking) => accounts.find((a) => a.id === b.zoomAccountId)?.colorHex ?? b.zoomAccount?.colorHex ?? DEFAULT_COLOR;
     const nameOf = (b: ZoomBooking) => formatZoomAccountName(b.zoomAccount?.name ?? accounts.find((a) => a.id === b.zoomAccountId)?.name ?? 'Zoom');
     return (
-        <DashPanel title="Upcoming Meetings">
-            {isLoading ? <DashSkeletonList rows={3} /> : bookings.length === 0 ? <DashEmpty>Belum ada meeting mendatang.</DashEmpty> : (
+        <DashPanel title="Meeting saya berikutnya">
+            {isLoading ? <DashSkeletonList rows={3} /> : bookings.length === 0 ? (
+                <div className="zm-upnext-empty">
+                    <p>Anda belum punya meeting yang akan datang. Meeting orang lain ada di jadwal sebelah kiri.</p>
+                    {onBook && <button type="button" className="zcp-link" onClick={onBook}><CalendarPlus aria-hidden="true" />Buat booking</button>}
+                </div>
+            ) : (
                 <div className="dash-list">
                     {bookings.slice(0, MAX_UPCOMING).map((b, i) => (
                         <button key={b.id} type="button" className="dash-li" onClick={() => onOpen(b.id)}>

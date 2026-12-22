@@ -98,3 +98,13 @@ describe('useZoomSocket', () => {
         expect(mockSocket.disconnect).toHaveBeenCalled();
     });
 });
+
+describe('resolveZoomSocketOrigin', () => {
+    it('strips a REST base so the namespace stays /zoom', async () => {
+        const { resolveZoomSocketOrigin } = await import('../useZoomSocket');
+        expect(resolveZoomSocketOrigin('https://idesk.example.com/api')).toBe('https://idesk.example.com');
+        expect(resolveZoomSocketOrigin('https://idesk.example.com/v1/')).toBe('https://idesk.example.com');
+        expect(resolveZoomSocketOrigin('/api')).toBe('');
+        expect(resolveZoomSocketOrigin('http://10.0.0.5:5050')).toBe('http://10.0.0.5:5050');
+    });
+});

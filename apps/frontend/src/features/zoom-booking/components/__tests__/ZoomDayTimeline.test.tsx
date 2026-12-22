@@ -41,7 +41,7 @@ describe('ZoomDayTimeline', () => {
     it('books the first free half hour with Enter on a row', () => {
         const onBook = renderTimeline();
         fireEvent.keyDown(screen.getByTestId('timeline-track-z1'), { key: 'Enter' });
-        expect(onBook).toHaveBeenCalledWith('z1', '2026-06-19', '07:00');
+        expect(onBook).toHaveBeenCalledWith('z1', '2026-06-19', '07:00', 60);
     });
 
     it('explains a blocked date and does not book', () => {

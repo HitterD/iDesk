@@ -84,8 +84,11 @@ export const DashMore: React.FC<{ to: string; children: React.ReactNode }> = ({ 
     <Link to={to} className="dash-more">{children}<ChevronRight aria-hidden="true" /></Link>
 );
 
-export const DashLive: React.FC<{ connected: boolean }> = ({ connected }) => (
-    <span className={cn('dash-live', !connected && 'is-off')}><i />{connected ? 'Live' : 'Offline'}</span>
+/** Live badge. `pending` shows "Menyambung" before the first connection attempt has finished, so a page never opens on "Offline". */
+export const DashLive: React.FC<{ connected: boolean; pending?: boolean; title?: string }> = ({ connected, pending, title }) => (
+    <span className={cn('dash-live', !connected && (pending ? 'is-pending' : 'is-off'))} title={title}>
+        <i />{connected ? 'Live' : pending ? 'Menyambung' : 'Offline'}
+    </span>
 );
 
 interface DashSegProps<V extends string> {

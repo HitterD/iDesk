@@ -325,3 +325,29 @@ export function bookingMatches(b: MatrixBooking, accountName: string, query: str
     if (!q) return true;
     return [b.title, b.bookedBy, accountName].some((s) => s.toLowerCase().includes(q));
 }
+
+/** Gaps of at least `minLength` minutes between `bookings` inside `window`, starting no earlier than `from`. */
+export function freeWindows(bookings: MatrixBooking[], window: TimeWindow, from: number, minLength: number): TimeWindow[] {
+    const out: TimeWindow[] = [];
+    let cursor = Math.max(window.start, from);
+    for (const b of [...bookings].sort((x, y) => x.start - y.start)) {
+        if (b.end <= cursor) continue;
+        if (b.start - cursor >= minLength) out.push({ start: cursor, end: Math.min(b.start, window.end) });
+        cursor = Math.max(cursor, b.end);
+        if (cursor >= window.end) break;
+    }
+    if (window.end - cursor >= minLength) out.push({ start: cursor, end: window.end });
+    return out.filter((w) => w.end - w.start >= minLength);
+}
+
+/** Earliest bookable minute on a day: the booking window's start, or the next step from now when that day is today. */
+export function earliestBookable(window: TimeWindow, step: number, isToday: boolean, nowMinute: number): number | null {
+    if (!isToday) return window.start;
+    return nextSlotStart(nowMinute, window, step);
+}
+
+/** A booking length that fits a free gap: an hour when it fits, otherwise the gap rounded down to the step. */
+export function lengthFor(gap: TimeWindow, step: number, preferred = 60): number {
+    const len = gap.end - gap.start;
+    return len >= preferred ? preferred : Math.max(step, Math.floor(len / step) * step);
+}

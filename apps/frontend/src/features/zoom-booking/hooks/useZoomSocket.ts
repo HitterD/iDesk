@@ -5,7 +5,13 @@ import { io, Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { CalendarPlus, CalendarX2, Settings, RefreshCw } from 'lucide-react';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || window.location.origin;
+/**
+ * Server origin for the /zoom namespace. A REST base such as `https://host/api` or `/v1` must be stripped:
+ * Socket.IO reads a URL path as the namespace, so `https://host/api/zoom` asks for "/api/zoom", which does not exist.
+ */
+export function resolveZoomSocketOrigin(raw: string = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || window.location.origin): string {
+    return raw.replace(/\/v1\/?$/, '').replace(/\/api\/?$/, '').replace(/\/+$/, '');
+}
 
 interface ZoomSocketEvents {
     'booking:created': (data: any) => void;
@@ -26,6 +32,8 @@ export function useZoomSocket(accountId?: string) {
     const queryClient = useQueryClient();
     const socketRef = useRef<Socket | null>(null);
     const [isConnected, setIsConnected] = useState(false);
+    /** True once the first connection attempt has succeeded or failed. */
+    const [hasTried, setHasTried] = useState(false);
 
     // Handle calendar update
     const handleCalendarUpdate = useCallback((data: { accountId: string; action: string }) => {
@@ -94,8 +102,13 @@ export function useZoomSocket(accountId?: string) {
 
     useEffect(() => {
         // Connect to Zoom namespace
-        const socket = io(`${SOCKET_URL}/zoom`, {
+        const socket = io(`${resolveZoomSocketOrigin()}/zoom`, {
             transports: ['websocket', 'polling'],
+            reconnection: true,
+            reconnectionAttempts: Infinity,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
+            timeout: 10000,
             autoConnect: true,
         });
 
@@ -104,6 +117,7 @@ export function useZoomSocket(accountId?: string) {
         const handleConnect = () => {
             console.log('[Zoom Socket] Connected', { accountId });
             setIsConnected(true);
+            setHasTried(true);
 
             // Subscribe to specific account if provided
             if (accountId) {
@@ -116,8 +130,15 @@ export function useZoomSocket(accountId?: string) {
             setIsConnected(false);
         };
 
+        const handleConnectError = (err: Error) => {
+            console.warn('[Zoom Socket] Connection failed', err.message);
+            setIsConnected(false);
+            setHasTried(true);
+        };
+
         socket.on('connect', handleConnect);
         socket.on('disconnect', handleDisconnect);
+        socket.on('connect_error', handleConnectError);
 
         // Register event handlers
         socket.on('calendar:updated', handleCalendarUpdate);
@@ -133,6 +154,7 @@ export function useZoomSocket(accountId?: string) {
             }
             socket.off('connect', handleConnect);
             socket.off('disconnect', handleDisconnect);
+            socket.off('connect_error', handleConnectError);
             socket.off('calendar:updated', handleCalendarUpdate);
             socket.off('settings:updated', handleSettingsUpdate);
             socket.off('booking:created', handleBookingCreated);
@@ -159,5 +181,6 @@ export function useZoomSocket(accountId?: string) {
         subscribeToAccount,
         unsubscribeFromAccount,
         isConnected,
+        hasTried,
     };
 }

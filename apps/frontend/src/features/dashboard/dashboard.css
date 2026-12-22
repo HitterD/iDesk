@@ -89,6 +89,9 @@ a.dash-stat:focus-visible { outline: 0; box-shadow: var(--td-ring), var(--dash-s
 .dash-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--dash-green); }
 .dash-live.is-off { color: var(--td-text-3); }
 .dash-live.is-off i { background: var(--dash-gray); }
+.dash-live.is-pending { color: var(--td-text-3); }
+.dash-live.is-pending i { background: var(--dash-gray); animation: dash-live-wait 1.2s var(--ease-out) infinite alternate; }
+@keyframes dash-live-wait { from { opacity: .35; } to { opacity: 1; } }
 
 /* Lists */
 .dash-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
