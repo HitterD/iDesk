@@ -1,0 +1,142 @@
+/* Booking Zoom for requesters (/client/zoom-calendar): "Jam Kosong" and "Kalender Saya". */
+
+.zf, .zc { --zf-many: #16a34a; --zf-few: #d97706; --zf-none: rgb(116 116 128); --zf-mine: hsl(var(--idesk-sapphire)); }
+.dark .zf, .dark .zc { --zf-many: #4ade80; --zf-few: #fbbf24; --zf-none: rgb(160 160 170); }
+
+/* ---- Jam Kosong ---- */
+.zf { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.zf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px 10px; }
+.zf-nav { display: flex; align-items: center; gap: 4px; }
+.zf-nav h3 { margin: 0 6px; min-width: 150px; text-align: center; font: 650 15px/1.2 var(--font-display, inherit); color: hsl(var(--idesk-text)); }
+.zf-icon, .zf-today { display: inline-flex; align-items: center; justify-content: center; height: 30px; border-radius: 9px; color: hsl(var(--idesk-text-secondary)); background: transparent; cursor: pointer; transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+.zf-icon { width: 30px; }
+.zf-icon svg { width: 16px; height: 16px; }
+.zf-icon:hover, .zf-today:hover { background: var(--td-fill); color: hsl(var(--idesk-text)); }
+.zf-icon:active, .zf-today:active { transform: scale(.94); }
+.zf-today { padding: 0 10px; margin-left: 4px; font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1px hsl(var(--idesk-border)); animation: zf-pop var(--dur-2, 200ms) var(--ease-out-back, ease-out) both; }
+.zf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: hsl(var(--idesk-text-secondary)); }
+.zf-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.zf-legend i { width: 9px; height: 9px; border-radius: 3px; }
+.zf-legend i.is-many { background: color-mix(in srgb, var(--zf-many) 55%, transparent); }
+.zf-legend i.is-few { background: color-mix(in srgb, var(--zf-few) 55%, transparent); }
+.zf-legend i.is-none { background: color-mix(in srgb, var(--zf-none) 25%, transparent); }
+.zf-legend i.is-mine { width: 7px; height: 7px; border-radius: 50%; background: var(--zf-mine); }
+
+.zf-grid { display: grid; grid-template-columns: 58px repeat(var(--zf-days, 5), minmax(0, 1fr)); gap: 0 6px; padding: 0 16px 8px; overflow: auto; }
+.zf-axis, .zf-col { display: grid; grid-auto-rows: 44px; gap: 4px; grid-template-rows: 48px; }
+.zf-corner { height: 48px; }
+.zf-hour { display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: hsl(var(--idesk-text-secondary)); }
+.zf-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 10px; font-size: 12px; color: hsl(var(--idesk-text-secondary)); text-transform: capitalize; }
+.zf-day b { font: 650 15px/1 var(--font-display, inherit); color: hsl(var(--idesk-text)); }
+.zf-day small { font-size: 10.5px; text-transform: none; }
+.zf-col.is-today .zf-day { background: color-mix(in srgb, hsl(var(--idesk-sapphire)) 9%, transparent); color: hsl(var(--idesk-sapphire)); }
+.zf-col.is-today .zf-day b { color: hsl(var(--idesk-sapphire)); }
+
+.zf-cell { --c: var(--zf-none); position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; border-radius: 10px; font-size: 11.5px; color: hsl(var(--idesk-text)); background: color-mix(in srgb, var(--c) var(--shade, 8%), transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent); overflow: hidden; cursor: pointer;
+  transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out); }
+.zf-cell.lv-many { --c: var(--zf-many); --shade: 14%; }
+.zf-cell.lv-few { --c: var(--zf-few); --shade: 14%; }
+.zf-cell.is-full { --shade: 10%; color: hsl(var(--idesk-text-secondary)); }
+.zf-cell:disabled { cursor: default; }
+.zf-cell.is-past, .zf-cell.is-closed, .zf-cell.is-off { background: transparent; box-shadow: inset 0 0 0 1px var(--td-line); color: var(--td-text-3); }
+.zf-cell.is-blocked { background: repeating-linear-gradient(135deg, var(--td-fill-2) 0 4px, transparent 4px 9px); box-shadow: none; color: var(--td-text-3); }
+.zf-count { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+.zf-count b { font: 650 15px/1 var(--font-display, inherit); font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--c) 80%, hsl(var(--idesk-text))); }
+.zf-go { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 650; color: #fff; background: var(--c); opacity: 0; transform: translateY(6px); transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out-back, var(--ease-out)); }
+.dark .zf-go { color: hsl(240 8% 8%); }
+.zf-go svg { width: 13px; height: 13px; }
+.zf-hour-inline { display: none; }
+.zf-mine { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--zf-mine); box-shadow: 0 0 0 2px hsl(var(--idesk-surface)); }
+
+/* Hover: the cell lifts and turns into "Pilih 09.00". */
+.zf-cell:not(:disabled):hover, .zf-cell:not(:disabled):focus-visible { transform: translateY(-1px); box-shadow: inset 0 0 0 1.5px var(--c), 0 6px 16px color-mix(in srgb, var(--c) 22%, transparent); }
+.zf-cell:not(:disabled):hover .zf-go, .zf-cell:not(:disabled):focus-visible .zf-go { opacity: 1; transform: none; }
+.zf-cell:not(:disabled):hover .zf-count, .zf-cell:not(:disabled):focus-visible .zf-count { opacity: 0; transform: translateY(-6px); }
+.zf-cell:not(:disabled):active { transform: scale(.96); }
+.zf-cell:focus-visible { outline: 0; box-shadow: var(--td-ring); }
+.zf-cell.is-selected { box-shadow: inset 0 0 0 2px hsl(var(--idesk-sapphire)), 0 6px 18px hsl(var(--idesk-sapphire) / .25); animation: zf-picked 420ms var(--ease-out-back, ease-out); }
+.zf-cell.is-selected::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: hsl(var(--idesk-sapphire) / .1); }
+@keyframes zf-picked { 0% { transform: scale(.94); } 60% { transform: scale(1.03); } 100% { transform: none; } }
+@keyframes zf-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+
+.zf-strip { display: none; }
+.zf-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 10px 16px; border-top: .5px solid var(--td-line); font-size: 12px; color: hsl(var(--idesk-text-secondary)); }
+.zf-foot { flex-wrap: wrap; }
+.zf-foot svg { width: 14px; height: 14px; flex: none; color: hsl(var(--idesk-sapphire)); }
+.zf-help { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; color: #be123c; background: rgb(244 63 94 / .1); }
+.zf-help svg { color: currentColor; width: 12px; height: 12px; }
+.dark .zf-help { color: #fda4af; background: rgb(244 63 94 / .16); }
+.zf-go.is-help { background: #e11d48; color: #fff; }
+.dark .zf-go.is-help { background: #fb7185; color: hsl(240 8% 8%); }
+.zf-cell.is-full:not(:disabled):hover, .zf-cell.is-full:not(:disabled):focus-visible { box-shadow: inset 0 0 0 1.5px #e11d48, 0 6px 16px rgb(225 29 72 / .2); }
+
+.zf-skeleton { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 8px 16px 16px 80px; }
+.zf-skeleton span { height: 44px; border-radius: 10px; background: var(--td-fill); animation: zf-shimmer 1.2s ease-in-out infinite; }
+@keyframes zf-shimmer { 50% { opacity: .45; } }
+
+/* Narrow panel (phone, or form open on a small laptop): one day at a time with a day strip. */
+@container (max-width: 620px) {
+  .zf-head { padding: 12px 12px 8px; }
+  .zf-legend { width: 100%; }
+  .zf-strip { display: flex; gap: 6px; padding: 0 12px 10px; overflow-x: auto; scrollbar-width: none; }
+  .zf-strip button { flex: 1 0 58px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; border-radius: 12px; font-size: 11px; color: hsl(var(--idesk-text-secondary)); box-shadow: inset 0 0 0 1px hsl(var(--idesk-border)); text-transform: capitalize; transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
+  .zf-strip button b { font: 650 16px/1 var(--font-display, inherit); color: hsl(var(--idesk-text)); }
+  .zf-strip button em { font-style: normal; font-size: 10.5px; color: var(--zf-many); text-transform: none; }
+  .zf-strip button.is-full em { color: var(--td-text-3); }
+  .zf-strip button.is-today small { color: hsl(var(--idesk-sapphire)); font-weight: 650; }
+  .zf-strip button:active { transform: scale(.95); }
+  .zf-strip button[aria-pressed='true'] { background: hsl(var(--idesk-sapphire)); box-shadow: none; color: #fff; }
+  .zf-strip button[aria-pressed='true'] b, .zf-strip button[aria-pressed='true'] em { color: #fff; }
+  .zf-grid { grid-template-columns: minmax(0, 1fr); padding: 0 12px 8px; }
+  .zf-axis, .zf-col:not(.is-shown) { display: none; }
+  .zf-col { grid-template-rows: none; grid-auto-rows: 48px; }
+  .zf-day { display: none; }
+  .zf-cell { justify-content: flex-start; padding: 0 14px; gap: 12px; font-size: 13px; }
+  .zf-hour-inline { display: inline; min-width: 44px; font-variant-numeric: tabular-nums; font-weight: 600; color: hsl(var(--idesk-text)); }
+  .zf-go { position: static; inset: auto; margin-left: auto; padding: 0 10px; height: 28px; border-radius: 8px; opacity: 1; transform: none; }
+  .zf-help { margin-left: 0; }
+  .zf-cell:not(:disabled):hover .zf-count { opacity: 1; transform: none; }
+  .zf-mine { position: static; order: 3; }
+}
+
+/* ---- Kalender Saya ---- */
+.zc-month { animation: zc-month-in var(--dur-2, 220ms) var(--ease-out) both; }
+@keyframes zc-month-in { from { opacity: 0; transform: translateX(calc(var(--dir, 1) * 12px)); } to { opacity: 1; transform: none; } }
+.zc-day { transition: background-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
+.zc-day.is-bookable:hover { box-shadow: inset 0 0 0 1.5px hsl(var(--idesk-sapphire) / .45); }
+.zc-day.is-bookable:active { background: hsl(var(--idesk-sapphire) / .08); }
+.zc-add { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; color: #fff; background: hsl(var(--idesk-sapphire)); opacity: 0; transform: scale(.6) rotate(-45deg); transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-2, 200ms) var(--ease-out-back, ease-out); pointer-events: none; }
+.zc-add svg { width: 13px; height: 13px; }
+.zc-day.is-bookable:hover .zc-add, .zc-day.is-bookable:focus-visible .zc-add { opacity: 1; transform: none; }
+.zc-day:focus-visible { outline: 0; box-shadow: inset var(--td-ring); }
+.zc-day.is-picked { box-shadow: inset 0 0 0 2px hsl(var(--idesk-sapphire)); background: hsl(var(--idesk-sapphire) / .06); }
+.zc-day.is-picked .zc-num { animation: zf-picked 420ms var(--ease-out-back, ease-out); }
+.zc-load { position: absolute; left: 8px; right: 8px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--td-fill); overflow: hidden; }
+.zc-load i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--zf-many); transition: width var(--dur-3, 320ms) var(--ease-out); }
+.zc-load.is-mid i { background: var(--zf-few); }
+.zc-load.is-high i { background: #ef4444; }
+.zc-chip { transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+.zc-chip:hover { transform: translateY(-1px); }
+.zc-chip.is-new { animation: zc-new 900ms var(--ease-out) 2; }
+@keyframes zc-new { 0% { box-shadow: 0 0 0 0 hsl(var(--idesk-sapphire) / .6); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.zc-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.zc-empty > div { display: grid; justify-items: center; gap: 6px; max-width: 320px; padding: 16px 20px; border-radius: 16px; text-align: center; background: hsl(var(--idesk-surface) / .92); box-shadow: 0 10px 30px rgb(15 23 42 / .08), inset 0 0 0 1px hsl(var(--idesk-border)); backdrop-filter: blur(6px); animation: zf-pop var(--dur-3, 320ms) var(--ease-out-back, ease-out) both; }
+.zc-empty b { font-size: 14px; color: hsl(var(--idesk-text)); }
+.zc-empty p { margin: 0; font-size: 12.5px; line-height: 1.45; color: hsl(var(--idesk-text-secondary)); }
+.zc-empty svg { width: 22px; height: 22px; color: hsl(var(--idesk-sapphire)); }
+
+/* The form card blinks once when a date or hour fills it. */
+.zc-flash { animation: zc-flash 1.1s var(--ease-out); }
+@keyframes zc-flash { 0% { box-shadow: 0 0 0 0 hsl(var(--idesk-sapphire) / .5); } 35% { box-shadow: 0 0 0 6px hsl(var(--idesk-sapphire) / .25); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.zc-filled { animation: zc-filled 900ms var(--ease-out); border-radius: 12px; }
+@keyframes zc-filled { 0% { background: hsl(var(--idesk-sapphire) / .14); } 100% { background: transparent; } }
+
+/* Tabs: the active pill slides under the label. */
+.zc-tabs { position: relative; isolation: isolate; }
+.zc-tab-ind { position: absolute; z-index: -1; top: 4px; bottom: 4px; border-radius: 9px; background: hsl(var(--idesk-surface)); box-shadow: 0 1px 3px rgb(15 23 42 / .12); transition: left var(--dur-2, 220ms) var(--ease-out), width var(--dur-2, 220ms) var(--ease-out); }
+.dark .zc-tab-ind { background: rgb(255 255 255 / .1); }
+.zc-badge-pop { animation: zf-pop var(--dur-2, 200ms) var(--ease-out-back, ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  .zf-cell:not(:disabled):hover, .zc-chip:hover, .zf-cell.is-selected { transform: none; }
+}

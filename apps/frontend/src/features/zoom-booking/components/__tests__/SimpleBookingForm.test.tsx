@@ -16,6 +16,9 @@ vi.mock('@/components/ui/ModernDatePicker', () => ({
     ),
 }));
 
+const mergedDay = vi.hoisted(() => ({ current: undefined as unknown }));
+const nextAt = (id: string, acc: string, start: string, end: string) => ({ time: start, bookings: [{ id, title: 'Rapat', bookedBy: 'Rina', startTime: start, endTime: end, zoomAccountId: acc }] });
+
 vi.mock('../../hooks', () => ({
     useCheckAvailability: vi.fn(),
     useCreateBooking: vi.fn(),
@@ -23,6 +26,8 @@ vi.mock('../../hooks', () => ({
     usePublicZoomSettings: vi.fn(),
     useDaySlotsAvailability: vi.fn(),
     useActiveUsersForParticipants: vi.fn(),
+    useZoomAccounts: () => ({ data: [{ id: 'a1', name: 'Zoom 1' }, { id: 'a2', name: 'Zoom 2' }] }),
+    useZoomMergedCalendar: () => ({ data: mergedDay.current }),
 }));
 
 vi.mock('../SimpleRecurringField', () => ({
@@ -80,6 +85,26 @@ describe('SimpleBookingForm', () => {
         } as any);
     });
 
+    it('warns that Zoom stops on its own when every free account is booked right at the end time', () => {
+        mergedDay.current = [{ date: '2026-09-04', isWorkingDay: true, isBlocked: false, slots: [nextAt('n1', 'a1', '11:00', '12:00'), nextAt('n2', 'a2', '11:00', '11:30')] }];
+        render(<SimpleBookingForm />);
+        fireEvent.click(screen.getByRole('button', { name: 'Tanggal' }));
+        fireEvent.click(screen.getByTestId('zoom-time-select'));
+        fireEvent.click(screen.getByTestId('zoom-time-select-option-10:00'));
+        expect(screen.getByTestId('zoom-auto-end-warning')).toHaveTextContent(/berhenti otomatis tepat 11\.00/);
+        mergedDay.current = undefined;
+    });
+
+    it('keeps the general note when some free account has room after the end time', () => {
+        mergedDay.current = [{ date: '2026-09-04', isWorkingDay: true, isBlocked: false, slots: [nextAt('n1', 'a1', '11:00', '12:00')] }];
+        render(<SimpleBookingForm />);
+        fireEvent.click(screen.getByRole('button', { name: 'Tanggal' }));
+        fireEvent.click(screen.getByTestId('zoom-time-select'));
+        fireEvent.click(screen.getByTestId('zoom-time-select-option-10:00'));
+        expect(screen.getByTestId('zoom-auto-end-warning')).toHaveTextContent(/kalau akun yang sama sudah dibooking/);
+        mergedDay.current = undefined;
+    });
+
     it('renders without a Zoom account picker', () => {
         render(<SimpleBookingForm />);
 
@@ -119,8 +144,21 @@ describe('SimpleBookingForm', () => {
         expect(screen.queryByText('Jam ini tidak tersedia')).not.toBeInTheDocument();
     });
 
-    it('shows admin 1607 alert and allows emergency double booking when all 10 accounts are full', async () => {
+    it('sends requesters to ICT and offers no double booking when all 10 accounts are full', () => {
         render(<SimpleBookingForm />);
+        fireEvent.change(screen.getByLabelText(/judul/i), { target: { value: 'Rapat Koordinasi Darurat' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Tanggal' }));
+        fireEvent.click(screen.getByTestId('zoom-time-select'));
+        fireEvent.click(screen.getByTestId('zoom-time-select-option-11:00'));
+
+        expect(screen.getByTestId('admin-1607-alert')).toBeInTheDocument();
+        expect(screen.getByText(/Hubungi ICT di 1607 \(Alfith\)/i)).toBeInTheDocument();
+        expect(screen.queryByTestId('emergency-double-booking-card')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /buat meeting/i })).toBeDisabled();
+    });
+
+    it('shows admin 1607 alert and allows emergency double booking when it is offered', async () => {
+        render(<SimpleBookingForm allowEmergencyDoubleBooking />);
         fireEvent.change(screen.getByLabelText(/judul/i), { target: { value: 'Rapat Koordinasi Darurat' } });
         fireEvent.click(screen.getByRole('button', { name: 'Tanggal' }));
         fireEvent.click(screen.getByTestId('zoom-time-select'));
@@ -131,7 +169,7 @@ describe('SimpleBookingForm', () => {
 
         // Expect Admin 1607 banner and emergency double booking card
         expect(screen.getByTestId('admin-1607-alert')).toBeInTheDocument();
-        expect(screen.getByText(/mohon menghubungi admin di 1607/i)).toBeInTheDocument();
+        expect(screen.getByText(/Hubungi ICT di 1607 \(Alfith\)/i)).toBeInTheDocument();
         expect(screen.getByTestId('emergency-double-booking-card')).toBeInTheDocument();
 
         // Submit button is disabled before checking the box

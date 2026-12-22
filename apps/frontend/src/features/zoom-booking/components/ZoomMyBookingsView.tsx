@@ -2,14 +2,14 @@
  * ZoomMyBookingsView — shows all of the current user's bookings
  * (upcoming and past) without needing to navigate the calendar.
  */
-import { useState, useMemo } from 'react';
-import { format, parseISO, isPast, isFuture, isToday, addMonths, subMonths, startOfMonth, endOfMonth } from 'date-fns';
+import { useState, useMemo, useLayoutEffect, useRef } from 'react';
+import { format, parseISO, isPast, isFuture, isToday, startOfMonth, endOfMonth } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import {
     Video, Calendar, Clock, ExternalLink, Copy, FileText,
-    CalendarClock, Trash2, Search, ChevronRight, ChevronLeft,
+    CalendarClock, Trash2, Search, ChevronRight,
     CheckCircle2, XCircle, AlertCircle, List, Mail, Download,
-    LayoutGrid, Maximize2, Minimize2, Play, Key, RefreshCw, Bell, MoreHorizontal
+    Play, Key, RefreshCw, Bell, MoreHorizontal
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -24,18 +24,20 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/useAuth';
-import { useMyBookings, useCancelOwnBooking, useZoomAccounts, useZoomMergedCalendar, useSyncRecording } from '../hooks';
+import { useMyBookings, useCancelOwnBooking, useZoomAccounts, useZoomMergedCalendar, useSyncRecording, usePublicZoomSettings } from '../hooks';
+import type { MergedCalendarDay } from '../hooks/useZoomBooking';
+import { dayLoad, displayWindow, hourWindow, indexMergedDays } from '../utils/scheduleMatrix';
 import { CancelBookingModal } from './CancelBookingModal';
 import { RescheduleModal } from './RescheduleModal';
 import { BookingDetailsModal } from './BookingDetailsModal';
 import { SendReminderModal } from './SendReminderModal';
 import { ZoomClientMonthCalendar } from './ZoomClientMonthCalendar';
-import { ZoomAccountsMatrix } from './ZoomAccountsMatrix';
+import { ZoomFreeHoursView } from './ZoomFreeHoursView';
 import type { ZoomBooking } from '../types';
 import { formatZoomAccountName, generateInvitationText, copyToClipboard } from '../utils';
 
 type BookingTab = 'upcoming' | 'all' | 'past' | 'recordings';
-type ViewMode = 'calendar' | 'matrix' | 'list';
+type ViewMode = 'calendar' | 'free' | 'list';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ElementType }> = {
     confirmed: { label: 'Confirmed', color: 'text-emerald-600 bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
@@ -57,6 +59,12 @@ export interface ZoomMyBookingsViewProps {
     onDateSelect?: (dateStr: string) => void;
     defaultViewMode?: ViewMode;
     hideViewSwitcher?: boolean;
+    /** "Jam Kosong": fill the booking form with this date and start time. */
+    onPickSlot?: (date: string, time: string) => void;
+    /** Date and start time the booking form holds, drawn as selected in "Jam Kosong". */
+    selectedTime?: string;
+    /** A booking just made, pulsed in the calendar. */
+    highlightId?: string | null;
 }
 
 export function ZoomMyBookingsView({
@@ -65,6 +73,9 @@ export function ZoomMyBookingsView({
     onDateSelect,
     defaultViewMode,
     hideViewSwitcher = false,
+    onPickSlot,
+    selectedTime,
+    highlightId,
 }: ZoomMyBookingsViewProps = {}) {
     const { data: bookings, isLoading } = useMyBookings();
     const cancelOwnBooking = useCancelOwnBooking();
@@ -73,17 +84,27 @@ export function ZoomMyBookingsView({
         if (defaultViewMode) return defaultViewMode;
         if (typeof window !== 'undefined') {
             const saved = localStorage.getItem('idesk_client_zoom_view_mode');
-            if (saved === 'calendar' || saved === 'matrix' || saved === 'list') return saved;
+            if (saved === 'calendar' || saved === 'list') return saved;
+            // 'matrix' was the old all-accounts matrix; "Jam Kosong" took its place.
+            if (saved === 'matrix' || saved === 'free') return onPickSlot ? 'free' : 'calendar';
         }
         return 'calendar';
     });
 
-    const [matrixDate, setMatrixDate] = useState<Date>(() => new Date());
-    const [isMatrixFullscreen, setIsMatrixFullscreen] = useState(false);
+    // The calendar's month also loads every account's meetings, to show how full each day is.
+    const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
     const { data: accounts = [] } = useZoomAccounts();
-    const mergedStart = useMemo(() => format(startOfMonth(matrixDate), 'yyyy-MM-dd'), [matrixDate]);
-    const mergedEnd = useMemo(() => format(endOfMonth(matrixDate), 'yyyy-MM-dd'), [matrixDate]);
-    const mergedCalendar = useZoomMergedCalendar(mergedStart, mergedEnd);
+    const { data: zoomSettings } = usePublicZoomSettings();
+    const mergedStart = useMemo(() => format(startOfMonth(calendarMonth), 'yyyy-MM-dd'), [calendarMonth]);
+    const mergedEnd = useMemo(() => format(endOfMonth(calendarMonth), 'yyyy-MM-dd'), [calendarMonth]);
+    const mergedCalendar = useZoomMergedCalendar(viewMode === 'calendar' ? mergedStart : undefined, viewMode === 'calendar' ? mergedEnd : undefined);
+    const dayLoads = useMemo(() => {
+        if (!mergedCalendar.data || accounts.length === 0) return undefined;
+        const index = indexMergedDays(mergedCalendar.data as MergedCalendarDay[]);
+        const window = hourWindow(displayWindow(zoomSettings?.slotStartTime, zoomSettings?.slotEndTime, index));
+        const ids = accounts.map((a) => a.id);
+        return new Map([...index.days.keys()].map((key) => [key, dayLoad(index, ids, key, window).fraction] as const));
+    }, [mergedCalendar.data, accounts, zoomSettings?.slotStartTime, zoomSettings?.slotEndTime]);
 
     const [tab, setTab] = useState<BookingTab>('upcoming');
     const [search, setSearch] = useState('');
@@ -286,103 +307,19 @@ export function ZoomMyBookingsView({
                     </div>
                 ) : (
                     <>
-                        {/* Left: View Mode Toggle */}
-                        <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/90 border border-border/40 shadow-2xs">
-                            <button
-                                type="button"
-                                onClick={() => handleViewModeChange('calendar')}
-                                className={cn(
-                                    "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 cursor-pointer",
-                                    viewMode === 'calendar'
-                                        ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-400 font-bold"
-                                        : "text-muted-foreground hover:text-foreground"
-                                )}
-                            >
-                                <Calendar className="h-3.5 w-3.5" />
-                                <span>Kalender</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleViewModeChange('matrix')}
-                                className={cn(
-                                    "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 cursor-pointer",
-                                    viewMode === 'matrix'
-                                        ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-400 font-bold"
-                                        : "text-muted-foreground hover:text-foreground"
-                                )}
-                            >
-                                <LayoutGrid className="h-3.5 w-3.5" />
-                                <span>Matrix Semua Akun</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleViewModeChange('list')}
-                                className={cn(
-                                    "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 cursor-pointer",
-                                    viewMode === 'list'
-                                        ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-400 font-bold"
-                                        : "text-muted-foreground hover:text-foreground"
-                                )}
-                            >
-                                <List className="h-3.5 w-3.5" />
-                                <span>Bookingan Saya</span>
-                                <span
-                                    className={cn(
-                                        "inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] tabular-nums font-bold",
-                                        viewMode === 'list'
-                                            ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                                            : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                                    )}
-                                >
-                                    {counts.all}
-                                </span>
-                            </button>
-                        </div>
+                        {/* Left: View Mode Toggle (the white pill slides to the active tab) */}
+                        <ViewTabs
+                            value={viewMode}
+                            onChange={handleViewModeChange}
+                            tabs={[
+                                { key: 'calendar', label: 'Kalender Saya', icon: Calendar },
+                                ...(onPickSlot ? [{ key: 'free' as const, label: 'Jam Kosong', icon: Clock }] : []),
+                                { key: 'list', label: 'Bookingan Saya', icon: List, count: counts.upcoming, countTitle: `${counts.upcoming} meeting mendatang` },
+                            ]}
+                        />
 
                         {/* Right: Mode specific toolbar */}
-                        {viewMode === 'matrix' ? (
-                            <div className="flex items-center gap-1.5">
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7 rounded-lg"
-                                    onClick={() => setMatrixDate(subMonths(matrixDate, 1))}
-                                    title="Bulan sebelumnya"
-                                >
-                                    <ChevronLeft className="h-3.5 w-3.5" />
-                                </Button>
-                                <span className="text-xs font-bold text-foreground px-1 select-none">
-                                    {format(matrixDate, 'MMMM yyyy', { locale: idLocale })}
-                                </span>
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7 rounded-lg"
-                                    onClick={() => setMatrixDate(addMonths(matrixDate, 1))}
-                                    title="Bulan berikutnya"
-                                >
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 px-2 text-[11px] font-medium"
-                                    onClick={() => setMatrixDate(new Date())}
-                                >
-                                    Hari Ini
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 px-2 text-[11px] font-medium flex items-center gap-1"
-                                    onClick={() => setIsMatrixFullscreen(!isMatrixFullscreen)}
-                                    title={isMatrixFullscreen ? "Perkecil tampilan" : "Perbesar layar penuh"}
-                                >
-                                    {isMatrixFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-                                    <span className="hidden sm:inline">{isMatrixFullscreen ? 'Kecilkan' : 'Layar Penuh'}</span>
-                                </Button>
-                            </div>
-                        ) : viewMode === 'list' ? (
+                        {viewMode === 'free' ? null : viewMode === 'list' ? (
                             <div className="flex w-fit gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/90 border border-border/40">
                                 {(
                                     [
@@ -435,71 +372,26 @@ export function ZoomMyBookingsView({
                 )}
             </div>
 
-            {/* Main Content Area: Calendar View, Matrix View, or List View */}
+            {/* Main Content Area: Calendar, Jam Kosong, or List View */}
             {viewMode === 'calendar' ? (
                 <div className="flex-1 overflow-hidden flex flex-col">
                     <ZoomClientMonthCalendar
                         bookings={bookings || []}
                         selectedDate={selectedDate}
                         onDateSelect={onDateSelect}
+                        month={calendarMonth}
+                        onMonthChange={setCalendarMonth}
+                        loads={dayLoads}
+                        highlightId={highlightId}
                         onBookingClick={(id) => {
                             if (onBookingClick) onBookingClick(id);
                             else setDetailBookingId(id);
                         }}
                     />
                 </div>
-            ) : viewMode === 'matrix' ? (
-                <div className={cn(
-                    "flex-1 overflow-hidden flex flex-col min-h-0 bg-background",
-                    isMatrixFullscreen && "fixed inset-0 z-50 p-4 shadow-2xl flex flex-col"
-                )}>
-                    {isMatrixFullscreen && (
-                        <div className="flex items-center justify-between pb-3 mb-2 border-b border-border/40 shrink-0">
-                            <div className="flex items-center gap-2">
-                                <LayoutGrid className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                                <h2 className="text-sm font-bold text-foreground">
-                                    Matriks Semua Akun — {format(matrixDate, 'MMMM yyyy', { locale: idLocale })}
-                                </h2>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setMatrixDate(subMonths(matrixDate, 1))}>
-                                    <ChevronLeft className="h-3.5 w-3.5 mr-1" /> Bulan Lalu
-                                </Button>
-                                <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setMatrixDate(new Date())}>
-                                    Hari Ini
-                                </Button>
-                                <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setMatrixDate(addMonths(matrixDate, 1))}>
-                                    Bulan Depan <ChevronRight className="h-3.5 w-3.5 ml-1" />
-                                </Button>
-                                <Button size="sm" variant="secondary" className="h-8 text-xs" onClick={() => setIsMatrixFullscreen(false)}>
-                                    <Minimize2 className="h-3.5 w-3.5 mr-1" /> Tutup Layar Penuh
-                                </Button>
-                            </div>
-                        </div>
-                    )}
-                    <div className="flex-1 min-h-0 flex flex-col overflow-auto">
-                        {mergedCalendar.isLoading ? (
-                            <div className="h-64 flex items-center justify-center gap-2 text-xs text-muted-foreground animate-pulse">
-                                <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                                <span>Memuat matriks seluruh akun Zoom...</span>
-                            </div>
-                        ) : (
-                            <ZoomAccountsMatrix
-                                currentDate={matrixDate}
-                                mergedDays={(mergedCalendar.data as any) || []}
-                                accounts={accounts || []}
-                                canBook={true}
-                                onBookingClick={(id) => {
-                                    if (onBookingClick) onBookingClick(id);
-                                    else setDetailBookingId(id);
-                                }}
-                                onCellClick={(_accountId, date) => {
-                                    onDateSelect?.(date);
-                                    if (isMatrixFullscreen) setIsMatrixFullscreen(false);
-                                }}
-                            />
-                        )}
-                    </div>
+            ) : viewMode === 'free' && onPickSlot ? (
+                <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+                    <ZoomFreeHoursView onPick={onPickSlot} selected={{ date: selectedDate, time: selectedTime }} />
                 </div>
             ) : (
                 <div className="flex-1 flex flex-col overflow-hidden">
@@ -894,6 +786,63 @@ function BookingCard({ booking, isTodayItem, onView, onReminder, onReschedule, o
                     </div>
                 </div>
             )}
+        </div>
+    );
+}
+
+interface ViewTab {
+    key: ViewMode;
+    label: string;
+    icon: React.ElementType;
+    count?: number;
+    countTitle?: string;
+}
+
+/** Segmented tabs whose white pill slides to the active one. */
+function ViewTabs({ value, onChange, tabs }: { value: ViewMode; onChange: (v: ViewMode) => void; tabs: ViewTab[] }) {
+    const wrap = useRef<HTMLDivElement>(null);
+    const [ind, setInd] = useState<{ left: number; width: number } | null>(null);
+    useLayoutEffect(() => {
+        const el = wrap.current?.querySelector<HTMLElement>(`[data-tab="${value}"]`);
+        if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
+    }, [value, tabs.length]);
+    return (
+        <div ref={wrap} role="tablist" aria-label="Tampilan" className="zc-tabs flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/90 border border-border/40 shadow-2xs">
+            {ind && <span className="zc-tab-ind" style={{ left: ind.left, width: ind.width }} aria-hidden="true" />}
+            {tabs.map((t) => {
+                const active = value === t.key;
+                const Icon = t.icon;
+                return (
+                    <button
+                        key={t.key}
+                        data-tab={t.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => onChange(t.key)}
+                        className={cn(
+                            "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors duration-150 cursor-pointer active:scale-95",
+                            active ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground hover:text-foreground",
+                            !ind && active && "bg-white shadow-xs dark:bg-slate-700"
+                        )}
+                    >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{t.label}</span>
+                        {t.count !== undefined && t.count > 0 && (
+                            <span
+                                key={t.count}
+                                title={t.countTitle}
+                                className={cn(
+                                    "zc-badge-pop inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] tabular-nums font-bold",
+                                    active ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300" : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                                )}
+                            >
+                                {t.count}
+                            </span>
+                        )}
+                    </button>
+                );
+            })}
         </div>
     );
 }
