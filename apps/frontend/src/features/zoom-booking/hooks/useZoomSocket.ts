@@ -13,6 +13,9 @@ export function resolveZoomSocketOrigin(raw: string = import.meta.env.VITE_SOCKE
     return raw.replace(/\/v1\/?$/, '').replace(/\/api\/?$/, '').replace(/\/+$/, '');
 }
 
+/** Wait before reconnecting after the server closed the socket (e.g. the access cookie was about to be refreshed). */
+export const ZOOM_SERVER_DISCONNECT_RETRY_MS = 3000;
+
 interface ZoomSocketEvents {
     'booking:created': (data: any) => void;
     'booking:cancelled': (data: { bookingId: string; reason?: string }) => void;
@@ -101,8 +104,12 @@ export function useZoomSocket(accountId?: string) {
     }, [queryClient]);
 
     useEffect(() => {
-        // Connect to Zoom namespace
+        // Own connection, not the shared one of lib/socket: a namespace on that Manager inherits its
+        // autoConnect: false and never opens, and it would authenticate with the cookie from when the shared
+        // connection was opened. A separate one always sends the current HttpOnly cookie, and closes on unmount.
         const socket = io(`${resolveZoomSocketOrigin()}/zoom`, {
+            multiplex: false,
+            withCredentials: true,
             transports: ['websocket', 'polling'],
             reconnection: true,
             reconnectionAttempts: Infinity,
@@ -114,10 +121,19 @@ export function useZoomSocket(accountId?: string) {
 
         socketRef.current = socket;
 
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
+        let dropped = false;
+
         const handleConnect = () => {
             console.log('[Zoom Socket] Connected', { accountId });
             setIsConnected(true);
             setHasTried(true);
+
+            // Changes made while disconnected were not pushed.
+            if (dropped) {
+                dropped = false;
+                handleBookingCreated(undefined);
+            }
 
             // Subscribe to specific account if provided
             if (accountId) {
@@ -125,9 +141,15 @@ export function useZoomSocket(accountId?: string) {
             }
         };
 
-        const handleDisconnect = () => {
+        const handleDisconnect = (reason?: string) => {
             console.log('[Zoom Socket] Disconnected');
             setIsConnected(false);
+            dropped = true;
+            // socket.io does not reconnect by itself after the server closed the namespace.
+            if (reason === 'io server disconnect') {
+                clearTimeout(retryTimer);
+                retryTimer = setTimeout(() => socket.connect(), ZOOM_SERVER_DISCONNECT_RETRY_MS);
+            }
         };
 
         const handleConnectError = (err: Error) => {
@@ -148,6 +170,7 @@ export function useZoomSocket(accountId?: string) {
         socket.on('sync:completed', handleSyncCompleted);
 
         return () => {
+            clearTimeout(retryTimer);
             // Unsubscribe from account
             if (accountId) {
                 socket.emit('unsubscribe:account', accountId);
