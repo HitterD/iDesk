@@ -22,6 +22,8 @@ import { persistSavedSignatureAfterCommit, prepareSigningSnapshot, type Prepared
 import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/site-scope.util';
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import { canChangeRoute, type ApprovalRoute } from '../domain/approval-route';
+import type { ApprovalStep } from '../domain/approval-phase';
+import { copyChatAttachment, loadChatAttachment } from './chat-attachment.helper';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { SOURCE_LABEL } from '../domain/approval-phase';
 import { approverMessages, labelsOfFlow } from '../domain/approver-labels';
@@ -85,6 +87,24 @@ const REASON_MIN = 5;
 const EFORM_FINISHED = EFORM_IT_BLOCKED_CANCEL_STATES;
 const REQUESTER_CANCEL_STATES = HARDWARE_REQUESTER_CANCEL_STATES;
 const IT_CANCEL_STATES = HARDWARE_IT_CANCEL_STATES;
+
+export interface PaperSignInput {
+    qr?: string;
+    messageId?: string;
+    attachmentPath?: string;
+    allSteps?: boolean;
+    reason?: string;
+    /** Filled in by the service: where the form came from, for the ticket's history. */
+    sourceLabel?: string;
+}
+
+/** What the history says about the QR of a form imported with `allSteps` (never a reason to refuse it). */
+export function paperQrNote(scanned: string, latest: string): string {
+    if (!scanned) return 'QR tidak terbaca';
+    if (scanned === latest) return 'QR cocok';
+    const old = /\/v(\d+)$/.exec(scanned)?.[1];
+    return old ? `QR dokumen v${old}, terbaru ${latest.split('/').pop()}` : 'QR bukan dari dokumen ini';
+}
 
 /** QR mismatch: the scan was signed on an older version of the document. */
 export const staleScanMessage = (scanned: string, latest: number): string => {
@@ -271,39 +291,85 @@ export class RequestFlowReviewService {
         await this.notifier.askApprover(ctx, ctx.step!, ctx.approverId!, true);
     }
 
-    /** IT imports the scanned paper signature of the active step; the QR must name the latest version of the document. */
-    async paperSign(actor: FlowActor, ticketId: string, file: Express.Multer.File | undefined, qr: string): Promise<{ version: number }> {
+    /**
+     * IT imports the scanned paper signature. Single step (the original "TTD kertas"): the active step only, and the QR
+     * must name the latest version of the document. `allSteps` ("Selesaikan dengan form ber-TTD"): the form is final, every
+     * signature still open is recorded as paper in one go, and the QR is only recorded, never a reason to refuse. The
+     * signed form is an uploaded file or an attachment already sent in the ticket's chat (`messageId` + `attachmentPath`).
+     */
+    async paperSign(
+        actor: FlowActor, ticketId: string, file: Express.Multer.File | undefined, input: string | PaperSignInput,
+    ): Promise<{ version: number; signed: number }> {
+        const opts: PaperSignInput = typeof input === 'string' ? { qr: input } : input;
+        const qr = opts.qr?.trim() ?? '';
+        let stored: string | undefined;
+        let copied: string | undefined;
         try {
             this.assertIct(actor);
             this.assertTicketId(ticketId);
-            this.assertScan(file);
-            const stored = file!.filename ? `${REQUEST_SCANS_DIR}/${file!.filename}` : undefined;
+            const fromChat = !file && Boolean(opts.messageId || opts.attachmentPath);
+            if (fromChat) {
+                const source = await loadChatAttachment(this.dataSource.manager, ticketId, opts.messageId, opts.attachmentPath,
+                    { extensions: SCAN_ALLOWED_EXTENSIONS, maxBytes: SCAN_MAX_BYTES });
+                copied = await copyChatAttachment(source, SCAN_DIR_PATH);
+                stored = `${REQUEST_SCANS_DIR}/${copied}`;
+                opts.sourceLabel = `${source.name} dari chat (${source.senderName})`;
+            } else {
+                this.assertScan(file);
+                stored = file!.filename ? `${REQUEST_SCANS_DIR}/${file!.filename}` : undefined;
+                opts.sourceLabel = opts.allSteps ? `${file!.originalname || 'berkas'} diunggah` : undefined;
+            }
             const outcome = await this.dataSource.transaction(async (manager) => {
-                const ctx = await this.reader.load(ticketId, manager, true);
+                let ctx = await this.reader.load(ticketId, manager, true);
                 assertSiteAccess(actor, ctx.ticket.siteId);
                 if (ctx.phase !== 'approval' || !ctx.step || !ctx.approverId) throw new ConflictException(MESSAGES.notApproval);
-                if (!QR_PATTERN.test(qr.trim())) throw new BadRequestException(MESSAGES.badQr);
-                if (qr.trim() !== documentQrText(ctx.ticket.ticketNumber, ctx.flow.documentVersion)) {
-                    throw new ConflictException(staleScanMessage(qr.trim(), ctx.flow.documentVersion));
+                const latestQr = documentQrText(ctx.ticket.ticketNumber, ctx.flow.documentVersion);
+                const qrNote = paperQrNote(qr, latestQr);
+                if (!opts.allSteps) {
+                    if (!QR_PATTERN.test(qr)) throw new BadRequestException(MESSAGES.badQr);
+                    if (qr !== latestQr) throw new ConflictException(staleScanMessage(qr, ctx.flow.documentVersion));
                 }
-                const signer = await this.userRepo.findOne({ where: { id: ctx.approverId }, select: ['id', 'fullName'] });
-                const result = await this.stepper.sign(manager, ctx, {
-                    signer: { id: ctx.approverId, name: signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step] },
-                    actorId: actor.userId, how: 'paper', scanPath: stored,
-                });
-                const signerName = signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step];
-                const signedMsg = ctx.flow.returnedReason
-                    ? `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName}) — dikembalikan ke IT (${ctx.flow.returnedReason})`
-                    : `${signerName} menyetujui (dokumen kertas diimpor oleh ${actor.fullName})`;
-                const publish = await this.tellSigned(manager, ctx, actor, result.next, signedMsg);
-                return { ctx, signerName, ...result, publish };
+                const publishers: Array<() => Promise<void>> = [];
+                let last: { ctx: FlowContext; next: ApprovalStep | null; version: number } | null = null;
+                // One pass per open step; a single-step import stops after the active one.
+                for (let guard = 0; guard < 2; guard += 1) {
+                    if (guard > 0) {
+                        ctx = await this.reader.load(ticketId, manager, true);
+                        if (ctx.phase !== 'approval' || !ctx.step || !ctx.approverId) break;
+                    }
+                    const signer = await this.userRepo.findOne({ where: { id: ctx.approverId! }, select: ['id', 'fullName'] });
+                    const signerName = signer?.fullName ?? labelsOfFlow(ctx).step[ctx.step!];
+                    const result = await this.stepper.sign(manager, ctx, {
+                        signer: { id: ctx.approverId!, name: signerName },
+                        actorId: actor.userId, how: 'paper', scanPath: stored,
+                    });
+                    const how = opts.sourceLabel ? `form ber-TTD ${opts.sourceLabel}, diimpor oleh ${actor.fullName}` : `dokumen kertas diimpor oleh ${actor.fullName}`;
+                    const extra = opts.allSteps ? [qrNote, opts.reason ? `catatan: ${opts.reason}` : null].filter(Boolean).join('; ') : '';
+                    const base = `${signerName} menyetujui (${how}${extra ? `; ${extra}` : ''})`;
+                    const signedMsg = ctx.flow.returnedReason ? `${base} — dikembalikan ke IT (${ctx.flow.returnedReason})` : base;
+                    publishers.push(await this.tellSigned(manager, ctx, actor, result.next, signedMsg));
+                    last = { ctx, next: result.next, version: result.version };
+                    if (!opts.allSteps || !result.next) break;
+                }
+                return { ...last!, signed: publishers.length, qrNote, publish: async () => { for (const p of publishers) await p(); } };
             });
             await outcome.publish();
             await this.notifyAfterSign(outcome.ctx, outcome.next);
-            return { version: outcome.version };
+            if (opts.allSteps) {
+                this.audit?.logAsync({
+                    userId: actor.userId,
+                    action: AuditAction.REQUEST_APPROVE,
+                    entityType: outcome.ctx.kind === 'HARDWARE' ? 'HardwareRequest' : 'EFormRequest',
+                    entityId: outcome.ctx.hardware?.id ?? outcome.ctx.eform!.id,
+                    description: `Imported signed form (${outcome.signed} step(s)) as paper signature`,
+                    newValue: { ticketId, source: opts.messageId ? { messageId: opts.messageId, attachmentPath: opts.attachmentPath } : 'upload', qr: qr || null, qrNote: outcome.qrNote, reason: opts.reason ?? null, version: outcome.version },
+                });
+            }
+            return { version: outcome.version, signed: outcome.signed };
         } catch (err) {
             // Nothing points at a refused upload; drop it instead of leaving an orphan on disk.
             await this.removeScan(file);
+            if (copied) await fs.unlink(join(SCAN_DIR_PATH, basename(copied))).catch(() => undefined);
             throw err;
         }
     }

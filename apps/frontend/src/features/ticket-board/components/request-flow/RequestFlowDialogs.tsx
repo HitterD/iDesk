@@ -8,7 +8,6 @@ import { flowApprovalLabels } from './approvalLabels';
 import type { RequestFlowView } from './flowTypes';
 import type { BasketLine, CatalogEntry } from './picker/basket';
 import { flowCalls, type FlowCall } from './useRequestFlow';
-import { readQrInBrowser } from './qrReader';
 import { ApprovalDialog } from './dialogs/ApprovalDialog';
 import { ArrivalDialog } from './dialogs/ArrivalDialog';
 import { CredentialDialog, type Credentials } from './dialogs/CredentialDialog';
@@ -17,17 +16,17 @@ import { EditItemsDialog } from './dialogs/EditItemsDialog';
 import { FulfillDialog } from './dialogs/FulfillDialog';
 import { InstallDoneDialog } from './dialogs/InstallDoneDialog';
 import { IssueDialog } from './dialogs/IssueDialog';
-import { PaperSignDialog } from './dialogs/PaperSignDialog';
 import { ProcurementDialog } from './dialogs/ProcurementDialog';
 import { RejectDialog } from './dialogs/RejectDialog';
 import { ReviewDialog } from './dialogs/ReviewDialog';
+import { SignedFormResolveContainer } from './dialogs/SignedFormResolveContainer';
 import { ReviseSignedFormDialog } from './dialogs/ReviseSignedFormDialog';
-import { UploadSignedFormDialog } from './dialogs/UploadSignedFormDialog';
+import { UploadSignedFormContainer } from './dialogs/UploadSignedFormContainer';
 
 export type RequestPanelDialog =
     | 'editDetails' | 'reviewDetails'
-    | 'review' | 'approve' | 'paper' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'issue'
-    | 'uploadSigned' | 'reviseSigned'
+    | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'issue'
+    | 'uploadSigned' | 'reviseSigned' | 'signedResolve'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
 interface RequestFlowDialogsProps {
@@ -92,15 +91,8 @@ export function RequestFlowDialogs({
                     summary={view.hardware ? items.map((i) => `${i.name}${i.recipient ? ` — ${i.recipient}` : ''}`) : [`Akses ${view.eform?.formType ?? ''} (${view.eform?.documentNumber ?? ''})`]}
                     onSubmit={(payload) => send(flowCalls.decision(ticketId, payload))} />
             )}
-            {dialog === 'paper' && (
-                <PaperSignDialog open onClose={close} ticketNumber={ticketNumber} version={view.documentVersion} onDownload={() => void openPdf(view.documentVersion)}
-                    readQr={readQrInBrowser}
-                    onSubmit={(file, qr) => {
-                        const form = new FormData();
-                        form.append('file', file);
-                        form.append('qr', qr);
-                        return api.post(`/request-flow/${ticketId}/paper-sign`, form).then(refresh);
-                    }} />
+            {dialog === 'signedResolve' && (
+                <SignedFormResolveContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={close} refresh={refresh} />
             )}
             {dialog === 'procure' && <ProcurementDialog open onClose={close} items={items.filter((i) => !i.procurementDecision)} onSubmit={(payload) => send(flowCalls.procure(ticketId, payload))} />}
             {dialog === 'arrived' && <ArrivalDialog open onClose={close} items={items} onSubmit={(payload) => send(flowCalls.arrivals(ticketId, payload))} />}
@@ -122,16 +114,7 @@ export function RequestFlowDialogs({
                 />
             )}
             {dialog === 'uploadSigned' && (
-                <UploadSignedFormDialog
-                    open onClose={close} formType={view.eform?.formType} isReupload={Boolean(view.eform?.signedUploads?.length)}
-                    onSubmit={async (files) => {
-                        const fd = new FormData();
-                        files.forEach((f) => fd.append('files', f));
-                        await api.post(`/request-flow/${ticketId}/signed-form`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-                        toast.success('Form ber-TTD berhasil diunggah');
-                        refresh();
-                    }}
-                />
+                <UploadSignedFormContainer view={view} ticketId={ticketId} requesterId={requesterId} isIct={view.viewerRoleInFlow === 'ICT'} onClose={close} refresh={refresh} />
             )}
             {dialog === 'reviseSigned' && (
                 <ReviseSignedFormDialog

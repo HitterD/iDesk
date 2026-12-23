@@ -25,9 +25,17 @@ export function isFinalStepPhase(phase?: string | null): boolean {
     return phase === 'install' || phase === 'fulfill';
 }
 
-/** Phases where ICT can resolve via the final-step dialog (including requester-waiting stages without requester response). */
-export function canResolveFromFlow(phase?: string | null): boolean {
-    return phase === 'upload' || phase === 'schedule' || phase === 'install' || phase === 'fulfill';
+/** Approval phases: ICT resolves them only with a signed form (chat attachment or scan) that records the open signatures. */
+export function isApprovalPhase(phase?: string | null): boolean {
+    return phase === 'appr_mgr' || phase === 'appr_gm';
+}
+
+/**
+ * Phases where ICT can resolve via the final-step dialog (including requester-waiting stages without requester response).
+ * An E-Form waiting on a signature resolves with the signed form; a hardware request still has procurement ahead.
+ */
+export function canResolveFromFlow(phase?: string | null, kind?: string | null): boolean {
+    return phase === 'upload' || phase === 'schedule' || phase === 'install' || phase === 'fulfill' || (isApprovalPhase(phase) && kind !== 'HARDWARE');
 }
 
 /** Whether resolving uses the exception: administrative E-Form closure or Hardware handover with requester confirmation. */
@@ -59,9 +67,10 @@ export function requestNextStepMessage(phase?: string | null, opts?: { slotsOffe
 
 export function headerResolveTooltip(
     phase: FlowPhase,
-    opts?: { slotsOffered?: boolean; scheduleStatus?: string | null },
+    opts?: { slotsOffered?: boolean; scheduleStatus?: string | null; kind?: string | null },
 ): string {
     if (phase === 'upload') return 'Tutup tanpa pemberian akses';
+    if (isApprovalPhase(phase) && opts?.kind !== 'HARDWARE') return 'Selesaikan dengan form ber-TTD (dari chat atau hasil scan)';
     if (phase === 'schedule' || (phase === 'install' && opts?.scheduleStatus === 'CONFIRMED')) {
         return 'Selesaikan tanpa respons pemohon';
     }

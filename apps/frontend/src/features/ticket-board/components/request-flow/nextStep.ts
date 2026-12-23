@@ -183,8 +183,8 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
         case 'appr_gm':
             return step({
                 tone: 'navy', icon: 'pen', title: `Menunggu tanda tangan ${phase === 'appr_mgr' ? flowApprovalLabels(view).manager.toLowerCase() : flowApprovalLabels(view).gm}`,
-                sub: 'Tidak ada yang perlu Anda lakukan. Bila beliau tanda tangan di kertas, pakai "TTD kertas".',
-                second: P('remind', 'Ingatkan', 'bell', ''), more: [{ act: 'paper', label: 'TTD kertas (unduh & unggah)', icon: 'upload' }, ...editMore],
+                sub: 'Tidak ada yang perlu Anda lakukan. Bila form ber-TTD dikirim lewat chat atau kertas, pakai "Selesaikan dengan form ber-TTD".',
+                second: P('remind', 'Ingatkan', 'bell', ''), more: [{ act: 'paper', label: 'Selesaikan dengan form ber-TTD', icon: 'upload' }, ...editMore],
             });
         case 'procure':
             return step({ mine: true, icon: 'package', title: 'Catat pembelian barang', sub: 'Isi vendor & biaya. Barang tidak tersedia? Ganti dulu lewat "Ubah barang".', primary: P('procure', 'Catat pembelian', 'package'), second: P('editItems', 'Ubah barang', 'pen', '') });

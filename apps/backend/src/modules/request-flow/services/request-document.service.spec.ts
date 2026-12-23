@@ -131,3 +131,32 @@ describe('snapshot PDF final', () => {
         expect(approvalPdfSlots({ kind: 'EFORM', formType: 'VPN' }, 'MANAGER')[1]).toEqual({ role: 'GM', label: 'GM', required: false });
     });
 });
+
+describe('RequestDocumentService.scanFile', () => {
+    const IT = { userId: 'it-1', role: 'AGENT', siteId: 'site-1' } as never;
+    const dir = require('path').join(process.cwd(), 'uploads', 'request-scans');
+    const name = `spec-${Date.now()}.pdf`;
+    beforeAll(() => { require('fs').mkdirSync(dir, { recursive: true }); require('fs').writeFileSync(require('path').join(dir, name), '%PDF-1.4'); });
+    afterAll(() => { require('fs').rmSync(require('path').join(dir, name), { force: true }); });
+
+    it('serves the stored scan of an imported version to someone who may see the document', async () => {
+        const { service, dataSource } = setup();
+        (dataSource.manager.findOne as jest.Mock).mockResolvedValueOnce({ version: 2, kind: 'IMP', scanPath: `request-scans/${name}` });
+        const file = await service.scanFile(IT, 't-1', 2);
+        expect(file.path.endsWith(`request-scans/${name}`)).toBe(true);
+        expect(file.mimeType).toBe('application/pdf');
+    });
+
+    it('says plainly when a version has no scan, and never leaves the scan folder', async () => {
+        const { service, dataSource } = setup();
+        (dataSource.manager.findOne as jest.Mock).mockResolvedValueOnce({ version: 2, kind: 'DIG', scanPath: null });
+        await expect(service.scanFile(IT, 't-1', 2)).rejects.toThrow('Versi ini tidak punya hasil scan');
+        (dataSource.manager.findOne as jest.Mock).mockResolvedValueOnce({ version: 2, kind: 'IMP', scanPath: 'tickets/other/secret.pdf' });
+        await expect(service.scanFile(IT, 't-1', 2)).rejects.toThrow('Versi ini tidak punya hasil scan');
+    });
+
+    it('refuses someone outside the request', async () => {
+        const { service } = setup();
+        await expect(service.scanFile({ userId: 'x', role: 'USER', siteId: 'site-1' } as never, 't-1', 2)).rejects.toThrow('Tidak berhak');
+    });
+});

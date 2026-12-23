@@ -23,6 +23,7 @@ import { EditItemsDto } from '../dto/edit-items.dto';
 import { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { InstallDoneDto } from '../dto/install-done.dto';
 import { PaperSignDto } from '../dto/paper-sign.dto';
+import { SignedFormFromChatDto } from '../dto/signed-form-from-chat.dto';
 import { ApproverDirectoryService } from '../services/approver-directory.service';
 import { contentDisposition } from '../../eform-request/eform-document-file-name';
 import { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
@@ -358,6 +359,30 @@ export class RequestFlowController {
         res.end(buffer);
     }
 
+    @Get(':ticketId/document/scan')
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'The scan an imported paper-signature version came from (?v=N), shown inline' })
+    async documentScan(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Query('v', ParseIntPipe) version: number,
+        @Query('download') download: string | undefined,
+        @Res() res: Response,
+    ) {
+        const viewer = { userId: req.user.userId, role: req.user.role, siteId: req.user.siteId ?? null };
+        const file = await this.documents.scanFile(viewer, ticketId, version);
+        res.set({
+            'Content-Type': file.mimeType,
+            'Content-Security-Policy': file.mimeType === 'application/pdf' ? "default-src 'none'" : "default-src 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-cache',
+            'Content-Disposition': contentDisposition(download === 'true' ? 'attachment' : 'inline', file.fileName),
+        });
+        res.sendFile(file.path, (err) => {
+            if (err && !res.headersSent) res.status(404).json({ statusCode: 404, message: 'Berkas scan tidak ditemukan' });
+        });
+    }
+
     @Post(':ticketId/paper-sign')
     @HttpCode(200)
     @Roles(...REQUEST_PROCESSOR_ROLES)
@@ -371,22 +396,24 @@ export class RequestFlowController {
         @UploadedFile() file: Express.Multer.File | undefined,
         @Body() dto: PaperSignDto,
     ) {
-        return this.reviews.paperSign(actorOf(req), ticketId, file, dto.qr);
+        return this.reviews.paperSign(actorOf(req), ticketId, file, dto);
     }
 
     @Post(':ticketId/signed-form')
     @HttpCode(200)
     @Roles(...REQUESTER_ROLES)
     @ApiConsumes('multipart/form-data')
-    @ApiOperation({ summary: 'Upload 1-3 signed form files (PDF/JPG/PNG, max 10MB each) as a new version' })
+    @ApiOperation({ summary: 'Upload 1-3 signed form files (PDF/JPG/PNG, max 10MB each), or pick one sent in the chat, as a new version' })
     @UseInterceptors(FilesInterceptor('files', SIGNED_FORM_MAX_FILES, SIGNED_FORM_UPLOAD))
     uploadSignedForm(
         @Request() req: { user: AuthenticatedUser },
         @Param('ticketId') ticketId: string,
         @UploadedFiles() files: Express.Multer.File[] | undefined,
+        @Body() fromChat: SignedFormFromChatDto,
         @Query('initial') initial?: string,
     ) {
-        return this.signedUploads.upload(actorOf(req), ticketId, files, { initial: initial === 'true' });
+        const chat = fromChat?.messageId || fromChat?.attachmentPath ? { messageId: fromChat.messageId, attachmentPath: fromChat.attachmentPath } : undefined;
+        return this.signedUploads.upload(actorOf(req), ticketId, files, { initial: initial === 'true', chat });
     }
 
     @Post(':ticketId/signed-form/revise')

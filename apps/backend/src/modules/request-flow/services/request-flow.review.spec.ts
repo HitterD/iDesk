@@ -259,7 +259,7 @@ describe('RequestFlowReviewService.paperSign', () => {
         const { service, manager, documents } = setup(waiting());
         const file = { ...pdfFile(), filename: '0b6d3c4e-1111-4222-8333-444455556666.pdf' };
 
-        await expect(service.paperSign(IT, TID, file, '221126-QC-0035/v3')).resolves.toEqual({ version: 2 });
+        await expect(service.paperSign(IT, TID, file, '221126-QC-0035/v3')).resolves.toEqual({ version: 2, signed: 1 });
 
         expect(manager.save).toHaveBeenCalledWith(EFormSignature, expect.objectContaining({
             signerRole: 'MANAGER',

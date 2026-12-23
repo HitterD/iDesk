@@ -89,15 +89,15 @@ describe('useTicketListMutations RESOLVED & 409 handling', () => {
         expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('handles 409 REQUEST_FLOW_FINAL_STEP_REQUIRED in appr_mgr phase: skips reply and shows next-step toast', async () => {
+    it('handles 409 REQUEST_FLOW_FINAL_STEP_REQUIRED in review phase: skips reply and shows next-step toast', async () => {
         const onFinalStepRequired = vi.fn();
         vi.mocked(api.patch).mockRejectedValue({
             response: {
                 status: 409,
                 data: {
                     code: REQUEST_FLOW_FINAL_STEP_CODE,
-                    phase: 'appr_mgr',
-                    message: 'Belum bisa diselesaikan: menunggu persetujuan atasan.',
+                    phase: 'review',
+                    message: 'Belum bisa diselesaikan: tinjau permintaan terlebih dahulu.',
                 },
             },
         });
@@ -113,7 +113,7 @@ describe('useTicketListMutations RESOLVED & 409 handling', () => {
 
         expect(api.post).not.toHaveBeenCalled();
         expect(onFinalStepRequired).not.toHaveBeenCalled();
-        expect(toast.info).toHaveBeenCalledWith('Menunggu persetujuan atasan');
+        expect(toast.info).toHaveBeenCalledWith('Tinjau permintaan terlebih dahulu');
         expect(toast.error).not.toHaveBeenCalled();
     });
 

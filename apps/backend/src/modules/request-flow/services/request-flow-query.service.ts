@@ -75,7 +75,7 @@ export interface RequestFlowView {
     returnedReason: string | null;
     rescheduleCount: number;
     documentVersion: number;
-    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string }[];
+    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean }[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel: boolean;
     hardware?: {
@@ -149,6 +149,9 @@ export class RequestFlowQueryService {
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
         const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
+        // scanPath is not selected by default (it names a private file): only whether a version has one is shown.
+        const scanned = new Set((await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id, kind: 'IMP' }, select: ['version', 'scanPath'] }) ?? [])
+            .filter((r) => r.scanPath).map((r) => r.version));
         const rawGmApproverId = ctx.kind === 'EFORM'
             ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
             : ctx.flow.gmId;
@@ -216,6 +219,7 @@ export class RequestFlowQueryService {
             documentVersion: flow.documentVersion,
             revisions: revisions.map((r) => ({
                 version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
+                ...(scanned.has(r.version) ? { hasScan: true } : {}),
             })),
             viewerRoleInFlow: role,
             canCancel: canCancelFlow({ kind: ctx.kind, status, role }),

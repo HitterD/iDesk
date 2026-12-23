@@ -195,7 +195,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
 
     const handleResolveAction = () => {
         if (isRequestTicket && isRequestFlowResolveBlocked(ticket.flowPhase)) {
-            if (canResolveFromFlow(ticket.flowPhase)) {
+            if (canResolveFromFlow(ticket.flowPhase, ticket.requestKind)) {
                 setFinalStepOpen(true);
             } else {
                 toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));
@@ -647,7 +647,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
             />
 
             {finalStepOpen && (
-                <RequestFinalStepModal ticketId={ticket.id} onClose={() => setFinalStepOpen(false)} />
+                <RequestFinalStepModal ticketId={ticket.id} ticketNumber={ticket.ticketNumber} onClose={() => setFinalStepOpen(false)} />
             )}
         </div>
     );

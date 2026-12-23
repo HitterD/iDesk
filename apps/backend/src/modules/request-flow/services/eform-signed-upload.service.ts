@@ -13,6 +13,7 @@ import { EFormPdfService } from '../../eform-request/eform-pdf.service';
 import type { ApproverSnapshot, ApproverSnapshots } from '../../eform-request/eform-approver-pdf';
 import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
 import type { ApproverPickDto } from '../dto/approver-pick.dto';
+import { copyChatAttachment, loadChatAttachment } from './chat-attachment.helper';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload, type SignedUploadFileMeta } from '../../eform-request/entities/eform-signed-upload.entity';
@@ -201,13 +202,21 @@ export class EformSignedUploadService {
         actor: FlowActor,
         ticketId: string,
         files: Express.Multer.File[] | undefined,
-        options?: { initial?: boolean },
+        options?: { initial?: boolean; chat?: { messageId?: string; attachmentPath?: string } },
     ): Promise<EFormSignedUpload> {
         let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; publish: () => Promise<void> };
         let committed = false;
+        let fromChat: Express.Multer.File | null = null;
         try {
             if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
-            const list = files ?? [];
+            if (!files?.length && options?.chat) {
+                // A file already sent in this ticket's chat: copied into the signed-form folder, the chat keeps its own.
+                const source = await loadChatAttachment(this.dataSource.manager, ticketId, options.chat.messageId, options.chat.attachmentPath,
+                    { extensions: SIGNED_FORM_ALLOWED_EXT, maxBytes: SIGNED_FORM_MAX_BYTES });
+                const storedName = await copyChatAttachment(source, SIGNED_FORM_UPLOAD_PATH);
+                fromChat = { filename: storedName, originalname: source.name, size: source.size, path: join(SIGNED_FORM_UPLOAD_PATH, storedName) } as Express.Multer.File;
+            }
+            const list = fromChat ? [fromChat] : files ?? [];
             if (list.length === 0) throw new BadRequestException(MESSAGES.noFiles);
             if (list.length > SIGNED_FORM_MAX_FILES) throw new BadRequestException(MESSAGES.tooManyFiles);
             for (const file of list) {
@@ -268,11 +277,12 @@ export class EformSignedUploadService {
                     signedUploadReminderSentAt: null,
                 });
 
+                const fromChatText = fromChat ? ` dari chat (${fromChat.originalname})` : '';
                 const text = options?.initial
                     ? `${actor.fullName} melampirkan form ber-TTD (v${version})`
                     : isReupload
-                    ? `${actor.fullName} mengunggah ulang form ber-TTD (v${version})`
-                    : `${actor.fullName} mengunggah form ber-TTD (v${version})`;
+                    ? `${actor.fullName} mengunggah ulang form ber-TTD${fromChatText} (v${version})`
+                    : `${actor.fullName} mengunggah form ber-TTD${fromChatText} (v${version})`;
                 const publish = await this.stepper.tellWithin(manager, ctx, {
                     actorId: actor.userId,
                     phase: 'UPLOADED',
@@ -283,7 +293,7 @@ export class EformSignedUploadService {
             });
             committed = true;
         } catch (err) {
-            if (!committed) await this.removeFiles(files);
+            if (!committed) await this.removeFiles(fromChat ? [fromChat] : files);
             throw err;
         }
 

@@ -12,7 +12,7 @@ import { canEditItems } from './nextStep';
 import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
 import { RequestFlowDialogs, type RequestPanelDialog } from './RequestFlowDialogs';
-import { isWithoutRequesterFlow } from './requestFinalStep';
+import { isApprovalPhase, isWithoutRequesterFlow } from './requestFinalStep';
 import { RequestItemsCard } from './RequestItemsCard';
 import { useDocumentPreview } from './useDocumentPreview';
 import { saveResponse } from '@/lib/pdf/downloadFile';
@@ -21,6 +21,7 @@ import { eformFileName } from '@/lib/pdf/eformFileName';
 import { flowCalls, useRequestFlow, useRequestFlowAction, type FlowCall } from './useRequestFlow';
 import { type Credentials } from './dialogs/CredentialDialog';
 import { RequestEditDialog } from './dialogs/RequestEditDialog';
+import { ScanViewerDialog } from './dialogs/ScanViewerDialog';
 import { basketFromItems, type BasketLine, type CatalogEntry } from './picker/basket';
 
 interface RequestFlowPanelProps {
@@ -47,7 +48,7 @@ function directCall(act: string, ticketId: string, view: RequestFlowView): FlowC
 }
 
 const DIALOG_ACTS: Record<string, RequestPanelDialog> = {
-    review: 'review', approve: 'approve', paper: 'paper', procure: 'procure', arrived: 'arrived', schedule: 'schedule', reschedule: 'schedule',
+    review: 'review', approve: 'approve', paper: 'signedResolve', procure: 'procure', arrived: 'arrived', schedule: 'schedule', reschedule: 'schedule',
     pickSlot: 'pickSlot', installDone: 'installDone', directHandover: 'directHandover', fulfill: 'fulfill', reportIssue: 'issue', editItems: 'editItems', rejectIT: 'rejectIT',
     cancelReq: 'cancelReq', showCred: 'credentials', docNumber: 'docNumber', uploadSigned: 'uploadSigned', reviseSigned: 'reviseSigned',
 };
@@ -62,6 +63,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const [complete, setComplete] = useState(false);
     const [withoutRequester, setWithoutRequester] = useState(false);
     const [credentials, setCredentials] = useState<Credentials | null>(null);
+    const [scanVersion, setScanVersion] = useState<number | null>(null);
 
     useEffect(() => {
         if (!externalAction || !view) return;
@@ -69,7 +71,9 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             setDialog('editDetails');
             return;
         }
-        if (isWithoutRequesterFlow(view)) {
+        if (isApprovalPhase(view.phase) && view.kind === 'EFORM') {
+            setDialog('signedResolve');
+        } else if (isWithoutRequesterFlow(view)) {
             setWithoutRequester(true);
             setComplete(false);
             setDialog(view.kind === 'HARDWARE' ? 'installDone' : 'fulfill');
@@ -187,8 +191,10 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             )}
             {slot === 'document' && (
                 <DocumentPane revisions={view.revisions} previewData={preview.data} previewError={preview.error} onPrint={printDocument} onDownload={(v) => void openPdf(v)}
-                    onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => setDialog('paper') : undefined} />
+                    onViewScan={setScanVersion}
+                    onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => setDialog('signedResolve') : undefined} />
             )}
+            {scanVersion !== null && <ScanViewerDialog ticketId={ticketId} version={scanVersion} onClose={() => setScanVersion(null)} />}
             <RequestFlowDialogs
                 dialog={dialog} setDialog={setDialog} close={close} view={view} ticketId={ticketId} ticketNumber={ticketNumber}
                 requesterId={requesterId} requesterName={requesterName} complete={complete} withoutRequester={withoutRequester}

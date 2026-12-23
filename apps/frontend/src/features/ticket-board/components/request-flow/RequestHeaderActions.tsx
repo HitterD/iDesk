@@ -11,10 +11,11 @@ interface RequestHeaderActionsProps {
 /** Header action buttons for ICT on a request ticket ("Ubah" + "Resolved"). */
 export function RequestHeaderActions({ flow, onEdit, onResolve }: RequestHeaderActionsProps) {
     if (flow.viewerRoleInFlow !== 'ICT' || !canEditRequest(flow)) return null;
-    const canResolve = canResolveFromFlow(flow.phase);
+    const canResolve = canResolveFromFlow(flow.phase, flow.kind);
     const tooltip = headerResolveTooltip(flow.phase, {
         slotsOffered: hasOfferedSlots(flow),
         scheduleStatus: flow.hardware?.schedule?.status ?? null,
+        kind: flow.kind,
     });
     return (
         <>

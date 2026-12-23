@@ -208,7 +208,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         if (!ticket) return;
         const phase = requestFlow?.phase ?? ticket.flowPhase ?? null;
         const slotsOffered = hasOfferedSlots(requestFlow);
-        if (canResolveFromFlow(phase)) {
+        if (canResolveFromFlow(phase, requestFlow?.kind ?? ticket.requestKind ?? null)) {
             setRequestAction({ kind: 'resolve', ticketId: ticket.id });
             return;
         }

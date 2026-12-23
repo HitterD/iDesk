@@ -17,10 +17,12 @@ interface DocumentPaneProps {
     onDownload: (version: number) => void;
     onPrint?: () => void;
     onImport?: () => void;
+    /** Opens the signed form an imported version came from. */
+    onViewScan?: (version: number) => void;
 }
 
 /** The "Dokumen" tab (mockup renderDocPane): the PDF itself on the left, the actions and the version history on the right. */
-export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport }: DocumentPaneProps) {
+export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan }: DocumentPaneProps) {
     const ordered = [...revisions].sort((a, b) => b.version - a.version);
     const latest = ordered[0]?.version;
     return (
@@ -34,12 +36,12 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
             <div className="req-docpane__side">
                 <section className="req-card" aria-label="Dokumen">
                     <h3><FileCheck aria-hidden="true" />Satu dokumen, satu sumber</h3>
-                    <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Impor hanya diterima jika QR cocok dengan versi terakhir.</p>
+                    <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Form ber-TTD bisa diambil dari chat atau hasil scan; bila QR tidak cocok dengan versi terakhir, alasannya wajib dicatat.</p>
                     {latest !== undefined && (
                         <div className="req-btnrow">
                             <button type="button" className="req-btn req-btn--sm" onClick={() => onDownload(latest)}><Download aria-hidden="true" />Unduh v{latest}</button>
                             {onPrint && <button type="button" className="req-btn req-btn--sm" onClick={onPrint} disabled={!previewData}><Printer aria-hidden="true" />Cetak</button>}
-                            {onImport && <button type="button" className="req-btn req-btn--sm req-btn--navy" onClick={onImport}><Upload aria-hidden="true" />Impor bertanda tangan</button>}
+                            {onImport && <button type="button" className="req-btn req-btn--sm req-btn--navy" onClick={onImport}><Upload aria-hidden="true" />Selesaikan dengan form ber-TTD</button>}
                         </div>
                     )}
                 </section>
@@ -53,7 +55,9 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                                     <b data-testid="revision-label">{revision.label}</b>
                                     <small>{revision.actorName ? `${revision.actorName} · ` : ''}{when.format(new Date(revision.createdAt))}</small>
                                 </div>
-                                <span className="req-revs__kind">{KIND_LABEL[revision.kind] ?? revision.kind}</span>
+                                {revision.hasScan && onViewScan
+                                    ? <button type="button" className="req-revs__kind req-revs__scan" onClick={() => onViewScan(revision.version)} aria-label={`Lihat form ber-TTD dokumen v${revision.version}`}>Lihat scan</button>
+                                    : <span className="req-revs__kind">{KIND_LABEL[revision.kind] ?? revision.kind}</span>}
                             </li>
                         ))}
                     </ol>

@@ -99,7 +99,7 @@ export function useKanbanStatusActions({
         const ticket = tickets.find((t) => t.id === id) ?? (selectedTicket?.id === id ? selectedTicket : undefined);
         if (!ticket) return;
         if (status === 'RESOLVED' && isNonSlaTicket(ticket) && isRequestFlowResolveBlocked(ticket.flowPhase)) {
-            if (canResolveFromFlow(ticket.flowPhase)) {
+            if (canResolveFromFlow(ticket.flowPhase, ticket.requestKind)) {
                 setFinalStepTicketId(ticket.id);
             } else {
                 toast.info(requestNextStepMessage(ticket.flowPhase, { slotsOffered: ticket.flowScheduleAwaitingUser }));
