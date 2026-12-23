@@ -65,6 +65,16 @@ describe('TicketCreateService', () => {
         }));
     });
 
+    it('files a retired category from an old draft or template as GENERAL', async () => {
+        const { service, ticketRepo } = buildService({
+            'user-1': { id: 'user-1', role: UserRole.USER, siteId: 'site-smg', isActive: true },
+        });
+
+        await service.createTicket('user-1', { ...ORACLE_DTO, category: 'Billing', ticketType: TicketType.SERVICE });
+
+        expect(ticketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'GENERAL' }));
+    });
+
     it('files on behalf of another user: requester owns it, the agent is recorded as creator', async () => {
         const requester = { id: 'user-1', role: UserRole.USER, siteId: 'site-krw', isActive: true };
         const { service, ticketRepo } = buildService({

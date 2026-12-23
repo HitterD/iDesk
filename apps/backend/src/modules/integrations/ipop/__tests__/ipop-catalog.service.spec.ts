@@ -11,7 +11,7 @@ const modules = [
 
 const build = () => new IpopCatalogService(
     { find: jest.fn().mockResolvedValue(modules) } as any,
-    { find: jest.fn().mockResolvedValue([{ value: 'Billing' }]) } as any,
+    { find: jest.fn().mockResolvedValue([{ value: 'General Inquiry' }, { value: 'Technical Issue' }, { value: 'Billing' }]) } as any,
 );
 
 describe('IpopCatalogService', () => {
@@ -19,8 +19,10 @@ describe('IpopCatalogService', () => {
         const list = await build().listModules();
 
         expect(list.map((m) => m.slug)).toEqual(['it-support', 'oracle-k2', 'web-developer', 'mobile-developer']);
-        expect(list[0].categories).toEqual(['GENERAL', 'HARDWARE', 'SOFTWARE', 'NETWORK', 'Billing', 'HARDWARE_INSTALLATION']);
+        expect(list[0].categories).toEqual(['GENERAL', 'HARDWARE', 'SOFTWARE', 'NETWORK', 'Technical Issue', 'HARDWARE_INSTALLATION']);
         expect(list[0].supportsHardwareInstallation).toBe(true);
+        expect(list[0].categoryDescriptions).toEqual({ HARDWARE_INSTALLATION: expect.stringContaining('new device') });
+        expect(list[1].categoryDescriptions).toEqual({});
         expect(list[1]).toMatchObject({ categories: ['ORACLE_REQUEST'], defaultCategory: 'ORACLE_REQUEST', supportsHardwareInstallation: false });
     });
 
@@ -36,7 +38,11 @@ describe('IpopCatalogService', () => {
 
     it('keeps IT Support tickets as SERVICE with the chosen category', async () => {
         expect(await build().resolveRoute('it-support', 'NETWORK')).toMatchObject({ category: 'NETWORK', ticketType: TicketType.SERVICE });
-        expect(await build().resolveRoute('it-support', 'Billing')).toMatchObject({ category: 'Billing' });
+        expect(await build().resolveRoute('it-support', 'Technical Issue')).toMatchObject({ category: 'Technical Issue' });
+    });
+
+    it.each(['General Inquiry', 'Billing'])('still accepts retired %s from a cached form or resend queue, as GENERAL', async (category) => {
+        expect(await build().resolveRoute('it-support', category)).toMatchObject({ category: 'GENERAL', ticketType: TicketType.SERVICE });
     });
 
     it('marks hardware installation on IT Support', async () => {

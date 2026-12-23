@@ -20,6 +20,7 @@ import { departmentDivision, generateNextTicketNumber, withTicketNumberRetry } f
 import { SlaClockService } from './sla-clock.service';
 import { HandlingSiteService } from '../../sites/handling-site.service';
 import { clearTicketSlaColumns, isNonSlaTicketType } from '../utils/non-sla-ticket.util';
+import { newTicketCategory } from '../utils/retired-category.util';
 
 /** An external system that filed the ticket; (source, ref) is unique, so retries are idempotent. */
 export interface ExternalTicketRef {
@@ -169,7 +170,7 @@ export class TicketCreateService {
             title: createTicketDto.title,
             description: createTicketDto.description,
             priority: createTicketDto.priority,
-            category: createTicketDto.category || 'GENERAL',
+            category: newTicketCategory(createTicketDto.category),
             ticketType: createTicketDto.ticketType || TicketType.SERVICE,
             handlingTeam,
             source: createTicketDto.source || TicketSource.WEB,
