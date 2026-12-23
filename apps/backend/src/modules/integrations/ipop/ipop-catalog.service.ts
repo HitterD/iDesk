@@ -4,10 +4,15 @@ import { Repository } from 'typeorm';
 import { TicketModule } from '../../ticketing/entities/ticket-module.entity';
 import { AttributeType, TicketAttribute } from '../../ticketing/entities/ticket-attribute.entity';
 import { TicketPriority, TicketType } from '../../ticketing/entities/ticket.entity';
+import { DEFAULT_TICKET_CATEGORY, isRetiredCategory, newTicketCategory } from '../../ticketing/utils/retired-category.util';
 
 export const HARDWARE_INSTALLATION_CATEGORY = 'HARDWARE_INSTALLATION';
 /** Built-in IT Support categories, as offered by the web create form. */
-const IT_SUPPORT_BASE_CATEGORIES = ['GENERAL', 'HARDWARE', 'SOFTWARE', 'NETWORK'];
+const IT_SUPPORT_BASE_CATEGORIES = [DEFAULT_TICKET_CATEGORY, 'HARDWARE', 'SOFTWARE', 'NETWORK'];
+/** Helper text for categories whose name alone is easy to confuse with another one. */
+const IT_SUPPORT_CATEGORY_DESCRIPTIONS: Readonly<Record<string, string>> = {
+    [HARDWARE_INSTALLATION_CATEGORY]: 'Schedule the setup of a new device. For a broken device, choose Hardware.',
+};
 /** Priorities a requester may pick (HARDWARE_INSTALLATION is set by the category). */
 const SELECTABLE_PRIORITIES = [TicketPriority.LOW, TicketPriority.MEDIUM, TicketPriority.HIGH, TicketPriority.CRITICAL];
 
@@ -27,6 +32,8 @@ export interface IpopModuleInfo {
     name: string;
     description: string | null;
     categories: string[];
+    /** Short helper text per category value; only categories that need one are listed. */
+    categoryDescriptions: Readonly<Record<string, string>>;
     /** Category used when the caller sends none (dev modules), else null = required. */
     defaultCategory: string | null;
     priorities: TicketPriority[];
@@ -59,6 +66,7 @@ export class IpopCatalogService {
                 name: m.name,
                 description: m.description ?? null,
                 categories: devType ? [devType] : itCategories,
+                categoryDescriptions: devType ? {} : IT_SUPPORT_CATEGORY_DESCRIPTIONS,
                 defaultCategory: devType ?? null,
                 priorities: SELECTABLE_PRIORITIES,
                 supportsHardwareInstallation: !devType,
@@ -67,7 +75,7 @@ export class IpopCatalogService {
     }
 
     /** Validates module + category and returns the queue the ticket must land in. */
-    async resolveRoute(slug: string, category: string | undefined): Promise<IpopRoute> {
+    async resolveRoute(slug: string, requestedCategory: string | undefined): Promise<IpopRoute> {
         const module = (await this.supportedModules()).find((m) => m.slug === slug);
         if (!module) {
             throw new BadRequestException(`Unknown or inactive module "${slug}". See GET /modules.`);
@@ -75,15 +83,17 @@ export class IpopCatalogService {
 
         const devType = DEV_MODULE_TYPES[slug];
         if (devType) {
-            if (category && category !== devType) {
+            if (requestedCategory && requestedCategory !== devType) {
                 throw new BadRequestException(`Module "${slug}" only accepts category "${devType}".`);
             }
             return { module, category: devType, ticketType: devType, isHardwareInstallation: false };
         }
 
-        if (!category) {
+        if (!requestedCategory) {
             throw new BadRequestException(`category is required for module "${slug}".`);
         }
+        // iPop caches the category list and resends queued tickets, so a retired one may still arrive.
+        const category = newTicketCategory(requestedCategory);
         const allowed = await this.itSupportCategories();
         if (!allowed.includes(category)) {
             throw new BadRequestException(`Category "${category}" is not valid for module "${slug}". Allowed: ${allowed.join(', ')}.`);
@@ -104,7 +114,7 @@ export class IpopCatalogService {
 
     private async itSupportCategories(): Promise<string[]> {
         const extra = await this.attributeRepo.find({ where: { type: AttributeType.CATEGORY, isEnabled: true } });
-        const values = [...IT_SUPPORT_BASE_CATEGORIES, ...extra.map((a) => a.value), HARDWARE_INSTALLATION_CATEGORY];
+        const values = [...IT_SUPPORT_BASE_CATEGORIES, ...extra.map((a) => a.value).filter((v) => !isRetiredCategory(v)), HARDWARE_INSTALLATION_CATEGORY];
         return [...new Set(values)];
     }
 }

@@ -72,9 +72,10 @@ The queues a user may pick, with their categories. Use it to fill the iPop dropd
 [
   { "slug": "it-support", "name": "IT Support Tickets", "description": null,
     "categories": ["GENERAL", "HARDWARE", "SOFTWARE", "NETWORK", "HARDWARE_INSTALLATION"],
+    "categoryDescriptions": { "HARDWARE_INSTALLATION": "Schedule the setup of a new device. For a broken device, choose Hardware." },
     "defaultCategory": null, "priorities": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
     "supportsHardwareInstallation": true },
-  { "slug": "oracle-k2", "name": "Oracle K2 Request", "categories": ["ORACLE_REQUEST"],
+  { "slug": "oracle-k2", "name": "Oracle K2 Request", "categories": ["ORACLE_REQUEST"], "categoryDescriptions": {},
     "defaultCategory": "ORACLE_REQUEST", "priorities": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
     "supportsHardwareInstallation": false }
 ]
@@ -82,6 +83,13 @@ The queues a user may pick, with their categories. Use it to fill the iPop dropd
 
 The module the user picks decides the queue: `it-support` -> IT Support, `oracle-k2` -> Oracle/K2,
 `web-developer` -> Web Developer, `mobile-developer` -> Mobile Developer.
+
+`categoryDescriptions` holds short helper text per category value, only for categories that need one.
+Show it next to or under the category name.
+
+`General Inquiry` and `Billing` are retired: they are no longer listed. `POST /tickets` still accepts
+them (cached lists, queued resends) and files the ticket as `GENERAL`. Tickets filed before keep their old
+category in every response.
 
 ## 3. `POST /tickets`
 
