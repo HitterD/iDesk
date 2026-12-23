@@ -4,16 +4,20 @@ import { useAuth } from '@/stores/useAuth';
 import { TicketActionDialog } from '../ticket-detail/TicketActionDialog';
 import { FulfillDialog } from './dialogs/FulfillDialog';
 import { InstallDoneDialog } from './dialogs/InstallDoneDialog';
-import { canResolveFromFlow, hasOfferedSlots, isWithoutRequesterFlow, requestNextStepMessage } from './requestFinalStep';
+import { canResolveFromFlow, hasOfferedSlots, isApprovalPhase, isWithoutRequesterFlow, requestNextStepMessage } from './requestFinalStep';
+import { SignedFormResolveContainer } from './dialogs/SignedFormResolveContainer';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from './useRequestFlow';
 
 interface RequestFinalStepModalProps {
     ticketId: string;
     onClose: () => void;
+    /** For the approval stages: the ticket number the form's QR is compared with, and who asked (marks their files). */
+    ticketNumber?: string;
+    requesterId?: string;
 }
 
 /** Opens the request-flow final step (`InstallDoneDialog` or `FulfillDialog`) from list or kanban. */
-export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepModalProps) {
+export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', requesterId }: RequestFinalStepModalProps) {
     const { user } = useAuth();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
     const action = useRequestFlowAction(ticketId);
@@ -27,7 +31,7 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
             onClose();
             return;
         }
-        if (view && !canResolveFromFlow(view.phase)) {
+        if (view && !canResolveFromFlow(view.phase, view.kind)) {
             notified.current = true;
             toast.info(requestNextStepMessage(view.phase, { slotsOffered: hasOfferedSlots(view) }));
             onClose();
@@ -44,7 +48,14 @@ export function RequestFinalStepModal({ ticketId, onClose }: RequestFinalStepMod
         );
     }
 
-    if (!view || !canResolveFromFlow(view.phase)) return null;
+    if (!view || !canResolveFromFlow(view.phase, view.kind)) return null;
+
+    if (isApprovalPhase(view.phase)) {
+        return (
+            <SignedFormResolveContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId}
+                onClose={onClose} refresh={() => undefined} />
+        );
+    }
 
     const withoutRequester = isWithoutRequesterFlow(view);
 

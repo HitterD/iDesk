@@ -57,7 +57,11 @@ export interface FlowSchedule {
     note: string | null;
 }
 
-export interface FlowRevision { version: number; kind: 'GEN' | 'DIG' | 'IMP' | 'FIN'; label: string; actorName: string; createdAt: string }
+export interface FlowRevision {
+    version: number; kind: 'GEN' | 'DIG' | 'IMP' | 'FIN'; label: string; actorName: string; createdAt: string;
+    /** An imported paper signature whose scan (the signed form as received) can be opened. */
+    hasScan?: boolean;
+}
 
 export interface RequestFlowView {
     kind: RequestKind;

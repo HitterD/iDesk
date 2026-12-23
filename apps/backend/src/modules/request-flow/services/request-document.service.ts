@@ -18,6 +18,12 @@ import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../en
 import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText, renderHardwareRequestPdf, type HardwarePdfItem } from '../pdf/hardware-request-pdf';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { basename, extname, join } from 'path';
+import { promises as fs } from 'fs';
+
+/** Where imported paper scans live (same folder as `REQUEST_SCANS_DIR` of the review service; never served by URL). */
+const SCANS_ROOT = join(process.cwd(), 'uploads');
+const SCAN_MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 
 export interface DocumentViewer extends SiteActor { userId: string }
 
@@ -59,6 +65,24 @@ export class RequestDocumentService {
     /** Remembers which stored scan a paper-signed revision came from. */
     async attachScan(flowId: string, version: number, scanPath: string, manager: EntityManager): Promise<void> {
         await manager.update(RequestDocumentRevision, { flowId, version }, { scanPath });
+    }
+
+    /** The scan an imported paper-signature revision came from (the signed form exactly as IT received it). */
+    async scanFile(viewer: DocumentViewer, ticketId: string, version: number): Promise<{ path: string; fileName: string; mimeType: string }> {
+        const ctx = await this.reader.load(ticketId);
+        this.assertCanView(viewer, ctx);
+        if (!Number.isInteger(version) || version < 1) throw new BadRequestException('Versi dokumen tidak valid');
+        const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, {
+            where: { flowId: ctx.flow.id, version }, select: ['id', 'version', 'kind', 'scanPath'],
+        });
+        const stored = revision?.scanPath ?? null;
+        if (!stored || !stored.startsWith('request-scans/')) throw new NotFoundException('Versi ini tidak punya hasil scan');
+        const name = basename(stored);
+        const path = join(SCANS_ROOT, 'request-scans', name);
+        const ext = extname(name).toLowerCase();
+        const exists = await fs.stat(path).then((st) => st.isFile()).catch(() => false);
+        if (!exists || !SCAN_MIME[ext]) throw new NotFoundException('Berkas scan tidak ditemukan');
+        return { path, mimeType: SCAN_MIME[ext], fileName: `${this.fileNameOf(ctx, version, false).replace(/\.pdf$/i, '')}-scan${ext}` };
     }
 
     /** The PDF of `version` (default: the latest), with its QR and version in the footer. */

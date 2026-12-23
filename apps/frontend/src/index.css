@@ -2410,6 +2410,10 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-revs li:first-child { border-top: 0; padding-top: 0; }
 .req-revs li.is-cur .req-revs__v { background: hsl(var(--req-navy)); color: #fff; }
 .req-revs__kind { flex: none; padding: 2px 8px; border-radius: 999px; background: hsl(var(--muted)); font-size: 11px; font-weight: 650; color: hsl(var(--muted-foreground)); }
+.req-revs__scan { border: 0; cursor: pointer; background: hsl(var(--req-navy-bg)); color: hsl(var(--req-navy)); transition: filter .15s, transform .12s; }
+.req-revs__scan:hover { filter: brightness(.96); }
+.req-revs__scan:active { transform: scale(.97); }
+.dark .req-revs__scan { background: hsl(222 40% 20%); color: hsl(222 90% 82%); }
 .req-revs li > div { flex: 1; min-width: 0; }
 .req-revs b { display: block; font-size: 13px; }
 .req-revs small { color: hsl(var(--muted-foreground)); font-size: 11.5px; }
@@ -2710,4 +2714,5 @@ a.da-attn__row:hover { background: hsl(var(--muted)); }
 .pv-pages { display: grid; gap: 10px; justify-items: center; width: 100%; }
 .pv-canvas { max-width: 100%; height: auto; background: #fff; border-radius: 6px; box-shadow: 0 6px 24px -12px rgb(0 0 0 / .45); }
 .req-docpane__frame { width: 100%; max-height: min(78vh, 900px); overflow: auto; border-radius: 12px; background: hsl(var(--muted) / .5); padding: 8px; }
+.req-docpane__scan { display: block; width: 100%; max-width: 720px; margin: 0 auto; border-radius: 6px; box-shadow: 0 2px 12px rgb(0 0 0 / .18); }
 @media (max-width: 1100px) { .req-docpane { grid-template-columns: minmax(0, 1fr); } .req-docpane__frame { max-height: 70vh; } }
