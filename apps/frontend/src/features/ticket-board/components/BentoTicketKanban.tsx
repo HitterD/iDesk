@@ -723,7 +723,8 @@ export const BentoTicketKanban: React.FC<BentoTicketKanbanProps> = ({
             )}
 
             {finalStepTicketId && (
-                <RequestFinalStepModal ticketId={finalStepTicketId} onClose={() => setFinalStepTicketId(null)} />
+                <RequestFinalStepModal ticketId={finalStepTicketId} requesterId={tickets.find((t) => t.id === finalStepTicketId)?.user?.id}
+                    onClose={() => setFinalStepTicketId(null)} />
             )}
         </div>
     );

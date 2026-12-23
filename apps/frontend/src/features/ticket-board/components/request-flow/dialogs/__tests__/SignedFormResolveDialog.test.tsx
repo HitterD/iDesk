@@ -82,6 +82,32 @@ describe('SignedFormResolveDialog', () => {
     });
 });
 
+describe('preselection when the chat loads after the dialog is open', () => {
+    const dialog = (list: ReturnType<typeof collectChatFormCandidates>) => (
+        <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} formType="VPN" approvals={approvals}
+            candidates={list} viewerName="Raka"
+            loadCandidate={async (c) => new File(['%PDF'], c.name, { type: 'application/pdf' })} readQr={async () => 'T-1/v3'} onSubmit={async () => undefined} />
+    );
+    const checked = (name: RegExp) => screen.getByRole('radio', { name }).getAttribute('aria-checked');
+
+    it('ticks the requester\'s newest file once the messages arrive, so "Lanjut" turns on', async () => {
+        const { rerender } = render(dialog([]));
+        rerender(dialog(collectChatFormCandidates(messages, 'req')));
+        expect(await screen.findByText(/QR cocok/)).toBeTruthy();
+        expect(checked(/ttd\.pdf/)).toBe('true');
+        expect((screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('keeps the file ICT picked when a newer one from the requester arrives', async () => {
+        const { rerender } = render(dialog(collectChatFormCandidates(messages.slice(0, 1), 'req')));
+        fireEvent.click(screen.getByRole('radio', { name: /lama\.pdf/ }));
+        rerender(dialog(collectChatFormCandidates(messages, 'req')));
+        await screen.findByText(/QR cocok/);
+        expect(checked(/lama\.pdf/)).toBe('true');
+        expect(checked(/ttd\.pdf/)).toBe('false');
+    });
+});
+
 describe('paper-sign + fulfill bodies', () => {
     it('sends the chat file by message and path, all steps, and names the access document in the note', async () => {
         const { paperSignForm, fulfillBody } = await import('../SignedFormResolveContainer');

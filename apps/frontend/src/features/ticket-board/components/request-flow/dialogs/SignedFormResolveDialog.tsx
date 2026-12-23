@@ -4,7 +4,7 @@ import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { TicketActionDialog } from '../../ticket-detail/TicketActionDialog';
-import type { ChatFormCandidate } from '../signedFormSources';
+import { suggestedCandidate, type ChatFormCandidate } from '../signedFormSources';
 import '../signed-form-resolve.css';
 
 export const NOTE_MAX = 500;
@@ -138,13 +138,14 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
         }
     };
 
-    // Preselect the requester's newest file: that is nearly always the signed form.
+    // Preselect the requester's newest file: that is nearly always the signed form. The chat may still be loading
+    // when the dialog opens, so this waits for it; a file already chosen is never replaced.
+    const suggested = props.initialPath ? candidates.find((c) => c.path === props.initialPath) : suggestedCandidate(candidates);
     useEffect(() => {
-        const first = props.initialPath ? candidates.find((c) => c.path === props.initialPath) : fromRequester[0];
-        if (open && first && !source) void choose({ from: 'chat', candidate: first });
+        if (open && suggested && pick.current === 0) void choose({ from: 'chat', candidate: suggested });
         if (props.initialStep === 2 && accessFiles[0]) setAccessPath(accessFiles[0].path);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open]);
+    }, [open, suggested?.path]);
 
     useEffect(() => () => { if (preview?.kind === 'image') URL.revokeObjectURL(preview.url); }, [preview]);
 

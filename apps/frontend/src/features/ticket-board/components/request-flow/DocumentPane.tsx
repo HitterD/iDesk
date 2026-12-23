@@ -36,7 +36,7 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
             <div className="req-docpane__side">
                 <section className="req-card" aria-label="Dokumen">
                     <h3><FileCheck aria-hidden="true" />Satu dokumen, satu sumber</h3>
-                    <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Form ber-TTD bisa diambil dari chat atau hasil scan; bila QR tidak cocok dengan versi terakhir, alasannya wajib dicatat.</p>
+                    <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Form ber-TTD bisa diambil dari chat atau hasil scan; QR yang tidak cocok dengan versi terakhir tidak menghalangi, dan catatannya opsional.</p>
                     {latest !== undefined && (
                         <div className="req-btnrow">
                             <button type="button" className="req-btn req-btn--sm" onClick={() => onDownload(latest)}><Download aria-hidden="true" />Unduh v{latest}</button>
