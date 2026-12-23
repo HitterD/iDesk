@@ -259,13 +259,16 @@ export class IpopTicketService {
         const user = await this.userRepo.findOne({ where: { employeeId: query.nik }, select: ['id'] });
         if (!user) return [];
         // Every ticket of this requester (filed in iPop or in iDesk), as in iDesk "My Tickets".
+        const mine = {
+            userId: user.id,
+            ...(query.state === 'open' ? { status: Not(In(TICKET_INACTIVE_STATUSES)) } : {}),
+        };
+        const visibleTypes = { ...mine, ticketType: Not(In(HIDDEN_FROM_REQUESTER)) };
         const tickets = await this.ticketRepo.find({
-            where: {
-                userId: user.id,
-                ticketType: Not(In(HIDDEN_FROM_REQUESTER)),
-                ...(scope.ownTicketsOnly ? { externalSource: scope.source } : {}),
-                ...(query.state === 'open' ? { status: Not(In(TICKET_INACTIVE_STATUSES)) } : {}),
-            },
+            // iPop treats a ticket missing here as removed: like isIpopVisible, its own tickets come back whatever their type.
+            where: scope.ownTicketsOnly
+                ? { ...visibleTypes, externalSource: scope.source }
+                : [visibleTypes, { ...mine, externalSource: IPOP_SOURCE }],
             relations: VIEW_RELATIONS,
             order: { createdAt: 'DESC' },
             take: MAX_LIST,

@@ -11,7 +11,7 @@ afterAll(() => rmSync(TMP_UPLOADS, { recursive: true, force: true }));
 import { BadRequestException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { In, Not, QueryFailedError } from 'typeorm';
 import { IpopTicketService, isIpopVisible, plainText, visitOf } from '../ipop-ticket.service';
-import { TicketPriority, TicketSource, TicketStatus, TicketType, HandlingTeam } from '../../../ticketing/entities/ticket.entity';
+import { TicketPriority, TicketSource, TicketStatus, TicketType, HandlingTeam, TICKET_INACTIVE_STATUSES } from '../../../ticketing/entities/ticket.entity';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
 
@@ -139,10 +139,41 @@ describe('IpopTicketService.find', () => {
 
         await service.find({ nik: '00000024', state: 'open' });
 
+        const [byType] = ticketRepo.find.mock.calls[0][0].where;
+        expect(byType).toEqual({
+            userId: 'u-1',
+            status: Not(In(TICKET_INACTIVE_STATUSES)),
+            ticketType: Not(In([TicketType.ICT_BUDGET, TicketType.HARDWARE_INSTALLATION])),
+        });
+    });
+
+    // iPop drops tickets missing from this list, so it must agree with isIpopVisible.
+    it('also returns the tickets the NIK filed through iPop, whatever their type', async () => {
+        const { service, ticketRepo, userRepo } = build();
+        userRepo.findOne.mockResolvedValue({ id: 'u-1' });
+
+        await service.find({ nik: '00000024', state: 'open' });
+
         const where = ticketRepo.find.mock.calls[0][0].where;
-        expect(where.userId).toBe('u-1');
-        expect(where).not.toHaveProperty('externalSource');
-        expect(where.ticketType).toEqual(Not(In([TicketType.ICT_BUDGET, TicketType.HARDWARE_INSTALLATION])));
+        expect(where).toHaveLength(2);
+        expect(where[1]).toEqual({ userId: 'u-1', status: Not(In(TICKET_INACTIVE_STATUSES)), externalSource: 'IPOP' });
+    });
+
+    it.each([
+        ['open', { status: Not(In(TICKET_INACTIVE_STATUSES)) }],
+        ['all', {}],
+    ] as const)('keeps the list of a connected app to its own tickets of requester-visible types (state=%s)', async (state, status) => {
+        const { service, ticketRepo, userRepo } = build();
+        userRepo.findOne.mockResolvedValue({ id: 'u-1' });
+
+        await service.find({ nik: '00000024', state }, { source: 'EBBK', ticketSource: TicketSource.API, modules: null, ownTicketsOnly: true });
+
+        expect(ticketRepo.find.mock.calls[0][0].where).toEqual({
+            userId: 'u-1',
+            externalSource: 'EBBK',
+            ticketType: Not(In([TicketType.ICT_BUDGET, TicketType.HARDWARE_INSTALLATION])),
+            ...status,
+        });
     });
 
     it('requires externalRef or nik', async () => {
