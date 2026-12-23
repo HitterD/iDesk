@@ -124,7 +124,8 @@ Responses:
 - `GET /tickets/{ticketNumber}`: any ticket iPop may see (iPop- or iDesk-filed).
 - `GET /tickets?externalRef=...`: tickets filed through iPop only.
 - `GET /tickets?nik=...&state=open|all`: all tickets of that requester, iPop- and iDesk-filed
-  (newest first, max 100). Use it for the initial sync when a user opens their ticket page:
+  (newest first, max 100). Tickets filed through iPop are included whatever their type; hardware-installation
+  tickets created in iDesk are not. Use it for the initial sync when a user opens their ticket page:
   tickets that existed before the integration went live are not pushed by webhook.
 
 ```json
