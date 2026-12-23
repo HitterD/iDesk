@@ -209,13 +209,21 @@ through iDesk's normal reply path: the same chat, events, SLA clock and notifica
 message typed in iDesk.
 
 ```json
-{ "nik": "00061058", "content": "Siap, saya cek sekarang." }
+{ "nik": "00061058", "content": "Siap, saya cek sekarang.", "clientRequestId": "6f1c1f36-1c4b-4b55-8d38-6f2d9c6f6d55" }
 ```
+
+- `clientRequestId` (optional): a UUID in the dashed form (`Guid.NewGuid().ToString()`), anything else is `400`.
+  Generate one per message and send the **same** value on "Try again". The retry then answers `201` with the
+  `id` and `createdAt` of the message already posted and posts, notifies and sends webhooks only once, also when
+  both requests arrive together or the ticket was closed in between. Without it every request posts a message.
+  - It is unique per ticket and person: the same value on another ticket or from another NIK is a separate message.
+  - `content` is not compared: use a new value when the text was edited, or the edit is dropped.
+  - iDesk versions without this field reject it with `400`: start sending it only after iDesk is deployed.
 
 - Allowed for the ticket's requester side (requester, the staff who filed it, participants)
   and the **assigned agent**. Anyone else: `403`.
 - `422` when the NIK has no active iDesk account; `404` when the ticket is not shared with iPop;
-  `400` for an empty message or a closed ticket.
+  `400` for an empty message or a new message on a closed ticket.
 - Plain text only, at most 4000 characters. Files are added in iDesk.
 - Answer `201`: `{ "id": "…", "createdAt": "…" }`.
 

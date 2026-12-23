@@ -198,4 +198,9 @@ export class IpopReplyDto {
     @MaxLength(4000)
     @Sanitize()
     content: string;
+
+    @ApiPropertyOptional({ format: 'uuid', description: 'New UUID per message; a retry with the same value returns the first message instead of posting again' })
+    @IsOptional()
+    @IsUUID()
+    clientRequestId?: string;
 }

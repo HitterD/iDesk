@@ -322,6 +322,7 @@ Semua endpoint tiket mengembalikan bentuk yang sama:
 
 - Boleh dikirim oleh **pemohon, pengirim (`submittedBy`), anggota tiket, atau agen yang menangani**. Orang lain mendapat `403`.
 - Teks biasa, maksimal 4000 karakter. Tiket yang sudah ditutup menghasilkan `400`.
+- Opsional `clientRequestId` (UUID, baru untuk tiap pesan): kirim ulang dengan nilai yang sama mengembalikan pesan pertama, tidak membuat pesan ganda. Pakai nilai baru bila isi pesan diubah.
 - Pesan masuk ke chat iDesk seperti diketik di iDesk: notifikasi, status, dan SLA ikut berjalan.
 - Respons `201`: `{ "id": "…", "createdAt": "…" }`.
 
