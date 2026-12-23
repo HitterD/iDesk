@@ -1,6 +1,6 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenException, forwardRef, Optional, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, In } from 'typeorm';
+import { EntityManager, QueryFailedError, Repository, DataSource, In } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Ticket, TicketStatus } from '../entities/ticket.entity';
 import { AttachmentInfo, TicketMessage } from '../entities/ticket-message.entity';
@@ -19,6 +19,16 @@ import { loadMentionNames } from '../utils/mention-names.util';
 import { TicketMentionService } from './ticket-mention.service';
 import { isNonSlaTicket } from '../utils/non-sla-ticket.util';
 import { hasOnlyValidSheetFormats, SHEET_FORMAT_INVALID_MESSAGE, SHEET_MESSAGE_MAX_LENGTH } from '../../../shared/core/validators/sheet-format.validator';
+
+const PG_UNIQUE_VIOLATION = '23505';
+/** One message per ticket + sender + clientRequestId (migration CreatePrivateTicketNotes). */
+const MESSAGE_REQUEST_INDEX = 'IDX_ticket_message_request';
+
+function isRepeatedRequest(error: unknown): boolean {
+    if (!(error instanceof QueryFailedError)) return false;
+    const { code, constraint } = error.driverError as { code?: string; constraint?: string };
+    return code === PG_UNIQUE_VIOLATION && constraint === MESSAGE_REQUEST_INDEX;
+}
 
 @Injectable()
 export class TicketMessagingService {
@@ -197,7 +207,7 @@ export class TicketMessagingService {
         // without its SLA timer started (or its firstResponseAt set). Now atomic
         // via dataSource.transaction. Event emit / WS push moved outside the
         // transaction so listeners only fire on commit.
-        const { savedMessage, ticket, user, startedWork, senderSideRole, isFirstAgentReply, duplicate, senderReadMarker, now, original } = await this.dataSource.transaction(async (manager) => {
+        const store = async (manager: EntityManager) => {
             if (authorizePrivateShare) await authorizePrivateShare(manager);
             const ticket = await manager.findOne(Ticket, {
                 where: { id: ticketId },
@@ -205,9 +215,6 @@ export class TicketMessagingService {
             });
             if (!ticket) {
                 throw new NotFoundException('Ticket not found');
-            }
-            if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
-                throw new BadRequestException(TICKET_CLOSED_MESSAGE);
             }
 
             const user = await manager.findOne(User, { where: { id: userId } });
@@ -226,6 +233,10 @@ export class TicketMessagingService {
                 const existing = await manager.findOne(TicketMessage, { where: { ticketId, senderId: userId, clientRequestId } });
                 if (existing) return { savedMessage: existing, ticket, user, startedWork: false,
                     senderSideRole: user.role, isFirstAgentReply: false, duplicate: true, senderReadMarker: null, now: null, original: null };
+            }
+            // After the lookup above: a retry of a stored message gets its answer even once the ticket is closed.
+            if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
+                throw new BadRequestException(TICKET_CLOSED_MESSAGE);
             }
             const original = await this.replyTarget(manager, ticketId, options.replyToId, isHandler, isInternal);
             // Quoting a message deleted meanwhile: store the deleted quote, never its old text.
@@ -292,7 +303,13 @@ export class TicketMessagingService {
             await manager.save(Ticket, ticket);
 
             return { savedMessage, ticket, user, startedWork, senderSideRole, isFirstAgentReply, duplicate: false, senderReadMarker, now, original };
-        });
+        };
+        const { savedMessage, ticket, user, startedWork, senderSideRole, isFirstAgentReply, duplicate, senderReadMarker, now, original } =
+            await this.dataSource.transaction(store).catch((error: unknown) => {
+                // The same request was committed while this one was running: run again to answer with its message.
+                if (!clientRequestId || !isRepeatedRequest(error)) throw error;
+                return this.dataSource.transaction(store);
+            });
 
         const mentionMap = this.userRepo?.manager ? await this.mentionNames([savedMessage]) : new Map<string, string>();
         const messageWithSender = {

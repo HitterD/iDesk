@@ -8,8 +8,9 @@ const TMP_UPLOADS = mkdtempSync(join(tmpdir(), 'ipop-test-'));
 process.env.UPLOAD_DIR = TMP_UPLOADS;
 afterAll(() => rmSync(TMP_UPLOADS, { recursive: true, force: true }));
 
-import { BadRequestException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, UnprocessableEntityException, ValidationPipe } from '@nestjs/common';
 import { In, Not, QueryFailedError } from 'typeorm';
+import { IpopReplyDto } from '../dto/ipop-ticket.dto';
 import { IpopTicketService, isIpopVisible, plainText, visitOf } from '../ipop-ticket.service';
 import { TicketPriority, TicketSource, TicketStatus, TicketType, HandlingTeam, TICKET_INACTIVE_STATUSES } from '../../../ticketing/entities/ticket.entity';
 
@@ -301,7 +302,7 @@ describe('IpopTicketService.reply (from the iPop Notifier)', () => {
         const { service, messaging } = setup(replyTicket(), { id: 'u-req', isActive: true });
         await expect(service.reply('GEN-0001', { nik: '00000024', content: '  Sudah bisa, terima kasih  ' }))
             .resolves.toEqual({ id: 'm-9', createdAt: '2026-10-19T03:00:00.000Z' });
-        expect(messaging.replyToTicket).toHaveBeenCalledWith('t-1', 'u-req', 'Sudah bisa, terima kasih');
+        expect(messaging.replyToTicket).toHaveBeenCalledWith('t-1', 'u-req', 'Sudah bisa, terima kasih', [], [], false, [], undefined);
     });
 
     it('finds the ticket by its iDesk id too (agents have no iPop copy)', async () => {
@@ -313,7 +314,7 @@ describe('IpopTicketService.reply (from the iPop Notifier)', () => {
     it('lets the assigned agent reply', async () => {
         const { service, messaging } = setup(replyTicket(), { id: 'u-agent', isActive: true });
         await service.reply('GEN-0001', { nik: '00061058', content: 'Siap, saya cek' });
-        expect(messaging.replyToTicket).toHaveBeenCalledWith('t-1', 'u-agent', 'Siap, saya cek');
+        expect(messaging.replyToTicket).toHaveBeenCalledWith('t-1', 'u-agent', 'Siap, saya cek', [], [], false, [], undefined);
     });
 
     it('refuses anyone else, even ICT staff not assigned to the ticket', async () => {
@@ -329,5 +330,20 @@ describe('IpopTicketService.reply (from the iPop Notifier)', () => {
         await expect(ctx.service.reply('GEN-0001', { nik: 'x', content: 'hi' })).rejects.toBeInstanceOf(UnprocessableEntityException);
         ctx = setup(replyTicket({ externalSource: null, user: { employeeId: null } }), { id: 'u-req', isActive: true });
         await expect(ctx.service.reply('GEN-0001', { nik: 'x', content: 'hi' })).rejects.toBeInstanceOf(NotFoundException);
+    });
+});
+
+describe('IpopReplyDto.clientRequestId', () => {
+    const CLIENT_REQUEST_ID = '6f1c1f36-1c4b-4b55-8d38-6f2d9c6f6d55';
+    // Same options as the global pipe in main.ts.
+    const parse = (body: object) => new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+        .transform({ nik: '00000024', content: 'halo', ...body }, { type: 'body', metatype: IpopReplyDto });
+
+    it('is optional and otherwise a UUID', async () => {
+        await expect(parse({})).resolves.toEqual({ nik: '00000024', content: 'halo' });
+        await expect(parse({ clientRequestId: CLIENT_REQUEST_ID })).resolves.toMatchObject({ clientRequestId: CLIENT_REQUEST_ID });
+        for (const clientRequestId of ['', 'retry-1', 7, [CLIENT_REQUEST_ID], `{${CLIENT_REQUEST_ID}}`]) {
+            await expect(parse({ clientRequestId })).rejects.toBeInstanceOf(BadRequestException);
+        }
     });
 });

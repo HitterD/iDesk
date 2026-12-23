@@ -229,7 +229,7 @@ export class IpopTicketService {
         if (!allowed) throw new ForbiddenException('Only the requester side or the assigned agent can reply from this app');
         const content = dto.content.trim();
         if (!content) throw new BadRequestException('Message cannot be empty');
-        const saved = await this.messaging.replyToTicket(ticket.id, user.id, content);
+        const saved = await this.messaging.replyToTicket(ticket.id, user.id, content, [], [], false, [], dto.clientRequestId);
         return { id: saved.id, createdAt: new Date(saved.createdAt).toISOString() };
     }
 
