@@ -4,6 +4,8 @@ vi.mock('@/lib/slaCountdown', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/lib/slaCountdown')>(),
     useSlaClock: () => null,
 }));
+vi.mock('@/lib/pdf/PdfCanvasViewer', () => ({ PdfCanvasViewer: () => null }));
+vi.mock('../request-flow/qrReader', () => ({ readQrInBrowser: async () => null }));
 vi.mock('@/components/ui/TicketQuickPreview', () => ({
     TicketQuickPreview: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -155,6 +157,34 @@ describe('TicketListRow request tickets', () => {
 
         expect(toast.info).toHaveBeenCalledWith('Menunggu persetujuan atasan');
         expect(onUpdateStatus).not.toHaveBeenCalled();
+    });
+
+    it('request ticket waiting on a signature: picking Resolved ticks the requester\'s file', async () => {
+        vi.clearAllMocks();
+        const user = userEvent.setup();
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('%PDF')));
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.endsWith('/messages')
+                ? [{ id: 'm-1', createdAt: '2026-12-22T01:10:00Z', sender: { id: 'u-1', fullName: 'Andi' }, attachments: ['/uploads/ttd.pdf'] }]
+                : {
+                    kind: 'EFORM', phase: 'appr_gm', phaseLabel: 'Menunggu GM', route: 'MANAGER_GM', managerId: null, gmId: null,
+                    hardwareSource: null, returnedReason: null, rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: 'ICT',
+                },
+        }));
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <MemoryRouter>
+                    <TicketListRow ticket={{ ...base, requestKind: 'EFORM', flowPhase: 'appr_gm' }} index={0} showSiteColumn={false} canEdit
+                        isSelected={false} agents={[]} onSelect={vi.fn()} onUpdatePriority={vi.fn()} onUpdateStatus={vi.fn()} onAssign={vi.fn()} />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+        const statusTriggers = screen.getAllByRole('button', { name: 'Status: In Progress' });
+        await user.click(statusTriggers[statusTriggers.length - 1]);
+        await user.click(screen.getByRole('option', { name: 'Resolved' }));
+
+        expect(await screen.findByRole('radio', { name: /ttd\.pdf/, checked: true })).toBeInTheDocument();
+        vi.unstubAllGlobals();
     });
 
     it('request ticket in install phase: picking Resolved opens RequestFinalStepModal (InstallDoneDialog)', async () => {

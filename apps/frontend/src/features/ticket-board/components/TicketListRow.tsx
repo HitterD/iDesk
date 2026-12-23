@@ -647,7 +647,7 @@ export const TicketListRow: React.FC<TicketListRowProps> = React.memo(({
             />
 
             {finalStepOpen && (
-                <RequestFinalStepModal ticketId={ticket.id} ticketNumber={ticket.ticketNumber} onClose={() => setFinalStepOpen(false)} />
+                <RequestFinalStepModal ticketId={ticket.id} ticketNumber={ticket.ticketNumber} requesterId={ticket.user?.id} onClose={() => setFinalStepOpen(false)} />
             )}
         </div>
     );
