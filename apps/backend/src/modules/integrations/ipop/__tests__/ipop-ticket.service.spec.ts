@@ -159,13 +159,21 @@ describe('IpopTicketService.find', () => {
         expect(where[1]).toEqual({ userId: 'u-1', status: Not(In(TICKET_INACTIVE_STATUSES)), externalSource: 'IPOP' });
     });
 
-    it('gives a connected app only its own tickets, whatever their type', async () => {
+    it.each([
+        ['open', { status: Not(In(TICKET_INACTIVE_STATUSES)) }],
+        ['all', {}],
+    ] as const)('keeps the list of a connected app to its own tickets of requester-visible types (state=%s)', async (state, status) => {
         const { service, ticketRepo, userRepo } = build();
         userRepo.findOne.mockResolvedValue({ id: 'u-1' });
 
-        await service.find({ nik: '00000024' }, { source: 'EBBK', ticketSource: TicketSource.API, modules: null, ownTicketsOnly: true });
+        await service.find({ nik: '00000024', state }, { source: 'EBBK', ticketSource: TicketSource.API, modules: null, ownTicketsOnly: true });
 
-        expect(ticketRepo.find.mock.calls[0][0].where).toEqual([{ userId: 'u-1', externalSource: 'EBBK' }]);
+        expect(ticketRepo.find.mock.calls[0][0].where).toEqual({
+            userId: 'u-1',
+            externalSource: 'EBBK',
+            ticketType: Not(In([TicketType.ICT_BUDGET, TicketType.HARDWARE_INSTALLATION])),
+            ...status,
+        });
     });
 
     it('requires externalRef or nik', async () => {

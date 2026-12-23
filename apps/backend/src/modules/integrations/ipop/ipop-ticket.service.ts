@@ -263,12 +263,12 @@ export class IpopTicketService {
             userId: user.id,
             ...(query.state === 'open' ? { status: Not(In(TICKET_INACTIVE_STATUSES)) } : {}),
         };
-        // Same rule as isVisibleTo: the caller's own tickets come back whatever their type (iPop treats a missing one as removed).
-        const filedByCaller = { ...mine, externalSource: scope.source };
+        const visibleTypes = { ...mine, ticketType: Not(In(HIDDEN_FROM_REQUESTER)) };
         const tickets = await this.ticketRepo.find({
+            // iPop treats a ticket missing here as removed: like isIpopVisible, its own tickets come back whatever their type.
             where: scope.ownTicketsOnly
-                ? [filedByCaller]
-                : [{ ...mine, ticketType: Not(In(HIDDEN_FROM_REQUESTER)) }, filedByCaller],
+                ? { ...visibleTypes, externalSource: scope.source }
+                : [visibleTypes, { ...mine, externalSource: IPOP_SOURCE }],
             relations: VIEW_RELATIONS,
             order: { createdAt: 'DESC' },
             take: MAX_LIST,
