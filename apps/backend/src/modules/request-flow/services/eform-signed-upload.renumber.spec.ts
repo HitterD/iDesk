@@ -61,6 +61,13 @@ describe('EformSignedUploadService.renumberLatest', () => {
         expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_DOCUMENT_NUMBER_UPDATE, entityId: 'ef-1' }));
     });
 
+    it('leaves a version that no longer counts alone: the next form is printed with the new number', async () => {
+        const { service, manager, latest } = setup([pdfMeta], {});
+        latest.status = 'STALE';
+        await expect(service.renumberLatest('ef-1', OLD_NO, NEW_NO, 'it-1')).resolves.toBeNull();
+        expect(manager.update).not.toHaveBeenCalled();
+    });
+
     it('a second change replaces the stamped copy and still keeps the first upload as original', async () => {
         const { service, manager, disk } = setup([pdfMeta], { [PDF_STORED]: await generated() });
         await service.renumberLatest('ef-1', OLD_NO, NEW_NO, 'it-1');

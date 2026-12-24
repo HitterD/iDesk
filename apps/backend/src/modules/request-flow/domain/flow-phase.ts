@@ -19,7 +19,7 @@ export const PHASE_LABEL: Record<FlowPhase, string> = {
     delivery: 'Menunggu barang tiba',
     schedule: 'Penjadwalan instalasi',
     install: 'Instalasi',
-    fulfill: 'Pemenuhan akses',
+    fulfill: 'Pemberian akses',
     confirm: 'Menunggu konfirmasi pemohon',
     done: 'Selesai',
     rejected: 'Ditolak',

@@ -62,12 +62,14 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
     const Icon = stepIcon(step.icon);
     const finished = view.phase === 'done' || view.phase === 'rejected';
     const stageShort = finished
-        ? (view.phase === 'done' ? 'Selesai' : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
         : `Tahap ${curIdx + 1}/${stages.length}`;
     const stageText = finished ? stageShort : `${stageShort} · ${stages[curIdx].name}`;
     const inlineAction = step.primary ?? step.second;
     const parallelSecond = step.primary && original.second ? original.second : undefined;
     const summaryLine = conciseStatusTitle(view, step.title);
+    // A paper form carries its signatures; iDesk never records them one by one, so "belum" would be wrong once it is in.
+    const signedOnPaper = view.eform?.approvalMode === 'PAPER_UPLOAD' && view.phase !== 'upload';
     const regionLabel = view.viewerRoleInFlow === 'REQUESTER' ? 'Status permintaan Anda' : 'Langkah berikutnya';
 
     return (
@@ -105,7 +107,7 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
 
             {expanded && (
                 <div className="sb-detail" data-testid="request-status-detail">
-                    <p className="sb-stage">{stageText}{view.phaseLabel ? ` · ${view.phaseLabel}` : ''}</p>
+                    <p className="sb-stage">{stageText}{view.phaseLabel && view.phaseLabel !== stageText ? ` · ${view.phaseLabel}` : ''}</p>
                     {step.sub && <p>{step.sub}</p>}
                     {paperUploadWarning && (
                         <p className="sb-warn"><b>Form belum ditandatangani.</b> {paperUploadWarning}</p>
@@ -113,7 +115,7 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                     {view.returnedReason && (
                         <p className="sb-warn"><b>Dikembalikan ke IT:</b> {view.returnedReason}</p>
                     )}
-                    {Boolean(view.approvals?.length) && (
+                    {Boolean(view.approvals?.length) && !signedOnPaper && (
                         <ul className="sb-appr" aria-label="Status persetujuan">
                             {view.approvals?.map((row) => (
                                 <li key={row.role} className={row.signed ? 'ok' : undefined}>
@@ -162,7 +164,7 @@ export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
     const { stages, curIdx } = stageInfo(view);
     const finished = view.phase === 'done' || view.phase === 'rejected';
     const stageShort = finished
-        ? (view.phase === 'done' ? 'Selesai' : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
         : `Tahap ${curIdx + 1}/${stages.length}`;
     const inlineAction = step.primary ?? step.second;
     const parallelSecond = step.primary && original.second ? original.second : undefined;

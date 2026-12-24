@@ -268,7 +268,7 @@ export class EFormExpirationReminderCron {
     if (eformIds.length === 0 || typeof this.dataSource?.query !== 'function') return map;
     try {
       const rows = await this.dataSource.query(
-        `SELECT "eformRequestId", MAX("reviewedAt") AS "reviewedAt" FROM eform_signed_uploads WHERE "eformRequestId" = ANY($1::uuid[]) AND "status" = 'REVISION_REQUESTED' GROUP BY "eformRequestId"`,
+        `SELECT "eformRequestId", MAX("reviewedAt") AS "reviewedAt" FROM eform_signed_uploads WHERE "eformRequestId" = ANY($1::uuid[]) AND "status" IN ('REVISION_REQUESTED', 'STALE') GROUP BY "eformRequestId"`,
         [eformIds],
       );
       if (Array.isArray(rows)) {

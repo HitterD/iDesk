@@ -87,13 +87,26 @@ describe('RequestFlowPanel', () => {
         await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/confirm`, { result: 'OK' }));
     });
 
-    it('"Ada kendala" asks what is wrong first', async () => {
+    it('a request waiting for its requester also asks what is wrong first', async () => {
         renderPanel(view('confirm', 'REQUESTER'));
         fireEvent.click(await screen.findByRole('button', { name: 'Detail' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'Ada kendala' }));
-        fireEvent.change(await screen.findByLabelText('Apa kendalanya?'), { target: { value: 'Tidak bisa login' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Kirim ke IT' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Akses belum berfungsi' }));
+        fireEvent.change(await screen.findByLabelText('Apa yang terjadi?'), { target: { value: 'Tidak bisa login' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kirim ke ICT' }));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/confirm`, { result: 'ISSUE', note: 'Tidak bisa login' }));
+    });
+
+    it('"Akses belum berfungsi" on a resolved e-form sends the note to ICT', async () => {
+        renderPanel(view('done', 'REQUESTER', {
+            kind: 'EFORM', hardware: undefined, resolved: { autoCloseAt: '2026-12-24T08:30:00.000Z' },
+            eform: { formType: 'VPN', approvalMode: 'PAPER_UPLOAD', documentNumber: 'F/1', startDate: '2027-01-01', endDate: '2027-12-31', fields: {}, hasCredentials: true, requiresGm: true, signedUploads: [] },
+        }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Akses belum berfungsi' }));
+        const send = await screen.findByRole('button', { name: 'Kirim ke ICT' });
+        expect(send).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Apa yang terjadi?'), { target: { value: 'Password salah' } });
+        fireEvent.click(send);
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/confirm`, { result: 'ISSUE', note: 'Password salah' }));
     });
 
     it('IT reminding an approver sends it directly', async () => {

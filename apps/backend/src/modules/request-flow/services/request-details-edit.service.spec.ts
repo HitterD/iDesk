@@ -1,6 +1,7 @@
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { RequestFlow } from '../entities/request-flow.entity';
 import { RequestDetailsEditService } from './request-details-edit.service';
@@ -32,7 +33,7 @@ function setup(signed: boolean, status = EFormStatus.PENDING_ICT, storedDivision
 describe('Edit E-Form setelah diajukan', () => {
     it('pemohon mengganti jawaban, membuat revisi dan mengulang persetujuan dari awal', async () => {
         const { service, manager, stepper, documents, notifier, ctx } = setup(true);
-        await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: true });
+        await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: true, signedFormVoided: false });
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'request' }, { formData: { alasan: 'Akses baru', dariTanggal: '2026-12-04', sampaiTanggal: '' } });
         expect(manager.update).toHaveBeenCalledWith(EFormApproval, expect.objectContaining({ action: 'APPROVED' }), expect.objectContaining({ action: 'VOID' }));
         expect(manager.update).toHaveBeenCalledWith(EFormSignature, { eformRequestId: 'request', signerRole: 'MANAGER' }, { signerRole: 'VOID_MANAGER' });
@@ -75,8 +76,67 @@ describe('Edit E-Form setelah diajukan', () => {
 
     it('tanpa tanda tangan hanya membuat revisi', async () => {
         const { service, stepper } = setup(false, EFormStatus.PENDING_REVIEW);
-        await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: false });
+        await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: false, signedFormVoided: false });
         expect(stepper.advance).not.toHaveBeenCalled();
+    });
+
+    describe('form ber-TTD yang sudah diupload (Q13)', () => {
+        const issue = { note: 'Password salah', byName: 'Pemohon', at: '2026-12-23T08:38:00.000Z' };
+        function paper(over: Record<string, unknown> = {}, latest: object | null = { id: 'up-2', version: 2, status: 'PENDING_REVIEW' }) {
+            const env = setup(false, EFormStatus.PENDING_ICT);
+            Object.assign(env.ctx.eform, {
+                approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN, requesterJobTitle: 'Staff',
+                formData: { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31', fulfilledWithoutCredentials: false }, ...over,
+            });
+            const manager = Object.assign(env.manager, { findOne: jest.fn(async () => latest) });
+            const notifier = Object.assign(env.notifier, { tellRequester: jest.fn(async () => undefined) });
+            const written = () => manager.update.mock.calls.find(([entity]) => entity === EFormRequest)![2] as { status?: string; formData: Record<string, unknown> };
+            return { ...env, manager, notifier, written };
+        }
+        const same = { startDate: '2027-01-01', endDate: '2027-12-31', formData: { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor' }, reason: 'Ada yang berubah' };
+
+        it.each([
+            ['Periode akses diubah', { ...same, endDate: '2027-07-01' }],
+            ['Alasan diubah', { ...same, formData: { ...same.formData, alasan: 'Dinas luar kota' } }],
+            ['Jenis akses diubah', { ...same, formData: { ...same.formData, kebutuhanAkses: 'Akses Jaringan Kantor' } }],
+            ['Jenis akses, periode akses dan alasan diubah', { ...same, endDate: '2027-07-01', formData: { alasan: 'Lain', kebutuhanAkses: 'Akses Jaringan Kantor' } }],
+        ])('%s: form lama tidak berlaku dan pemohon upload lagi', async (why, change) => {
+            const { service, manager, stepper, written } = paper();
+            await expect(service.editEform(actor, ID, change as never)).resolves.toMatchObject({ signedFormVoided: true, approvalsReset: false });
+            expect(manager.update).toHaveBeenCalledWith(EFormSignedUpload, { id: 'up-2' }, expect.objectContaining({ status: 'STALE', revisionReason: why }));
+            expect(written()).toMatchObject({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null });
+            expect((stepper.tellWithin as jest.Mock).mock.calls[0][2].text).toContain('Form ber-TTD v2 tidak berlaku lagi');
+        });
+
+        it('alasan yang hanya berbeda setelah 200 karakter tetap terhitung berubah', async () => {
+            const long = 'x'.repeat(250);
+            const { service } = paper({ formData: { alasan: long, kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31' } });
+            await expect(service.editEform(actor, ID, { ...same, formData: { ...same.formData, alasan: `${long}y` } } as never)).resolves.toMatchObject({ signedFormVoided: true });
+        });
+
+        it('hanya jabatan yang berubah: form ber-TTD dan laporan pemohon tetap', async () => {
+            const { service, manager, written, stepper } = paper({ formData: { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31', fulfilledWithoutCredentials: false, accessIssue: issue } });
+            await expect(service.editEform(actor, ID, { ...same, requesterJobTitle: 'Supervisor' } as never)).resolves.toMatchObject({ signedFormVoided: false });
+            expect(manager.update).not.toHaveBeenCalledWith(EFormSignedUpload, expect.anything(), expect.anything());
+            expect(written()).not.toHaveProperty('status');
+            expect(written().formData.accessIssue).toEqual(issue);
+            expect((stepper.tellWithin as jest.Mock).mock.calls[0][2].text).not.toMatch(/accessIssue|fulfilledWithoutCredentials/);
+        });
+
+        it('belum ada form yang diupload: tidak ada yang dibatalkan', async () => {
+            const { service, manager } = paper({ status: EFormStatus.AWAITING_SIGNED_UPLOAD }, null);
+            await expect(service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never)).resolves.toMatchObject({ signedFormVoided: false });
+            expect(manager.update).not.toHaveBeenCalledWith(EFormSignedUpload, expect.anything(), expect.anything());
+        });
+
+        it('pemohon diberi tahu hanya bila yang mengubah ICT', async () => {
+            const byIct = paper();
+            await byIct.service.editEform({ userId: 'it-1', fullName: 'Nadia', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site' }, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(byIct.notifier.tellRequester).toHaveBeenCalledWith(byIct.ctx, 'Upload ulang form ber-TTD', expect.stringContaining('Nadia'));
+            const own = paper();
+            await own.service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(own.notifier.tellRequester).not.toHaveBeenCalled();
+        });
     });
 
     it('menolak pengeditan oleh bukan pemohon/ICT dan permintaan yang sudah selesai', async () => {
@@ -106,7 +166,7 @@ describe('Edit E-Form setelah diajukan', () => {
         const notifier = { tellUser: jest.fn(), askApprover: jest.fn() };
         const svc = new RequestDetailsEditService(ds as never, reader as never, stepper, documents as never, notifier as never, {} as never, { logAsync: jest.fn() } as never);
 
-        await expect(svc.editEform(actor, ID, { ...dto, endDate: '2026-12-31' })).resolves.toEqual({ version: 5, approvalsReset: true });
+        await expect(svc.editEform(actor, ID, { ...dto, endDate: '2026-12-31' })).resolves.toEqual({ version: 5, approvalsReset: true, signedFormVoided: false });
 
         expect(manager.update).toHaveBeenCalledWith(EFormApproval, expect.objectContaining({ action: 'APPROVED' }), expect.objectContaining({ action: 'VOID' }));
         expect(manager.update).toHaveBeenCalledWith(EFormSignature, { eformRequestId: 'request', signerRole: 'MANAGER' }, { signerRole: 'VOID_MANAGER' });

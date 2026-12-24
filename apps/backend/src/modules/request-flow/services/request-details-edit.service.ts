@@ -7,10 +7,12 @@ import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-re
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { ACCESS_ISSUE_KEY, openAccessIssue } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import type { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
-import { resetApprovalsWith, type ApprovalReset } from './request-approval-reset';
+import { resetApprovalsWith, signedSteps, type ApprovalReset } from './request-approval-reset';
+import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
 import { RequestDocumentService } from './request-document.service';
 import { notifyAfterEdit, resetNote } from './request-edit-notes';
 import { diffLines } from './request-edit-diff';
@@ -31,8 +33,10 @@ const MESSAGES = {
     noChange: 'Tidak ada isian yang berubah',
 } as const;
 
-export interface EditResult { version: number; approvalsReset: boolean }
-interface EditOutcome { ctx: FlowContext; version: number; reset: ApprovalReset; changes: string[]; publish: () => Promise<void> }
+export interface EditResult { version: number; approvalsReset: boolean; signedFormVoided?: boolean }
+interface EditOutcome { ctx: FlowContext; version: number; reset: ApprovalReset; changes: string[]; voidedForm: number | null; publish: () => Promise<void> }
+/** What an edit changed: the history lines, and (e-form) the signed form's version when it no longer matches. */
+interface EditChanges { lines: string[]; voidedForm?: number | null }
 
 /**
  * Edit after filing (owner decision 22-C): the requester and IT change every answer of a request until its final
@@ -68,7 +72,7 @@ export class RequestDetailsEditService {
             await manager.update(Ticket, { id: ctx.ticket.id }, { title: dto.title, description: dto.justification });
             const items = await this.items.applyWith(manager, ctx, actor.userId, dto.items, dto.reason);
             if (items.before !== items.after) changes.push(`Barang: ${items.before} → ${items.after}`);
-            return changes;
+            return { lines: changes };
         }, dto.reason);
         return { version: outcome.version, approvalsReset: outcome.reset.voided.length > 0 };
     }
@@ -91,16 +95,28 @@ export class RequestDetailsEditService {
                 sampaiTanggal: endDate ?? '',
                 ...(division ? { divisi: division } : {}),
             };
-            const changes = diffLines([
-                ...formDataPairs(eform.formData ?? {}, nextData),
-                ['Departemen', eform.requesterDepartment, rest.requesterDepartment ?? eform.requesterDepartment],
-                ['Divisi', eform.formData?.divisi, division],
-                ['Jabatan', eform.requesterJobTitle, rest.requesterJobTitle ?? eform.requesterJobTitle],
+            const before = storedAnswers(eform.formData ?? {});
+            const period = diffLines(formDataPairs(before, nextData, PERIOD_KEYS));
+            const purpose = diffLines(formDataPairs(before, nextData, PURPOSE_KEYS));
+            const access = diffLines([
+                ...formDataPairs(before, nextData, accessKeysOf(before, nextData)),
                 ['Website', eform.requestedWebsites, rest.requestedWebsites ?? eform.requestedWebsites],
                 ['Keperluan jaringan', eform.networkPurpose, rest.networkPurpose ?? eform.networkPurpose],
             ]);
+            const others = diffLines([
+                ...formDataPairs(before, nextData, ATTACHMENT_KEYS),
+                ['Departemen', eform.requesterDepartment, rest.requesterDepartment ?? eform.requesterDepartment],
+                ['Divisi', eform.formData?.divisi, division],
+                ['Jabatan', eform.requesterJobTitle, rest.requesterJobTitle ?? eform.requesterJobTitle],
+            ]);
+            // Owner decision Q13: the paper was signed for this access, period and purpose; when one changes it is void.
+            const changedParts = [access.length && 'Jenis akses', period.length && 'Periode akses', purpose.length && 'Alasan'].filter((part): part is string => Boolean(part));
+            const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
+            // The requester's report stays open only while the request stays with IT.
+            const issue = voidedForm === null && signedSteps(ctx).length === 0 ? openAccessIssue(eform) : null;
             await manager.update(EFormRequest, { id: eform.id }, {
-                formData: nextData as never,
+                ...(voidedForm === null ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
+                formData: { ...nextData, ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),
@@ -108,26 +124,26 @@ export class RequestDetailsEditService {
             });
             const reason = String(formData.alasan ?? '').trim();
             if (reason) await manager.update(Ticket, { id: ctx.ticket.id }, { description: reason });
-            return changes;
+            return { lines: [...access, ...period, ...purpose, ...others], voidedForm };
         }, dto.reason);
-        return { version: outcome.version, approvalsReset: outcome.reset.voided.length > 0 };
+        return { version: outcome.version, approvalsReset: outcome.reset.voided.length > 0, signedFormVoided: outcome.voidedForm !== null };
     }
 
     private async run(
-        actor: FlowActor, ticketId: string, apply: (manager: EntityManager, ctx: FlowContext) => Promise<string[]>, reason: string,
+        actor: FlowActor, ticketId: string, apply: (manager: EntityManager, ctx: FlowContext) => Promise<EditChanges>, reason: string,
     ): Promise<EditOutcome> {
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         const outcome = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             this.assertMayEdit(actor, ctx);
-            const changes = await apply(manager, ctx);
+            const { lines: changes, voidedForm = null } = await apply(manager, ctx);
             if (changes.length === 0) throw new BadRequestException(MESSAGES.noChange);
             const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper);
             const label = `Isian diubah oleh ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
             const version = await this.documents.bump(ctx.flow.id, 'GEN', label, actor.userId, manager);
-            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset)].filter(Boolean).join('\n');
+            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm)].filter(Boolean).join('\n');
             const publish = await this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'REVIEWED', text, reason });
-            return { ctx, version, reset, changes, publish };
+            return { ctx, version, reset, changes, voidedForm, publish };
         });
         await this.afterEdit(actor, reason, outcome);
         return outcome;
@@ -141,23 +157,42 @@ export class RequestDetailsEditService {
     }
 
     private async afterEdit(actor: FlowActor, reason: string, outcome: EditOutcome): Promise<void> {
-        const { ctx, reset, changes, version } = outcome;
+        const { ctx, reset, changes, version, voidedForm } = outcome;
         ctx.flow.documentVersion = version;
         await outcome.publish();
         await notifyAfterEdit(this.notifier, ctx, actor, reason, reset);
+        if (voidedForm !== null && actor.userId !== ctx.requesterId) {
+            await this.notifier.tellRequester(ctx, 'Upload ulang form ber-TTD', `${ctx.ticket.ticketNumber}: ${actor.fullName} mengubah isian. Cetak dan upload form yang baru. ${reason}`);
+        }
         this.audit.logAsync({
             userId: actor.userId, action: AuditAction.REQUEST_EDITED, entityType: ctx.hardware ? 'HardwareRequest' : 'EFormRequest',
             entityId: (ctx.hardware ?? ctx.eform)!.id, description: `Edited request after filing (v${version})`,
-            newValue: { ticketId: ctx.ticket.id, version, changes, approvalsVoided: reset.voided },
+            newValue: { ticketId: ctx.ticket.id, version, changes, approvalsVoided: reset.voided, signedFormVoided: voidedForm },
         });
     }
 }
 
+const PERIOD_KEYS = ['dariTanggal', 'sampaiTanggal'];
+const PURPOSE_KEYS = ['alasan'];
+/** Supporting pictures: not printed on the form, so changing them does not touch the signatures. */
+const ATTACHMENT_KEYS = ['screenshots'];
+const ACCOUNT_KEYS = ['synologyAccountStatus', 'synologyAccountName', 'selectedNasServers'];
+
+/** The answers as filed, without what IT or the flow added to `formData` later (notes, an open report, …). */
+function storedAnswers(form: Record<string, unknown>): Record<string, unknown> {
+    const kept = [...PERIOD_KEYS, ...ACCOUNT_KEYS].filter((key) => form[key] !== undefined);
+    return { ...editableAnswers(form), ...Object.fromEntries(kept.map((key) => [key, form[key]])) };
+}
+
+/** Every other answer describes the access itself (`divisi` is shown under its own label). */
+function accessKeysOf(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+    const elsewhere = [...PERIOD_KEYS, ...PURPOSE_KEYS, ...ATTACHMENT_KEYS, 'divisi'];
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => !elsewhere.includes(key));
+}
+
 /** Before/after pairs for the answers of an e-form (only keys whose value changed are shown by `diffLines`). */
-function formDataPairs(before: Record<string, unknown>, after: Record<string, unknown>): Array<[string, unknown, unknown]> {
-    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-    keys.delete('divisi'); // shown under its own label
-    return [...keys].map((key) => [key, before[key], after[key]]);
+function formDataPairs(before: Record<string, unknown>, after: Record<string, unknown>, keys: readonly string[]): Array<[string, unknown, unknown]> {
+    return keys.map((key) => [key, before[key], after[key]]);
 }
 
 /** Only the form's answer keys can enter the request or the edit history; never arbitrary credentials or metadata. */

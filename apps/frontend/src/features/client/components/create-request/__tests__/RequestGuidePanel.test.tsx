@@ -20,7 +20,7 @@ describe('RequestGuidePanel', () => {
         expect(REQUEST_GUIDES.WEBSITE.terms).toContain('Boleh permanen.');
         expect(REQUEST_GUIDES.WEBSITE.terms).not.toContain('VPN tidak bisa permanen.');
         expect(REQUEST_GUIDES.SYNOLOGY_NAS.steps).toHaveLength(4);
-        expect(REQUEST_GUIDES.VPN.steps).toHaveLength(6);
+        expect(REQUEST_GUIDES.VPN.steps).toHaveLength(5);
         expect(REQUEST_GUIDES.VPN.steps[2].label).toContain('GM');
         expect(REQUEST_GUIDES.NETWORK.steps[2].label).toContain('atasan tidak langsung');
         expect(REQUEST_GUIDES.FLASHDISK.terms.join(' ')).toContain('+1 hari atau +1 minggu');
@@ -53,7 +53,7 @@ describe('RequestGuidePanel', () => {
         const first = render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
         expect(screen.queryByText('Unduh PDF terisi')).toBeNull();
-        expect(screen.getByText(/6 langkah · TTD atasan & GM di kertas/)).toBeTruthy();
+        expect(screen.getByText(/5 langkah · TTD atasan & GM di kertas/)).toBeTruthy();
         first.unmount();
         render(<RequestGuidePanel kind="WEBSITE" userId="u-1" />);
         expect(screen.queryByText('Unduh PDF terisi')).toBeNull();

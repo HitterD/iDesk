@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { CircleAlert, ShieldCheck } from 'lucide-react';
+import type { RequestFlowView } from '../flowTypes';
 import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { AccessDataFields } from './AccessDataFields';
 import { accessMissing, accessPayload, emptyAccessData, NOTE_MIN, type AccessData } from './accessData';
@@ -14,6 +15,8 @@ interface FulfillDialogProps {
     formType: string;
     endDate?: string | null;
     approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+    /** Set when the requester reported the given access does not work: ICT corrects it here. */
+    issue?: RequestFlowView['accessIssue'];
     onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
 }
 
@@ -27,6 +30,7 @@ export function FulfillDialog({
     withoutRequester,
     endDate,
     approvalMode,
+    issue,
     onSubmit,
 }: FulfillDialogProps) {
     const paperMode = approvalMode === 'PAPER_UPLOAD';
@@ -64,11 +68,11 @@ export function FulfillDialog({
         return onSubmit(payload);
     };
 
-    const title = paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses';
-    const intro = paperMode
-        ? 'Isi data akses. Permintaan selesai setelah disimpan.'
+    const title = issue ? 'Perbaiki akses' : paperMode ? 'Form valid: berikan akses' : complete ? 'Resolved · Tahap akhir' : 'Berikan akses';
+    const intro = issue ? 'Pemohon diberi tahu dan tiket menjadi Resolved.' : paperMode
+        ? 'Isi data akses. Tiket menjadi Resolved setelah disimpan.'
         : 'Aktifkan akses di sistem terlebih dahulu, lalu catat di sini.';
-    const submitLabel = paperMode ? 'Form valid & berikan akses' : 'Berikan akses';
+    const submitLabel = issue ? 'Perbaiki akses' : paperMode ? 'Form valid & berikan akses' : 'Berikan akses';
 
     return (
         <FlowDialog
@@ -81,7 +85,13 @@ export function FulfillDialog({
             missing={missing ?? (signatureReady ? null : 'Isi tanda tangan')}
             onSubmit={send}
         >
-            {paperMode && (
+            {issue && (
+                <div className="req-warn" role="note">
+                    <CircleAlert className="req-warn__lead" aria-hidden="true" />
+                    <div>{issue.byName ? `${issue.byName}: ` : ''}{issue.note}</div>
+                </div>
+            )}
+            {paperMode && !issue && (
                 <div className="req-warn req-warn--info">
                     <span className="req-warn__ic"><ShieldCheck size={16} aria-hidden="true" /></span>
                     <div>
@@ -90,7 +100,7 @@ export function FulfillDialog({
                     </div>
                 </div>
             )}
-            {!paperMode && complete && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
+            {!paperMode && complete && !issue && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <AccessDataFields formType={formType} value={access} onChange={setAccess} />
             <label className="req-dialog__field">
                 <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>

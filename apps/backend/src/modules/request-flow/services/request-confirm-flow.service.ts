@@ -1,17 +1,19 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
-import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { Ticket, TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { backToIct } from '../domain/access-issue';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import type { ConfirmDto } from '../dto/confirm.dto';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { RequestFlowNotifier } from './request-flow-notifier';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
 
@@ -19,6 +21,7 @@ const MESSAGES = {
     badTicketId: 'ID tiket tidak valid',
     denied: 'Hanya pemohon atau tim IT yang dapat menjawab ini',
     notWaiting: 'Permintaan ini tidak sedang menunggu konfirmasi pemohon',
+    alreadyClosed: 'Tiket sudah ditutup. Buat pengajuan baru bila akses masih bermasalah.',
 } as const;
 
 export interface ConfirmResultView { status: string; result: ConfirmDto['result'] }
@@ -36,6 +39,7 @@ export class RequestConfirmFlowService {
         private readonly documents: RequestDocumentService,
         private readonly stepper: RequestFlowStepper,
         private readonly audit: AuditService,
+        private readonly notifier: RequestFlowNotifier,
     ) {}
 
     async confirm(actor: FlowActor, ticketId: string, dto: ConfirmDto): Promise<ConfirmResultView> {
@@ -50,7 +54,8 @@ export class RequestConfirmFlowService {
                 if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.denied);
                 assertSiteAccess(actor, ctx.ticket.siteId);
             }
-            if (!this.isWaiting(ctx)) throw new ConflictException(MESSAGES.notWaiting);
+            if (issue && ctx.eform) await this.assertCanReportIssue(manager, ctx);
+            else if (!this.isWaiting(ctx)) throw new ConflictException(MESSAGES.notWaiting);
 
             let announce: () => void = () => undefined;
             let status: string;
@@ -61,7 +66,7 @@ export class RequestConfirmFlowService {
                 status = issue ? RequestStatus.INSTALLATION : RequestStatus.COMPLETED;
             } else {
                 status = issue ? EFormStatus.PENDING_ICT : EFormStatus.CONFIRMED;
-                await manager.update(EFormRequest, { id: ctx.eform!.id }, issue ? { status: EFormStatus.PENDING_ICT } : { status: EFormStatus.CONFIRMED, resolvedAt: new Date() });
+                await manager.update(EFormRequest, { id: ctx.eform!.id }, issue ? backToIct(ctx.eform!, { note: dto.note!, byName: actor.fullName }) : { status: EFormStatus.CONFIRMED, resolvedAt: new Date() });
             }
             if (!issue) await this.documents.bump(ctx.flow.id, 'FIN', finalRevisionLabel(ctx.number), actor.userId, manager);
             // The ticket moves in the same transaction: a ticket that cannot move rolls the whole answer back.
@@ -78,11 +83,25 @@ export class RequestConfirmFlowService {
             });
         }
         await publish();
+        if (issue && ctx.eform) await this.notifier.tellIctOnIssue(ctx, actor.userId, dto.note!.trim());
         return { status, result: dto.result };
     }
 
     private isWaiting(ctx: FlowContext): boolean {
         return ctx.hardware ? ctx.hardware.status === RequestStatus.AWAITING_USER_CONFIRMATION : ctx.eform?.status === EFormStatus.AWAITING_CONFIRMATION;
+    }
+
+    /**
+     * An access already given can be reported as not working until its ticket closes. The ticket row is locked: the
+     * auto-close may be running, and an e-form must never go back to IT behind a closed ticket.
+     */
+    private async assertCanReportIssue(manager: EntityManager, ctx: FlowContext): Promise<void> {
+        const given = ctx.eform!.status === EFormStatus.CONFIRMED;
+        if (!given && !this.isWaiting(ctx)) throw new ConflictException(MESSAGES.notWaiting);
+        const ticket = await manager.findOne(Ticket, { where: { id: ctx.ticket.id }, lock: { mode: 'pessimistic_write' } });
+        const status = ticket?.status;
+        if (status === TicketStatus.CLOSED) throw new ConflictException(MESSAGES.alreadyClosed);
+        if (given && status !== TicketStatus.RESOLVED) throw new ConflictException(MESSAGES.notWaiting);
     }
 
     private message(ctx: FlowContext, actor: FlowActor, dto: ConfirmDto, onBehalf: boolean) {
@@ -95,7 +114,7 @@ export class RequestConfirmFlowService {
         }
         return {
             actorId: actor.userId, phase: 'ISSUE_REPORTED' as const, target: TicketStatus.IN_PROGRESS, reopenResolved: true,
-            text: onBehalf ? `${who} melaporkan kendala — kembali ke IT` : 'Pemohon melaporkan kendala — kembali ke IT',
+            text: ctx.eform ? `${who} melaporkan akses belum berfungsi — kembali ke ICT` : onBehalf ? `${who} melaporkan kendala — kembali ke IT` : 'Pemohon melaporkan kendala — kembali ke IT',
             reason: dto.note,
         };
     }

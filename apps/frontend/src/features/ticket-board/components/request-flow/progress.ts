@@ -5,6 +5,12 @@ export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
 export interface SubStage { k: string; label: string; who: string; state: SubState; /** Signers ("Atasan: Nama · Jabatan") listed under the step. */ people?: string[] }
 export interface Stage { name: string; subs: SubStage[]; state: 'done' | 'cur' | 'future' | 'no'; skipped: boolean }
 
+const stamp = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const nameAndTime = (who: { name: string; at: string }): string => [who.name, stamp.format(new Date(who.at))].filter(Boolean).join(', ');
+
+/** The closing step while the ticket is RESOLVED: the access works, the ticket has not closed yet. */
+const RESOLVED_STEP = 'resolved';
+
 /** The order phases happen in; a sub-step is done once the request is past it. */
 const PHASE_ORDER: readonly FlowPhase[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
 
@@ -19,9 +25,30 @@ const signerLines = (view: RequestFlowView): string[] =>
     (view.approvals ?? []).filter((row) => row.name).map((row) => `${row.label}: ${signerText(row)}`);
 interface StageBlueprint { name: string; subs: Blueprint[] }
 
+/** ICT gives the access; shows who did, or what the requester reported about it. */
+function grantStage(view: RequestFlowView): StageBlueprint {
+    const { accessIssue: issue, grantedBy } = view;
+    return {
+        name: 'Pemberian akses',
+        subs: [issue
+            ? { k: 'fulfill', label: 'Pemohon melaporkan akses belum berfungsi', who: nameAndTime({ name: issue.byName, at: issue.at }) }
+            : { k: 'fulfill', label: 'ICT memeriksa form dan memberi akses', who: grantedBy ? nameAndTime(grantedBy) : 'Tim IT' }],
+    };
+}
+
+/** The last step of an e-form: RESOLVED with its closing time, then closed. */
+function accessClosingStage(view: RequestFlowView): StageBlueprint {
+    if (view.resolved) {
+        const at = view.resolved.autoCloseAt;
+        return { name: 'Selesai', subs: [{ k: RESOLVED_STEP, label: 'Resolved', who: at ? `Tertutup otomatis ${stamp.format(new Date(at))}` : 'Akses aktif' }] };
+    }
+    if (view.phase === 'rejected') return { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Permintaan tidak dilanjutkan' }] };
+    return { name: 'Selesai', subs: [{ k: 'done', label: 'Akses aktif', who: 'Tiket ditutup' }] };
+}
+
 function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
     const latest = view.eform?.signedUploads?.[0];
-    const hasRevision = latest?.status === 'REVISION_REQUESTED';
+    const mustRedo = latest?.status === 'REVISION_REQUESTED' || latest?.status === 'STALE';
     const adminClosed = isAdministrativeClosure(view);
     const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';
     return [
@@ -32,20 +59,15 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
                 k: 'upload',
                 label: adminClosed
                     ? 'Form ber-TTD belum diterima'
-                    : hasRevision ? 'Perlu diunggah ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
+                    : mustRedo ? 'Perlu diupload ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
                 who: 'Pemohon',
                 people: signerLines(view),
             }],
         },
-        { name: 'Konfirmasi ICT', subs: [{ k: 'fulfill', label: adminClosed ? 'Penutupan administratif tanpa pemberian akses' : 'ICT memeriksa form dan memberi akses', who: 'Tim IT' }] },
-        {
-            name: 'Selesai',
-            subs: [{
-                k: 'done',
-                label: adminClosed ? 'Tidak ada akses yang diberikan' : 'Akses aktif',
-                who: adminClosed ? 'Tidak ada kredensial atau konfirmasi pemohon' : (view.eform?.hasCredentials ? 'Kredensial tersedia' : 'Tiket selesai'),
-            }],
-        },
+        ...(adminClosed ? [
+            { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: 'Penutupan administratif tanpa pemberian akses', who: 'Tim IT' }] },
+            { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Tidak ada kredensial atau konfirmasi pemohon' }] },
+        ] : [grantStage(view), accessClosingStage(view)]),
     ];
 }
 
@@ -58,13 +80,12 @@ function approverWho(view: RequestFlowView, role: Approval['role'], fallback: st
 /** The last step. IT can finish a ticket without the requester, and an unanswered one closes by itself. */
 function closingStage(view: RequestFlowView): StageBlueprint {
     const done = view.phase === 'done';
-    const outcome = view.kind === 'HARDWARE' ? 'Pemasangan selesai' : 'Akses aktif';
     return {
         name: 'Selesai',
         subs: [{
             k: 'confirm',
             label: done ? 'Permintaan selesai' : 'Konfirmasi pemohon',
-            who: done ? outcome : 'Pemohon mengonfirmasi, atau tiket tertutup otomatis',
+            who: done ? 'Pemasangan selesai' : 'Pemohon mengonfirmasi, atau tiket tertutup otomatis',
         }],
     };
 }
@@ -111,12 +132,14 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
             ...tail,
         ];
     }
-    return [...head, { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: view.eform?.hasCredentials ? 'Kredensial diberikan' : 'Akses diaktifkan IT', who: 'Tim IT' }] }, ...tail];
+    // Waiting for the requester is a step of its own only while the request really waits (`confirm`).
+    return [...head, grantStage(view), view.phase === 'confirm' ? closingStage(view) : accessClosingStage(view)];
 }
 
 function subState(view: RequestFlowView, sub: Blueprint): SubState {
     if (sub.forceDone) return 'done';
     if (sub.skip) return 'skip';
+    if (sub.k === RESOLVED_STEP) return 'cur';
     if (view.phase === 'done') return 'done';
     // A rejected request stopped where it was; it no longer has a phase of its own to compare with.
     if (view.phase === 'rejected') return 'no';

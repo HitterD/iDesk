@@ -52,6 +52,42 @@ function setup(ctx: FlowContext, rows: { schedules?: unknown[]; credentials?: nu
 }
 
 describe('RequestFlowQueryService.view', () => {
+    describe('a given e-form access', () => {
+        const DEADLINE = new Date('2026-12-24T08:30:00Z');
+        const at = (status: EFormStatus, ticket: object, formData: object = {}) => {
+            const base = context('EFORM');
+            return context('EFORM', { ticket: { id: TID, siteId: 'site-1', ...ticket } as never, eform: { ...base.eform!, status, formData } as never });
+        };
+
+        it('says when a resolved ticket closes by itself', async () => {
+            const view = await setup(at(EFormStatus.CONFIRMED, { status: 'RESOLVED', resolutionDeadlineAt: DEADLINE })).service.view(viewer('req-1'), TID);
+            expect(view).toMatchObject({ phase: 'done', phaseLabel: 'Resolved', resolved: { autoCloseAt: DEADLINE.toISOString() } });
+        });
+
+        it('has no such window once the ticket is closed', async () => {
+            const view = await setup(at(EFormStatus.CONFIRMED, { status: 'CLOSED', resolutionDeadlineAt: null })).service.view(viewer('req-1'), TID);
+            expect(view).toMatchObject({ phase: 'done', phaseLabel: 'Selesai' });
+            expect(view).not.toHaveProperty('resolved');
+        });
+
+        it('shows the reported issue only while IT has to fix it, and never as an answer of the form', async () => {
+            const accessIssue = { note: 'Password salah', byName: 'Leony', at: '2026-12-23T08:38:00.000Z' };
+            const open = await setup(at(EFormStatus.PENDING_ICT, { status: 'IN_PROGRESS' }, { accessIssue })).service.view(viewer('req-1'), TID);
+            expect(open).toMatchObject({ phase: 'fulfill', accessIssue });
+            expect(open.eform!.fields).not.toHaveProperty('accessIssue');
+            const later = await setup(at(EFormStatus.AWAITING_SIGNED_UPLOAD, { status: 'IN_PROGRESS' }, { accessIssue })).service.view(viewer('req-1'), TID);
+            expect(later).not.toHaveProperty('accessIssue');
+        });
+
+        it('a hardware request that is resolved keeps its own wording', async () => {
+            const base = context('HARDWARE');
+            const ctx = context('HARDWARE', { ticket: { id: TID, siteId: 'site-1', status: 'RESOLVED', resolutionDeadlineAt: DEADLINE } as never, hardware: { ...base.hardware!, status: RequestStatus.COMPLETED } as never });
+            const view = await setup(ctx).service.view(viewer('req-1'), TID);
+            expect(view.phaseLabel).toBe('Selesai');
+            expect(view).not.toHaveProperty('resolved');
+        });
+    });
+
     it('reads the recipient of a unit from its own column, and from the snapshot on older rows', async () => {
         const ctx = context('HARDWARE');
         const items = ctx.hardware!.items as unknown as Record<string, unknown>[];

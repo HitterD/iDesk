@@ -69,7 +69,16 @@ export class RequestFlowNotifier {
     async tellIctOnUpload(ctx: FlowContext, actorUserId: string, version: number, isReupload: boolean): Promise<void> {
         const title = isReupload ? 'Form ber-TTD diunggah ulang' : 'Form ber-TTD diunggah';
         const message = `${ctx.requesterName} mengunggah ${isReupload ? `ulang (v${version}) ` : ''}form ber-TTD untuk ${ctx.ticket.ticketNumber}. Silakan periksa dan konfirmasi.`;
-        const window = `upload-v${version}`;
+        await this.tellIct(ctx, actorUserId, title, message, `upload-v${version}`);
+    }
+
+    /** The requester reported that the access IT gave does not work. */
+    async tellIctOnIssue(ctx: FlowContext, actorUserId: string, note: string): Promise<void> {
+        await this.tellIct(ctx, actorUserId, 'Akses belum berfungsi', `${ctx.ticket.ticketNumber} (${ctx.requesterName}): ${note}`, 'access-issue');
+    }
+
+    /** The ticket's assignee, or every site ICT when nobody holds it. */
+    private async tellIct(ctx: FlowContext, actorUserId: string, title: string, message: string, window: string): Promise<void> {
         if (ctx.ticket.assignedToId) {
             if (ctx.ticket.assignedToId !== actorUserId) {
                 await this.send(ctx.ticket.assignedToId, NotificationType.TICKET_UPDATED, title, message, ctx, window);
@@ -82,7 +91,7 @@ export class RequestFlowNotifier {
                 await this.send(u.id, NotificationType.TICKET_UPDATED, title, message, ctx, window);
             }
         } catch (err: any) {
-            this.logger.warn(`Failed notifying ICT pool on signed upload for ${ctx.ticket.id}: ${err?.message ?? err}`);
+            this.logger.warn(`Failed notifying ICT pool for ${ctx.ticket.id}: ${err?.message ?? err}`);
         }
     }
 

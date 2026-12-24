@@ -99,9 +99,9 @@ describe('EFormRequestCard', () => {
         ['SIGNED', undefined, 'ditandatangani penyetuju'],
         ['RETURNED', undefined, 'dikembalikan ke IT untuk diubah'],
         ['REMINDED', undefined, 'pengingat persetujuan dikirim'],
-        ['FULFILLED', undefined, 'akses diberikan, menunggu konfirmasi pemohon'],
+        ['FULFILLED', undefined, 'akses diberikan'],
         ['CONFIRMED', undefined, 'dikonfirmasi selesai'],
-        ['ISSUE_REPORTED', undefined, 'dilaporkan bermasalah oleh pemohon'],
+        ['ISSUE_REPORTED', undefined, 'dilaporkan belum berfungsi'],
     ] as const)('renders %s phase line without crashing', (phase, content, expected) => {
         renderCard({ event: { ...proposed, phase }, content });
         expect(screen.getByText(new RegExp(expected))).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe('EFormRequestCard', () => {
             },
             isRequester: false,
         });
-        expect(screen.getByText('Menunggu konfirmasi ICT')).toBeInTheDocument();
+        expect(screen.getByText('Menunggu pemberian akses')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Riwayat versi · 1 sebelumnya/ }));
         expect(screen.getByText('Digantikan')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Minta revisi/ })).toBeInTheDocument();

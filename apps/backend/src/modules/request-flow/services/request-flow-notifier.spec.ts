@@ -81,3 +81,29 @@ describe('RequestFlowNotifier reminders', () => {
         expect(sent[0]).toBe(sent[1]);
     });
 });
+
+describe('RequestFlowNotifier.tellIctOnIssue', () => {
+    const withTicket = (ticket: object): FlowContext => ({ ...ctx(), ticket: { id: 't-1', ticketNumber: '221126-QC-0035', siteId: 'site-1', ...ticket } } as unknown as FlowContext);
+    const recipients = (notifications: { send: jest.Mock }) => notifications.send.mock.calls.map((c: any[]) => c[0].userId);
+
+    it('tells the assignee what the requester reported, with an existing notification type', async () => {
+        const { notifier, notifications } = setup();
+        await notifier.tellIctOnIssue(withTicket({ assignedToId: 'it-1' }), 'req-1', 'Password salah');
+        expect(notifications.send).toHaveBeenCalledTimes(1);
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'it-1', type: 'TICKET_UPDATED', title: 'Akses belum berfungsi', message: '221126-QC-0035 (Leony): Password salah',
+        }));
+    });
+
+    it('reaches the site ICT when nobody holds the ticket, and never the person who reported it', async () => {
+        const { notifier, notifications } = setup();
+        const findStaffAtSite = jest.fn(async () => [{ id: 'it-1' }, { id: 'it-2' }]);
+        Object.assign(notifications, { findStaffAtSite });
+        await notifier.tellIctOnIssue(withTicket({ assignedToId: null }), 'req-1', 'Password salah');
+        expect(findStaffAtSite).toHaveBeenCalledWith(expect.any(Array), 'site-1', ['req-1']);
+        expect(recipients(notifications)).toEqual(['it-1', 'it-2']);
+        notifications.send.mockClear();
+        await notifier.tellIctOnIssue(withTicket({ assignedToId: 'it-1' }), 'it-1', 'Password salah');
+        expect(notifications.send).not.toHaveBeenCalled();
+    });
+});

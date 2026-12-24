@@ -14,10 +14,12 @@ import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { accessDataError } from '../domain/access-data';
+import { ACCESS_ISSUE_KEY } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager } from 'typeorm';
+import { APP_GRANT_LABEL, PAPER_GRANT_LABEL } from '../domain/grant-revision';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader } from './request-flow-reader';
@@ -125,17 +127,18 @@ export class RequestFulfillFlowService {
                 formData: this.fulfilledFormData(eform.formData, dto) as never,
             });
             if (paperMode) {
-                await this.documents.bump(ctx.flow.id, 'FIN', `Form valid & akses diberikan — ${actor.fullName}`, actor.userId, manager);
+                await this.documents.bump(ctx.flow.id, 'FIN', `${PAPER_GRANT_LABEL} — ${actor.fullName}`, actor.userId, manager);
+                // RESOLVED, not CLOSED: until the ticket closes by itself the requester can report the access does not work.
                 const publish = await this.stepper.tellWithin(manager, ctx, {
                     actorId: actor.userId,
-                    phase: 'CONFIRMED',
-                    target: TicketStatus.CLOSED,
+                    phase: 'FULFILLED',
+                    target: TicketStatus.RESOLVED,
                     text: `Form valid & akses diberikan oleh ${actor.fullName}`,
                     ...(sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {}),
                 });
                 return { ctx, publish, finished: true };
             }
-            await this.documents.bump(ctx.flow.id, 'DIG', 'TTD IT — akses diberikan', actor.userId, manager);
+            await this.documents.bump(ctx.flow.id, 'DIG', APP_GRANT_LABEL, actor.userId, manager);
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware!, documents: this.documents }, ctx, actor) : null;
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId,
@@ -176,7 +179,7 @@ export class RequestFulfillFlowService {
         });
         await publish();
         await this.notifier.tellRequester(ctx, 'Akses aktif', finished
-            ? `Form valid dan akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan.`
+            ? `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Kalau belum berfungsi, tekan "Akses belum berfungsi" di tiket sebelum tiket tertutup otomatis.`
             : `Akses untuk permintaan Anda (${ctx.ticket.ticketNumber}) sudah diberikan. Silakan coba dan konfirmasi.`);
         return { status: finished ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
     }
@@ -194,7 +197,7 @@ export class RequestFulfillFlowService {
             }
 
             // Preserve submitted answers, not fulfillment metadata from an earlier attempt.
-            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, ...answers } = eform.formData ?? {};
+            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, ...answers } = eform.formData ?? {};
             await manager.delete(EFormCredential, { eformRequestId: eform.id });
             await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
             await manager.update(EFormRequest, { id: eform.id }, {
@@ -306,7 +309,7 @@ export class RequestFulfillFlowService {
 
     /** The legacy keys the e-form pages and the PDF read; earlier values of a retried fulfilment are dropped. */
     private fulfilledFormData(current: Record<string, unknown> | null, dto: FulfillDto): Record<string, unknown> {
-        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, ...rest } = current ?? {};
+        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, ...rest } = current ?? {};
         const withoutCredentials = dto.mode === 'NO_CREDENTIALS';
         const trimmedNote = dto.note?.trim();
         return {
