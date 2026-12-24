@@ -26,12 +26,12 @@ import {
   needsGmByDefault,
 } from './eform-roles.constants';
 
-/** The answers as sent, plus the Synology account choice the form asks for separately (only the fields given). */
 /** These legacy routes take no date, so an old VPN request without a valid period can only be filed again. */
 const assertVpnEnds = (request: EFormRequest): void => {
   if (request.formType === EFormType.VPN && vpnPeriodError(request)) throw new BadRequestException(VPN_PERMANENT_REFUSED);
 };
 
+/** The answers as sent, plus the Synology account choice the form asks for separately (only the fields given). */
 const formDataOf = (dto: CreateEFormRequestDto): Record<string, unknown> => ({
   ...(dto.formData ?? {}),
   ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),

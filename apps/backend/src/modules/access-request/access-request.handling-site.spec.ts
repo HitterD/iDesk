@@ -19,7 +19,7 @@ describe('AccessRequestService.create — handling site', () => {
         );
         return { service, ticketRepo };
     };
-    const dto = { accessTypeId: 'at-1', requestedAccess: 'VPN', purpose: 'WFH' } as any;
+    const dto = { accessTypeId: 'at-1', requestedAccess: 'VPN', purpose: 'WFH', validFrom: '2027-01-01', validUntil: '2027-06-30' } as any;
 
     it('files a Sukodono requester\'s access ticket under Sepanjang', async () => {
         const { service, ticketRepo } = build('site-skd');
