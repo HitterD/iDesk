@@ -55,6 +55,20 @@ function approverWho(view: RequestFlowView, role: Approval['role'], fallback: st
     return row?.name ? signerText(row) : fallback;
 }
 
+/** The last step. IT can finish a ticket without the requester, and an unanswered one closes by itself. */
+function closingStage(view: RequestFlowView): StageBlueprint {
+    const done = view.phase === 'done';
+    const outcome = view.kind === 'HARDWARE' ? 'Pemasangan selesai' : 'Akses aktif';
+    return {
+        name: 'Selesai',
+        subs: [{
+            k: 'confirm',
+            label: done ? 'Permintaan selesai' : 'Konfirmasi pemohon',
+            who: done ? outcome : 'Pemohon mengonfirmasi, atau tiket tertutup otomatis',
+        }],
+    };
+}
+
 function blueprint(view: RequestFlowView): StageBlueprint[] {
     if (view.kind === 'EFORM' && view.eform?.approvalMode === 'PAPER_UPLOAD') {
         return simpleUploadBlueprint(view);
@@ -72,7 +86,7 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
             ],
         },
     ];
-    const tail: StageBlueprint[] = [{ name: 'Selesai', subs: [{ k: 'confirm', label: 'Konfirmasi pemohon', who: 'Tiket ditutup setelah pemohon mengonfirmasi' }] }];
+    const tail: StageBlueprint[] = [closingStage(view)];
     if (view.kind === 'HARDWARE') {
         const stock = view.hardwareSource === 'IT_STOCK';
         const schedule = view.hardware?.schedule ?? null;

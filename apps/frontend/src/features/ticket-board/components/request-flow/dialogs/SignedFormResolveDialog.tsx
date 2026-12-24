@@ -59,7 +59,10 @@ interface SignedFormResolveDialogProps {
     /** The bytes of a chat attachment, to preview it and read its QR. */
     loadCandidate: (candidate: ChatFormCandidate) => Promise<File>;
     readQr: (file: File) => Promise<string | null>;
+    /** Resolves with the version the document ended on, when it is known. */
     onSubmit: (payload: SignedFormResolvePayload) => Promise<unknown>;
+    /** The form is already on the document (only the access step is left): it can no longer be swapped here. */
+    formSaved?: boolean;
     /**
      * E-Form: after the form, record the access and resolve (step 2). Hardware: the form only closes the signatures
      * (procurement and installation still follow), so the dialog ends at step 1.
@@ -82,7 +85,7 @@ const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(
  * 2) record the access given, then the ticket is resolved. Nothing is skipped without a signed document.
  */
 export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
-    const { open, onClose, ticketNumber, version: liveVersion, formType, endDate, approvals, candidates, viewerName, loadCandidate, readQr, onSubmit, withAccessStep = true } = props;
+    const { open, onClose, ticketNumber, version: liveVersion, formType, endDate, approvals, candidates, viewerName, loadCandidate, readQr, onSubmit, withAccessStep = true, formSaved = false } = props;
     // The flow refetches after the import; the dialog keeps talking about the version it opened on.
     const [version] = useState(liveVersion);
     const [step, setStep] = useState<1 | 2>(props.initialStep ?? 1);
@@ -102,6 +105,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState(false);
+    const [finalVersion, setFinalVersion] = useState<number | null>(null);
     const [error, setError] = useState<string | null>(null);
     const fileInput = useRef<HTMLInputElement>(null);
     const pick = useRef(0);
@@ -161,7 +165,8 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
         if (withAccessStep && mode === 'CREDENTIALS') Object.assign(fulfill, { username: username.trim(), password });
         if (withAccessStep && note.trim()) fulfill.note = note.trim();
         try {
-            await onSubmit({ source, qr, ...(reason.trim() ? { reason: reason.trim() } : {}), fulfill, ...(withAccessStep && accessPath ? { accessAttachmentPath: accessPath } : {}) });
+            const saved = await onSubmit({ source, qr, ...(reason.trim() ? { reason: reason.trim() } : {}), fulfill, ...(withAccessStep && accessPath ? { accessAttachmentPath: accessPath } : {}) });
+            setFinalVersion(typeof saved === 'number' ? saved : null);
             setDone(true);
             window.setTimeout(onClose, 1100);
         } catch (err) {
@@ -197,13 +202,18 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                         <li className={step === 1 ? 'is-cur' : 'is-done'}><span>{step === 1 ? '1' : <Check aria-hidden="true" />}</span>Dokumen ber-TTD</li>
                         <li className={step === 2 ? 'is-cur' : ''}><span>2</span>Pemberian akses</li>
                     </ol>}
+                    {formSaved && (
+                        <p className="sfr-pill sfr-pill--info" role="status">
+                            <Info aria-hidden="true" />Form ber-TTD ini sudah tersimpan di dokumen dan tidak bisa diganti di sini. Tinggal pemberian akses.
+                        </p>
+                    )}
                 </div>
 
                 {done ? (
                     <div className="sfr-done" role="status">
                         <span className="sfr-done__ic"><Check aria-hidden="true" /></span>
                         <b>{withAccessStep ? 'Tiket diselesaikan' : 'Form ber-TTD tersimpan'}</b>
-                        <span>Dokumen v{version + 1} tersimpan dan tercatat di Aktivitas.</span>
+                        <span>{finalVersion ? `Dokumen v${finalVersion}` : 'Dokumen'} tersimpan dan tercatat di Aktivitas.</span>
                     </div>
                 ) : step === 1 ? (
                     <div className="req-dialog__body sfr-body sfr-body--split" key="s1">
@@ -271,7 +281,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                         <div className="sfr-chosen">
                             <span className="sfr-chosen__ic"><ShieldCheck aria-hidden="true" /></span>
                             <span><b>Dokumen v{version + 1} · Impor kertas</b><span>{sourceLabel}</span></span>
-                            <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={() => setStep(1)}>Ganti</button>
+                            {!formSaved && <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={() => setStep(1)}>Ganti</button>}
                         </div>
 
                         <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
@@ -338,7 +348,9 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                             </>
                         ) : (
                             <>
-                                <button type="button" className="req-btn" onClick={() => setStep(1)} disabled={busy}><ArrowLeft aria-hidden="true" />Kembali</button>
+                                {formSaved
+                                    ? <button type="button" className="req-btn" onClick={onClose} disabled={busy}>Tutup</button>
+                                    : <button type="button" className="req-btn" onClick={() => setStep(1)} disabled={busy}><ArrowLeft aria-hidden="true" />Kembali</button>}
                                 <button type="button" className="req-btn req-btn--primary req-btn--green" disabled={!step2Ready || busy} onClick={() => void submit()}>
                                     {busy ? <><Loader2 className="sfr-spin" aria-hidden="true" />Menyimpan…</> : <><Check aria-hidden="true" />Simpan &amp; Resolved</>}
                                 </button>

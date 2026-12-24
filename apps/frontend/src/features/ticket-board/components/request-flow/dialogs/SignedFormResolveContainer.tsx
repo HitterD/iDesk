@@ -1,5 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
 import { useTicketMessages } from '@/features/ticket-board/hooks/useTickets';
 import type { RequestFlowView } from '../flowTypes';
@@ -47,13 +48,22 @@ export function fulfillBody(payload: SignedFormResolvePayload, accessName?: stri
     return { ...payload.fulfill, ...(note ? { note } : {}), complete: true };
 }
 
+/** The version the document ended on. Only for the success message: the save already succeeded, so a failed read is not an error. */
+async function savedVersion(ticketId: string): Promise<number | undefined> {
+    try {
+        return (await api.get(`/request-flow/${ticketId}`)).data?.documentVersion;
+    } catch {
+        return undefined;
+    }
+}
+
 /** Wires the "Selesaikan dengan form ber-TTD" dialog to the ticket's chat and the request-flow API. */
 export function SignedFormResolveContainer({ view, ticketId, ticketNumber, requesterId, onClose, refresh }: Props) {
     const { user } = useAuth();
     const messages = useTicketMessages(ticketId);
     const action = useRequestFlowAction(ticketId);
-    /** Set once the signed form is in: a retry after a failed access step must not import it again. */
-    const imported = useRef(false);
+    /** Set once the signed form is in: it cannot be swapped any more, and a retry must not import it again. */
+    const [formSaved, setFormSaved] = useState(false);
     const candidates = useMemo(
         () => collectChatFormCandidates(messages.data as ChatFormSourceMessage[] | undefined, requesterId),
         [messages.data, requesterId],
@@ -67,23 +77,25 @@ export function SignedFormResolveContainer({ view, ticketId, ticketNumber, reque
             candidates={candidates}
             viewerName={user?.fullName ?? ''}
             withAccessStep={view.kind === 'EFORM'}
+            formSaved={formSaved}
             loadCandidate={loadCandidate} readQr={readQrInBrowser}
             onSubmit={async (payload) => {
                 // 1) the signed form becomes the next document version and closes the open signatures.
-                if (!imported.current) {
+                if (!formSaved) {
                     await action.mutateAsync({ method: 'post', url: `/request-flow/${ticketId}/paper-sign`, body: paperSignForm(payload) });
-                    imported.current = true;
+                    setFormSaved(true);
                 }
                 if (view.kind !== 'EFORM') {
                     toast.success('Form ber-TTD tersimpan');
                     refresh();
-                    return;
+                    return savedVersion(ticketId);
                 }
                 // 2) access given and the ticket resolved. If this fails, the form is already in and Resolved opens the access step.
                 const access = candidates.find((c) => c.path === payload.accessAttachmentPath);
                 await action.mutateAsync(flowCalls.fulfill(ticketId, fulfillBody(payload, access?.name)));
                 toast.success('Tiket diselesaikan dengan form ber-TTD');
                 refresh();
+                return savedVersion(ticketId);
             }}
         />
     );
