@@ -36,7 +36,7 @@ import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
-import { assertChatFileCounts } from './signed-form-pick';
+import { assertChatFileCounts, sentBeforeLastEdit } from './signed-form-pick';
 
 export const SIGNED_FORM_MAX_FILES = 3;
 export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
@@ -255,6 +255,8 @@ export class EformSignedUploadService {
                 // Pressed twice, or by the requester and ICT at once: this chat file already is the form in use.
                 if (chat && latest?.status === 'PENDING_REVIEW' && latest.files[0]?.chat?.path === chat.path) return { already: latest };
                 if (chat && latest) await assertChatFileCounts(manager, ctx.eform.id, chat.path);
+                // Its paper may show an older end date: ICT has to read it before giving the access (see `uploadEndOf`).
+                const sentBeforeEdit = source ? await sentBeforeLastEdit(manager, ctx.flow.id, options!.chat!.messageId!) : false;
                 const version = (latest?.version ?? 0) + 1;
                 const isReupload = Boolean(latest);
 
@@ -274,6 +276,7 @@ export class EformSignedUploadService {
                         mimeType: mimeFromExt(safeExt),
                         sizeBytes: f.size,
                         ...(chat ? { chat } : {}),
+                        ...(sentBeforeEdit ? { sentBeforeEdit } : {}),
                     };
                 });
 
@@ -283,14 +286,15 @@ export class EformSignedUploadService {
                     uploadedById: actor.userId,
                     status: 'PENDING_REVIEW',
                     files: fileMeta,
-                    signedEndDate: endOfNewPaper(ctx.eform),
+                    signedEndDate: sentBeforeEdit ? null : endOfNewPaper(ctx.eform),
                 }));
 
                 if (!inApp) {
                     await manager.update(EFormRequest, { id: ctx.eform.id }, { status: EFormStatus.PENDING_ICT, signedUploadReminderSentAt: null });
                 }
 
-                const fromChatText = fromChat ? ` dari chat (${fromChat.originalname})` : '';
+                // The requester reads this line, but not the internal note.
+                const fromChatText = source && !source.internal ? ` dari chat (${source.name})` : '';
                 const text = options?.initial
                     ? `${actor.fullName} melampirkan form ber-TTD (v${version})`
                     : isReupload

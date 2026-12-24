@@ -34,6 +34,8 @@ export interface SignedUploadFileMeta {
   original?: SignedUploadOriginalFile;
   /** The chat file this is a copy of: who sent it, and its stored path (marks it in the chat). Not set for internal notes. */
   chat?: { path: string; senderName: string };
+  /** Sent in the chat before the answers were last edited: the date in the answers may not be the one on this paper. */
+  sentBeforeEdit?: boolean;
 }
 
 /**

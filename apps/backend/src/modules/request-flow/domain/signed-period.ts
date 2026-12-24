@@ -14,7 +14,7 @@ const GRANTED_KEY = 'fulfilledWithoutCredentials';
 export const PERIOD_REFUSED = {
     longer: (paperEnd: string): string =>
         `Tanggal berakhir melebihi form ber-TTD (${paperEnd.split('-').reverse().join('-')}). Untuk masa akses lebih panjang, pemohon perlu membuat form baru dengan TTD baru.`,
-    unknown: 'Tanggal berakhir di form ber-TTD belum diketahui karena akses ini pernah diberikan sebelumnya. Isi tanggal yang tertulis di form.',
+    unknown: 'Tanggal berakhir di form ber-TTD belum diketahui. Isi tanggal yang tertulis di form.',
 } as const;
 
 type WithFormData = Pick<EFormRequest, 'formData'>;
@@ -40,9 +40,11 @@ export function signedEndOf(eform: WithFormData): string | null {
 /**
  * The end date on one uploaded form. The version's own date wins. Without one, the paper still matches the answers as
  * long as no access was given; after that the answers hold ICT's date, so only the paper itself can tell (null).
+ * The same for a chat file that is older than the last edit of the answers.
  */
-export function uploadEndOf(eform: WithFormData, upload: Pick<EFormSignedUpload, 'signedEndDate'>): string | null {
-    return typeof upload.signedEndDate === 'string' ? day(upload.signedEndDate) : endOfNewPaper(eform);
+export function uploadEndOf(eform: WithFormData, upload: Pick<EFormSignedUpload, 'signedEndDate' | 'files'>): string | null {
+    if (typeof upload.signedEndDate === 'string') return day(upload.signedEndDate);
+    return upload.files?.some((f) => f.sentBeforeEdit) ? null : endOfNewPaper(eform);
 }
 
 /** What is known about the end date on a paper that comes in now. */

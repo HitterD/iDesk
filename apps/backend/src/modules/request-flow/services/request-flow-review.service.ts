@@ -319,7 +319,7 @@ export class RequestFlowReviewService {
                     { extensions: SCAN_ALLOWED_EXTENSIONS, maxBytes: SCAN_MAX_BYTES });
                 copied = await copyChatAttachment(source, SCAN_DIR_PATH);
                 stored = `${REQUEST_SCANS_DIR}/${copied}`;
-                opts.sourceLabel = `${source.name} dari chat (${source.senderName})`;
+                opts.sourceLabel = source.internal ? 'dari catatan internal' : `${source.name} dari chat (${source.senderName})`;
             } else {
                 this.assertScan(file);
                 stored = file!.filename ? `${REQUEST_SCANS_DIR}/${file!.filename}` : undefined;
