@@ -26,7 +26,8 @@ const isWholeNumber = (str: string, at: number, len: number): boolean => !/[0-9A
 /** Finds the text item on page 1's header band that carries the old number, with its position in PDF user space. */
 async function findNumber(pdf: Buffer, oldNo: string): Promise<FoundText | null> {
     let found: FoundText | null = null;
-    await pdfParse(pdf, {
+    // Not a Buffer: pdf-parse's old pdf.js copies one into Node's shared pool (64 KB since Node 24.24) and misreads it.
+    await pdfParse(new Uint8Array(pdf), {
         max: 1,
         pagerender: async (page: any) => {
             if ((page.rotate ?? 0) % 360 !== 0) return '';
