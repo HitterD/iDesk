@@ -14,6 +14,7 @@ import { TicketHeader } from '../components/ticket-detail/TicketHeader';
 import { TicketDetailDialogs } from '../components/ticket-detail/TicketDetailDialogs';
 import { useTicketMediaViewer } from '../components/ticket-detail/media/useTicketMediaViewer';
 import { RequestFlowPanel } from '../components/request-flow/RequestFlowPanel';
+import { SignedFormChat } from '../components/request-flow/UseAsSignedForm';
 import { RequestHeaderActions } from '../components/request-flow/RequestHeaderActions';
 import {
     canResolveFromFlow,
@@ -484,25 +485,27 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                     {/* Tab Content */}
                     <div className="flex-1 flex flex-col min-h-0 overflow-hidden" ref={chatSectionRef}>
                         {mainTab === 'chat' ? (
-                            <TicketChat
-                                ref={chatRef}
-                                ticket={ticket}
-                                isConnected={isConnected}
-                                onSendMessage={handleSendMessage}
-                                onImageClick={mediaViewer.open}
-                                typingUsers={typingUsers}
-                                onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
-                                onTypingStop={sendTypingStop}
-                                topSlot={statusBarInsideChat ? statusBarEl : undefined}
-                                floatingSlot={statusBarInsideChat ? (
-                                    <RequestFlowPanel
-                                        slot="float"
-                                        {...requestPanelProps}
-                                        onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
-                                    />
-                                ) : undefined}
-                                onScrollCompactChange={setIsHeaderCompact}
-                            />
+                            <SignedFormChat ticketId={requestFlow?.kind === 'EFORM' ? ticket.id : null} onOpenDocument={requestPanelProps.onOpenDocument}>
+                                <TicketChat
+                                    ref={chatRef}
+                                    ticket={ticket}
+                                    isConnected={isConnected}
+                                    onSendMessage={handleSendMessage}
+                                    onImageClick={mediaViewer.open}
+                                    typingUsers={typingUsers}
+                                    onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
+                                    onTypingStop={sendTypingStop}
+                                    topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                    floatingSlot={statusBarInsideChat ? (
+                                        <RequestFlowPanel
+                                            slot="float"
+                                            {...requestPanelProps}
+                                            onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
+                                        />
+                                    ) : undefined}
+                                    onScrollCompactChange={setIsHeaderCompact}
+                                />
+                            </SignedFormChat>
                         ) : mainTab === 'document' && isRequestTicket ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4">
                                 <RequestFlowPanel slot="document" {...requestPanelProps} />

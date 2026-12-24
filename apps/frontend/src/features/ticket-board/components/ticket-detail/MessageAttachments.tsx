@@ -7,9 +7,14 @@ import { formatFileSize } from '@/lib/file-validation';
 import { cn } from '@/lib/utils';
 import { MediaAlbumGrid, type AlbumMedia } from './media/MediaAlbumGrid';
 import { mediaKindOf, mediaNameOf } from './media/ticketMedia';
+import { formKindOf } from '../request-flow/signedFormSources';
+import type { ChatFile } from '../request-flow/signedForm';
+import { UseAsSignedForm } from '../request-flow/UseAsSignedForm';
 
 interface MessageAttachmentsProps {
     attachments: string[];
+    /** Set when these files may become the signed form of an E-Form ticket; internal notes leave it out. */
+    messageId?: string;
     /** Original names and sizes, matched to `attachments` by path. */
     attachmentInfo?: AttachmentInfo[] | null;
     /** Opens the media viewer on this picture or video (resolved URL). */
@@ -73,18 +78,20 @@ const FileAttachment: React.FC<{
     );
 };
 
-export const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ attachments, attachmentInfo, onImageClick, onPdfClick, isRequester, albumOverlay }) => {
+export const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ attachments, messageId, attachmentInfo, onImageClick, onPdfClick, isRequester, albumOverlay }) => {
     if (!attachments || attachments.length === 0) return null;
 
     const infoByPath = new Map((attachmentInfo ?? []).map((info) => [info.path, info]));
     const media: AlbumMedia[] = [];
     const files: React.ReactNode[] = [];
+    const forms: ChatFile[] = [];
 
     attachments.forEach((url, idx) => {
         // Legacy Telegram file ids are not URLs; getAttachmentUrl returns '' for them.
         const fullUrl = typeof url === 'string' ? getAttachmentUrl(url) : '';
         if (!fullUrl) return;
         const info = infoByPath.get(url);
+        if (messageId && formKindOf(url, info)) forms.push({ messageId, path: url, name: info?.name || fileNameOf(url, `File ${idx + 1}`) });
         const kind = mediaKindOf(url);
         if (kind) {
             media.push({ url: fullUrl, kind, name: mediaNameOf(url, info) });
@@ -112,6 +119,7 @@ export const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ attachme
                 <MediaAlbumGrid media={media} onOpen={onImageClick} overlay={files.length === 0 ? albumOverlay : undefined} />
             )}
             {files.length > 0 && <div className="chat-files mt-1.5 first:mt-0.5">{files}</div>}
+            <UseAsSignedForm files={forms} onAccent={!isRequester} />
         </>
     );
 };

@@ -23,12 +23,11 @@ import { RejectDialog } from './dialogs/RejectDialog';
 import { ReviewDialog } from './dialogs/ReviewDialog';
 import { SignedFormResolveContainer } from './dialogs/SignedFormResolveContainer';
 import { ReviseSignedFormDialog } from './dialogs/ReviseSignedFormDialog';
-import { UploadSignedFormContainer } from './dialogs/UploadSignedFormContainer';
 
 export type RequestPanelDialog =
     | 'editDetails' | 'reviewDetails'
     | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'grant' | 'issue'
-    | 'uploadSigned' | 'reviseSigned' | 'signedResolve'
+    | 'reviseSigned' | 'signedResolve'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
 interface RequestFlowDialogsProps {
@@ -117,9 +116,6 @@ export function RequestFlowDialogs({
                     endDate={view.eform?.endDate} approvalMode={view.eform?.approvalMode} issue={view.accessIssue} complete={complete} withoutRequester={withoutRequester}
                     onSubmit={(payload) => send(flowCalls.fulfill(ticketId, { ...payload, ...(withoutRequester ? { withoutRequester: true } : complete ? { complete: true } : {}) })).then(refresh)}
                 />
-            )}
-            {dialog === 'uploadSigned' && (
-                <UploadSignedFormContainer view={view} ticketId={ticketId} requesterId={requesterId} isIct={view.viewerRoleInFlow === 'ICT'} onClose={close} refresh={refresh} />
             )}
             {dialog === 'reviseSigned' && (
                 <ReviseSignedFormDialog

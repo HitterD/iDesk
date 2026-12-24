@@ -1,0 +1,45 @@
+/* The signed form: card in the panel, rows in the Dokumen tab, and the button under a chat attachment. */
+.sf { display: grid; gap: 10px; }
+.sf > h3 { margin-bottom: 0; }
+.sf-pill { margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: hsl(var(--req-ef-bg)); color: hsl(var(--req-ef-ink)); }
+.sf-pill.is-warn { background: hsl(38 92% 92%); color: hsl(28 85% 30%); }
+.dark .sf-pill.is-warn { background: hsl(32 55% 18%); color: hsl(40 90% 74%); }
+
+.sf-file { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 9px 10px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); text-align: left; }
+button.sf-file { cursor: pointer; }
+button.sf-file:hover { background: hsl(var(--muted) / .55); }
+.sf-file > svg { width: 16px; height: 16px; flex: none; color: hsl(var(--muted-foreground)); }
+.sf-file.is-off b { text-decoration: line-through; color: hsl(var(--muted-foreground)); }
+.sf-file .req-btn { flex: none; white-space: nowrap; }
+.sf-ic { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 9px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.sf-ic svg { width: 16px; height: 16px; }
+.sf-t { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.sf-t b { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-t small { font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.sf-empty { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px dashed hsl(var(--border)); border-radius: 12px; font-size: 13px; }
+.sf-empty b { font-weight: 600; color: hsl(var(--muted-foreground)); }
+.sf-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sf-acts .req-btn { flex: 1; justify-content: center; }
+.sf-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; background: hsl(38 92% 94%); color: hsl(28 85% 26%); }
+.sf-note svg { width: 15px; height: 15px; flex: none; margin-top: 1.5px; }
+.dark .sf-note { background: hsl(32 55% 16%); color: hsl(40 90% 78%); }
+.sf-bar { display: block; width: 100%; height: 4px; margin-top: 5px; border: 0; border-radius: 9px; overflow: hidden; appearance: none; background: hsl(var(--muted)); }
+.sf-bar::-webkit-progress-bar { background: hsl(var(--muted)); }
+.sf-bar::-webkit-progress-value { background: hsl(var(--req-ef)); transition: width 150ms ease-out; }
+.sf-bar::-moz-progress-bar { background: hsl(var(--req-ef)); }
+
+.sf-chat { display: grid; justify-items: start; gap: 6px; margin-top: 6px; }
+.sf-use, .sf-used { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; min-height: 32px; padding: 0 11px; border-radius: 9px; font-size: 12.5px; font-weight: 650; }
+.sf-use { width: 100%; justify-content: center; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); color: hsl(var(--foreground)); cursor: pointer; }
+.sf-use:hover { background: hsl(var(--muted)); }
+.sf-use:disabled { opacity: .6; cursor: default; }
+.sf-use span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-chat.is-accent .sf-use { border-color: hsl(0 0% 100% / .45); background: hsl(0 0% 100% / .14); color: inherit; }
+.sf-chat.is-accent .sf-use:hover:not(:disabled) { background: hsl(0 0% 100% / .24); }
+.sf-use svg, .sf-used svg { width: 14px; height: 14px; flex: none; }
+.sf-used { background: hsl(152 60% 92%); color: hsl(160 80% 20%); }
+.sf-used.is-off { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+
+@media (max-width: 767px) {
+    .sf-acts .req-btn, .sf-use, .sf-file .req-btn { min-height: 44px; }
+}

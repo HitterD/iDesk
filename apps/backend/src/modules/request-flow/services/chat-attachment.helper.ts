@@ -20,6 +20,8 @@ export interface ChatAttachment {
     name: string;
     senderName: string;
     size: number;
+    /** Sent in an internal note, which the requester cannot see. */
+    internal: boolean;
 }
 
 /** Stored chat paths look like `/uploads/tickets/<ticket>/<file>` (older rows may carry an API prefix or host). */
@@ -57,7 +59,7 @@ export async function loadChatAttachment(
         throw new BadRequestException(CHAT_FILE_MESSAGES.invalid);
     }
     const info = message.attachmentInfo?.find((row) => row.path === attachmentPath);
-    return { diskPath, name: info?.name || basename(clean), senderName: message.sender?.fullName ?? 'pengirim', size: stat.size };
+    return { diskPath, name: info?.name || basename(clean), senderName: message.sender?.fullName ?? 'pengirim', size: stat.size, internal: Boolean(message.isInternal) };
 }
 
 /** Copies the chat's file into `targetDir` under a fresh name (the chat keeps its own copy) and returns that name. */

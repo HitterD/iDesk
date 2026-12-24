@@ -258,10 +258,10 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         },
     });
 
-    it('requester on upload phase gets Upload form ber-TTD or Upload ulang with reason', () => {
-        expect(as(paperView('upload'), 'REQUESTER')).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' } });
+    it('requester on upload phase can upload and print the form, also when ICT asked for another one', () => {
+        expect(as(paperView('upload'), 'REQUESTER')).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' }, second: { act: 'printForm' } });
         const withRev = as(paperView('upload', 'Kurang TTD GM'), 'REQUESTER');
-        expect(withRev).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload ulang' } });
+        expect(withRev).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' }, second: { act: 'printForm' } });
         expect(withRev.sub).toContain('Kurang TTD GM');
     });
 
@@ -269,7 +269,6 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         const uploadIt = as(paperView('upload'), 'ICT');
         expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'fulfill', label: 'Berikan akses' } });
         expect(uploadIt.more).toContainEqual(expect.objectContaining({ act: 'resolveWithoutRequester', label: 'Tutup tanpa pemberian akses' }));
-        expect(uploadIt.more).toContainEqual(expect.objectContaining({ act: 'uploadSigned' }));
         expect(as(paperView('fulfill'), 'ICT')).toMatchObject({
             mine: true,
             primary: { act: 'fulfill', label: 'Berikan akses' },

@@ -37,6 +37,20 @@ export async function requireUsableUpload(manager: EntityManager, eformRequestId
     return upload;
 }
 
+/**
+ * A chat file that was the signed form before and no longer counts (the answers changed, or ICT refused it) cannot come
+ * back as a new version: that would give the old paper the new end date.
+ */
+export async function assertChatFileCounts(manager: EntityManager, eformRequestId: string, path: string): Promise<void> {
+    const uploads = await manager.find(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
+    // A file ICT took back only by mistake may be picked again.
+    const taken = uploads.filter((u) => u.status !== 'DISCARDED' && u.files.some((f) => f.chat?.path === path));
+    if (taken.length === 0) return;
+    const usable = await usableUploads(manager, eformRequestId);
+    if (taken.some((u) => usable.some((other) => other.id === u.id))) return;
+    throw new ConflictException(taken[0].status === 'REVISION_REQUESTED' ? FORM_REFUSED.revision : FORM_REFUSED.stale);
+}
+
 /** The answers were edited after this document version: a paper imported into it no longer matches them. */
 export const editedAfter = (manager: EntityManager, flowId: string, version: number): Promise<boolean> =>
     manager.exists(RequestDocumentRevision, { where: { flowId, version: MoreThan(version), label: Like(`${EDIT_LABEL}%`) } });
@@ -47,10 +61,12 @@ export async function paperOf(manager: EntityManager, ctx: FlowContext, named: {
     if (named.scanVersion !== undefined) return { scanVersion: named.scanVersion };
     if (!ctx.eform || ctx.eform.formType === EFormType.SYNOLOGY_NAS) return null;
     const [upload] = await usableUploads(manager, ctx.eform.id);
-    if (upload) return { uploadId: upload.id };
-    const imports = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id, kind: 'IMP' }, order: { version: 'DESC' }, select: ['id', 'version', 'scanPath'] });
+    const imports = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id, kind: 'IMP' }, order: { version: 'DESC' }, select: ['id', 'version', 'scanPath', 'createdAt'] });
     const scan = imports.find((revision) => revision.scanPath);
-    return scan && !(await editedAfter(manager, ctx.flow.id, scan.version)) ? { scanVersion: scan.version } : null;
+    // Uploaded or imported with a signature: one list, and the newest one counts.
+    const newerThanUpload = scan && !(upload && new Date(upload.createdAt) >= new Date(scan.createdAt));
+    if (scan && newerThanUpload && !(await editedAfter(manager, ctx.flow.id, scan.version))) return { scanVersion: scan.version };
+    return upload ? { uploadId: upload.id } : null;
 }
 
 /** The end date the chosen paper was signed for ('' = none on it), or null when only the paper itself can tell. Refuses a form that no longer counts. */

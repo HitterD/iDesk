@@ -15,8 +15,6 @@ interface NextStepBarProps {
     onAct: (act: string) => void;
     /** Opens the request's latest document preview/tab from the expanded status detail. */
     onOpenDocument?: () => void;
-    /** Optional warning shown inside the expanded detail (e.g. unsigned paper E-Form notice). */
-    paperUploadWarning?: string | null;
 }
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
@@ -50,7 +48,7 @@ function conciseStatusTitle(view: RequestFlowView, fallbackTitle: string): strin
  * Unified slim status & next-step bar (~44 px collapsed, expandable via "Detail").
  * Merges NextStepBar + unsigned-form yellow banner + RequestStatusCard into one compact bar.
  */
-export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }: NextStepBarProps) {
+export function NextStepBar({ view, onAct, onOpenDocument }: NextStepBarProps) {
     const { user } = useAuth();
     const original = nextStep(view, user?.id);
     const edit: StepAction = { act: 'editDetails', label: 'Ubah permintaan' };
@@ -109,9 +107,6 @@ export function NextStepBar({ view, onAct, onOpenDocument, paperUploadWarning }:
                 <div className="sb-detail" data-testid="request-status-detail">
                     <p className="sb-stage">{stageText}{view.phaseLabel && view.phaseLabel !== stageText ? ` · ${view.phaseLabel}` : ''}</p>
                     {step.sub && <p>{step.sub}</p>}
-                    {paperUploadWarning && (
-                        <p className="sb-warn"><b>Form belum ditandatangani.</b> {paperUploadWarning}</p>
-                    )}
                     {view.returnedReason && (
                         <p className="sb-warn"><b>Dikembalikan ke IT:</b> {view.returnedReason}</p>
                     )}

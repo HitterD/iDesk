@@ -113,9 +113,9 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             return step({
                 mine: true,
                 icon: 'upload',
-                title: revReason ? 'Revisi form ber-TTD diminta' : 'Upload form ber-TTD',
-                sub: revReason ? `Alasan revisi: ${revReason}` : 'Cetak form terisi, mintakan tanda tangan, lalu unggah ke sini.',
-                primary: P('uploadSigned', revReason ? 'Upload ulang' : 'Upload form ber-TTD', 'upload', 'efb'),
+                title: revReason ? 'ICT minta form diperbaiki' : 'Cetak form, minta tanda tangan, lalu upload',
+                sub: revReason ? `Alasan: ${revReason}` : 'PDF, JPG atau PNG, maksimal 3 file. File yang sudah dikirim di chat bisa langsung dijadikan form ber-TTD.',
+                primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Cetak form', 'printer', ''),
             });
         }
         if (phase === 'schedule' && slotsOffered) {
@@ -212,7 +212,6 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                     : view.accessIssue ? `${ISSUE_LABEL}: ${view.accessIssue.note}` : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
                 second: P('fulfill', 'Berikan akses', 'key', ''),
                 more: [
-                    { act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' },
                     ...showCredentials(view),
                     { act: 'resolveWithoutRequester', label: view.grantedBy ? 'Tutup tanpa form baru' : 'Tutup tanpa pemberian akses', icon: 'xC' },
                 ],

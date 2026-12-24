@@ -53,14 +53,14 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
     const adminClosed = isAdministrativeClosure(view);
     const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';
     return [
-        { name: 'Pengajuan', subs: [{ k: '_', label: 'Form terisi dibuat dari isian Anda', who: 'Pemohon', forceDone: true }] },
+        { name: 'Pengajuan', subs: [{ k: '_', label: 'Form dibuat dari isian', who: 'Pemohon', forceDone: true }] },
         {
             name: 'Form ber-TTD',
             subs: [{
                 k: 'upload',
                 label: adminClosed
                     ? 'Form ber-TTD belum diterima'
-                    : mustRedo ? 'Perlu diupload ulang' : passedUpload ? 'Form ber-TTD sudah diunggah' : 'Cetak, tanda tangan, lalu unggah',
+                    : mustRedo ? 'Perlu diupload ulang' : passedUpload ? 'Form ber-TTD sudah diupload' : 'Cetak, tanda tangan, lalu upload',
                 who: 'Pemohon',
                 people: signerLines(view),
             }],

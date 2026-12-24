@@ -53,14 +53,12 @@ export function EformPdfPreviewCard({ kind, payload }: EformPdfPreviewCardProps)
     const name = fileName ?? eformFileName({ formType: kind });
     const downloadPdf = () => { if (data) saveBlobAs(data, name); };
     const printPdf = () => { if (data) void printPdfData(data).catch(() => toast.error('Gagal mencetak pratinjau')); };
-    const approverHint = kind === 'VPN' ? 'atasan dan GM' : 'atasan langsung dan atasan tidak langsung';
 
     return (
         <>
             <div className="pv-head">
                 <div>
                     <b>Form ini terisi otomatis dari isian Anda</b>
-                    <small>Pratinjau belum bernomor. Setelah dikirim, cetak PDF bernomor dari tiket, mintakan tanda tangan {approverHint}, lalu unggah.</small>
                 </div>
                 <div className="pv-btns">
                     <button type="button" className="req-btn" disabled={!data} onClick={printPdf}>
