@@ -7,6 +7,7 @@ import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-re
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { signedPeriodMarks } from '../domain/signed-period';
 import { ACCESS_ISSUE_KEY, openAccessIssue } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -16,6 +17,7 @@ import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
 import { RequestDocumentService } from './request-document.service';
 import { notifyAfterEdit, resetNote } from './request-edit-notes';
 import { diffLines } from './request-edit-diff';
+import { EDIT_LABEL } from '../domain/grant-revision';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
@@ -114,9 +116,11 @@ export class RequestDetailsEditService {
             const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
             // The requester's report stays open only while the request stays with IT.
             const issue = voidedForm === null && signedSteps(ctx).length === 0 ? openAccessIssue(eform) : null;
+            // The paper in use stays the one signed for its own end date, whatever date IT gave since.
+            const paperStays = changedParts.length === 0 && signedSteps(ctx).length === 0;
             await manager.update(EFormRequest, { id: eform.id }, {
                 ...(voidedForm === null ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
-                formData: { ...nextData, ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
+                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),
@@ -139,7 +143,7 @@ export class RequestDetailsEditService {
             const { lines: changes, voidedForm = null } = await apply(manager, ctx);
             if (changes.length === 0) throw new BadRequestException(MESSAGES.noChange);
             const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper);
-            const label = `Isian diubah oleh ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
+            const label = `${EDIT_LABEL} ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
             const version = await this.documents.bump(ctx.flow.id, 'GEN', label, actor.userId, manager);
             const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm)].filter(Boolean).join('\n');
             const publish = await this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'REVIEWED', text, reason });

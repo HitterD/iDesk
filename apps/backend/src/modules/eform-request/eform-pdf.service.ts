@@ -1,4 +1,4 @@
-import { APPROVER_BLOCK_HEIGHT, drawApproverBlock, needsApproverBlock, type ApproverSnapshots } from './eform-approver-pdf';
+import { APPROVER_BLOCK_HEIGHT, drawApproverBlock, needsApproverBlock, wetSignatureNote, type ApproverSnapshots } from './eform-approver-pdf';
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
@@ -13,7 +13,8 @@ export interface DecryptedCredentialData {
   vpnServer?: string;
   notes?: string;
   provisionedAt?: Date;
-  accessCreatedAt?: Date;
+  /** A Date, or a calendar day (YYYY-MM-DD). */
+  accessCreatedAt?: Date | string;
   accessExpiresAt?: Date;
   provisionedByName?: string;
 }
@@ -30,6 +31,9 @@ const formatDateId = (dateObj?: Date | string | null): string => {
 
 /** The unified request's document identity, printed bottom-right: a QR of `<ticketNumber>/v<N>` and the version. */
 export interface DocumentFooter { qrText: string; version: number }
+
+/** The wet-signed form that follows this one in the same file: its first page there, and how many pages it has. */
+export interface SignedScanRef { page: number; pages: number }
 
 const FOOTER_QR_SIZE = 46;
 const FOOTER_Y = 770;
@@ -140,15 +144,17 @@ export class EFormPdfService {
 
   async generatePdf(
     eformRequest: EFormRequest, credential?: DecryptedCredentialData, footer?: DocumentFooter, approvers?: ApproverSnapshots,
+    scan?: SignedScanRef,
   ): Promise<Buffer> {
     // Rendered up front: pdfkit is synchronous, the QR encoder is not.
     const qrPng = footer ? await QRCode.toBuffer(footer.qrText, { margin: 0, width: FOOTER_QR_SIZE * 4 }) : null;
-    return this.render(eformRequest, credential, footer, qrPng, approvers);
+    return this.render(eformRequest, credential, footer, qrPng, approvers, scan);
   }
 
   private render(
     eformRequest: EFormRequest, credential: DecryptedCredentialData | undefined,
     footer: DocumentFooter | undefined, qrPng: Buffer | null, approvers: ApproverSnapshots | undefined,
+    scan: SignedScanRef | undefined,
   ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       try {
@@ -435,6 +441,11 @@ export class EFormPdfService {
           }
         }
 
+        if (scan && !requesterSig?.signatureData?.startsWith('data:image')) {
+          doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155')
+            .text(wetSignatureNote(scan.page), startX + sigColW * 2, curY + 26, { width: sigColW, align: 'center' });
+        }
+
         const sigLineY = curY + 44;
         doc.moveTo(startX + 15, sigLineY).lineTo(startX + sigColW - 15, sigLineY).dash(2, { space: 2 }).stroke('#64748B').undash();
         doc.moveTo(startX + sigColW + 15, sigLineY).lineTo(startX + sigColW * 2 - 15, sigLineY).dash(2, { space: 2 }).stroke('#64748B').undash();
@@ -450,7 +461,7 @@ export class EFormPdfService {
         let approvalLineY = sigLineY + 12;
         if (needsApproverBlock(eformRequest.formType)) {
           const approvalY = ensureSpace(sigLineY + 12, APPROVER_BLOCK_HEIGHT);
-          approvalLineY = drawApproverBlock(doc, eformRequest, approvers, startX, approvalY, pageWidth);
+          approvalLineY = drawApproverBlock(doc, eformRequest, approvers, startX, approvalY, pageWidth, scan?.page);
         }
 
         // ==========================================
@@ -511,13 +522,14 @@ export class EFormPdfService {
         // 7. PAGE NUMBERS, CONTINUATION HEADERS & FOOTER QR
         // ==========================================
         const range = doc.bufferedPageRange();
-        const totalPages = range.count;
+        const ownPages = range.count;
+        const totalPages = ownPages + (scan?.pages ?? 0);
 
         doc.switchToPage(range.start);
         doc.font('Helvetica').fontSize(7.5).fillColor('#000000')
           .text(`: 1/${totalPages}`, valX, headerY + rowH * 2 + 2.5, { lineBreak: false });
 
-        for (let i = 0; i < totalPages; i++) {
+        for (let i = 0; i < ownPages; i++) {
           doc.switchToPage(range.start + i);
           if (i > 0) {
             doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#334155')

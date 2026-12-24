@@ -15,6 +15,7 @@ import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY } from '../domain/access-issue';
+import { SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { periodError } from '../domain/eform-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
@@ -312,8 +313,11 @@ export class RequestFulfillFlowService {
         const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, ...rest } = current ?? {};
         const withoutCredentials = dto.mode === 'NO_CREDENTIALS';
         const trimmedNote = dto.note?.trim();
+        // Kept before the date below replaces the one the paper was signed for; unknown (older grants) stays unknown.
+        const signedEnd = signedEndOf({ formData: current });
         return {
             ...rest,
+            ...(signedEnd === null ? {} : { [SIGNED_END_KEY]: signedEnd }),
             ...(dto.accessExpiresAt !== undefined ? { sampaiTanggal: dto.accessExpiresAt || '' } : {}),
             ...(withoutCredentials && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
             ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),

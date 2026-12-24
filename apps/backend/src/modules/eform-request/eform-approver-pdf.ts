@@ -23,10 +23,12 @@ const SIGN_SPACE = 40;
 const LABEL_X = 38;
 const DOTS = '..............................';
 const MANUAL_SIGNED = 'Ditandatangani manual';
+/** Printed where a wet signature is, when the signed form itself follows in the same file. */
+export const wetSignatureNote = (page: number): string => `TTD basah: lihat halaman ${page}`;
 const SIGNATURE_FIT: [number, number] = [90, SIGN_SPACE - 6];
 const PAD_X = 24;
 
-interface Signer { title: string; name: string; jobTitle: string; signatureData: string | null; paper: boolean; signedAt: Date | string | null }
+interface Signer { title: string; name: string; jobTitle: string; signatureData: string | null; paper: boolean; paperNote: string; signedAt: Date | string | null }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 function formatDate(value: Date | string | null): string {
@@ -40,7 +42,7 @@ export function needsApproverBlock(formType: EFormType): boolean {
     return formType !== EFormType.SYNOLOGY_NAS;
 }
 
-function signerOf(request: EFormRequest, step: 'MANAGER' | 'GM', title: string, picked?: ApproverSnapshot | null): Signer {
+function signerOf(request: EFormRequest, step: 'MANAGER' | 'GM', title: string, picked?: ApproverSnapshot | null, scanPage?: number): Signer {
     const signature = request.signatures?.find((s) => step === 'MANAGER' ? s.signerRole === 'MANAGER' || s.signerRole === 'MANAGER_1' : s.signerRole === 'GM');
     const gmPaper = step === 'GM' && Boolean(request.gmApprovedAt) && !signature;
     const image = signature?.signatureData?.startsWith('data:image') ? signature.signatureData : null;
@@ -50,7 +52,8 @@ function signerOf(request: EFormRequest, step: 'MANAGER' | 'GM', title: string, 
         name: picked?.name?.trim() || signature?.signerName || '',
         jobTitle: picked?.jobTitle?.trim() || signature?.signer?.jobTitle || '',
         signatureData: image,
-        paper: signed && !image,
+        paper: (signed || scanPage !== undefined) && !image,
+        paperNote: scanPage === undefined ? MANUAL_SIGNED : wetSignatureNote(scanPage),
         signedAt: signature?.signedAt ?? (gmPaper ? request.gmApprovedAt : null),
     };
 }
@@ -65,7 +68,7 @@ function drawSigner(doc: PDFKit.PDFDocument, signer: Signer, left: number, y: nu
             logger.warn(`Tanda tangan PDF E-Form ${requestId} tidak dapat dirender: ${(err as Error).message}`);
         }
     } else if (signer.paper) {
-        doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155').text(MANUAL_SIGNED, left, y + SIGN_SPACE - 14, { width: inner, align: 'center' });
+        doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155').text(signer.paperNote, left, y + SIGN_SPACE - 14, { width: inner, align: 'center' });
     }
     const lineY = y + SIGN_SPACE + 8;
     doc.moveTo(left, lineY).lineTo(left + inner, lineY).dash(2, { space: 2 }).stroke('#64748B').undash();
@@ -85,9 +88,10 @@ function drawSigner(doc: PDFKit.PDFDocument, signer: Signer, left: number, y: nu
  */
 export function drawApproverBlock(
     doc: PDFKit.PDFDocument, request: EFormRequest, picked: ApproverSnapshots | undefined, x: number, y: number, width: number,
+    scanPage?: number,
 ): number {
     const { step } = approverLabels({ kind: 'EFORM', formType: request.formType });
-    const signers = [signerOf(request, 'MANAGER', step.MANAGER, picked?.manager), signerOf(request, 'GM', step.GM, picked?.gm)];
+    const signers = [signerOf(request, 'MANAGER', step.MANAGER, picked?.manager, scanPage), signerOf(request, 'GM', step.GM, picked?.gm, scanPage)];
     const colW = width / 2;
     signers.forEach((signer, index) => drawSigner(doc, signer, x + colW * index + PAD_X, y, colW - PAD_X * 2, request.id));
     return y + APPROVER_BLOCK_HEIGHT;

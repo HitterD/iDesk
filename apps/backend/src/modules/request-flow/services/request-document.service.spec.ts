@@ -31,7 +31,7 @@ function setup(latest?: { version: number }) {
     const reader = { load: jest.fn(async () => ctx) };
     const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async (): Promise<{ finalPdfName: string } | null> => null) } };
     const eformPdf = { generatePdf: jest.fn(async () => Buffer.from('%PDF')) };
-    const service = new RequestDocumentService(dataSource as never, reader as never, eformPdf as never, {} as never);
+    const service = new RequestDocumentService(dataSource as never, reader as never, eformPdf as never, {} as never, {} as never, { log: jest.fn(), logAsync: jest.fn() } as never);
     return { service, manager, ctx, eformPdf, dataSource };
 }
 

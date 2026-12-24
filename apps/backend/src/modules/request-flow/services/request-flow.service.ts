@@ -15,6 +15,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { resolveApprovers, type ResolvedApprovers } from './approver-pick.resolver';
 import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
+import { SIGNED_END_KEY } from '../domain/signed-period';
 import { periodError } from '../domain/eform-period';
 import { RequestKind, ticketTypeOf } from '../domain/request-kind';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
@@ -139,7 +140,8 @@ export class RequestFlowService {
 
         const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, useAppApproval: _a, manager: _m, gm: _g, ...reqPayload } = dto;
         // Same keys the e-form pages, PDF and expiry reminders read; an empty end date means permanent.
-        const formData = { ...(dto.formData ?? {}), dariTanggal: startDate, sampaiTanggal: endDate ?? '' };
+        const { [SIGNED_END_KEY]: _notAnAnswer, ...answers } = dto.formData ?? {};
+        const formData = { ...answers, dariTanggal: startDate, sampaiTanggal: endDate ?? '' };
         const title = EFORM_TITLE[dto.formType];
         const category = `E-Form/${EFORM_CATEGORY_SUFFIX[dto.formType]}`;
         const ticket = await this.tickets.createTicketWithin(actor.userId, {

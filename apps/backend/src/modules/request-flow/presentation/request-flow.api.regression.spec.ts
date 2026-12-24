@@ -27,6 +27,7 @@ import { ApproverDirectoryService } from '../services/approver-directory.service
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDetailsEditService } from '../services/request-details-edit.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
+import { FinalDocumentService } from '../services/final-document.service';
 import { RequestDocumentService } from '../services/request-document.service';
 import { RequestFlowLegacyService } from '../services/request-flow-legacy.service';
 import { RequestFlowQueryService } from '../services/request-flow-query.service';
@@ -65,6 +66,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         approveAndStartWith: jest.Mock;
     };
     let docsSvc: { bump: jest.Mock };
+    const finalsSvc = { preview: jest.fn() };
     let activeUserIds: Set<string>;
     let notifier: { askApprover: jest.Mock; tellRequester: jest.Mock; tellUser: jest.Mock };
 
@@ -153,6 +155,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                 { provide: EFormGmService, useValue: gmService },
                 { provide: EFormDocumentService, useValue: {} },
                 { provide: RequestDocumentService, useValue: docsSvc },
+                { provide: FinalDocumentService, useValue: finalsSvc },
                 { provide: RequestFlowStepper, useValue: stepper },
                 { provide: AuditService, useValue: { logAsync: jest.fn() } },
                 { provide: EventEmitter2, useValue: { emit: jest.fn() } },
@@ -211,6 +214,29 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             id: EFORM_ID, formType: EFormType.VPN, siteId: 'site-1', requesterId: 'req-1', status: EFormStatus.PENDING_GM,
             approvalMode: 'IN_APP', currentApproverId: GM_ID, requiresGm: true, gmApproverId: GM_ID, gmApprovedAt: null,
         };
+    });
+
+    it('POST /request-flow/:ticketId/final-document/preview: ICT only, checked input, never cached, says what was made', async () => {
+        finalsSvc.preview.mockResolvedValue({ buffer: Buffer.from('%PDF-uji'), form: 'TWO_PAGE', twoPageReason: 'TILT' });
+        const post = () => request(app.getHttpServer()).post(`/request-flow/${TICKET_ID}/final-document/preview`);
+        const cell = { quad: [0, 0, 0.5, 0, 0.5, 0.1, 0, 0.1], paper: '#fafaf5' };
+        const position = { page: 0, server: cell, username: cell, password: cell, grantedOn: cell, grantedBy: cell, signature: cell };
+        const body = { uploadId: EFORM_ID, layout: 'AUTO', server: '203.0.113.24', username: 'uji.vpn', password: 'Fiktif#1' };
+
+        const res = await post().send({ ...body, position }).expect(200);
+        expect(res.headers).toMatchObject({ 'x-document-form': 'TWO_PAGE', 'x-two-page-reason': 'TILT', 'cache-control': 'private, no-store', 'content-type': 'application/pdf' });
+        expect(res.headers['content-disposition']).not.toContain('Fiktif');
+        expect(finalsSvc.preview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1' }), TICKET_ID, expect.objectContaining({ password: 'Fiktif#1' }));
+
+        await post().send({ layout: 'AUTO' }).expect(400);
+        await post().send({ ...body, position: { ...position, server: { quad: [0, 0, 2, 0, 2, 1, 0, 1] } } }).expect(400);
+        await post().send({ ...body, position: { ...position, server: { quad: [0, 0] } } }).expect(400);
+        await post().send({ ...body, accessExpiresAt: '31-12-2027' }).expect(400);
+        for (const role of [UserRole.USER, UserRole.MANAGER, UserRole.AGENT_ORACLE]) {
+            actor = { ...actor, role };
+            await post().send(body).expect(403);
+        }
+        expect(finalsSvc.preview).toHaveBeenCalledTimes(1);
     });
 
     it('POST /request-flow/:ticketId/fulfill only accepts a reason to close paper upload without access', async () => {

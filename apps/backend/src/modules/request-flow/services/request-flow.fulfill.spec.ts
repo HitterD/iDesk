@@ -156,6 +156,24 @@ describe('RequestFulfillFlowService.fulfill', () => {
         await expect(setup(context()).service.fulfill(IT, 'nope', dto())).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('keeps the end date the paper was signed for when IT gives another one, also when access is given again', async () => {
+        const written = (setupOf: ReturnType<typeof setup>) => (setupOf.manager.update.mock.calls as any[]).find(([entity]) => entity === EFormRequest)[2].formData;
+        const give = async (formData: Record<string, unknown>, accessExpiresAt: string) => {
+            const made = setup(context({ approvalMode: 'PAPER_UPLOAD', formData }), null, { id: 'up-1', version: 1 });
+            await made.service.fulfill(IT, TID, { mode: 'CREDENTIALS', username: 'u', password: 'Fiktif#1', server: 's', accessExpiresAt } as FulfillDto);
+            return written(made);
+        };
+        const start = localDateKey(new Date(), DEFAULT_TIMEZONE);
+        const at = (days: number) => localDateKey(new Date(Date.now() + days * 86_400_000), DEFAULT_TIMEZONE);
+        const first = await give({ alasan: 'WFH', dariTanggal: start, sampaiTanggal: at(90) }, at(30));
+        expect(first).toMatchObject({ sampaiTanggal: at(30), signedEndDate: at(90) });
+        const again = await give({ ...first, accessIssue: { note: 'x', byName: 'y', at: 'z' } }, at(60));
+        expect(again).toMatchObject({ sampaiTanggal: at(60), signedEndDate: at(90) });
+        // Given before the signed date was kept: it stays unknown instead of taking IT's earlier date for the paper's.
+        const { signedEndDate: _none, ...older } = first;
+        expect(await give(older, at(60))).not.toHaveProperty('signedEndDate');
+    });
+
     it('PAPER_UPLOAD Form valid completes immediately, marks signed upload VALIDATED, and saves accessExpiresAt without signature', async () => {
         const startStr = localDateKey(new Date(), DEFAULT_TIMEZONE);
         const expiryStr = localDateKey(new Date(Date.now() + 90 * 86_400_000), DEFAULT_TIMEZONE);

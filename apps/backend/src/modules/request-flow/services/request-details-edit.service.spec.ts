@@ -123,6 +123,17 @@ describe('Edit E-Form setelah diajukan', () => {
             expect((stepper.tellWithin as jest.Mock).mock.calls[0][2].text).not.toMatch(/accessIssue|fulfilledWithoutCredentials/);
         });
 
+        it('tanggal akhir yang ditandatangani tetap selama form masih berlaku, dan hilang bila form batal', async () => {
+            const formData = { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31', fulfilledWithoutCredentials: false, signedEndDate: '2028-01-01' };
+            const kept = paper({ formData });
+            await kept.service.editEform(actor, ID, { ...same, requesterJobTitle: 'Supervisor' } as never);
+            expect(kept.written().formData).toMatchObject({ sampaiTanggal: '2027-12-31', signedEndDate: '2028-01-01', fulfilledWithoutCredentials: false });
+            const voided = paper({ formData });
+            await voided.service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(voided.written().formData).not.toHaveProperty('signedEndDate');
+            expect(voided.written().formData).not.toHaveProperty('fulfilledWithoutCredentials');
+        });
+
         it('belum ada form yang diupload: tidak ada yang dibatalkan', async () => {
             const { service, manager } = paper({ status: EFormStatus.AWAITING_SIGNED_UPLOAD }, null);
             await expect(service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never)).resolves.toMatchObject({ signedFormVoided: false });
