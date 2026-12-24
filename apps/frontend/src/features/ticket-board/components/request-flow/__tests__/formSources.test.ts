@@ -33,6 +33,13 @@ describe('which signed forms can be used', () => {
     });
 });
 
+describe('chat files', () => {
+    it('the requester\'s own files come before what ICT sent later', () => {
+        const at = (id: string, hour: string, sender: string) => ({ id, createdAt: `2026-12-23T${hour}:00:00Z`, sender: { id: sender, fullName: sender }, attachments: [`/uploads/${id}.pdf`] });
+        expect(formSources(view(), [at('a', '08', 'req'), at('b', '09', 'ict'), at('c', '10', 'req')] as never, 'req').map((s) => s.name)).toEqual(['c.pdf', 'a.pdf', 'b.pdf']);
+    });
+});
+
 describe('paperWarning', () => {
     it('warns about another ticket and an unreadable QR, not about our own form or a draft printed before sending', () => {
         expect(paperWarning('221226-TST-0001/v2', '221226-TST-0001', 'VPN')).toBeNull();

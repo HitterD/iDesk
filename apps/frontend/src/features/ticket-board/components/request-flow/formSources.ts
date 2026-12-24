@@ -41,11 +41,12 @@ export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>
     }] : [])];
 }
 
-/** Everything ICT can pick: the stored forms, then files in the chat that were not brought in yet. */
+/** Everything ICT can pick: the stored forms, then the chat's files that were not brought in yet, the requester's first. */
 export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, messages: ChatFormSourceMessage[] | undefined, requesterId?: string): FormSource[] {
     const broughtIn = new Set((view.eform?.signedUploads ?? []).flatMap((u) => u.files.map((f) => `${f.fileName}|${f.sizeBytes}`)));
     const chat = collectChatFormCandidates(messages, requesterId)
         .filter((c) => !broughtIn.has(`${c.name}|${c.size}`))
+        .sort((a, b) => Number(b.fromRequester) - Number(a.fromRequester))
         .map((candidate): FormSource => ({
             kind: 'chat', key: candidate.path, candidate, name: candidate.name, image: candidate.kind === 'image',
             meta: `Chat ${candidate.senderName}, ${whenText(candidate.createdAt)}`,
