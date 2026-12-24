@@ -41,7 +41,7 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
     const credentials = {
         encrypt: jest.fn((v: string) => ({ ciphertext: `enc(${v})`, iv: `iv(${v})`, authTag: `tag(${v})` })),
         decrypt: jest.fn((c: string) => c.replace(/^enc\(|\)$/g, '')),
-        decryptPassword: jest.fn((row: { encryptedPassword: string; passwordKept?: boolean }): string => (row.passwordKept ? '' : credentials.decrypt(row.encryptedPassword))),
+        decryptPassword: jest.fn((row: { encryptedPassword: string | null }): string => (row.encryptedPassword ? credentials.decrypt(row.encryptedPassword) : '')),
     };
     const documents = { bump: jest.fn(async () => 4) };
     const stepper = { tell: jest.fn(async () => undefined), tellWithin: jest.fn(async () => async () => undefined) };
@@ -231,6 +231,29 @@ describe('RequestFulfillFlowService.fulfill: VPN access data', () => {
             encryptedUsername: 'enc(leony.r)', encryptedPassword: null, passwordIv: null, passwordAuthTag: null, passwordKept: true, vpnServer: 'vpn.example.com',
         }));
         expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ passwordKept: true }) }));
+    });
+
+    it('giving access again with the old password carries the stored one over, still encrypted and readable', async () => {
+        const old = { encryptedUsername: 'enc(lama)', encryptedPassword: 'enc(S3cret!x)', passwordIv: 'pi', passwordAuthTag: 'pt', passwordKept: false };
+        const { service, manager, credentials } = setup(context(), old);
+        await service.fulfill(IT, TID, dto({ password: undefined, passwordKept: true, server: '203.0.113.25' }));
+
+        expect(manager.findOne.mock.invocationCallOrder[0]).toBeLessThan(manager.delete.mock.invocationCallOrder[0]);
+        expect(credentials.decrypt).not.toHaveBeenCalled();
+        const saved = manager.save.mock.calls.find(([entity]) => entity === EFormCredential)![1] as Record<string, unknown>;
+        expect(saved).toMatchObject({
+            encryptedUsername: 'enc(leony.r)', encryptedPassword: 'enc(S3cret!x)', passwordIv: 'pi', passwordAuthTag: 'pt', passwordKept: true, vpnServer: '203.0.113.25',
+        });
+        const again = setup(context(), saved);
+        for (const actor of [IT, { ...IT, userId: 'req-1', role: UserRole.USER }]) {
+            await expect(again.service.credentials(actor, TID)).resolves.toMatchObject({ password: 'S3cret!x', passwordKept: true });
+        }
+    });
+
+    it('giving access again with a new password drops the stored one', async () => {
+        const { service, manager } = setup(context(), { encryptedPassword: 'enc(lama)', passwordIv: 'pi', passwordAuthTag: 'pt' });
+        await service.fulfill(IT, TID, dto());
+        expect(manager.save).toHaveBeenCalledWith(EFormCredential, expect.objectContaining({ encryptedPassword: 'enc(S3cret!x)', passwordIv: 'iv(S3cret!x)', passwordKept: false }));
     });
 
     it('refuses a new password together with "Password lama tetap berlaku", and the choice outside VPN', async () => {

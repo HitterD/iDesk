@@ -51,7 +51,7 @@ describe('EFormRequestService site isolation (P0 credential protection)', () => 
     };
     credentialService = {
       decrypt: jest.fn((val: string) => 'decrypted-' + val),
-      decryptPassword: jest.fn((row: any) => (row.passwordKept ? '' : credentialService.decrypt(row.encryptedPassword))),
+      decryptPassword: jest.fn((row: any) => (row.encryptedPassword ? credentialService.decrypt(row.encryptedPassword) : '')),
       encrypt: jest.fn((val: string) => 'enc:' + val),
     };
     pdfService = {

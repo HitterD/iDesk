@@ -38,9 +38,9 @@ export class EFormCredentialService {
     return plaintext;
   }
 
-  /** The stored password, or '' when none was stored because the old one stays valid (`passwordKept`). */
-  decryptPassword(row: Pick<EFormCredential, 'encryptedPassword' | 'passwordIv' | 'passwordAuthTag' | 'passwordKept'>): string {
-    if (row.passwordKept) return '';
-    return this.decrypt(row.encryptedPassword!, row.passwordIv!, row.passwordAuthTag!);
+  /** The stored password, or '' when none was ever stored (`passwordKept` on a first grant). */
+  decryptPassword(row: Pick<EFormCredential, 'encryptedPassword' | 'passwordIv' | 'passwordAuthTag'>): string {
+    if (!row.encryptedPassword) return '';
+    return this.decrypt(row.encryptedPassword, row.passwordIv!, row.passwordAuthTag!);
   }
 }

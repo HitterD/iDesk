@@ -148,7 +148,15 @@ describe('CredentialDialog', () => {
     });
 });
 
-describe('CredentialDialog without a stored password', () => {
+describe('CredentialDialog with the old password', () => {
+    it('still reveals and copies it when iDesk has it stored', () => {
+        render(<CredentialDialog open onClose={vi.fn()} credentials={{ username: 'leony.r', password: 'S3cret!x', passwordKept: true }} />);
+        expect(screen.getByText('Password lama tetap berlaku')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Tampilkan password' }));
+        expect(screen.getByText('S3cret!x')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Salin password' })).toBeInTheDocument();
+    });
+
     it('says the old password stays valid, with nothing to reveal or copy', () => {
         render(<CredentialDialog open onClose={vi.fn()} serverLabel="IP Server" credentials={{ username: 'leony.r', password: '', passwordKept: true, server: '203.0.113.24' }} />);
         expect(screen.getByText('Password lama tetap berlaku')).toBeInTheDocument();

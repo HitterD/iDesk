@@ -89,10 +89,11 @@ export class RequestFulfillFlowService {
             if (dataError) throw new BadRequestException(dataError);
             this.checkExpiry(eform, dto.accessExpiresAt);
 
-            // A retry after an issue replaces what IT gave before.
+            // A retry after an issue replaces what IT gave before, except a password that stays valid.
+            const previous = dto.passwordKept ? await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } }) : null;
             await manager.delete(EFormCredential, { eformRequestId: eform.id });
             await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
-            if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto);
+            if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto, previous);
             if (sig) {
                 await manager.save(EFormSignature, manager.create(EFormSignature, {
                     eformRequestId: eform.id,
@@ -280,15 +281,19 @@ export class RequestFulfillFlowService {
         if (err) throw new BadRequestException(err);
     }
 
-    private async storeCredentials(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto): Promise<void> {
+    private async storeCredentials(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, previous: EFormCredential | null): Promise<void> {
         const user = this.credentialCrypto.encrypt(dto.username!.trim());
         const pass = dto.passwordKept ? null : this.credentialCrypto.encrypt(dto.password!);
+        // Kept: the stored password (if there ever was one) moves along, still encrypted.
+        const password = pass
+            ? { encryptedPassword: pass.ciphertext, passwordIv: pass.iv, passwordAuthTag: pass.authTag }
+            : { encryptedPassword: previous?.encryptedPassword ?? null, passwordIv: previous?.passwordIv ?? null, passwordAuthTag: previous?.passwordAuthTag ?? null };
         const expiryStr = dto.accessExpiresAt ?? (typeof eform.formData?.sampaiTanggal === 'string' && eform.formData.sampaiTanggal ? eform.formData.sampaiTanggal : undefined);
         const accessExpiresAt = expiryStr ? new Date(`${expiryStr}T00:00:00+07:00`) : null;
         await manager.save(EFormCredential, manager.create(EFormCredential, {
             eformRequestId: eform.id,
             encryptedUsername: user.ciphertext, iv: user.iv, authTag: user.authTag,
-            encryptedPassword: pass?.ciphertext ?? null, passwordIv: pass?.iv ?? null, passwordAuthTag: pass?.authTag ?? null,
+            ...password,
             passwordKept: Boolean(dto.passwordKept),
             // An e-mail account has no server to hand over.
             vpnServer: eform.formType === EFormType.EMAIL ? '' : dto.server?.trim() ?? '',

@@ -24,12 +24,13 @@ export function CredentialDialog({ open, onClose, credentials, serverLabel = 'Se
                     <div className="req-dialog__cred"><span>Username</span><b>{credentials.username}</b><button type="button" className="req-btn req-btn--ghost" aria-label="Salin username" onClick={() => copy(credentials.username)}><Copy aria-hidden="true" /></button></div>
                     <div className="req-dialog__cred">
                         <span>Password</span>
-                        {credentials.passwordKept ? <b>{PASSWORD_KEPT_LABEL}</b> : <><b>{shown ? credentials.password : '••••••••••'}</b>
+                        {credentials.passwordKept && !credentials.password ? <b>{PASSWORD_KEPT_LABEL}</b> : <><b>{shown ? credentials.password : '••••••••••'}</b>
                         <button type="button" className="req-btn req-btn--ghost" aria-label={shown ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShown((v) => !v)}>
                             {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                         </button>
                         <button type="button" className="req-btn req-btn--ghost" aria-label="Salin password" onClick={() => copy(credentials.password)}><Copy aria-hidden="true" /></button></>}
                     </div>
+                    {credentials.passwordKept && credentials.password && <p className="req-dialog__hint">{PASSWORD_KEPT_LABEL}</p>}
                     {credentials.server && <div className="req-dialog__cred"><span>{serverLabel}</span><b>{credentials.server}</b></div>}
                     {credentials.note && <p className="req-dialog__hint">{credentials.note}</p>}
                 </div>

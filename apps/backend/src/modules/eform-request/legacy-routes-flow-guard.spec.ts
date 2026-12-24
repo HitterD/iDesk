@@ -20,7 +20,7 @@ function routes(controller: Ctor): Map<string, boolean> {
     return out;
 }
 
-const MUST_REFUSE = ['PATCH :id/manager-approve', 'PATCH :id/reject', 'PATCH :id/gm-step', 'PATCH :id/gm-approve', 'POST :id/gm-approval', 'POST :id/credentials', 'POST :id/fulfill', 'GET :id/pdf'];
+const MUST_REFUSE = ['PATCH :id/manager-approve', 'PATCH :id/reject', 'PATCH :id/gm-step', 'PATCH :id/gm-approve', 'POST :id/gm-approval', 'POST :id/credentials', 'POST :id/fulfill', 'GET :id/pdf', 'GET :id/credentials'];
 
 describe('legacy e-form routes and the request flow', () => {
     const all = new Map([...routes(EFormRequestController as never), ...routes(EFormDocumentController as never)]);

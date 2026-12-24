@@ -17,7 +17,7 @@ export class EFormCredential {
   @Column({ type: 'text' })
   encryptedUsername: string;
 
-  /** Null (with its iv and tag) when `passwordKept`: IT said the password the user already has stays valid. */
+  /** Null (with its iv and tag) only when `passwordKept` and iDesk never stored the password. */
   @Column({ type: 'text', nullable: true })
   encryptedPassword: string | null;
 
@@ -33,6 +33,7 @@ export class EFormCredential {
   @Column({ type: 'varchar', nullable: true })
   passwordAuthTag: string | null;
 
+  /** IT said the password the user already has stays valid; one stored earlier for this request is carried over. */
   @Column({ type: 'boolean', default: false })
   passwordKept: boolean;
 
