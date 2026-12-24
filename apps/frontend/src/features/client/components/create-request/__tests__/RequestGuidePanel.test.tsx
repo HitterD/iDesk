@@ -10,7 +10,7 @@ describe('RequestGuidePanel', () => {
     it('shows the steps and rules of the given kind', () => {
         render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         expect(screen.getByText('Alur & ketentuan · VPN')).toBeTruthy();
-        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+        expect(screen.getByText('Cetak form')).toBeTruthy();
         expect(screen.getByText('VPN tidak bisa permanen.')).toBeTruthy();
         expect(screen.getByText(/maksimal 3 file, masing-masing 10 MB/)).toBeTruthy();
     });
@@ -33,9 +33,8 @@ describe('RequestGuidePanel', () => {
         expect(REQUEST_GUIDES.HARDWARE.terms.join(' ')).toMatch(/konfirmasi pemohon/i);
     });
 
-    it('states that E-Form administrative closure grants no access, credentials, or confirmation', () => {
-        const vpnTerms = REQUEST_GUIDES.VPN.terms.join(' ');
-        expect(vpnTerms).toMatch(/tanpa pemberian akses, kredensial, atau konfirmasi pemohon/i);
+    it('says that changed answers need a new signed form', () => {
+        expect(REQUEST_GUIDES.VPN.terms.join(' ')).toMatch(/ditandatangani dan diupload ulang/i);
     });
 
     it('aria-controls always points at a mounted node, also when collapsed', () => {
@@ -52,16 +51,16 @@ describe('RequestGuidePanel', () => {
     it('collapses to a summary and remembers it per user', () => {
         const first = render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
-        expect(screen.queryByText('Unduh PDF terisi')).toBeNull();
+        expect(screen.queryByText('Cetak form')).toBeNull();
         expect(screen.getByText(/5 langkah · TTD atasan & GM di kertas/)).toBeTruthy();
         first.unmount();
         render(<RequestGuidePanel kind="WEBSITE" userId="u-1" />);
-        expect(screen.queryByText('Unduh PDF terisi')).toBeNull();
+        expect(screen.queryByText('Cetak form')).toBeNull();
         cleanup();
         render(<RequestGuidePanel kind="VPN" userId="u-2" />);
-        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+        expect(screen.getByText('Cetak form')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
         fireEvent.click(screen.getByRole('button', { name: /Tampilkan/ }));
-        expect(screen.getByText('Unduh PDF terisi')).toBeTruthy();
+        expect(screen.getByText('Cetak form')).toBeTruthy();
     });
 });

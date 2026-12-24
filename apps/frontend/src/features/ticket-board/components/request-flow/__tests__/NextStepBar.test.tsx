@@ -26,7 +26,7 @@ describe('NextStepBar', () => {
         expect(document.querySelectorAll('[data-primary="true"]')).toHaveLength(1);
     });
 
-    it('collapses detail by default and expands/collapses secondary actions, approvers, and warnings', () => {
+    it('collapses detail by default and expands/collapses secondary actions, and approvers', () => {
         const onAct = vi.fn();
         const onDoc = vi.fn();
         render(
@@ -39,7 +39,6 @@ describe('NextStepBar', () => {
                 })}
                 onAct={onAct}
                 onOpenDocument={onDoc}
-                paperUploadWarning="Cetak form lalu unggah di sini."
             />,
         );
         expect(screen.getByText('Menunggu tanda tangan OEI YOLANDA KOMALASARI (Atasan langsung)')).toBeInTheDocument();
@@ -51,7 +50,6 @@ describe('NextStepBar', () => {
 
         expect(screen.getByRole('button', { name: 'Tutup' })).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByTestId('request-status-detail')).toBeInTheDocument();
-        expect(screen.getByText(/Form belum ditandatangani\./)).toBeInTheDocument();
         expect(screen.getByRole('list', { name: 'Status persetujuan' })).toHaveTextContent('OEI YOLANDA KOMALASARI');
 
         fireEvent.click(screen.getByRole('button', { name: /Lihat dokumen v1/ }));

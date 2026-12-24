@@ -14,6 +14,8 @@ export interface SignedUploadFileMeta {
     numberUpdate?: { from: string; to: string; at: string };
     /** The file as uploaded, kept when the number was rewritten. */
     original?: { id: string; sizeBytes: number };
+    /** The chat file this is a copy of, and who sent it. */
+    chat?: { path: string; senderName: string };
 }
 
 export interface SignedUploadVersion {
@@ -62,6 +64,8 @@ export interface FlowRevision {
     version: number; kind: 'GEN' | 'DIG' | 'IMP' | 'FIN'; label: string; actorName: string; createdAt: string;
     /** An imported paper signature whose scan (the signed form as received) can be opened. */
     hasScan?: boolean;
+    /** The signed form a final version was made from. */
+    signedForm?: { kind: 'UPLOAD' | 'SCAN'; version: number; uploadId?: string; fileNames: string[]; receivedAt: string };
 }
 
 export interface RequestFlowView {
@@ -101,6 +105,8 @@ export interface RequestFlowView {
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;
         approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+        /** The viewer may bring in or replace the signed form now; decided by the server. */
+        canChangeSignedForm?: boolean;
         signedUploads?: SignedUploadVersion[];
         fields: Record<string, string>; answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };

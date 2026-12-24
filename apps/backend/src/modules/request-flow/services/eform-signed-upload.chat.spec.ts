@@ -1,3 +1,4 @@
+import { promises as fs } from 'fs';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import type { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
@@ -5,8 +6,10 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import type { FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { EformSignedUploadService } from './eform-signed-upload.service';
+import { uploadEndOf } from '../domain/signed-period';
 
 jest.mock('./chat-attachment.helper', () => ({
+    ...jest.requireActual('./chat-attachment.helper'),
     loadChatAttachment: jest.fn(async () => ({ diskPath: '/x/tickets/t/form.pdf', name: 'VPN Ive TTD.pdf', senderName: 'Ive', size: 2048 })),
     copyChatAttachment: jest.fn(async () => 'copied-1.pdf'),
 }));
@@ -71,6 +74,8 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
         }),
         update: jest.fn(async () => undefined),
         findOne: jest.fn(async () => latestUpload),
+        find: jest.fn(async () => (latestUpload ? [latestUpload] : [])),
+        query: jest.fn(async (): Promise<unknown[]> => []),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
     const reader = { load: jest.fn(async () => ctx) };
@@ -113,6 +118,99 @@ describe('EformSignedUploadService.upload from the chat', () => {
         await service.upload(ICT, TID, [pdfFile()], { chat: { messageId: MID, attachmentPath: '/uploads/tickets/t/form.pdf' } });
         expect(helper.loadChatAttachment).not.toHaveBeenCalled();
         expect(saved[0].files[0].fileName).toBe('form-ttd.pdf');
+    });
+});
+
+describe('a chat file turned into the signed form in one click', () => {
+    const CHAT = { chat: { messageId: MID, attachmentPath: '/uploads/tickets/t/form.pdf' } };
+    const inInternalNote = () => helper.loadChatAttachment.mockResolvedValueOnce({ diskPath: '/x', name: 'catatan.pdf', senderName: 'Bagas', size: 10, internal: true });
+
+    it('lets the requester do it, and remembers which chat file it was and who sent it', async () => {
+        const { service, saved, notifier } = setup(makeCtx());
+        await service.upload(REQUESTER, TID, [], CHAT);
+        expect(saved[0].files[0].chat).toEqual({ path: '/uploads/tickets/t/form.pdf', senderName: 'Ive' });
+        expect(notifier.tellIctOnUpload).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['another user', { ...REQUESTER, userId: 'other' }],
+        ['a manager', { ...REQUESTER, userId: 'mgr', role: UserRole.MANAGER }],
+        ['ICT of another site', { ...ICT, siteId: 'site-2' }],
+    ])('refuses %s and leaves no copy behind', async (_who, actor) => {
+        const { service, saved } = setup(makeCtx());
+        const removed = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        await expect(service.upload(actor as FlowActor, TID, [], CHAT)).rejects.toThrow('Hanya pemohon atau tim ICT');
+        expect(saved).toHaveLength(0);
+        expect(removed).toHaveBeenCalledWith(expect.stringContaining('copied-1.pdf'));
+        removed.mockRestore();
+    });
+
+    it('a file from an internal note does not exist for the requester', async () => {
+        inInternalNote();
+        const { service, saved } = setup(makeCtx());
+        await expect(service.upload(REQUESTER, TID, [], CHAT)).rejects.toThrow('Lampiran chat tidak ditemukan');
+        expect(saved).toHaveLength(0);
+    });
+
+    it('ICT may use one, without pointing the requester at the note', async () => {
+        inInternalNote();
+        const { service, saved, stepper } = setup(makeCtx());
+        await service.upload(ICT, TID, [], CHAT);
+        expect(saved[0].files[0].chat).toBeUndefined();
+        const told = (stepper.tellWithin.mock.calls as unknown as Array<[unknown, unknown, { text: string }]>)[0][2].text;
+        expect(told).toContain('mengunggah form ber-TTD');
+        expect(told).not.toContain('catatan.pdf');
+    });
+
+    it('a file sent before the answers were last edited does not get the date of the new answers', async () => {
+        const ctx = makeCtx();
+        ctx.eform!.formData = { sampaiTanggal: '2027-12-31' };
+        const older = setup(ctx);
+        older.manager.query.mockResolvedValue([{}]);
+        await older.service.upload(REQUESTER, TID, [], CHAT);
+        expect(older.saved[0].signedEndDate).toBeNull();
+        expect(uploadEndOf(ctx.eform!, older.saved[0])).toBeNull();
+
+        const newer = setup(ctx);
+        await newer.service.upload(REQUESTER, TID, [], CHAT);
+        expect(uploadEndOf(ctx.eform!, newer.saved[0])).toBe('2027-12-31');
+    });
+
+    it('pressing twice keeps one version', async () => {
+        const inUse = { id: UPID, version: 1, status: 'PENDING_REVIEW', files: [{ chat: { path: '/uploads/tickets/t/form.pdf', senderName: 'Ive' } }] };
+        const { service, saved, stepper } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), inUse as never);
+        const removed = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        await expect(service.upload(ICT, TID, [], CHAT)).resolves.toBe(inUse);
+        expect(saved).toHaveLength(0);
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+        expect(removed).toHaveBeenCalledTimes(1);
+        removed.mockRestore();
+    });
+
+    it.each([
+        ['STALE', 'tidak berlaku lagi karena isian permintaan berubah'],
+        ['REVISION_REQUESTED', 'ICT sudah meminta revisi'],
+    ])('a paper that no longer counts (%s) cannot come back from the chat', async (status, why) => {
+        const old = { id: UPID, version: 1, status, files: [{ chat: { path: '/uploads/tickets/t/form.pdf', senderName: 'Ive' } }] };
+        const { service, saved } = setup(makeCtx(), old as never);
+        await expect(service.upload(REQUESTER, TID, [], CHAT)).rejects.toThrow(why);
+        expect(saved).toHaveLength(0);
+    });
+
+    it('a file ICT took back can be picked again', async () => {
+        const discarded = { id: UPID, version: 1, status: 'DISCARDED', files: [{ chat: { path: '/uploads/tickets/t/form.pdf', senderName: 'Ive' } }] };
+        const { service, saved } = setup(makeCtx({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_GM }), discarded as never);
+        await service.upload(ICT, TID, [], CHAT);
+        expect(saved[0].version).toBe(2);
+    });
+
+    it('an earlier chat file that was only replaced can be used again', async () => {
+        const replaced = { id: 'old', version: 1, status: 'SUPERSEDED', files: [{ chat: { path: '/uploads/tickets/t/form.pdf', senderName: 'Ive' } }] };
+        const newest = { id: UPID, version: 2, status: 'PENDING_REVIEW', files: [{}] };
+        const { service, saved, manager } = setup(makeCtx({ status: EFormStatus.PENDING_ICT }), newest as never);
+        manager.find.mockResolvedValue([newest, replaced] as never);
+        await service.upload(REQUESTER, TID, [], CHAT);
+        expect(saved[0].version).toBe(3);
     });
 });
 

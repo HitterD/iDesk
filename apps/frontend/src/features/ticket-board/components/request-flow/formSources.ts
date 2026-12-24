@@ -2,7 +2,7 @@ import type { RequestFlowView, SignedUploadVersion } from './flowTypes';
 import { collectChatFormCandidates, type ChatFormCandidate, type ChatFormSourceMessage } from './signedFormSources';
 
 const when = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const whenText = (iso: string): string => when.format(new Date(iso));
+export const whenText = (iso: string): string => when.format(new Date(iso));
 /** Backend `EDIT_LABEL`: a paper imported before such a version no longer matches the answers. */
 const EDIT_LABEL = 'Isian diubah oleh';
 const ENDS_USE: readonly SignedUploadVersion['status'][] = ['STALE', 'REVISION_REQUESTED'];
@@ -21,31 +21,44 @@ export function usableUploads(uploads: SignedUploadVersion[] | undefined): Signe
     return (end < 0 ? newestFirst : newestFirst.slice(0, end)).filter((u) => u.status !== 'DISCARDED');
 }
 
-export function uploadSource(upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files'>, uploaderName: string): StoredSource {
+/** What the form is called everywhere: its first file, and how many there are. */
+export const signedFormName = ({ files }: Pick<SignedUploadVersion, 'files'>): string =>
+    `${files[0]?.fileName ?? 'Form ber-TTD'}${files.length > 1 ? ` (${files.length} file)` : ''}`;
+
+/** Where the form came from: the chat (and who sent it there) or an upload. */
+export const formOrigin = (upload: Pick<SignedUploadVersion, 'files' | 'uploadedByName'>): string =>
+    upload.files[0]?.chat ? `Chat ${upload.files[0].chat.senderName}` : `Upload ${upload.uploadedByName ?? 'pemohon'}`;
+
+export function uploadSource(upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files' | 'uploadedByName'>, uploaderName: string): StoredSource {
     const [first] = upload.files;
-    const more = upload.files.length > 1 ? ` (${upload.files.length} file)` : '';
     return {
-        kind: 'upload', key: upload.id, uploadId: upload.id, name: `${first?.fileName ?? 'Form ber-TTD'}${more}`, image: Boolean(first?.mimeType.startsWith('image/')),
-        meta: `Upload ${uploaderName}, ${whenText(upload.createdAt)}`, files: upload.files.map((f) => ({ id: f.id, mimeType: f.mimeType })),
+        kind: 'upload', key: upload.id, uploadId: upload.id, name: signedFormName(upload), image: Boolean(first?.mimeType.startsWith('image/')),
+        meta: `${formOrigin({ ...upload, uploadedByName: uploaderName })}, ${whenText(upload.createdAt)}`, files: upload.files.map((f) => ({ id: f.id, mimeType: f.mimeType })),
     };
 }
 
 /** Forms ICT can make the final document from right away, newest first. */
 export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>): StoredSource[] {
-    const uploads = usableUploads(view.eform?.signedUploads).map((u) => uploadSource(u, u.uploadedByName ?? 'pemohon'));
+    const uploads = usableUploads(view.eform?.signedUploads);
+    const forms = uploads.map((u) => uploadSource(u, u.uploadedByName ?? 'pemohon'));
     const newestFirst = [...view.revisions].sort((a, b) => b.version - a.version);
     const lastEdit = newestFirst.find((r) => r.label.startsWith(EDIT_LABEL))?.version ?? 0;
     const scan = newestFirst.find((r) => r.hasScan && r.version > lastEdit);
-    return [...uploads, ...(scan ? [{
-        kind: 'scan' as const, key: `scan-${scan.version}`, version: scan.version, name: `Scan dokumen v${scan.version}`, image: false, meta: `Impor ${scan.actorName || 'ICT'}, ${whenText(scan.createdAt)}`,
-    }] : [])];
+    if (!scan) return forms;
+    const imported: StoredSource = { kind: 'scan', key: `scan-${scan.version}`, version: scan.version, name: `Scan dokumen v${scan.version}`, image: false, meta: `Impor ${scan.actorName || 'ICT'}, ${whenText(scan.createdAt)}` };
+    const place = uploads.findIndex((u) => new Date(u.createdAt) < new Date(scan.createdAt));
+    return place < 0 ? [...forms, imported] : [...forms.slice(0, place), imported, ...forms.slice(place)];
 }
 
 /** Everything ICT can pick: the stored forms, then the chat's files that were not brought in yet, the requester's first. */
 export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, messages: ChatFormSourceMessage[] | undefined, requesterId?: string): FormSource[] {
-    const broughtIn = new Set((view.eform?.signedUploads ?? []).filter((u) => u.status !== 'DISCARDED').flatMap((u) => u.files.map((f) => `${f.fileName}|${f.sizeBytes}`)));
+    // A file ICT took back can be picked again.
+    const files = (view.eform?.signedUploads ?? []).filter((u) => u.status !== 'DISCARDED').flatMap((u) => u.files);
+    const taken = new Set(files.map((f) => f.chat?.path));
+    // Versions from before the chat path was kept are recognised by name and size.
+    const broughtIn = new Set(files.filter((f) => !f.chat).map((f) => `${f.fileName}|${f.sizeBytes}`));
     const chat = collectChatFormCandidates(messages, requesterId)
-        .filter((c) => !broughtIn.has(`${c.name}|${c.size}`))
+        .filter((c) => !taken.has(c.path) && !broughtIn.has(`${c.name}|${c.size}`))
         .sort((a, b) => Number(b.fromRequester) - Number(a.fromRequester))
         .map((candidate): FormSource => ({
             kind: 'chat', key: candidate.path, candidate, name: candidate.name, image: candidate.kind === 'image',

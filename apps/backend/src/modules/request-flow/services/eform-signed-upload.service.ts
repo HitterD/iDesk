@@ -13,7 +13,7 @@ import { EFormPdfService } from '../../eform-request/eform-pdf.service';
 import type { ApproverSnapshot, ApproverSnapshots } from '../../eform-request/eform-approver-pdf';
 import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
 import type { ApproverPickDto } from '../dto/approver-pick.dto';
-import { copyChatAttachment, loadChatAttachment } from './chat-attachment.helper';
+import { CHAT_FILE_MESSAGES, copyChatAttachment, loadChatAttachment, type ChatAttachment } from './chat-attachment.helper';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload, type SignedUploadFileMeta } from '../../eform-request/entities/eform-signed-upload.entity';
@@ -26,6 +26,7 @@ import { validateFileMagicBytes } from '../../../shared/core/validators/magic-by
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { periodError } from '../domain/eform-period';
+import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
 import { endOfNewPaper } from '../domain/signed-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
@@ -35,6 +36,7 @@ import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
+import { assertChatFileCounts, sentBeforeLastEdit } from './signed-form-pick';
 
 export const SIGNED_FORM_MAX_FILES = 3;
 export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
@@ -53,8 +55,6 @@ const mimeFromExt = (nameOrPath: string): string => {
     return SAFE_MIME_BY_EXT[ext] ?? 'application/octet-stream';
 };
 
-const UPLOAD_STATUSES: readonly EFormStatus[] = [EFormStatus.AWAITING_SIGNED_UPLOAD, EFormStatus.PENDING_ICT];
-const IN_APP_UPLOAD_STATUSES: readonly EFormStatus[] = [EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
 const SAFE_STORED_NAME = /^[0-9a-f-]{36}\.(pdf|jpe?g|png)$/i;
 const PDF_MIME = 'application/pdf';
 const ORIGINAL_SUFFIX = ' (asli)';
@@ -98,6 +98,11 @@ const MESSAGES = {
     discardDenied: 'Hanya tim ICT yang dapat membuang form ber-TTD',
     discardWrongState: 'Form ber-TTD ini tidak bisa dibuang',
 } as const;
+
+const refusalError = (reason: SignedFormRefusal): Error => {
+    if (reason === 'DENIED') return new ForbiddenException(MESSAGES.uploadDenied);
+    return new ConflictException(reason === 'WRONG_STATE' ? MESSAGES.uploadWrongState : MESSAGES.notSimpleFlow);
+};
 
 /**
  * Handles the simple paper-upload E-Form flow:
@@ -209,14 +214,15 @@ export class EformSignedUploadService {
         files: Express.Multer.File[] | undefined,
         options?: { initial?: boolean; chat?: { messageId?: string; attachmentPath?: string } },
     ): Promise<EFormSignedUpload> {
-        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; inApp: boolean; publish: () => Promise<void> };
+        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; inApp: boolean; publish: () => Promise<void> } | { already: EFormSignedUpload };
         let committed = false;
         let fromChat: Express.Multer.File | null = null;
+        let source: ChatAttachment | null = null;
         try {
             if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
             if (!files?.length && options?.chat) {
                 // A file already sent in this ticket's chat: copied into the signed-form folder, the chat keeps its own.
-                const source = await loadChatAttachment(this.dataSource.manager, ticketId, options.chat.messageId, options.chat.attachmentPath,
+                source = await loadChatAttachment(this.dataSource.manager, ticketId, options.chat.messageId, options.chat.attachmentPath,
                     { extensions: SIGNED_FORM_ALLOWED_EXT, maxBytes: SIGNED_FORM_MAX_BYTES });
                 const storedName = await copyChatAttachment(source, SIGNED_FORM_UPLOAD_PATH);
                 fromChat = { filename: storedName, originalname: source.name, size: source.size, path: join(SIGNED_FORM_UPLOAD_PATH, storedName) } as Express.Multer.File;
@@ -234,23 +240,23 @@ export class EformSignedUploadService {
             txResult = await this.dataSource.transaction(async (manager) => {
                 const ctx = await this.reader.load(ticketId, manager, true);
                 if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
-                const inApp = ctx.eform.approvalMode !== 'PAPER_UPLOAD';
-                if (inApp && ctx.eform.formType === EFormType.SYNOLOGY_NAS) throw new ConflictException(MESSAGES.notSimpleFlow);
-
-                const isRequester = actor.userId === ctx.requesterId;
+                const inApp = isSignedInApp(ctx.eform);
                 const isIct = this.isSiteIct(actor, ctx.ticket.siteId);
-                if (!isRequester && !isIct) throw new ForbiddenException(MESSAGES.uploadDenied);
-
-                // Signed in the app (older requests): only IT brings in a paper form, to finish with it. The approval goes on untouched.
-                if (inApp && !isIct) throw new ConflictException(MESSAGES.notSimpleFlow);
-                if (!(inApp ? IN_APP_UPLOAD_STATUSES : UPLOAD_STATUSES).includes(ctx.eform.status)) {
-                    throw new ConflictException(MESSAGES.uploadWrongState);
-                }
+                const refusal = signedFormRefusal(ctx.eform, { isRequester: actor.userId === ctx.requesterId, isIct });
+                if (refusal) throw refusalError(refusal);
+                // The requester cannot see internal notes, so a file in one does not exist for them.
+                if (source?.internal && !isIct) throw new BadRequestException(CHAT_FILE_MESSAGES.missing);
+                const chat = source && !source.internal ? { path: options!.chat!.attachmentPath!, senderName: source.senderName } : null;
 
                 const latest = await manager.findOne(EFormSignedUpload, {
                     where: { eformRequestId: ctx.eform.id },
                     order: { version: 'DESC' },
                 });
+                // Pressed twice, or by the requester and ICT at once: this chat file already is the form in use.
+                if (chat && latest?.status === 'PENDING_REVIEW' && latest.files[0]?.chat?.path === chat.path) return { already: latest };
+                if (chat && latest) await assertChatFileCounts(manager, ctx.eform.id, chat.path);
+                // Its paper may show an older end date: ICT has to read it before giving the access (see `uploadEndOf`).
+                const sentBeforeEdit = source ? await sentBeforeLastEdit(manager, ctx.flow.id, options!.chat!.messageId!) : false;
                 const version = (latest?.version ?? 0) + 1;
                 const isReupload = Boolean(latest);
 
@@ -269,6 +275,8 @@ export class EformSignedUploadService {
                         fileName: basename(f.originalname || 'form-ttd').slice(0, FILE_NAME_MAX),
                         mimeType: mimeFromExt(safeExt),
                         sizeBytes: f.size,
+                        ...(chat ? { chat } : {}),
+                        ...(sentBeforeEdit ? { sentBeforeEdit } : {}),
                     };
                 });
 
@@ -278,14 +286,15 @@ export class EformSignedUploadService {
                     uploadedById: actor.userId,
                     status: 'PENDING_REVIEW',
                     files: fileMeta,
-                    signedEndDate: endOfNewPaper(ctx.eform),
+                    signedEndDate: sentBeforeEdit ? null : endOfNewPaper(ctx.eform),
                 }));
 
                 if (!inApp) {
                     await manager.update(EFormRequest, { id: ctx.eform.id }, { status: EFormStatus.PENDING_ICT, signedUploadReminderSentAt: null });
                 }
 
-                const fromChatText = fromChat ? ` dari chat (${fromChat.originalname})` : '';
+                // The requester reads this line, but not the internal note.
+                const fromChatText = source && !source.internal ? ` dari chat (${source.name})` : '';
                 const text = options?.initial
                     ? `${actor.fullName} melampirkan form ber-TTD (v${version})`
                     : isReupload
@@ -305,6 +314,10 @@ export class EformSignedUploadService {
             throw err;
         }
 
+        if ('already' in txResult) {
+            await this.removeFiles(fromChat ? [fromChat] : undefined);
+            return txResult.already;
+        }
         const { ctx, saved, isReupload, inApp, publish } = txResult;
         try {
             await publish();
@@ -339,7 +352,7 @@ export class EformSignedUploadService {
         const eformId = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             if (!this.isSiteIct(actor, ctx.ticket.siteId)) throw new ForbiddenException(MESSAGES.discardDenied);
-            if (!ctx.eform || ctx.eform.approvalMode === 'PAPER_UPLOAD' || !IN_APP_UPLOAD_STATUSES.includes(ctx.eform.status)) throw new ConflictException(MESSAGES.discardWrongState);
+            if (!ctx.eform || !isSignedInApp(ctx.eform) || signedFormRefusal(ctx.eform, { isRequester: false, isIct: true })) throw new ConflictException(MESSAGES.discardWrongState);
             const upload = await manager.findOne(EFormSignedUpload, { where: { id: uploadId, eformRequestId: ctx.eform.id } });
             if (!upload) throw new NotFoundException(MESSAGES.fileNotFound);
             // A voided version stays the mark that older ones no longer count; one a final document was made from stays its source.

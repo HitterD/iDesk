@@ -1,5 +1,6 @@
 import { ChevronRight, Download, FileCheck, FileText, Printer, Upload } from 'lucide-react';
 import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
+import type { ReactNode } from 'react';
 import type { FlowRevision } from './flowTypes';
 
 const when = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -19,10 +20,16 @@ interface DocumentPaneProps {
     onImport?: () => void;
     /** Opens the signed form an imported version came from. */
     onViewScan?: (version: number) => void;
+    /** E-Form: its signed form or final document, shown above the document's own actions. */
+    form?: ReactNode;
+    /** False when `form` already offers the download (the final document). */
+    showActions?: boolean;
+    /** Heading of those actions next to `form`. */
+    actionsTitle?: string;
 }
 
 /** The "Dokumen" tab (mockup renderDocPane): the PDF itself on the left, the actions and the version history on the right. */
-export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan }: DocumentPaneProps) {
+export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan, form, showActions = true, actionsTitle = 'Dokumen' }: DocumentPaneProps) {
     const ordered = [...revisions].sort((a, b) => b.version - a.version);
     const latest = ordered[0]?.version;
     return (
@@ -34,9 +41,10 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                             : <p aria-busy="true" className="req-muted">Memuat pratinjau…</p>}
             </section>
             <div className="req-docpane__side">
-                <section className="req-card" aria-label="Dokumen">
-                    <h3><FileCheck aria-hidden="true" />Satu dokumen, satu sumber</h3>
-                    <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Form ber-TTD bisa diambil dari chat atau hasil scan; QR yang tidak cocok dengan versi terakhir tidak menghalangi, dan catatannya opsional.</p>
+                {form}
+                {showActions && <section className="req-card" aria-label="Dokumen">
+                    <h3><FileCheck aria-hidden="true" />{form ? actionsTitle : 'Satu dokumen, satu sumber'}</h3>
+                    {!form && <p className="req-muted">Setiap tanda tangan, digital maupun kertas, masuk ke dokumen yang sama. Form ber-TTD bisa diambil dari chat atau hasil scan; QR yang tidak cocok dengan versi terakhir tidak menghalangi, dan catatannya opsional.</p>}
                     {latest !== undefined && (
                         <div className="req-btnrow">
                             <button type="button" className="req-btn req-btn--sm" onClick={() => onDownload(latest)}><Download aria-hidden="true" />Unduh v{latest}</button>
@@ -44,7 +52,7 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                             {onImport && <button type="button" className="req-btn req-btn--sm req-btn--navy" onClick={onImport}><Upload aria-hidden="true" />Selesaikan dengan form ber-TTD</button>}
                         </div>
                     )}
-                </section>
+                </section>}
                 <section className="req-card" aria-label="Riwayat versi">
                     <h3>Riwayat versi</h3>
                     <ol className="req-revs">

@@ -47,7 +47,7 @@ describe('EformRequestForm', () => {
     it('while something is missing the submit button is locked and the reason is printed next to it', () => {
         const onSubmit = vi.fn();
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
-        const send = screen.getByRole('button', { name: 'Kirim tanpa upload (menyusul)' });
+        const send = screen.getByRole('button', { name: 'Kirim permintaan' });
         expect(send).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent('Belum bisa dikirim: Pilih kebutuhan VPN');
         fireEvent.click(send);
@@ -59,7 +59,7 @@ describe('EformRequestForm', () => {
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
         expect(screen.queryByRole('textbox', { name: /Hostname PC kantor/i })).toBeNull();
         expect(screen.getByText('Persetujuan Tanda Tangan')).toBeInTheDocument();
-        expect(screen.getByText('Form terisi (pratinjau)')).toBeInTheDocument();
+        expect(screen.getByText('Form ber-TTD (boleh menyusul)')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('radio', { name: /Remote PC kantor/ }));
         const hostname = screen.getByRole('textbox', { name: /Hostname PC kantor/i });
         expect(hostname).not.toBeRequired();
@@ -67,14 +67,14 @@ describe('EformRequestForm', () => {
         click('+1 bln');
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Uji sintetis' } });
         acceptTerms();
-        expect(screen.getByRole('button', { name: 'Kirim tanpa upload (menyusul)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent('Pilih atasan');
         expect(onSubmit).not.toHaveBeenCalled();
         await pickApprover('Atasan', 'Budi Santoso');
         await pickApprover('GM', 'Sari Dewi');
         expect(screen.getByLabelText('Jabatan Atasan')).toHaveValue('Kepala QC');
         fireEvent.change(screen.getByLabelText('Jabatan GM'), { target: { value: 'GM Plant Sepanjang' } });
-        click('Kirim tanpa upload (menyusul)');
+        click('Kirim permintaan');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
             useAppApproval: false,
             manager: { userId: 'p-boss', jobTitle: 'Kepala QC' },
@@ -122,7 +122,7 @@ describe('EformRequestForm', () => {
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         fireEvent.change(screen.getByLabelText('Sampai'), { target: { value: '2027-12-23' } });
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'WFH' } });
-        expect(screen.getByRole('button', { name: 'Kirim tanpa upload (menyusul)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent('Maksimal 12 bulan');
     });
 
@@ -136,7 +136,7 @@ describe('EformRequestForm', () => {
         acceptTerms();
         await pickApprover('Atasan langsung', 'Budi Santoso');
         await pickApprover('Atasan tidak langsung', 'Sari Dewi');
-        click('Kirim tanpa upload (menyusul)');
+        click('Kirim permintaan');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ formType: 'EMAIL', termsAccepted: true, useAppApproval: false })));
         expect(onSubmit.mock.calls[0][0].endDate).toBeUndefined();
     });
@@ -147,14 +147,14 @@ describe('EformRequestForm', () => {
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
         expect(screen.queryByRole('switch')).toBeNull();
         expect(screen.queryByText(/alur lama/i)).toBeNull();
-        expect(screen.getByText('Form terisi (pratinjau)')).toBeInTheDocument();
+        expect(screen.getByText('Form ber-TTD (boleh menyusul)')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         click('+1 bln');
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Remote' } });
         acceptTerms();
         await pickApprover('Atasan', 'Budi Santoso');
         await pickApprover('GM', 'Sari Dewi');
-        click('Kirim tanpa upload (menyusul)');
+        click('Kirim permintaan');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ useAppApproval: false })));
     });
 
@@ -240,10 +240,10 @@ describe('EformRequestForm', () => {
         fireEvent.change(screen.getByLabelText('Nama lengkap Atasan langsung'), { target: { value: 'leony' } });
         fireEvent.change(screen.getByLabelText('Jabatan Atasan langsung'), { target: { value: 'Direktur Tamu' } });
         await pickApprover('Atasan tidak langsung', 'Sari Dewi');
-        expect(screen.getByRole('button', { name: 'Kirim tanpa upload (menyusul)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent('tidak boleh diri sendiri');
         fireEvent.change(screen.getByLabelText('Nama lengkap Atasan langsung'), { target: { value: 'Pak Hendra' } });
-        click('Kirim tanpa upload (menyusul)');
+        click('Kirim permintaan');
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
             manager: { name: 'Pak Hendra', jobTitle: 'Direktur Tamu' }, gm: { userId: 'p-gm', jobTitle: 'GM Operasional' },
         })));
