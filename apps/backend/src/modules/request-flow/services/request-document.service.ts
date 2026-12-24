@@ -1,15 +1,19 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { In } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
-import { readFinalPdf, storeFinalPdf } from '../pdf/final-pdf-store';
+import { readFinalPdf, readSealedPdf, storeFinalPdf, storeSealedPdf } from '../pdf/final-pdf-store';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
+import { AuditService } from '../../audit/audit.service';
+import { AuditAction } from '../../audit/entities/audit-log.entity';
+import { EFormCredentialService } from '../../eform-request/eform-credential.service';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
 import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
 import { approversOfFlow } from '../../eform-request/eform-approver-pdf';
 import { EFormRequest } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { assertSiteAccess, type SiteActor } from '../../../shared/core/utils/site-scope.util';
+import { copyForViewer, type DocumentCopy } from '../domain/document-copy';
 import { REQUEST_DOCUMENT_VIEWER_ROLES } from '../domain/request-roles';
 import { SOURCE_LABEL } from '../domain/approval-phase';
 import { labelsOfFlow } from '../domain/approver-labels';
@@ -17,6 +21,7 @@ import { signedSlots } from '../domain/hardware-signatures';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
 import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText, renderHardwareRequestPdf, type HardwarePdfItem } from '../pdf/hardware-request-pdf';
+import type { FinalCopies } from './final-document.service';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import { basename, extname, join } from 'path';
 import { promises as fs } from 'fs';
@@ -27,6 +32,9 @@ const SCAN_MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': '
 
 export interface DocumentViewer extends SiteActor { userId: string }
 
+/** Makes the copies of a final document for the version being added (see `FinalDocumentService.build`). */
+export type FinalIssue = (ctx: FlowContext, version: number, manager: EntityManager) => Promise<FinalCopies>;
+
 interface ItemRow { categorySnapshot: { name: string; customFields?: Record<string, unknown> }; notes: string | null; recipientName?: string | null; quantity: number }
 
 /**
@@ -35,31 +43,52 @@ interface ItemRow { categorySnapshot: { name: string; customFields?: Record<stri
  */
 @Injectable()
 export class RequestDocumentService {
+    private readonly logger = new Logger(RequestDocumentService.name);
+
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
         private readonly eformPdf: EFormPdfService,
         @InjectRepository(EFormRequest) private readonly eformRepo: Repository<EFormRequest>,
+        private readonly credentialCrypto: EFormCredentialService,
+        private readonly audit: AuditService,
     ) {}
 
-    /** Adds the next revision inside the caller's transaction and returns its version (kept on the flow, too). */
+    /**
+     * Adds the next revision inside the caller's transaction and returns its version (kept on the flow, too). A FIN
+     * revision stores its PDF: the copies `issue` makes from the signed form, or else the system form as it stands.
+     */
     async bump(
         flowId: string, kind: RequestDocumentRevisionKind, label: string, actorId: string | null, manager: EntityManager,
+        issue?: FinalIssue,
     ): Promise<number> {
         const flow = await manager.findOne(RequestFlow, { where: { id: flowId }, lock: { mode: 'pessimistic_write' } });
         const latest = await manager.findOne(RequestDocumentRevision, { where: { flowId }, order: { version: 'DESC' } });
         const version = (latest?.version ?? 0) + 1;
-        let finalPdfName: string | undefined;
+        let stored: Partial<RequestDocumentRevision> = {};
         if (kind === 'FIN') {
             if (!flow) throw new NotFoundException('Permintaan tidak ditemukan');
             const ctx = await this.reader.load(flow.ticketId, manager);
-            finalPdfName = await storeFinalPdf(await this.renderCurrent(ctx, version, manager));
+            stored = issue
+                ? await this.storeCopies(await issue(ctx, version, manager))
+                : { finalPdfName: await storeFinalPdf(await this.renderCurrent(ctx, version, manager)) };
         }
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
-            flowId, version, kind, label, actorId, ...(finalPdfName ? { finalPdfName } : {}),
+            flowId, version, kind, label, actorId, ...stored,
         }));
         await manager.update(RequestFlow, { id: flowId }, { documentVersion: version });
         return version;
+    }
+
+    /** The password only ever reaches the disk encrypted. */
+    private async storeCopies(copies: FinalCopies): Promise<Partial<RequestDocumentRevision>> {
+        return {
+            finalPdfName: await storeFinalPdf(copies.shared),
+            fullPdfName: copies.full ? await storeSealedPdf(this.credentialCrypto.encryptBytes(copies.full)) : null,
+            documentForm: copies.form,
+            correctionReason: copies.correctionReason,
+            signedFormSource: copies.source,
+        };
     }
 
     /** Remembers which stored scan a paper-signed revision came from. */
@@ -94,14 +123,37 @@ export class RequestDocumentService {
             throw new BadRequestException(`Versi dokumen tidak ada (terbaru v${latest})`);
         }
         const n = version ?? latest;
-        const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, { where: { flowId: ctx.flow.id, version: n } });
-        if (revision?.finalPdfName) {
-            const buffer = await readFinalPdf(revision.finalPdfName);
-            return { buffer, fileName: this.fileNameOf(ctx, n, true) };
-        }
+        const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, { 
+            where: { flowId: ctx.flow.id, version: n }, select: ['id', 'version', 'finalPdfName', 'fullPdfName'],
+        });
+        if (revision?.finalPdfName) return { buffer: await this.finalCopy(viewer, ctx, revision), fileName: this.fileNameOf(ctx, n, true) };
         if (n < latest) throw new ConflictException(`Versi v${n} sudah digantikan; unduh versi terbaru (v${latest})`);
         const buffer = await this.renderCurrent(ctx, n);
         return { buffer, fileName: this.fileNameOf(ctx, n, false) };
+    }
+
+    /** The copy this viewer may read; the server decides from who they are, and every e-form copy handed out is audited. */
+    private async finalCopy(viewer: DocumentViewer, ctx: FlowContext, revision: RequestDocumentRevision): Promise<Buffer> {
+        const mayReadPassword = copyForViewer(viewer, ctx.requesterId, ctx.ticket.siteId) === 'FULL';
+        const sealed = mayReadPassword ? revision.fullPdfName : null;
+        if (ctx.eform) {
+            const copy: DocumentCopy = sealed ? 'FULL' : 'MASKED';
+            const entry = {
+                userId: viewer.userId, action: AuditAction.EFORM_DOCUMENT_DOWNLOADED, entityType: 'EFormRequest', entityId: ctx.eform.id,
+                description: sealed ? 'Opened the final E-Form document with its password' : 'Opened the final E-Form document',
+                newValue: { ticketId: ctx.ticket.id, version: revision.version, copy },
+            };
+            // The copy with the password is written to the audit trail first: if that fails, nothing is decrypted.
+            if (sealed) await this.audit.log(entry);
+            else this.audit.logAsync(entry);
+        }
+        if (!sealed) return readFinalPdf(revision.finalPdfName!);
+        try {
+            return this.credentialCrypto.decryptBytes(await readSealedPdf(sealed));
+        } catch (err) {
+            this.logger.error(`Full copy of final document v${revision.version} (ticket ${ctx.ticket.id}) cannot be opened: ${(err as Error).message}`);
+            throw new ConflictException('Salinan lengkap dokumen ini tidak bisa dibuka. Hubungi admin iDesk.');
+        }
     }
 
     /** E-form: `F-ICT-04_<JENIS>_<NOMOR>_<PEMOHON>_v<N>[_TTD].pdf`; hardware keeps `<ticket>_v<N>.pdf`. */

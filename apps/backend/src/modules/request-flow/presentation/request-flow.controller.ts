@@ -27,6 +27,7 @@ import { SignedFormFromChatDto } from '../dto/signed-form-from-chat.dto';
 import { ApproverDirectoryService } from '../services/approver-directory.service';
 import { contentDisposition } from '../../eform-request/eform-document-file-name';
 import { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
+import { PreviewFinalDocumentDto } from '../dto/preview-final-document.dto';
 import { ProcureDto } from '../dto/procure.dto';
 import { RejectDto } from '../dto/reject.dto';
 import { ReviewDto } from '../dto/review.dto';
@@ -42,6 +43,7 @@ import { ACCESS_GROUPS, type AccessGroup } from '../domain/access-groups';
 import { RequestFlowLegacyService, type LegacyKind } from '../services/request-flow-legacy.service';
 import { DevicesAccessService } from '../services/devices-access.service';
 import { RequestFlowQueryService, type RequestFlowView } from '../services/request-flow-query.service';
+import { FinalDocumentService } from '../services/final-document.service';
 import { RequestDocumentService } from '../services/request-document.service';
 import { RequestItemsService } from '../services/request-items.service';
 import { RequestInstallFlowService } from '../services/request-install-flow.service';
@@ -68,6 +70,10 @@ const SIGNED_FORM_UPLOAD = {
     limits: { fileSize: SIGNED_FORM_MAX_BYTES, files: SIGNED_FORM_MAX_FILES },
 };
 
+/** Also listed in the CORS `exposedHeaders` of main.ts. */
+const DOCUMENT_FORM_HEADER = 'X-Document-Form';
+const TWO_PAGE_REASON_HEADER = 'X-Two-Page-Reason';
+
 const actorOf = (req: { user: AuthenticatedUser }): FlowActor => ({
     userId: req.user.userId, role: req.user.role, siteId: req.user.siteId ?? null, fullName: req.user.fullName,
 });
@@ -93,6 +99,7 @@ export class RequestFlowController {
         private readonly details: RequestDetailsEditService,
         private readonly signedUploads: EformSignedUploadService,
         private readonly approverDirectory: ApproverDirectoryService,
+        private readonly finals: FinalDocumentService,
     ) {}
 
     @Post('hardware')
@@ -355,6 +362,30 @@ export class RequestFlowController {
             'Content-Disposition': contentDisposition('attachment', fileName),
             'Content-Length': buffer.length.toString(),
             'Cache-Control': 'private, no-cache',
+        });
+        res.end(buffer);
+    }
+
+    // The answer carries the password ICT is typing: only processors, never cached. What was made is told in two headers.
+    @Post(':ticketId/final-document/preview')
+    @HttpCode(200)
+    @Throttle({ default: { limit: 60, ttl: 60_000 } })
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'ICT sees the final e-form document (printed on the signed scan, or two pages) before locking it' })
+    async previewFinalDocument(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Body() dto: PreviewFinalDocumentDto,
+        @Res() res: Response,
+    ) {
+        const { buffer, form, twoPageReason } = await this.finals.preview(actorOf(req), ticketId, dto);
+        res.set({
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': contentDisposition('inline', 'preview-dokumen-final.pdf'),
+            'Content-Length': buffer.length.toString(),
+            'Cache-Control': 'private, no-store',
+            [DOCUMENT_FORM_HEADER]: form,
+            ...(twoPageReason ? { [TWO_PAGE_REASON_HEADER]: twoPageReason } : {}),
         });
         res.end(buffer);
     }

@@ -16,6 +16,7 @@ import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
 import { RequestDocumentService } from './request-document.service';
 import { notifyAfterEdit, resetNote } from './request-edit-notes';
 import { diffLines } from './request-edit-diff';
+import { EDIT_LABEL } from '../domain/grant-revision';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
@@ -139,7 +140,7 @@ export class RequestDetailsEditService {
             const { lines: changes, voidedForm = null } = await apply(manager, ctx);
             if (changes.length === 0) throw new BadRequestException(MESSAGES.noChange);
             const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper);
-            const label = `Isian diubah oleh ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
+            const label = `${EDIT_LABEL} ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
             const version = await this.documents.bump(ctx.flow.id, 'GEN', label, actor.userId, manager);
             const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm)].filter(Boolean).join('\n');
             const publish = await this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'REVIEWED', text, reason });

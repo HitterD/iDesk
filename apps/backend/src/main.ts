@@ -91,7 +91,7 @@ async function bootstrap() {
         methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
         credentials: true,
         // The browser may only read the tidy download name when the header is exposed.
-        exposedHeaders: ['Content-Disposition'],
+        exposedHeaders: ['Content-Disposition', 'X-Document-Form', 'X-Two-Page-Reason'],
     });
 
     // Security Headers - Must be early in the middleware chain to cover all paths
