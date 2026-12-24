@@ -16,7 +16,7 @@ import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles
 import { accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY } from '../domain/access-issue';
 import { SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
-import { periodError } from '../domain/eform-period';
+import { periodError, vpnPeriodError } from '../domain/eform-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -273,7 +273,11 @@ export class RequestFulfillFlowService {
     }
 
     private checkExpiry(eform: EFormRequest, accessExpiresAt?: string): void {
-        if (!accessExpiresAt) return;
+        if (!accessExpiresAt) {
+            const kept = eform.formType === EFormType.VPN ? vpnPeriodError(eform) : null;
+            if (kept) throw new BadRequestException(kept);
+            return;
+        }
         const today = localDateKey(new Date(), DEFAULT_TIMEZONE);
         if (accessExpiresAt < today) {
             throw new BadRequestException('Tanggal berakhir tidak boleh sebelum hari ini');

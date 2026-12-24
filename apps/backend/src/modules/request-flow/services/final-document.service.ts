@@ -12,6 +12,7 @@ import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import type { DocumentCopy } from '../domain/document-copy';
+import { vpnPeriodError } from '../domain/eform-period';
 import { hasSecret, passwordText, type FinalAccess } from '../domain/final-access-text';
 import { EDIT_LABEL } from '../domain/grant-revision';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -134,6 +135,9 @@ export class FinalDocumentService {
         if (paperEndFor(eform, input) === null) throw new BadRequestException(PERIOD_REFUSED.unknown);
         const { scan, info } = await this.loadSource(ctx, input.source, manager);
         const prepared = await this.prepare(ctx, input, scan, version, manager);
+        // After the signed-date rule of `prepare`, which has the more precise message.
+        const invalidPeriod = eform.formType === EFormType.VPN ? vpnPeriodError(eform, input.accessEnd) : null;
+        if (invalidPeriod) throw new BadRequestException(invalidPeriod);
         const first = await this.make(ctx, prepared, input, 'FULL');
         const about = { form: first.form, twoPageReason: first.twoPageReason, source: info, correctionReason: input.correctionReason ?? null };
         if (!hasSecret(access)) return { full: null, shared: first.buffer, ...about };

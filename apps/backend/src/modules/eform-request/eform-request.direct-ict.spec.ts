@@ -91,6 +91,9 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
     signatureData: 'data:image/png;base64,AAA',
   };
 
+  // VPN is never permanent, so the VPN cases of the legacy create carry a period.
+  const vpnDto = { ...baseDto, formData: { ...baseDto.formData, dariTanggal: '2027-01-01', sampaiTanggal: '2027-06-30' } };
+
   const createSynology = () =>
     service.createRequest('u-requester', 'Requester', {
       ...baseDto,
@@ -153,7 +156,7 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
 
     it.each(MANAGER_TYPES)('still routes %s through the manager', async (formType) => {
       await service.createRequest('u-requester', 'Requester', {
-        ...baseDto,
+        ...(formType === EFormType.VPN ? vpnDto : baseDto),
         formType,
         managerId: 'u-manager',
       } as any);
@@ -169,7 +172,7 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
       [EFormType.WEBSITE, false],
       [EFormType.EMAIL, false],
     ])('turns the GM step on by default for %s: %s', async (formType, requiresGm) => {
-      await service.createRequest('u-requester', 'Requester', { ...baseDto, formType, managerId: 'u-manager' } as any);
+      await service.createRequest('u-requester', 'Requester', { ...(formType === EFormType.VPN ? vpnDto : baseDto), formType, managerId: 'u-manager' } as any);
       expect(eformRepo.save.mock.calls[0][0]).toMatchObject({ requiresGm, gmApproverId: null });
     });
 
@@ -181,7 +184,7 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
 
     it('refuses a GM who is not an active user', async () => {
       userRepo.exists = jest.fn(async () => false);
-      await expect(service.createRequest('u-requester', 'Requester', { ...baseDto, formType: EFormType.VPN, managerId: 'u-manager', gmApproverId: 'u-gone' } as any))
+      await expect(service.createRequest('u-requester', 'Requester', { ...vpnDto, formType: EFormType.VPN, managerId: 'u-manager', gmApproverId: 'u-gone' } as any))
         .rejects.toBeInstanceOf(BadRequestException);
       expect(eformRepo.save).not.toHaveBeenCalled();
     });

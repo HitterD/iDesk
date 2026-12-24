@@ -8,6 +8,7 @@ import { CreateEFormRequestDto, ApproveManagerDto, SubmitCredentialDto, FulfillR
 import { EFormPdfService } from './eform-pdf.service';
 import { eformDocumentFileName } from './eform-document-file-name';
 import { RequestFlow } from '../request-flow/entities/request-flow.entity';
+import { VPN_PERMANENT_REFUSED, vpnPeriodError } from '../request-flow/domain/eform-period';
 import { approversOfFlow } from './eform-approver-pdf';
 import { nextDocumentNumber } from './eform-document-number';
 import { SettingsService } from '../settings/settings.service';
@@ -26,6 +27,11 @@ import {
 } from './eform-roles.constants';
 
 /** The answers as sent, plus the Synology account choice the form asks for separately (only the fields given). */
+/** These legacy routes take no date, so an old VPN request without a valid period can only be filed again. */
+const assertVpnEnds = (request: EFormRequest): void => {
+  if (request.formType === EFormType.VPN && vpnPeriodError(request)) throw new BadRequestException(VPN_PERMANENT_REFUSED);
+};
+
 const formDataOf = (dto: CreateEFormRequestDto): Record<string, unknown> => ({
   ...(dto.formData ?? {}),
   ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
@@ -104,6 +110,9 @@ export class EFormRequestService {
     if (!directToIct && !dto.managerId) {
       throw new BadRequestException('Atasan penyetuju wajib dipilih untuk jenis akses ini');
     }
+
+    const invalidPeriod = dto.formType === EFormType.VPN ? vpnPeriodError({ formData: dto.formData }) : null;
+    if (invalidPeriod) throw new BadRequestException(invalidPeriod);
 
     const gmApproverId = directToIct ? null : dto.gmApproverId ?? null;
     if (gmApproverId) await this.assertActiveUser(gmApproverId, userId);
@@ -242,6 +251,7 @@ export class EFormRequestService {
       throw new BadRequestException('Invalid state');
     }
     await this.assertNotInFlow(requestId);
+    assertVpnEnds(request);
 
     request.formData = {
       ...(request.formData ?? {}),
@@ -346,6 +356,7 @@ export class EFormRequestService {
     }
     if (request.status !== EFormStatus.PENDING_ICT) throw new BadRequestException('Invalid state');
     await this.assertNotInFlow(requestId);
+    assertVpnEnds(request);
 
     const encUser = this.credentialService.encrypt(dto.username);
     const encPass = this.credentialService.encrypt(dto.password);

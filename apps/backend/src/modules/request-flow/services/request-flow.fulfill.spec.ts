@@ -16,6 +16,8 @@ const IT: FlowActor = { userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT
 const TID = '0b6d3c4e-1111-4222-8333-444455556677';
 const SIGNATURE = 'data:image/png;base64,AAAA';
 
+const dayFromNow = (days: number): string => localDateKey(new Date(Date.now() + days * 86_400_000), DEFAULT_TIMEZONE);
+
 function context(over: { status?: EFormStatus; formType?: EFormType; requesterId?: string; hardware?: boolean; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP'; formData?: Record<string, unknown> } = {}): FlowContext {
     const hardware = over.hardware ? ({ id: 'hr-1', requestNumber: 'HR-1', status: 'INSTALLATION' } as never) : null;
     return {
@@ -23,7 +25,7 @@ function context(over: { status?: EFormStatus; formType?: EFormType; requesterId
         ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
         kind: over.hardware ? 'HARDWARE' : 'EFORM', requesterId: over.requesterId ?? 'req-1', requesterName: 'Leony', number: 'F/ICT/04/0120',
         hardware,
-        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', siteId: 'site-1', formData: over.formData ?? { alasan: 'WFH', sampaiTanggal: '2099-12-31' } } as never),
+        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', siteId: 'site-1', formData: over.formData ?? { alasan: 'WFH', sampaiTanggal: dayFromNow(200) } } as never),
         signed: { manager: true, gm: false }, phase: 'other', step: null, approverId: null,
     };
 }
@@ -210,7 +212,7 @@ describe('RequestFulfillFlowService.fulfill', () => {
     });
 
     it('PAPER_UPLOAD: giving the access again closes the reported issue and writes the next final version', async () => {
-        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH', sampaiTanggal: '2099-12-31', accessIssue: { note: 'Password salah', byName: 'Leony', at: '2026-12-23T08:38:00.000Z' } } });
+        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH', sampaiTanggal: dayFromNow(200), accessIssue: { note: 'Password salah', byName: 'Leony', at: '2026-12-23T08:38:00.000Z' } } });
         const { service, manager, documents, notifier } = setup(ctx, null, { id: 'up-1', version: 1, status: 'VALIDATED' });
         await service.fulfill(IT, TID, dto());
         const written = (manager.update.mock.calls as unknown as [unknown, unknown, { formData?: object }][]).find(([entity]) => entity === EFormRequest)![2];
@@ -249,6 +251,16 @@ describe('RequestFulfillFlowService.fulfill: VPN access data', () => {
         await refused({ server: undefined }, 'IP Server wajib diisi', ctx());
         await refused({ server: '   ' }, 'IP Server wajib diisi', ctx());
         await refused({}, 'Isi tanggal selesai', context({ approvalMode, formData: { alasan: 'WFH' } }));
+    });
+
+    it.each(['IN_APP', 'PAPER_UPLOAD'] as const)('%s: never permanent, also not with `accessExpiresAt: null`', async (approvalMode) => {
+        await refused({ accessExpiresAt: null as never }, 'Isi tanggal selesai', context({ approvalMode }));
+    });
+
+    it('holds the date asked for in an old request to the 12 months too, until IT gives a shorter one', async () => {
+        const old = () => context({ formData: { alasan: 'WFH', dariTanggal: dayFromNow(0), sampaiTanggal: dayFromNow(500) } });
+        await refused({}, 'Maksimal 12 bulan', old());
+        await expect(setup(old()).service.fulfill(IT, TID, dto({ accessExpiresAt: dayFromNow(300) }))).resolves.toMatchObject({ mode: 'CREDENTIALS' });
     });
 
     it('"Password lama tetap berlaku" stores the access without a password', async () => {

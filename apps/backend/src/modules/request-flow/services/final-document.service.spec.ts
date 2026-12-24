@@ -62,6 +62,17 @@ describe('FinalDocumentService', () => {
     const build = (over: Partial<FinalDocumentInput> = {}) => service().build(ctx() as never, 5, input(over), manager as never);
     const words = async (pdf: Buffer, page = 0) => (await readText(pdf))[page].map((t) => t.str).join('|');
 
+    describe('VPN is never permanent', () => {
+        it.each([
+            ['', 'Isi tanggal selesai'],
+            ['2029-01-01', 'Maksimal 12 bulan'],
+        ])('refuses the end date "%s" on an old request whose paper says the same', async (accessEnd, message) => {
+            const before = paperRequest();
+            request = paperRequest({ formData: { ...before.formData, sampaiTanggal: accessEnd } } as never);
+            await expect(build({ accessEnd })).rejects.toThrow(message);
+        });
+    });
+
     describe('printed on the scan', () => {
         it('puts every value in its own row and box, on the one page that was signed', async () => {
             const made = await build();
