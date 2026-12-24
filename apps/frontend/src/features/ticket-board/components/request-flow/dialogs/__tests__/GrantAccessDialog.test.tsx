@@ -95,7 +95,7 @@ describe('GrantAccessDialog', () => {
         await waitFor(() => expect(onDiscard).toHaveBeenCalledWith('u1'));
         cleanup();
         open();
-        await screen.findByRole('button', { name: /Ganti/ });
+        await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ganti' })).toHaveLength(2));
         expect(screen.queryByRole('button', { name: /^Buang/ })).toBeNull();
     });
 
