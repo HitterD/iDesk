@@ -75,8 +75,9 @@ export class EFormExpirationReminderCron {
     const confirmedRequests = await this.eformRepo.find({
       where: [
         { status: EFormStatus.CONFIRMED },
+        // The space before ->> matters: without it TypeORM does not translate the column name and the whole query fails.
         // Closed without a new signed form while the access given earlier still works: it ends like any other.
-        { status: EFormStatus.CANCELLED, formData: Raw((column) => `${column}->>'${ACCESS_KEPT_KEY}' = 'true'`) },
+        { status: EFormStatus.CANCELLED, formData: Raw((column) => `${column} ->> '${ACCESS_KEPT_KEY}' = 'true'`) },
       ],
     });
 

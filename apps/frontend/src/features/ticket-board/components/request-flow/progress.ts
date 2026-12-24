@@ -42,6 +42,7 @@ function accessClosingStage(view: RequestFlowView): StageBlueprint {
         const at = view.resolved.autoCloseAt;
         return { name: 'Selesai', subs: [{ k: RESOLVED_STEP, label: 'Resolved', who: at ? `Tertutup otomatis ${stamp.format(new Date(at))}` : 'Akses aktif' }] };
     }
+    if (view.phase === 'rejected' && view.accessKept) return { name: 'Selesai', subs: [{ k: 'done', label: 'Akses sebelumnya tidak berubah', who: 'Permintaan tidak dilanjutkan' }] };
     if (view.phase === 'rejected') return { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Permintaan tidak dilanjutkan' }] };
     return { name: 'Selesai', subs: [{ k: 'done', label: 'Akses aktif', who: 'Tiket ditutup' }] };
 }

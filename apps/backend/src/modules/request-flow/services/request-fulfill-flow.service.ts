@@ -15,15 +15,15 @@ import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
-import { currentEndOf, givenEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
+import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { periodError, vpnPeriodError } from '../domain/eform-period';
 import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../domain/flow-phase';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager, Not } from 'typeorm';
-import { APP_GRANT_LABEL, isGrantRevision, PAPER_GRANT_LABEL } from '../domain/grant-revision';
-import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
+import { APP_GRANT_LABEL, PAPER_GRANT_LABEL } from '../domain/grant-revision';
 import { FinalDocumentService, type FinalDocumentInput } from './final-document.service';
+import { keptAccessMarks } from './kept-access';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader } from './request-flow-reader';
@@ -246,8 +246,8 @@ export class RequestFulfillFlowService {
             }
 
             // An access given earlier still works: its credentials, signature and final document stay, and the closing says so.
-            const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, select: ['id', 'label'] });
-            const keepsAccess = revisions.some((revision) => isGrantRevision(revision.label));
+            const kept = await keptAccessMarks(manager, ctx.flow.id, eform);
+            const keepsAccess = kept !== null;
             const label = keepsAccess ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL;
             // Preserve submitted answers, not fulfillment metadata from an earlier attempt.
             const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...answers } = eform.formData ?? {};
@@ -257,7 +257,7 @@ export class RequestFulfillFlowService {
             }
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: EFormStatus.CANCELLED, resolvedAt: new Date(), currentApproverId: null,
-                formData: { ...answers, administrativeClosureReason: note, ...(keepsAccess ? { [ACCESS_KEPT_KEY]: true, [GIVEN_END_KEY]: await this.keptEnd(manager, eform) } : {}) } as never,
+                formData: { ...answers, administrativeClosureReason: note, ...(kept ?? {}) } as never,
             });
             await this.documents.bump(ctx.flow.id, 'FIN', label, actor.userId, manager);
             const publish = await this.stepper.tellWithin(manager, ctx, {
@@ -277,12 +277,6 @@ export class RequestFulfillFlowService {
             await this.notifier.tellRequester(ctx, label, `${ctx.ticket.ticketNumber}: ${note}`);
         }
         return { status: EFormStatus.CANCELLED, mode: dto.mode };
-    }
-
-    /** When the access that stays really ends ('' = permanent): the credentials know it best, the answers may ask for another period by now. */
-    private async keptEnd(manager: EntityManager, eform: EFormRequest): Promise<string> {
-        const row = await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } });
-        return row?.accessExpiresAt ? localDateKey(new Date(row.accessExpiresAt), DEFAULT_TIMEZONE) : givenEndOf(eform) ?? currentEndOf(eform);
     }
 
     /** The requester, or ICT of the request's site. Every read is written to the audit trail (never the secrets). */

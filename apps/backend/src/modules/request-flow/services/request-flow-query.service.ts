@@ -68,7 +68,7 @@ export interface RequestFlowView {
     phase: FlowPhase;
     phaseLabel: string;
     administrativeClosureReason?: string;
-    /** Closed without a new signed form, but the access given earlier still stands. */
+    /** Ended without a new grant, but the access given earlier still stands. */
     accessKept?: boolean;
     phaseSince: string | null;
     installScheduledAt: string | null;
@@ -215,7 +215,7 @@ export class RequestFlowQueryService {
             && typeof rawClosureReason === 'string'
             && Boolean(rawClosureReason.trim());
         const administrativeClosureReason = administrativeClosure ? rawClosureReason.trim() : undefined;
-        const accessKept = administrativeClosure && Boolean(ctx.eform?.formData?.[ACCESS_KEPT_KEY]);
+        const accessKept = ctx.eform?.status === EFormStatus.CANCELLED && Boolean(ctx.eform?.formData?.[ACCESS_KEPT_KEY]);
         const resolved = ctx.eform?.status === EFormStatus.CONFIRMED && ctx.ticket.status === TicketStatus.RESOLVED;
         const accessIssue = openAccessIssue(ctx.eform);
         const grant = ctx.eform ? [...revisions].reverse().find((r) => isGrantRevision(r.label)) : undefined;

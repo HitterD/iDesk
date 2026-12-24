@@ -70,7 +70,7 @@ describe('EFormExpirationReminderCron', () => {
     const { where } = mockEformRepo.find.mock.calls[0][0];
     expect(where[0]).toEqual({ status: EFormStatus.CONFIRMED });
     expect(where[1].status).toBe(EFormStatus.CANCELLED);
-    expect(where[1].formData.getSql('e."formData"')).toBe(`e."formData"->>'accessKeptOnClosure' = 'true'`);
+    expect(where[1].formData.getSql('e."formData"')).toBe(`e."formData" ->> 'accessKeptOnClosure' = 'true'`);
   });
 
   it('triggers H-7 reminder when expiration is exactly 7 days away', async () => {
