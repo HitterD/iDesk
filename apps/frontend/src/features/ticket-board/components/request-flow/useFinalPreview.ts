@@ -6,12 +6,13 @@ import type { StoredSource } from './formSources';
 
 /** Why the server made two pages (backend `TwoPageReason`). */
 export type TwoPageReason =
-    | 'CHOSEN' | 'NO_POSITION' | 'TILT' | 'PERSPECTIVE' | 'POSITION_INVALID' | 'NUMBER_POSITION' | 'TEXT_TOO_LONG' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN';
+    | 'CHOSEN' | 'NO_POSITION' | 'TILT' | 'PERSPECTIVE' | 'POSITION_INVALID' | 'NUMBER_POSITION' | 'TEXT_TOO_LONG' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN' | 'SIGNED_LATER';
 
 const REASON_TEXT: Partial<Record<TwoPageReason, string>> = {
     TEXT_TOO_LONG: 'Isian terlalu panjang untuk kolom di form. Dipakai versi 2 halaman.',
     DIGITALLY_SIGNED: 'Form ini bertanda tangan digital dan tidak boleh ditulisi. Dipakai versi 2 halaman.',
     PERIOD_DIFFERS: 'Tanggal berakhir berbeda dari form. Dipakai versi 2 halaman.',
+    SIGNED_LATER: 'Ada TTD di aplikasi yang belum ada di form ini. Dipakai versi 2 halaman.',
     PAPER_END_UNKNOWN: 'Isi tanggal berakhir yang tertulis di form.',
 };
 const NOT_READABLE = 'Form terlalu miring atau terpotong. Dipakai versi 2 halaman.';

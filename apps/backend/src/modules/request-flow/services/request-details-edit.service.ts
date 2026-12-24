@@ -7,8 +7,8 @@ import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-re
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
-import { signedPeriodMarks } from '../domain/signed-period';
-import { ACCESS_ISSUE_KEY, openAccessIssue } from '../domain/access-issue';
+import { givenEndOf, signedPeriodMarks } from '../domain/signed-period';
+import { ACCESS_ISSUE_KEY, GIVEN_END_KEY, openAccessIssue } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import type { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
@@ -116,11 +116,13 @@ export class RequestDetailsEditService {
             const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
             // What the requester reported stays with the request until IT gives the access again, whatever is edited meanwhile.
             const issue = openAccessIssue(eform);
+            // An access given earlier keeps running to its own end date, whatever period is asked for now.
+            const givenEnd = givenEndOf(eform);
             // The paper in use stays the one signed for its own end date, whatever date IT gave since.
             const paperStays = changedParts.length === 0 && signedSteps(ctx).length === 0;
             await manager.update(EFormRequest, { id: eform.id }, {
                 ...(voidedForm === null ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
-                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
+                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}), ...(givenEnd === null ? {} : { [GIVEN_END_KEY]: givenEnd }) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),

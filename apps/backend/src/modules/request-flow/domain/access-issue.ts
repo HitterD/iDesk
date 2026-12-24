@@ -5,6 +5,16 @@ export const ACCESS_ISSUE_KEY = 'accessIssue';
 
 /** Set when a request is closed without a new signed form although an access was given earlier: that access stays. */
 export const ACCESS_KEPT_KEY = 'accessKeptOnClosure';
+/**
+ * End of the access that is really in force ('' = permanent), kept while the answers already ask for another period (an
+ * edit after a grant) and after such a closing. The next grant drops it: from then on the answers hold the date again.
+ */
+export const GIVEN_END_KEY = 'givenEndDate';
+
+/** SQL for an e-form `e` whose access is in force: finished, or closed while an earlier access stays. */
+export const ACCESS_IN_FORCE_SQL = `(e."status"::text = 'CONFIRMED' OR (e."status"::text = 'CANCELLED' AND e."formData"->>'${ACCESS_KEPT_KEY}' = 'true'))`;
+/** SQL for the end date of that access (YYYY-MM-DD, null = permanent). */
+export const ACCESS_END_SQL = `NULLIF(COALESCE(e."formData"->>'${GIVEN_END_KEY}', e."formData"->>'sampaiTanggal'), '')`;
 
 /** Statuses an open report survives: with IT, or waiting for a form that has to be signed again after an edit. */
 const STILL_OPEN: readonly EFormStatus[] = [

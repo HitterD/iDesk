@@ -19,8 +19,8 @@ export interface SignedUploadFileMeta {
 export interface SignedUploadVersion {
     id: string;
     version: number;
-    /** STALE: the answers changed after this version was signed; `revisionReason` says which. */
-    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE';
+    /** STALE: the answers changed after this version was signed; `revisionReason` says which. DISCARDED: ICT took back a wrong file. */
+    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE' | 'DISCARDED';
     revisionReason: string | null;
     uploadedById: string;
     uploadedByName?: string | null;

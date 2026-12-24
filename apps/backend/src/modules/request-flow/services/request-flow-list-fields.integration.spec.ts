@@ -173,6 +173,22 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
         });
     });
 
+    it('an access that stays after such a closing is listed until it ends, on the date that was given', async () => {
+        await withSyntheticTables(async (runner) => {
+            const eform = 'eeee4444-4444-4444-8444-444444444444';
+            const access = new DevicesAccessService({ query: (sql: string, params?: unknown[]) => runner.query(sql, params) } as never, null as never, null as never, null as never);
+            access.now = () => new Date('2027-06-01T03:00:00Z');
+            const mine = () => access.myAccess({ userId: U_REQ, role: UserRole.USER, siteId: null, fullName: 'Pemohon' });
+            expect(await mine()).toEqual([]);
+            await runner.query(`UPDATE eform_requests SET "formData" = "formData" || '{"accessKeptOnClosure":true,"sampaiTanggal":"2027-12-31","givenEndDate":"2027-06-05"}'::jsonb WHERE "id" = $1`, [eform]);
+            expect(await mine()).toEqual([expect.objectContaining({ eformId: eform, endDate: '2027-06-05', group: 'soon' })]);
+            await runner.query(`UPDATE eform_requests SET "formData" = "formData" || '{"givenEndDate":""}'::jsonb WHERE "id" = $1`, [eform]);
+            expect(await mine()).toEqual([expect.objectContaining({ endDate: null, group: 'permanent' })]);
+            await runner.query(`UPDATE eform_requests SET "status" = 'CONFIRMED', "formData" = '{"sampaiTanggal":"2027-12-31"}'::jsonb WHERE "id" = $1`, [eform]);
+            expect(await mine()).toEqual([expect.objectContaining({ endDate: '2027-12-31' })]);
+        });
+    });
+
     it('excludes inactive GM approvals from DevicesAccessService.approvals while returning active GM items', async () => {
         await withSyntheticTables(async (runner) => {
             const access = new DevicesAccessService(

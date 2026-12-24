@@ -95,6 +95,8 @@ const MESSAGES = {
     reviseWrongState: 'Tidak ada form ber-TTD yang menunggu pemeriksaan ICT',
     reasonShort: `Alasan revisi minimal ${REVISE_REASON_MIN} karakter`,
     fileNotFound: 'Berkas form ber-TTD tidak ditemukan',
+    discardDenied: 'Hanya tim ICT yang dapat membuang form ber-TTD',
+    discardWrongState: 'Form ber-TTD ini tidak bisa dibuang',
 } as const;
 
 /**
@@ -327,6 +329,29 @@ export class EformSignedUploadService {
             this.logger.warn(`Failed logging audit on signed-upload for ${ticketId}: ${err?.message ?? err}`);
         }
         return saved;
+    }
+
+    /**
+     * IT takes back a wrong file it stored on an older request that is signed in the app: there is no revision to ask for,
+     * and the file would otherwise be taken for the paper form. The file itself stays as history.
+     */
+    async discard(actor: FlowActor, ticketId: string, uploadId: string): Promise<{ discarded: true }> {
+        const eformId = await this.dataSource.transaction(async (manager) => {
+            const ctx = await this.reader.load(ticketId, manager, true);
+            if (!this.isSiteIct(actor, ctx.ticket.siteId)) throw new ForbiddenException(MESSAGES.discardDenied);
+            if (!ctx.eform || ctx.eform.approvalMode === 'PAPER_UPLOAD' || !IN_APP_UPLOAD_STATUSES.includes(ctx.eform.status)) throw new ConflictException(MESSAGES.discardWrongState);
+            const upload = await manager.findOne(EFormSignedUpload, { where: { id: uploadId, eformRequestId: ctx.eform.id } });
+            if (!upload) throw new NotFoundException(MESSAGES.fileNotFound);
+            // A voided version stays the mark that older ones no longer count; one a final document was made from stays its source.
+            if (upload.status !== 'PENDING_REVIEW' && upload.status !== 'SUPERSEDED') throw new ConflictException(MESSAGES.discardWrongState);
+            await manager.update(EFormSignedUpload, { id: upload.id }, { status: 'DISCARDED', reviewedById: actor.userId, reviewedAt: new Date() });
+            return ctx.eform.id;
+        });
+        this.audit?.logAsync({
+            userId: actor.userId, action: AuditAction.EFORM_SIGNED_REVISION, entityType: 'EFormRequest', entityId: eformId,
+            description: 'Discarded a wrong signed form', newValue: { ticketId, uploadId },
+        });
+        return { discarded: true };
     }
 
     /** ICT refuses the uploaded signed form with a reason and sends it back to the user for re-upload. */

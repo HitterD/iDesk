@@ -1,4 +1,5 @@
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
+import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
@@ -20,7 +21,7 @@ const END = localDateKey(new Date(Date.now() + 200 * 86_400_000), DEFAULT_TIMEZO
 type Row = Record<string, unknown>;
 
 /** "Berikan akses" with a signed form: a small in-memory request, so the order of writes and checks is the real one. */
-function world(over: { eform?: Row; flow?: Row; uploads?: Row[]; revisions?: Row[]; route?: string } = {}) {
+function world(over: { eform?: Row; flow?: Row; uploads?: Row[]; revisions?: Row[]; route?: string; credentials?: boolean } = {}) {
     const eform: Row = { id: 'ef-1', formType: EFormType.VPN, status: EFormStatus.PENDING_ICT, approvalMode: 'PAPER_UPLOAD', siteId: 'site-1', formData: { alasan: 'WFH', sampaiTanggal: END }, createdAt: new Date(), ...over.eform };
     const uploads: Row[] = over.uploads ?? [{ id: V1, version: 1, status: 'PENDING_REVIEW', signedEndDate: null }];
     const revisions = over.revisions ?? [];
@@ -28,7 +29,7 @@ function world(over: { eform?: Row; flow?: Row; uploads?: Row[]; revisions?: Row
     const signedSteps: string[] = [];
     const manager = {
         create: jest.fn((_e: unknown, v: unknown) => v), save: jest.fn(async (_e: unknown, v: unknown) => v), delete: jest.fn(async () => undefined),
-        exists: jest.fn(async () => false),
+        exists: jest.fn(async (entity: unknown) => entity === EFormCredential && Boolean(over.credentials)),
         find: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? [...uploads].sort((a, b) => Number(b.version) - Number(a.version)) : entity === RequestDocumentRevision ? revisions : [])),
         findOne: jest.fn(async (entity: unknown, opts: { where: { id?: string } }) => (entity === EFormSignedUpload ? uploads.find((u) => u.id === opts.where.id) ?? null : { id: opts.where.id, fullName: opts.where.id === 'gm-1' ? 'BIMO' : 'WULAN' })),
         update: jest.fn(async (entity: unknown, where: { id?: unknown }, change: Row) => {
@@ -138,6 +139,36 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
         const w = world({ eform: { formType: EFormType.EMAIL } });
         await expect(w.service.fulfill(ICT, TID, { mode: 'NO_CREDENTIALS', uploadId: V1, accessExpiresAt: END, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto)).resolves.toMatchObject({ mode: 'NO_CREDENTIALS' });
         expect(w.built[0].access).toBeNull();
+    });
+
+    it('fixing an access that is not a VPN keeps the credentials it had, with the new end date', async () => {
+        const shorter = localDateKey(new Date(Date.now() + 100 * 86_400_000), DEFAULT_TIMEZONE);
+        const give = async (credentials: boolean) => {
+            const w = world({ credentials, eform: { formType: EFormType.EMAIL } });
+            await w.service.fulfill(ICT, TID, { mode: 'NO_CREDENTIALS', uploadId: V1, accessExpiresAt: shorter, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto);
+            return w;
+        };
+        const kept = await give(true);
+        expect(kept.manager.delete).not.toHaveBeenCalledWith(EFormCredential, expect.anything());
+        expect(kept.manager.update).toHaveBeenCalledWith(EFormCredential, { eformRequestId: 'ef-1' }, { accessExpiresAt: new Date(`${shorter}T00:00:00+07:00`) });
+        expect(kept.eform.formData).toMatchObject({ fulfilledWithoutCredentials: false });
+        expect((await give(false)).eform.formData).toMatchObject({ fulfilledWithoutCredentials: true });
+        const replaced = world({ credentials: true });
+        await replaced.service.fulfill(ICT, TID, vpn());
+        expect(replaced.manager.delete).toHaveBeenCalledWith(EFormCredential, { eformRequestId: 'ef-1' });
+    });
+
+    it('`accessExpiresAt: null` means no end date: it cannot slip past the signed one', async () => {
+        const web = world({ eform: { formType: EFormType.WEBSITE } });
+        await expect(web.service.fulfill(ICT, TID, { mode: 'NO_CREDENTIALS', uploadId: V1, accessExpiresAt: null as never, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto)).rejects.toThrow('melebihi');
+        expect(web.manager.update).not.toHaveBeenCalled();
+    });
+
+    it('a VPN beyond 12 months is refused, also when the paper says so and the date is left out', async () => {
+        const start = localDateKey(new Date(), DEFAULT_TIMEZONE);
+        const old = () => world({ eform: { formData: { dariTanggal: start, sampaiTanggal: '2099-12-31' } } });
+        await expect(old().service.fulfill(ICT, TID, vpn({ accessExpiresAt: undefined }))).rejects.toThrow('Maksimal 12 bulan');
+        await expect(old().service.fulfill(ICT, TID, vpn({ accessExpiresAt: '2099-12-31' }))).rejects.toThrow('Maksimal 12 bulan');
     });
 
     it('needs ICT\'s signature', async () => {

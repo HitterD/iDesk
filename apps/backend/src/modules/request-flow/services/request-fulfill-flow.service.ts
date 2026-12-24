@@ -14,8 +14,8 @@ import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { accessDataError } from '../domain/access-data';
-import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY } from '../domain/access-issue';
-import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
+import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
+import { currentEndOf, givenEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { periodError, vpnPeriodError } from '../domain/eform-period';
 import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../domain/flow-phase';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
@@ -53,6 +53,9 @@ const MESSAGES = {
 const ICT_SIGNER_ROLE = 'ICT';
 const ISSUE_CORRECTION = 'Akses belum berfungsi';
 
+/** How `eform_credentials.accessExpiresAt` holds a day: midnight WIB. */
+const credentialEnd = (day: string | undefined): Date | null => (day ? new Date(`${day}T00:00:00+07:00`) : null);
+
 export interface FulfillResult { status: EFormStatus; mode: FulfillDto['mode'] }
 export interface CredentialsView { username: string; password: string; passwordKept: boolean; server: string; note: string; provisionedAt: Date }
 
@@ -72,7 +75,9 @@ export class RequestFulfillFlowService {
         @Optional() private readonly hardware?: HardwareRequestCommandService,
     ) {}
 
-    async fulfill(actor: FlowActor, ticketId: string, dto: FulfillDto, request?: Request): Promise<FulfillResult> {
+    async fulfill(actor: FlowActor, ticketId: string, input: FulfillDto, request?: Request): Promise<FulfillResult> {
+        // JSON null means "no end date", like ''; only a field left out keeps the date asked for.
+        const dto: FulfillDto = input.accessExpiresAt === null ? { ...input, accessExpiresAt: '' } : input;
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) throw new ForbiddenException(MESSAGES.notIct);
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         this.checkInput(dto);
@@ -107,13 +112,13 @@ export class RequestFulfillFlowService {
             if (!paper && eform.approvalMode === 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.noForm);
             const paperEnd = paper ? await this.signedEnd(manager, eform, paper, dto) : signedEndOf(eform);
 
-            await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
+            const keptCredentials = await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
             if (paper) await this.acceptPaper(manager, eform, paper, paperEnd!, actor);
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: paper ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION,
                 currentApproverId: null,
                 ...(paper ? { resolvedAt: new Date() } : {}),
-                formData: this.fulfilledFormData(eform.formData, dto, paper && 'uploadId' in paper ? signedEndOf(eform) : paperEnd) as never,
+                formData: this.fulfilledFormData(eform.formData, dto, keptCredentials, paper && 'uploadId' in paper ? signedEndOf(eform) : paperEnd) as never,
             });
             const signature = sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {};
             const resolutionNote = dto.note?.trim() ? { resolutionNote: dto.note.trim() } : {};
@@ -188,16 +193,23 @@ export class RequestFulfillFlowService {
         return end;
     }
 
-    /** Stores what IT gives now. After an issue it replaces the earlier access, except a password that stays valid. */
-    private async replaceAccess(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, signatureData: string | null): Promise<void> {
+    /**
+     * Stores what IT gives now. After an issue it replaces the earlier access, except a password that stays valid. The
+     * screen asks access data only for a VPN: any other access keeps the credentials it had (returns true), with the new end.
+     */
+    private async replaceAccess(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, signatureData: string | null): Promise<boolean> {
+        const keeps = dto.mode === 'NO_CREDENTIALS' && eform.formType !== EFormType.VPN
+            && await manager.exists(EFormCredential, { where: { eformRequestId: eform.id } });
         const previous = dto.passwordKept ? await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } }) : null;
-        await manager.delete(EFormCredential, { eformRequestId: eform.id });
+        if (keeps) await manager.update(EFormCredential, { eformRequestId: eform.id }, { accessExpiresAt: credentialEnd(dto.accessExpiresAt ?? currentEndOf(eform)) as never });
+        else await manager.delete(EFormCredential, { eformRequestId: eform.id });
         await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
         if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto, previous);
-        if (!signatureData) return;
+        if (!signatureData) return keeps;
         await manager.save(EFormSignature, manager.create(EFormSignature, {
             eformRequestId: eform.id, signerId: actor.userId, signerName: actor.fullName, signatureData, how: 'digital', signerRole: ICT_SIGNER_ROLE,
         }));
+        return keeps;
     }
 
     /** The upload the document is made from is the valid one, and keeps the end date that was on it. */
@@ -238,14 +250,14 @@ export class RequestFulfillFlowService {
             const keepsAccess = revisions.some((revision) => isGrantRevision(revision.label));
             const label = keepsAccess ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL;
             // Preserve submitted answers, not fulfillment metadata from an earlier attempt.
-            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, ...answers } = eform.formData ?? {};
+            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...answers } = eform.formData ?? {};
             if (!keepsAccess) {
                 await manager.delete(EFormCredential, { eformRequestId: eform.id });
                 await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
             }
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: EFormStatus.CANCELLED, resolvedAt: new Date(), currentApproverId: null,
-                formData: { ...answers, administrativeClosureReason: note, ...(keepsAccess ? { [ACCESS_KEPT_KEY]: true } : {}) } as never,
+                formData: { ...answers, administrativeClosureReason: note, ...(keepsAccess ? { [ACCESS_KEPT_KEY]: true, [GIVEN_END_KEY]: await this.keptEnd(manager, eform) } : {}) } as never,
             });
             await this.documents.bump(ctx.flow.id, 'FIN', label, actor.userId, manager);
             const publish = await this.stepper.tellWithin(manager, ctx, {
@@ -265,6 +277,12 @@ export class RequestFulfillFlowService {
             await this.notifier.tellRequester(ctx, label, `${ctx.ticket.ticketNumber}: ${note}`);
         }
         return { status: EFormStatus.CANCELLED, mode: dto.mode };
+    }
+
+    /** When the access that stays really ends ('' = permanent): the credentials know it best, the answers may ask for another period by now. */
+    private async keptEnd(manager: EntityManager, eform: EFormRequest): Promise<string> {
+        const row = await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } });
+        return row?.accessExpiresAt ? localDateKey(new Date(row.accessExpiresAt), DEFAULT_TIMEZONE) : givenEndOf(eform) ?? currentEndOf(eform);
     }
 
     /** The requester, or ICT of the request's site. Every read is written to the audit trail (never the secrets). */
@@ -342,7 +360,7 @@ export class RequestFulfillFlowService {
             ? { encryptedPassword: pass.ciphertext, passwordIv: pass.iv, passwordAuthTag: pass.authTag }
             : { encryptedPassword: previous?.encryptedPassword ?? null, passwordIv: previous?.passwordIv ?? null, passwordAuthTag: previous?.passwordAuthTag ?? null };
         const expiryStr = dto.accessExpiresAt ?? (typeof eform.formData?.sampaiTanggal === 'string' && eform.formData.sampaiTanggal ? eform.formData.sampaiTanggal : undefined);
-        const accessExpiresAt = expiryStr ? new Date(`${expiryStr}T00:00:00+07:00`) : null;
+        const accessExpiresAt = credentialEnd(expiryStr);
         await manager.save(EFormCredential, manager.create(EFormCredential, {
             eformRequestId: eform.id,
             encryptedUsername: user.ciphertext, iv: user.iv, authTag: user.authTag,
@@ -361,15 +379,15 @@ export class RequestFulfillFlowService {
      * The legacy keys the e-form pages and the PDF read; earlier values of a retried fulfilment are dropped. `signedEnd` is
      * kept because the date below replaces the one that was signed for; null (older grants) stays unknown.
      */
-    private fulfilledFormData(current: Record<string, unknown> | null, dto: FulfillDto, signedEnd: string | null): Record<string, unknown> {
-        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, ...rest } = current ?? {};
-        const withoutCredentials = dto.mode === 'NO_CREDENTIALS';
+    private fulfilledFormData(current: Record<string, unknown> | null, dto: FulfillDto, keptCredentials: boolean, signedEnd: string | null): Record<string, unknown> {
+        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...rest } = current ?? {};
+        const withoutCredentials = dto.mode === 'NO_CREDENTIALS' && !keptCredentials;
         const trimmedNote = dto.note?.trim();
         return {
             ...rest,
             ...(signedEnd === null ? {} : { [SIGNED_END_KEY]: signedEnd }),
             ...(dto.accessExpiresAt !== undefined ? { sampaiTanggal: dto.accessExpiresAt || '' } : {}),
-            ...(withoutCredentials && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
+            ...(dto.mode === 'NO_CREDENTIALS' && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
             ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),
             fulfilledWithoutCredentials: withoutCredentials,
         };

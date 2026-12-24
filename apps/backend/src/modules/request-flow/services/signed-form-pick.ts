@@ -13,6 +13,7 @@ export type SignedFormPick = { uploadId: string } | { scanVersion: number };
 export const FORM_REFUSED = {
     notFound: 'Berkas form ber-TTD tidak ditemukan',
     stale: 'Form ber-TTD ini tidak berlaku lagi karena isian permintaan berubah. Pemohon perlu mengirim form yang baru.',
+    discarded: 'Form ber-TTD ini sudah dibuang. Pilih form lain.',
     revision: 'ICT sudah meminta revisi untuk form ber-TTD ini. Pilih form yang lebih baru.',
 } as const;
 
@@ -23,13 +24,14 @@ const ENDS_USE: readonly SignedUploadStatus[] = ['STALE', 'REVISION_REQUESTED'];
 export async function usableUploads(manager: EntityManager, eformRequestId: string): Promise<EFormSignedUpload[]> {
     const uploads = await manager.find(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
     const end = uploads.findIndex((u) => ENDS_USE.includes(u.status));
-    return end < 0 ? uploads : uploads.slice(0, end);
+    return (end < 0 ? uploads : uploads.slice(0, end)).filter((u) => u.status !== 'DISCARDED');
 }
 
 /** The upload, or a refusal that says why it cannot be used for a final document. */
 export async function requireUsableUpload(manager: EntityManager, eformRequestId: string, uploadId: string): Promise<EFormSignedUpload> {
     const upload = await manager.findOne(EFormSignedUpload, { where: { id: uploadId, eformRequestId } });
     if (!upload) throw new NotFoundException(FORM_REFUSED.notFound);
+    if (upload.status === 'DISCARDED') throw new ConflictException(FORM_REFUSED.discarded);
     if (upload.status === 'REVISION_REQUESTED') throw new ConflictException(FORM_REFUSED.revision);
     if (!(await usableUploads(manager, eformRequestId)).some((u) => u.id === uploadId)) throw new ConflictException(FORM_REFUSED.stale);
     return upload;

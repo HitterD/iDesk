@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, FileText, Image as ImageIcon, Info, Loader2, Maximize2, Minimize2, RotateCw, Upload } from 'lucide-react';
+import { Check, ChevronDown, FileText, Image as ImageIcon, Info, Loader2, Maximize2, Minimize2, RotateCw, Trash2, Upload } from 'lucide-react';
 import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 import type { FormSource } from '../formSources';
 import { twoPageNote, type FinalPreview } from '../useFinalPreview';
@@ -30,11 +30,13 @@ interface FormPickerProps {
     error: string | null;
     onPick: (source: FormSource) => void;
     onFiles: (files: File[]) => void;
+    /** Takes the chosen form off the ticket again; only on older requests signed in the app. */
+    onDiscard?: () => void;
     children?: ReactNode;
 }
 
 /** The signed form in use, or the list to pick one from. A file from the chat or the computer is stored on the ticket first. */
-export function FormPicker({ sources, chosen, saving, error, onPick, onFiles, children }: FormPickerProps) {
+export function FormPicker({ sources, chosen, saving, error, onPick, onFiles, onDiscard, children }: FormPickerProps) {
     const [open, setOpen] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     const listed = open || !chosen;
@@ -45,7 +47,10 @@ export function FormPicker({ sources, chosen, saving, error, onPick, onFiles, ch
                 <div className="ga-file" role="status"><span className="ga-file__ic"><Loader2 className="sfr-spin" aria-hidden="true" /></span><span className="ga-file__t"><b>{saving}</b><small>Menyimpan ke tiket</small></span></div>
             ) : !listed ? (
                 <div className="ga-file">
-                    <FileLine source={chosen} end={<button type="button" className="req-btn req-btn--sm" aria-expanded={false} onClick={() => setOpen(true)}>Ganti<ChevronDown aria-hidden="true" /></button>} />
+                    <FileLine source={chosen} end={<>
+                        {onDiscard && <button type="button" className="req-btn req-btn--sm req-btn--ghost" aria-label={`Buang ${chosen.name}`} title="Buang file yang salah" onClick={onDiscard}><Trash2 aria-hidden="true" /></button>}
+                        <button type="button" className="req-btn req-btn--sm" aria-expanded={false} onClick={() => setOpen(true)}>Ganti<ChevronDown aria-hidden="true" /></button>
+                    </>} />
                 </div>
             ) : (
                 <div className="ga-list" role="radiogroup" aria-labelledby="ga-form-label">

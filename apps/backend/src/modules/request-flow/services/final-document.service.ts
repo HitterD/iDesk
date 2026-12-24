@@ -51,7 +51,7 @@ const MESSAGES = {
 const unprintable = (field: string): string => `${field} memuat karakter yang tidak bisa dicetak di form. Pakai huruf, angka, dan simbol biasa.`;
 
 /** Why a document became two pages; CHOSEN means ICT asked for it. */
-export type TwoPageReason = OverlayProblem | 'CHOSEN' | 'NO_POSITION' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN';
+export type TwoPageReason = OverlayProblem | 'CHOSEN' | 'NO_POSITION' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN' | 'SIGNED_LATER';
 
 export interface FinalDocumentInput {
     source: SignedFormPick;
@@ -82,7 +82,7 @@ export interface FinalCopies {
 }
 
 interface Made { buffer: Buffer; form: FinalDocumentForm; twoPageReason: TwoPageReason | null }
-interface Prepared { request: EFormRequest; scan: Buffer; digitallySigned: boolean; signature: Buffer | null; version: number; paperEnd: string | null; numberOnPaper: boolean }
+interface Prepared { request: EFormRequest; scan: Buffer; digitallySigned: boolean; signature: Buffer | null; version: number; paperEnd: string | null; numberOnPaper: boolean; receivedAt: string }
 interface Source { scan: ScanFile[]; info: SignedFormSourceInfo; /** End date on that paper; null = unknown. */ paperEnd: string | null }
 
 /**
@@ -117,7 +117,7 @@ export class FinalDocumentService {
             access: eform.formType === EFormType.VPN
                 ? { server: dto.server ?? '', username: dto.username ?? '', password: dto.password ?? '', passwordKept: Boolean(dto.passwordKept) }
                 : null,
-            grantedBy: actor.fullName, accessEnd: dto.accessExpiresAt ?? currentEndOf(eform), statedPaperEnd: dto.paperEndDate, signature: sig?.signatureData ?? null,
+            grantedBy: actor.fullName, accessEnd: dto.accessExpiresAt === undefined ? currentEndOf(eform) : dto.accessExpiresAt ?? '', statedPaperEnd: dto.paperEndDate ?? undefined, signature: sig?.signatureData ?? null,
         };
         const source = await this.loadSource(ctx, input.source, this.dataSource.manager);
         return this.make(ctx, await this.prepare(ctx, input, source, ctx.flow.documentVersion + 1, this.dataSource.manager), input, 'FULL');
@@ -136,9 +136,6 @@ export class FinalDocumentService {
         const source = await this.loadSource(ctx, input.source, manager);
         if ((source.paperEnd ?? input.statedPaperEnd ?? null) === null) throw new BadRequestException(PERIOD_REFUSED.unknown);
         const prepared = await this.prepare(ctx, input, source, version, manager);
-        // After the signed-date rule of `prepare`, which has the more precise message.
-        const invalidPeriod = eform.formType === EFormType.VPN ? vpnPeriodError(eform, input.accessEnd) : null;
-        if (invalidPeriod) throw new BadRequestException(invalidPeriod);
         const first = await this.make(ctx, prepared, input, 'FULL');
         const about = { form: first.form, twoPageReason: first.twoPageReason, source: source.info, correctionReason: input.correctionReason ?? null };
         if (!hasSecret(access)) return { full: null, shared: first.buffer, ...about };
@@ -157,6 +154,9 @@ export class FinalDocumentService {
         // The date stored for that paper always wins; ICT's reading only fills in when there is none.
         const paperEnd = source.paperEnd ?? input.statedPaperEnd ?? null;
         if (paperEnd !== null && isLongerThanSigned(input.accessEnd, paperEnd)) throw new BadRequestException(PERIOD_REFUSED.longer(paperEnd));
+        // After the signed-date rule, which has the more precise message. The preview refuses it too: VPN is never permanent.
+        const invalidPeriod = ctx.eform!.formType === EFormType.VPN ? vpnPeriodError(ctx.eform!, input.accessEnd) : null;
+        if (invalidPeriod) throw new BadRequestException(invalidPeriod);
         await this.assertPrintable(input.access);
         const request = await manager.findOne(EFormRequest, {
             where: { id: ctx.eform!.id }, relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
@@ -164,7 +164,7 @@ export class FinalDocumentService {
         if (!request) throw new NotFoundException('Pengajuan akses tidak ditemukan');
         const { doc, digitallySigned } = await loadSignedScan(source.scan);
         const numberOnPaper = paperShowsNumber(input.paperQr, ctx.ticket.ticketNumber, await numberChangedIn(manager, ctx.flow.id));
-        return { request, scan: Buffer.from(await doc.save()), digitallySigned, signature: await signaturePng(input.signature), version, paperEnd, numberOnPaper };
+        return { request, scan: Buffer.from(await doc.save()), digitallySigned, signature: await signaturePng(input.signature), version, paperEnd, numberOnPaper, receivedAt: source.info.receivedAt };
     }
 
     private async make(ctx: FlowContext, prepared: Prepared, input: FinalDocumentInput, copy: DocumentCopy): Promise<Made> {
@@ -188,6 +188,8 @@ export class FinalDocumentService {
         if (prepared.paperEnd === null) return 'PAPER_END_UNKNOWN';
         if (input.layout === 'TWO_PAGE') return 'CHOSEN';
         if (prepared.digitallySigned) return 'DIGITALLY_SIGNED';
+        // A signature given in iDesk after this paper came in is not on it: only the system form can show it.
+        if (signedInAppAfter(prepared.request, prepared.receivedAt)) return 'SIGNED_LATER';
         // The paper prints its end date in three places; a different one belongs on a fresh page, not between them.
         if (input.accessEnd !== prepared.paperEnd) return 'PERIOD_DIFFERS';
         return input.position ? null : 'NO_POSITION';
@@ -275,6 +277,11 @@ export class FinalDocumentService {
         return [...name.normalize('NFC')].map((char) => (known.has(char.codePointAt(0)!) ? char : '?')).join('').trim() || NOT_GIVEN;
     }
 }
+
+/** Atasan or GM signed digitally after `receivedAt` (older requests that mix paper and app signatures). */
+const APPROVER_ROLES_ON_FORM: readonly string[] = ['MANAGER', 'MANAGER_1', 'GM'];
+const signedInAppAfter = (request: EFormRequest, receivedAt: string): boolean => (request.signatures ?? []).some((s) =>
+    APPROVER_ROLES_ON_FORM.includes(s.signerRole) && Boolean(s.signatureData?.startsWith('data:image')) && new Date(s.signedAt).getTime() > new Date(receivedAt).getTime());
 
 const today = (): string => localDateKey(new Date(), DEFAULT_TIMEZONE);
 const printedDate = (day: string): string => day.split('-').reverse().join('-');

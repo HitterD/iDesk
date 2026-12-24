@@ -7,6 +7,7 @@ import { NotificationCenterService } from '../../notifications/notification-cent
 import { TicketPriority } from '../../ticketing/entities/ticket.entity';
 import { TicketCreateService } from '../../ticketing/services/ticket-create.service';
 import { resolveSiteScope } from '../../../shared/core/utils/site-scope.util';
+import { ACCESS_END_SQL, ACCESS_IN_FORCE_SQL } from '../domain/access-issue';
 import { ACCESS_GROUPS, accessGroupOf, daysLeft, type AccessGroup } from '../domain/access-groups';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { listFieldsOf, type FlowListFields, type FlowListRow } from './request-flow-list-fields';
@@ -103,7 +104,7 @@ export class DevicesAccessService {
     /** The clock; tests replace it to pin "today". */
     now: () => Date = () => new Date();
 
-    /** Access given by e-form tickets that are finished (confirmed), inside the staff member's site. */
+    /** Access given by e-form tickets and still in force, inside the staff member's site. */
     async access(actor: FlowActor, group: AccessGroup): Promise<AccessView> {
         const siteId = this.siteOf(actor);
         if (siteId === undefined) return NO_ACCESS_VIEW(group);
@@ -121,11 +122,11 @@ export class DevicesAccessService {
     async myAccess(actor: FlowActor): Promise<AccessItem[]> {
         const rows: Array<Pick<AccessRow, 'id' | 'ticketId' | 'formType' | 'startDate' | 'endDate'>> = await this.dataSource.query(`/* MY_ACCESS_ROWS */
             SELECT e."id", f."ticketId", e."formType"::text AS "formType",
-                e."formData"->>'dariTanggal' AS "startDate", NULLIF(e."formData"->>'sampaiTanggal', '') AS "endDate"
+                e."formData"->>'dariTanggal' AS "startDate", ${ACCESS_END_SQL} AS "endDate"
             FROM eform_requests e
             JOIN request_flows f ON f."eformRequestId" = e."id"
             JOIN tickets t ON t."id" = f."ticketId" AND t."deletedAt" IS NULL
-            WHERE e."requesterId"::text = $1 AND e."status"::text = 'CONFIRMED'`, [actor.userId]);
+            WHERE e."requesterId"::text = $1 AND ${ACCESS_IN_FORCE_SQL}`, [actor.userId]);
         const today = this.now();
         return rows
             .map((row): AccessItem => ({
@@ -346,11 +347,11 @@ export class DevicesAccessService {
         return this.dataSource.query(`/* ACCESS_ROWS */
             SELECT e."id", f."ticketId", e."formType"::text AS "formType", e."requesterId"::text AS "requesterId", e."requesterName",
                 e."requesterDepartment" AS "department", t."siteId"::text AS "siteId",
-                e."formData"->>'dariTanggal' AS "startDate", NULLIF(e."formData"->>'sampaiTanggal', '') AS "endDate"
+                e."formData"->>'dariTanggal' AS "startDate", ${ACCESS_END_SQL} AS "endDate"
             FROM eform_requests e
             JOIN request_flows f ON f."eformRequestId" = e."id"
             JOIN tickets t ON t."id" = f."ticketId" AND t."deletedAt" IS NULL
-            WHERE e."status"::text = 'CONFIRMED' AND ($1::text IS NULL OR t."siteId"::text = $1)`, [siteId]);
+            WHERE ${ACCESS_IN_FORCE_SQL} AND ($1::text IS NULL OR t."siteId"::text = $1)`, [siteId]);
     }
 
     private async findAccess(actor: FlowActor, eformId: string): Promise<AccessRow> {

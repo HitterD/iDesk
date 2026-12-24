@@ -28,6 +28,8 @@ interface GrantAccessDialogProps {
     previousAccess?: { server: string; username: string } | null;
     /** Stores a file from the chat or the computer on the ticket and returns it as a form that can be used. */
     onStore: (from: FormSource | File[]) => Promise<StoredSource>;
+    /** Older requests signed in the app: takes a wrong file back. */
+    onDiscard?: (uploadId: string) => Promise<unknown>;
     onSubmit: (body: Record<string, unknown>) => Promise<unknown>;
     onClose: () => void;
 }
@@ -36,7 +38,7 @@ interface GrantAccessDialogProps {
  * "Berikan akses": pick the signed form, fill in the access, see the final document as it will be locked, and finish.
  * The document is always made by the server, for the preview and for the save alike.
  */
-export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, onStore, onSubmit, onClose }: GrantAccessDialogProps) {
+export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, onStore, onDiscard, onSubmit, onClose }: GrantAccessDialogProps) {
     const formType = view.eform?.formType ?? '';
     const vpn = isVpn(formType);
     const issue = view.accessIssue;
@@ -114,6 +116,16 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         }
     };
 
+    const discard = async (form: StoredSource & { kind: 'upload' }) => {
+        setStoreError(null);
+        try {
+            await onDiscard!(form.uploadId);
+            setPicked(null);
+        } catch (err) {
+            setStoreError(getApiErrorMessage(err, 'Form gagal dibuang. Coba lagi.'));
+        }
+    };
+
     const submit = async () => {
         setBusy(true);
         setError(null);
@@ -147,6 +159,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                     <fieldset className="ga-form" disabled={busy}>
                         {issue && <Note role="note">{issue.byName ? `${issue.byName}: ` : ''}{issue.note}</Note>}
                         <FormPicker sources={sources} chosen={chosen} saving={storing} error={storeError} onFiles={(files) => void store(files)}
+                            onDiscard={onDiscard && chosen?.kind === 'upload' ? () => void discard(chosen) : undefined}
                             onPick={(source) => { if (isStored(source)) setPicked(source); else void store(source); }}>
                             {recordsSignatures && <small className="ga-sub">TTD {open.map((a) => `${a.label} (${a.name})`).join(' dan ')} dicatat dari form ini.</small>}
                             {warning && <small className="ga-sub" role="status">{warning}</small>}

@@ -40,6 +40,7 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
         update: jest.fn(async () => undefined),
         delete: jest.fn(async () => undefined),
         findOne: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? uploadRow : credentialRow)),
+        exists: jest.fn(async () => Boolean(credentialRow)),
         find: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? (onPaper ? [uploadRow] : []) : revisionLabels.map((label, i) => ({ id: `r${i}`, label })))),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
@@ -449,7 +450,7 @@ describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', 
         await service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Form baru tidak dikirim', withoutRequester: true });
 
         expect(manager.delete).not.toHaveBeenCalled();
-        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ formData: { alasan: 'WFH', administrativeClosureReason: 'Form baru tidak dikirim', accessKeptOnClosure: true } }));
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ formData: { alasan: 'WFH', administrativeClosureReason: 'Form baru tidak dikirim', accessKeptOnClosure: true, givenEndDate: '' } }));
         const said = JSON.stringify([(documents.bump.mock.calls as unknown[][])[0][2], (stepper.tellWithin.mock.calls as unknown[][])[0][2], (notifier.tellRequester.mock.calls as unknown[][])[0].slice(1)]);
         expect(said).toContain('Ditutup tanpa form ber-TTD baru');
         expect(said).not.toContain('tanpa pemberian akses');
@@ -459,6 +460,20 @@ describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', 
         const closed = (formData: Record<string, unknown>) => setup(context({ status: EFormStatus.CANCELLED, formData }), row).service.credentials(reader, TID);
         await expect(closed({ administrativeClosureReason: 'x', accessKeptOnClosure: true })).resolves.toMatchObject({ username: 'leony.r' });
         await expect(closed({ administrativeClosureReason: 'x' })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('remembers when the access that stays ends: the credentials first, then what was given, never the period asked for since', async () => {
+        const close = async (formData: Record<string, unknown>, row: Record<string, unknown> | null) => {
+            const made = setup(context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formData }), row, null, ['Form valid & akses diberikan — Bagas']);
+            await made.service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Form baru tidak dikirim', withoutRequester: true });
+            return (made.manager.update.mock.calls as any[]).find(([entity]) => entity === EFormRequest)[2].formData.givenEndDate;
+        };
+        const asked = { sampaiTanggal: '2027-12-31', givenEndDate: '2027-06-30' };
+        expect(await close(asked, { accessExpiresAt: new Date('2027-05-31T00:00:00+07:00') })).toBe('2027-05-31');
+        expect(await close(asked, null)).toBe('2027-06-30');
+        expect(await close({ ...asked, givenEndDate: '' }, null)).toBe('');
+        // Only a revision was asked for: the answers still hold the date IT gave.
+        expect(await close({ sampaiTanggal: '2027-04-30', fulfilledWithoutCredentials: true }, null)).toBe('2027-04-30');
     });
 
     it('rejects withoutRequester on appr_mgr, appr_gm, review, and PENDING_ICT', async () => {

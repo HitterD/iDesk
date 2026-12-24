@@ -142,6 +142,18 @@ describe('Edit E-Form setelah diajukan', () => {
             expect(openAccessIssue({ status: written().status as EFormStatus, formData: written().formData } as never)).toEqual(issue);
         });
 
+        it('akses yang sudah diberikan tetap berakhir pada tanggalnya sendiri, juga setelah diedit dua kali', async () => {
+            const first = paper();
+            await first.service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(first.written().formData).toMatchObject({ sampaiTanggal: '2027-07-01', givenEndDate: '2027-12-31' });
+            const second = paper({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, formData: first.written().formData }, null);
+            await second.service.editEform(actor, ID, { ...same, endDate: '2027-08-01' } as never);
+            expect(second.written().formData).toMatchObject({ sampaiTanggal: '2027-08-01', givenEndDate: '2027-12-31' });
+            const never = paper({ formData: { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31' } });
+            await never.service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(never.written().formData).not.toHaveProperty('givenEndDate');
+        });
+
         it('tiket lama jalur aplikasi: form yang disimpan ICT ikut batal, statusnya tetap di persetujuan', async () => {
             const { service, manager, written } = paper({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_GM });
             await expect(service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never)).resolves.toMatchObject({ signedFormVoided: false });

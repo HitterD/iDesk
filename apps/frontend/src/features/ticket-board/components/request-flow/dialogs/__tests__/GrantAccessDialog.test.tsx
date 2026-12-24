@@ -88,6 +88,17 @@ describe('GrantAccessDialog', () => {
         expect(screen.getByRole('radio', { name: /dari chat\.pdf/ })).toBeTruthy();
     });
 
+    it('a wrong file on an older request can be taken back; elsewhere there is no such button', async () => {
+        const onDiscard = vi.fn(async () => undefined);
+        open({ onDiscard, sources: [UPLOAD] });
+        fireEvent.click(await screen.findByRole('button', { name: 'Buang form ttd.pdf' }));
+        await waitFor(() => expect(onDiscard).toHaveBeenCalledWith('u1'));
+        cleanup();
+        open();
+        await screen.findByRole('button', { name: /Ganti/ });
+        expect(screen.queryByRole('button', { name: /^Buang/ })).toBeNull();
+    });
+
     it('a scan that is too crooked: two pages, said once, and "Di atas scan" is off', async () => {
         answer = () => ({ form: 'TWO_PAGE', reason: 'TILT' });
         open();

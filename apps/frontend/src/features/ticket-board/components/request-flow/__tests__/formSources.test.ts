@@ -20,6 +20,10 @@ describe('which signed forms can be used', () => {
         expect(usableUploads([upload(3, 'PENDING_REVIEW'), upload(1, 'SUPERSEDED'), upload(2, 'REVISION_REQUESTED')]).map((u) => u.version)).toEqual([3]);
     });
 
+    it('a discarded file leaves the older versions in use', () => {
+        expect(usableUploads([upload(1, 'SUPERSEDED'), upload(2, 'DISCARDED')]).map((u) => u.version)).toEqual([1]);
+    });
+
     it('a scan imported with a paper signature counts until the answers were edited', () => {
         const scan = revision(3, 'Impor scan TTD basah', { kind: 'IMP', hasScan: true });
         expect(storedSources(view({ mode: 'IN_APP', revisions: [scan] }))).toMatchObject([{ kind: 'scan', version: 3 }]);

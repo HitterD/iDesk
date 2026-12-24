@@ -226,6 +226,19 @@ describe('FinalDocumentService', () => {
             expect((await build()).twoPageReason).toBe('DIGITALLY_SIGNED');
         });
 
+        it('an approver signed in iDesk after the paper came in: two pages, so that signature is in the document', async () => {
+            const sign = (signedAt: string, over = {}) => { request = paperRequest({ signatures: [{ signerRole: 'GM', signerName: 'ANDI CONTOH', signatureData: signature, signedAt: new Date(signedAt), ...over }] } as never); };
+            // The upload came in at 2026-12-23T07:00Z.
+            sign('2026-12-23T08:00:00Z');
+            expect(await build()).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'SIGNED_LATER' });
+            sign('2026-12-23T06:00:00Z');
+            expect((await build()).form).toBe('OVERLAY');
+            sign('2026-12-23T08:00:00Z', { signatureData: null, how: 'paper' });
+            expect((await build()).form).toBe('OVERLAY');
+            sign('2026-12-23T08:00:00Z', { signerRole: 'VOID_GM' });
+            expect((await build()).form).toBe('OVERLAY');
+        });
+
         it('a password too long for its cell makes both copies two pages', async () => {
             const long = 'W'.repeat(60);
             const made = await build({ access: { ...ACCESS, password: long } });
@@ -296,6 +309,12 @@ describe('FinalDocumentService', () => {
             newer = [];
             upload.status = 'REVISION_REQUESTED';
             await expect(build()).rejects.toThrow('sudah meminta revisi');
+            // A wrong file IT took back does not take the older versions with it.
+            upload.status = 'DISCARDED';
+            await expect(build()).rejects.toThrow('sudah dibuang');
+            upload.status = 'SUPERSEDED';
+            newer = [{ id: 'newer', version: 3, status: 'DISCARDED' }];
+            expect((await build()).form).toBe('OVERLAY');
             (upload as unknown) = null;
             await expect(build()).rejects.toThrow('tidak ditemukan');
         });
@@ -341,6 +360,11 @@ describe('FinalDocumentService', () => {
             expect(text).toContain(ACCESS.server);
             expect(text).toContain('RINA CONTOH');
             expect(text.match(/Diisi oleh ICT/g)).toHaveLength(3);
+        });
+
+        it('never shows a VPN as permanent', async () => {
+            request = paperRequest({ formData: { ...paperRequest().formData, sampaiTanggal: '' } } as never);
+            await expect(service().preview(ict, 't-1', dto() as never)).rejects.toThrow('Isi tanggal selesai');
         });
 
         it('needs a form to be named', async () => {

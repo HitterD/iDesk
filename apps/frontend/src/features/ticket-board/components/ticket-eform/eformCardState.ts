@@ -24,6 +24,7 @@ export function versionState(up: SignedUploadVersion, isLatest: boolean): { labe
     if (up.status === 'VALIDATED') return { label: 'Tervalidasi', tone: 'green' };
     if (up.status === 'REVISION_REQUESTED') return { label: 'Diminta revisi', tone: 'red' };
     if (up.status === 'STALE') return { label: 'Tidak berlaku', tone: 'amber' };
+    if (up.status === 'DISCARDED') return { label: 'Dibuang', tone: 'neutral' };
     if (up.status === 'SUPERSEDED' || !isLatest) return { label: 'Digantikan', tone: 'neutral' };
     return { label: 'Menunggu pemeriksaan', tone: 'amber' };
 }

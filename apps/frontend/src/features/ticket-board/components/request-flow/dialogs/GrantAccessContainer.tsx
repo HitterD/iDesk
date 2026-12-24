@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
@@ -24,6 +25,7 @@ interface Props {
 export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId, onClose, onDone }: Props) {
     const { user } = useAuth();
     const messages = useTicketMessages(ticketId);
+    const queryClient = useQueryClient();
     const action = useRequestFlowAction(ticketId);
     const sources = useMemo(() => formSources(view, messages.data as ChatFormSourceMessage[] | undefined, requesterId), [view, messages.data, requesterId]);
     const [previous, setPrevious] = useState<{ server: string; username: string } | null>(null);
@@ -54,6 +56,11 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
         <GrantAccessDialog
             view={view} ticketId={ticketId} ticketNumber={ticketNumber} signerName={user?.fullName ?? ''} sources={sources} previousAccess={previous}
             onStore={store} onClose={onClose}
+            onDiscard={view.eform?.approvalMode === 'IN_APP' ? async (uploadId) => {
+                await action.mutateAsync({ method: 'post', url: `/request-flow/${ticketId}/signed-form/${uploadId}/discard` });
+                // The list has to be without it before the dialog picks the next form.
+                await queryClient.refetchQueries({ queryKey: ['request-flow', ticketId], exact: true });
+            } : undefined}
             onSubmit={async (body) => {
                 await action.mutateAsync(flowCalls.fulfill(ticketId, body));
                 toast.success('Akses diberikan, tiket Resolved');

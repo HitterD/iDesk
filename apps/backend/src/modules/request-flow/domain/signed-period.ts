@@ -1,5 +1,6 @@
 import type { EFormRequest } from '../../eform-request/entities/eform-request.entity';
 import type { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
+import { GIVEN_END_KEY } from './access-issue';
 
 /**
  * The end date as the signed paper shows it ('' = none), kept in `formData` (jsonb, so no migration) from the first
@@ -21,6 +22,13 @@ const day = (value: unknown): string => (typeof value === 'string' ? value.slice
 
 /** End of the access as it stands now (YYYY-MM-DD, '' = none). */
 export const currentEndOf = (eform: WithFormData): string => day(eform.formData?.sampaiTanggal);
+
+/** End of the access given before ('' = permanent), also when the answers were edited since; null when none was given. */
+export function givenEndOf(eform: WithFormData): string | null {
+    const form = eform.formData ?? {};
+    if (typeof form[GIVEN_END_KEY] === 'string') return day(form[GIVEN_END_KEY]);
+    return form[GRANTED_KEY] === undefined ? null : currentEndOf(eform);
+}
 
 /** The end date on the signed paper, or null when an older grant overwrote it and nobody can tell from the data. */
 export function signedEndOf(eform: WithFormData): string | null {

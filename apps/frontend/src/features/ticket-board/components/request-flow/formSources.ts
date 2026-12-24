@@ -18,7 +18,7 @@ export const isStored = (source: FormSource | null | undefined): source is Store
 export function usableUploads(uploads: SignedUploadVersion[] | undefined): SignedUploadVersion[] {
     const newestFirst = [...(uploads ?? [])].sort((a, b) => b.version - a.version);
     const end = newestFirst.findIndex((u) => ENDS_USE.includes(u.status));
-    return end < 0 ? newestFirst : newestFirst.slice(0, end);
+    return (end < 0 ? newestFirst : newestFirst.slice(0, end)).filter((u) => u.status !== 'DISCARDED');
 }
 
 export function uploadSource(upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files'>, uploaderName: string): StoredSource {
@@ -43,7 +43,7 @@ export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>
 
 /** Everything ICT can pick: the stored forms, then the chat's files that were not brought in yet, the requester's first. */
 export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, messages: ChatFormSourceMessage[] | undefined, requesterId?: string): FormSource[] {
-    const broughtIn = new Set((view.eform?.signedUploads ?? []).flatMap((u) => u.files.map((f) => `${f.fileName}|${f.sizeBytes}`)));
+    const broughtIn = new Set((view.eform?.signedUploads ?? []).filter((u) => u.status !== 'DISCARDED').flatMap((u) => u.files.map((f) => `${f.fileName}|${f.sizeBytes}`)));
     const chat = collectChatFormCandidates(messages, requesterId)
         .filter((c) => !broughtIn.has(`${c.name}|${c.size}`))
         .sort((a, b) => Number(b.fromRequester) - Number(a.fromRequester))

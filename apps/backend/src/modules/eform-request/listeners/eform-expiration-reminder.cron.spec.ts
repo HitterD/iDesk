@@ -61,6 +61,18 @@ describe('EFormExpirationReminderCron', () => {
     expect(mockNotificationCenter.send).not.toHaveBeenCalled();
   });
 
+  it('also reminds about an access that stayed after its request was closed, on the date that was given', async () => {
+    mockEformRepo.find.mockResolvedValue([{
+      id: 'req-kept', formType: EFormType.WEBSITE, status: EFormStatus.CANCELLED, requesterId: 'user-1', requesterName: 'Bagas Pratama',
+      formData: { accessKeptOnClosure: true, givenEndDate: '2027-06-08', sampaiTanggal: '2027-12-31' },
+    }]);
+    expect(await cron.scanAndNotify(new Date('2027-06-01T03:00:00Z'))).toBe(1);
+    const { where } = mockEformRepo.find.mock.calls[0][0];
+    expect(where[0]).toEqual({ status: EFormStatus.CONFIRMED });
+    expect(where[1].status).toBe(EFormStatus.CANCELLED);
+    expect(where[1].formData.getSql('e."formData"')).toBe(`e."formData"->>'accessKeptOnClosure' = 'true'`);
+  });
+
   it('triggers H-7 reminder when expiration is exactly 7 days away', async () => {
     const now = new Date();
     const endH7 = new Date();

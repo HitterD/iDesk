@@ -10,8 +10,11 @@ import {
 } from 'typeorm';
 import { EFormRequest } from './eform-request.entity';
 
-/** STALE: the answers changed after this version was signed (`revisionReason` says which), so it no longer counts. */
-export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE';
+/**
+ * STALE: the answers changed after this version was signed (`revisionReason` says which), so it no longer counts.
+ * DISCARDED: IT stored the wrong file on an older request; the versions before it still count.
+ */
+export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE' | 'DISCARDED';
 
 /** The file as the uploader sent it, kept when iDesk rewrote the document number in the copy shown. */
 export interface SignedUploadOriginalFile {
