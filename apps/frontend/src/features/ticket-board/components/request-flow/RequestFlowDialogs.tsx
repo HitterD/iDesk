@@ -26,7 +26,7 @@ import { ReviseSignedFormDialog } from './dialogs/ReviseSignedFormDialog';
 
 export type RequestPanelDialog =
     | 'editDetails' | 'reviewDetails'
-    | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'grant' | 'issue'
+    | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'grant' | 'repair' | 'issue'
     | 'reviseSigned' | 'signedResolve'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
@@ -107,8 +107,8 @@ export function RequestFlowDialogs({
                     items={readyItems}
                     onSubmit={(payload) => send(flowCalls.installDone(ticketId, payload))} />
             )}
-            {dialog === 'grant' && (
-                <GrantAccessContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={close} onDone={() => { refresh(); close(); }} />
+            {(dialog === 'grant' || dialog === 'repair') && (
+                <GrantAccessContainer repair={dialog === 'repair'} view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={close} onDone={() => { refresh(); close(); }} />
             )}
             {dialog === 'fulfill' && (
                 <FulfillDialog

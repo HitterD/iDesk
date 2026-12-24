@@ -362,6 +362,22 @@ describe('FinalDocumentService', () => {
             expect(text.match(/Diisi oleh ICT/g)).toHaveLength(3);
         });
 
+        it('a correction of a final document keeps the day the access was given', async () => {
+            request = paperRequest({ status: EFormStatus.CONFIRMED } as never);
+            upload.signedEndDate = '2027-12-31';
+            const find = manager.find.getMockImplementation()!;
+            manager.find.mockImplementation((async (entity: unknown) => (entity === RequestDocumentRevision
+                ? [{ version: 5, label: 'Dokumen diperbaiki — X', createdAt: new Date('2026-12-20T03:00:00Z') }, { version: 4, label: 'Form valid & akses diberikan — X', createdAt: new Date('2026-12-03T18:30:00Z') }]
+                : [upload])) as never);
+            try {
+                for (const layout of ['AUTO', 'TWO_PAGE']) {
+                    const made = await service().preview(ict, 't-1', { ...dto(), layout } as never);
+                    // 18.30 UTC is already the next day in Jakarta.
+                    expect(await words(made.buffer)).toContain('04-12-2026');
+                }
+            } finally { manager.find.mockImplementation(find); }
+        });
+
         it('never shows a VPN as permanent', async () => {
             request = paperRequest({ formData: { ...paperRequest().formData, sampaiTanggal: '' } } as never);
             await expect(service().preview(ict, 't-1', dto() as never)).rejects.toThrow('Isi tanggal selesai');

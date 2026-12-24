@@ -43,3 +43,13 @@ button.sf-file:hover { background: hsl(var(--muted) / .55); }
 @media (max-width: 767px) {
     .sf-acts .req-btn, .sf-use, .sf-file .req-btn { min-height: 44px; }
 }
+
+/* Dokumen tab once the document is final: an earlier version on screen, and the version history. */
+.dp-old { display: flex; align-items: center; gap: 8px; align-self: start; margin-bottom: 10px; padding: 7px 8px 7px 12px; border-radius: 10px; background: hsl(38 92% 94%); color: hsl(28 85% 26%); font-size: 13px; font-weight: 600; }
+.dp-old span { flex: 1; }
+.dp-old > svg { flex: none; width: 16px; height: 16px; }
+.dark .dp-old { background: hsl(32 55% 16%); color: hsl(40 90% 78%); }
+.req-revs .dp-why { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.dp-more { margin-top: 6px; }
+.dp-more svg.is-up { transform: rotate(180deg); }
+@media (max-width: 860px) { .dp-old .req-btn, .req-revs .req-btn, .dp-more { min-height: 44px; } }

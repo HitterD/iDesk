@@ -164,4 +164,14 @@ describe('the Dokumen tab', () => {
         expect(rest.getAllByRole('button')).toHaveLength(1);
         expect(rest.getByText('form ttd.pdf')).toBeInTheDocument();
     });
+
+    it('offers "Perbaiki dokumen" only when the panel passes it on', () => {
+        const onRepair = vi.fn();
+        const { unmount } = wrap(<FinalDocumentCard view={done} ticketId={ticketId} canPrint onDownload={vi.fn()} onPrint={vi.fn()} onViewScan={vi.fn()} />);
+        expect(screen.queryByRole('button', { name: 'Perbaiki dokumen' })).not.toBeInTheDocument();
+        unmount();
+        wrap(<FinalDocumentCard view={done} ticketId={ticketId} canPrint onDownload={vi.fn()} onPrint={vi.fn()} onViewScan={vi.fn()} onRepair={onRepair} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Perbaiki dokumen' }));
+        expect(onRepair).toHaveBeenCalled();
+    });
 });

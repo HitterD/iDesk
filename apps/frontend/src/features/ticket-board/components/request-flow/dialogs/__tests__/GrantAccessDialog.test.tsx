@@ -168,6 +168,51 @@ describe('GrantAccessDialog', () => {
         expect(save().textContent).toContain('Perbaiki akses');
     });
 
+    describe('"Perbaiki dokumen"', () => {
+        const OTHER: StoredSource = { ...UPLOAD, key: 'u9', uploadId: 'u9', name: 'lebih baru.pdf' };
+        const given = { server: '203.0.113.24', username: 'budi.vpn', password: 'Fiktif#27' };
+        const repair = (over: Partial<Parameters<typeof GrantAccessDialog>[0]> = {}) =>
+            open({ view: view({ phase: 'done', documentVersion: 6 }), sources: [OTHER, UPLOAD], previousAccess: given, repair: { version: 6, sourceKey: 'u1' }, ...over });
+        const saveIt = () => screen.getByRole('button', { name: 'Simpan v7' }) as HTMLButtonElement;
+
+        it('starts from the form and the data of the final version, and needs a reason', async () => {
+            const { onSubmit } = repair();
+            expect(screen.getAllByRole('heading', { name: 'Perbaiki dokumen' }).length).toBeGreaterThan(0);
+            expect(screen.getByText(/v6 menjadi v7/)).toBeTruthy();
+            expect(screen.getByText('form ttd.pdf')).toBeTruthy();
+            expect(await screen.findByText('Isi alasan perbaikan', {}, { timeout: 3000 })).toBeTruthy();
+            expect(saveIt()).toBeDisabled();
+            type('Alasan perbaikan', '  IP Server salah ketik ');
+            type('IP Server', '203.0.113.99');
+            await waitFor(() => expect(saveIt()).toBeEnabled(), { timeout: 3000 });
+            expect(screen.getByText('Pemohon diberi tahu. Status tiket tetap.')).toBeTruthy();
+            await act(async () => { fireEvent.click(saveIt()); });
+            const sent = onSubmit.mock.calls[0][0];
+            expect(sent).toMatchObject({ uploadId: 'u1', server: '203.0.113.99', username: 'budi.vpn', password: 'Fiktif#27', reason: 'IP Server salah ketik', replacesVersion: 6 });
+            expect(sent).not.toHaveProperty('mode');
+            // The reason is no part of the document, so typing it asks for no new preview.
+            expect(previews().some((body) => 'reason' in body)).toBe(false);
+        });
+
+        it('data that arrives after ICT started typing fills only the fields still empty', () => {
+            const props = { view: view({ phase: 'done' }), ticketId: 't-1', ticketNumber: 'T-1', signerName: 'Rina', sources: [UPLOAD], repair: { version: 6 }, onStore: vi.fn(), onSubmit: vi.fn(), onClose: vi.fn() };
+            const { rerender } = render(<GrantAccessDialog {...props} previousAccess={null} />);
+            type('IP Server', '203.0.113.99');
+            rerender(<GrantAccessDialog {...props} previousAccess={given} />);
+            expect(['IP Server', 'Username', 'Password'].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value)).toEqual(['203.0.113.99', 'budi.vpn', 'Fiktif#27']);
+        });
+
+        it('the password that was given stays hidden and as it is until "Ganti"', () => {
+            repair();
+            const field = () => screen.getByLabelText('Password') as HTMLInputElement;
+            expect([field().type, field().readOnly]).toEqual(['password', true]);
+            fireEvent.click(screen.getByRole('button', { name: 'Ganti password' }));
+            expect([field().value, field().readOnly]).toEqual(['', false]);
+            type('Password', 'Fiktif#27');
+            expect(field().readOnly).toBe(false);
+        });
+    });
+
     it('an older request waiting on the GM says whose signature is taken from the form', () => {
         open({ view: view({ phase: 'appr_gm', approvals: [{ role: 'MANAGER', label: 'Atasan', name: 'Wulan', signed: true, signedAt: null }, { role: 'GM', label: 'GM', name: 'Bimo', signed: false, signedAt: null }] }, { approvalMode: 'IN_APP' }) });
         expect(screen.getByText('TTD GM (Bimo) dicatat dari form ini.')).toBeTruthy();

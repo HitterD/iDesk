@@ -8,12 +8,15 @@ import type { RequestFlowView } from '../flowTypes';
 import { isStored, paperWarning, type FormSource, type StoredSource } from '../formSources';
 import { useFinalPreview, useSignedFormReading } from '../useFinalPreview';
 import { AccessDataFields } from './AccessDataFields';
-import { accessMissing, accessPayload, emptyAccessData, isVpn, type AccessData } from './accessData';
+import { accessMissing, accessPayload, emptyAccessData, isVpn, withPrevious, type AccessData } from './accessData';
 import { FormPicker, Note, PreviewPane } from './GrantAccessParts';
 import '../signed-form-resolve.css';
 import './grant-access.css';
 
 const NOTE_MAX = 2000;
+/** Same limits as the server (`repair-document.dto.ts`). */
+const REASON_MIN = 5;
+const REASON_MAX = 500;
 /** The saved signature as the picker would hand it over. */
 const SAVED_SIGNATURE = { useSavedSignature: true, signatureSource: 'saved' };
 
@@ -24,8 +27,10 @@ interface GrantAccessDialogProps {
     signerName: string;
     /** Stored forms first, then what the chat still holds. */
     sources: FormSource[];
-    /** Server and username given before; loaded when the requester reported an issue. */
-    previousAccess?: { server: string; username: string } | null;
+    /** What was given before: server and username after a reported issue, the password too when correcting the document. */
+    previousAccess?: Partial<AccessData> | null;
+    /** "Perbaiki dokumen": the final version on screen is replaced by a new one, with a reason; the ticket stays as it is. */
+    repair?: { version: number; /** The form that version was made from. */ sourceKey?: string };
     /** Stores a file from the chat or the computer on the ticket and returns it as a form that can be used. */
     onStore: (from: FormSource | File[]) => Promise<StoredSource>;
     /** Older requests signed in the app: takes a wrong file back. */
@@ -38,11 +43,11 @@ interface GrantAccessDialogProps {
  * "Berikan akses": pick the signed form, fill in the access, see the final document as it will be locked, and finish.
  * The document is always made by the server, for the preview and for the save alike.
  */
-export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, onStore, onDiscard, onSubmit, onClose }: GrantAccessDialogProps) {
+export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, repair, onStore, onDiscard, onSubmit, onClose }: GrantAccessDialogProps) {
     const formType = view.eform?.formType ?? '';
     const vpn = isVpn(formType);
     const issue = view.accessIssue;
-    const title = issue ? 'Perbaiki akses' : 'Berikan akses';
+    const title = repair ? 'Perbaiki dokumen' : issue ? 'Perbaiki akses' : 'Berikan akses';
     const saved = useSavedSignature();
 
     const [picked, setPicked] = useState<StoredSource | null>(null);
@@ -51,6 +56,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     const [access, setAccess] = useState<AccessData>(() => emptyAccessData(formType));
     const [ends, setEnds] = useState(view.eform?.endDate?.slice(0, 10) ?? '');
     const [note, setNote] = useState<string | null>(null);
+    const [reason, setReason] = useState('');
     const [signature, setSignature] = useState<SignatureSelection | null>(null);
     const [signAgain, setSignAgain] = useState(false);
     const [twoPages, setTwoPages] = useState(false);
@@ -61,12 +67,13 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (previousAccess) setAccess((now) => (now.server || now.username ? now : { ...now, ...previousAccess }));
+        if (previousAccess) setAccess((now) => withPrevious(now, previousAccess));
     }, [previousAccess]);
 
     // The form on screen stays the one ICT looks at, also when the requester sends another one meanwhile.
-    const newest = sources.find(isStored) ?? null;
-    useEffect(() => { if (!picked && newest && !storing) setPicked(newest); }, [picked, newest, storing]);
+    const stored = sources.filter(isStored);
+    const first = stored.find((s) => s.key === repair?.sourceKey) ?? stored[0] ?? null;
+    useEffect(() => { if (!picked && first && !storing) setPicked(first); }, [picked, first, storing]);
     const chosen = storing ? null : picked;
 
     const { reading, failed: unreadable, retry: readAgain } = useSignedFormReading(ticketId, chosen, vpn);
@@ -102,7 +109,8 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         : (vpn ? accessMissing(formType, access, '', ends) : null)
         ?? (paperEnd && !paperEnd.none && !paperEnd.date ? 'Isi tanggal berakhir yang tertulis di form' : null)
         ?? (signed ? null : 'Bubuhkan tanda tangan, lalu tekan "Simpan & kunci"')
-        ?? refusal;
+        ?? refusal
+        ?? (repair && reason.trim().length < REASON_MIN ? 'Isi alasan perbaikan' : null);
 
     const store = async (from: FormSource | File[]) => {
         setStoreError(null);
@@ -130,7 +138,10 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         setBusy(true);
         setError(null);
         try {
-            await onSubmit({ ...(vpn ? accessPayload(access) : { mode: 'NO_CREDENTIALS' }), ...document, ...signed, ...(note?.trim() ? { note: note.trim() } : {}) });
+            const { mode, ...login } = vpn ? accessPayload(access) : { mode: 'NO_CREDENTIALS' };
+            await onSubmit(repair
+                ? { ...login, ...document, ...signed, reason: reason.trim(), replacesVersion: repair.version }
+                : { mode, ...login, ...document, ...signed, ...(note?.trim() ? { note: note.trim() } : {}) });
         } catch (err) {
             setError(getApiErrorMessage(err, 'Gagal menyimpan. Coba lagi.'));
             setBusy(false);
@@ -141,6 +152,8 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     const recordsSignatures = view.eform?.approvalMode === 'IN_APP' && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') && open.length > 0;
     const warning = chosen && reading ? paperWarning(reading.qr, ticketNumber, formType) : null;
     const lastFinal = [...view.revisions].sort((a, b) => b.version - a.version).find((r) => r.kind === 'FIN');
+    const replaces = repair ? repair.version : issue ? lastFinal?.version : undefined;
+    const next = (repair?.version ?? view.documentVersion) + 1;
     const message = storing ? 'Menyimpan form ke tiket' : !chosen ? 'Pilih form untuk melihat hasilnya.' : needsEnd && reading ? 'Isi tanggal berakhir untuk melihat hasilnya.' : refusal;
 
     return (
@@ -148,7 +161,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
             <div className="ticket-action-inner req-dialog ga" data-pane={pane}>
                 <div className="ga-head">
                     <h2>{title}</h2>
-                    <span>{view.eform?.documentNumber}{issue && lastFinal ? ` · v${lastFinal.version} menjadi v${view.documentVersion + 1}` : ''}</span>
+                    <span>{view.eform?.documentNumber}{replaces ? ` · v${replaces} menjadi v${next}` : ''}</span>
                     <div className="ga-tabs" role="tablist" aria-label="Bagian">
                         {(['form', 'preview'] as const).map((k) => (
                             <button key={k} type="button" role="tab" aria-selected={pane === k} className={pane === k ? 'is-on' : ''} onClick={() => setPane(k)}>{k === 'form' ? 'Isian' : 'Hasil akhir'}</button>
@@ -164,7 +177,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                             {recordsSignatures && <small className="ga-sub">TTD {open.map((a) => `${a.label} (${a.name})`).join(' dan ')} dicatat dari form ini.</small>}
                             {warning && <small className="ga-sub" role="status">{warning}</small>}
                         </FormPicker>
-                        {vpn && <AccessDataFields formType={formType} value={access} onChange={setAccess} />}
+                        {vpn && <AccessDataFields formType={formType} value={access} onChange={setAccess} givenPassword={previousAccess?.password} />}
                         <label className="req-dialog__field">
                             <span>Akses berakhir</span>
                             <input type="date" aria-label="Akses berakhir" value={ends} onChange={(e) => setEnds(e.target.value)} />
@@ -182,7 +195,9 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                                 <div className="ga-sig"><img src={saved.previewUrl ?? ''} alt="Tanda tangan tersimpan" /><b>{signerName}</b><button type="button" className="req-btn req-btn--sm" onClick={() => setSignAgain(true)}>Ganti</button></div>
                             ) : !saved.loading && <SignaturePicker signerName={signerName} submitActionLabel={title} onChange={setSignature} />}
                         </div>
-                        {note === null
+                        {repair ? (
+                            <label className="req-dialog__field"><span>Alasan perbaikan</span><textarea aria-label="Alasan perbaikan" rows={2} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+                        ) : note === null
                             ? <button type="button" className="req-link ga-add" onClick={() => setNote('')}><Plus aria-hidden="true" />Catatan untuk pemohon</button>
                             : <label className="req-dialog__field"><span>Catatan untuk pemohon</span><textarea aria-label="Catatan untuk pemohon" rows={2} maxLength={NOTE_MAX} autoFocus value={note} onChange={(e) => setNote(e.target.value)} /></label>}
                     </fieldset>
@@ -190,10 +205,10 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                         failed={unreadable || (state.status === 'error' && !state.message)} onRetry={unreadable ? readAgain : retry} twoPages={twoPages} onLayout={setTwoPages} />
                 </div>
                 <div className="req-dialog__foot ga-foot">
-                    {error ? <p role="alert" className="req-dialog__error">{error}</p> : <p className="ga-why" role="status">{missing ?? 'Pemohon diberi tahu dan tiket menjadi Resolved.'}</p>}
+                    {error ? <p role="alert" className="req-dialog__error">{error}</p> : <p className="ga-why" role="status">{missing ?? (repair ? 'Pemohon diberi tahu. Status tiket tetap.' : 'Pemohon diberi tahu dan tiket menjadi Resolved.')}</p>}
                     <button type="button" className="req-btn" onClick={onClose} disabled={busy}>Batal</button>
                     <button type="button" className="req-btn req-btn--primary req-btn--green" disabled={Boolean(missing) || busy || state.status !== 'ready'} onClick={() => void submit()}>
-                        {busy ? <><Loader2 className="sfr-spin" aria-hidden="true" />Menyimpan</> : <><Check aria-hidden="true" />{title}</>}
+                        {busy ? <><Loader2 className="sfr-spin" aria-hidden="true" />Menyimpan</> : <><Check aria-hidden="true" />{repair ? `Simpan v${next}` : title}</>}
                     </button>
                 </div>
             </div>

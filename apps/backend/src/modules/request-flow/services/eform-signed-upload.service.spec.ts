@@ -68,6 +68,7 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
         }),
         update: jest.fn(async () => undefined),
         findOne: jest.fn(async () => latestUpload),
+        find: jest.fn(async () => []),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
     const reader = { load: jest.fn(async () => ctx) };

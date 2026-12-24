@@ -66,6 +66,10 @@ export interface FlowRevision {
     hasScan?: boolean;
     /** The signed form a final version was made from. */
     signedForm?: { kind: 'UPLOAD' | 'SCAN'; version: number; uploadId?: string; fileNames: string[]; receivedAt: string };
+    /** A final version whose PDF was kept: it can still be opened after a newer one replaced it. */
+    hasPdf?: boolean;
+    /** Why ICT made this final version again. */
+    correctionReason?: string;
 }
 
 export interface RequestFlowView {
@@ -107,6 +111,8 @@ export interface RequestFlowView {
         approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
         /** The viewer may bring in or replace the signed form now; decided by the server. */
         canChangeSignedForm?: boolean;
+        /** The viewer may correct the final document now; decided by the server. */
+        canRepairDocument?: boolean;
         signedUploads?: SignedUploadVersion[];
         fields: Record<string, string>; answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };

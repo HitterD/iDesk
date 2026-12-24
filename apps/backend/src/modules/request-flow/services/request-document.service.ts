@@ -80,6 +80,14 @@ export class RequestDocumentService {
         return version;
     }
 
+    /** Stores the PDF of the current version when it has none yet (finals from before copies were kept), so it stays readable. */
+    async keepCurrent(ctx: FlowContext, manager: EntityManager): Promise<void> {
+        const revision = await manager.findOne(RequestDocumentRevision, { where: { flowId: ctx.flow.id, version: ctx.flow.documentVersion } });
+        if (!revision || revision.finalPdfName) return;
+        const finalPdfName = await storeFinalPdf(await this.renderCurrent(ctx, revision.version, manager));
+        await manager.update(RequestDocumentRevision, { id: revision.id }, { finalPdfName });
+    }
+
     /** The password only ever reaches the disk encrypted. */
     private async storeCopies(copies: FinalCopies): Promise<Partial<RequestDocumentRevision>> {
         return {

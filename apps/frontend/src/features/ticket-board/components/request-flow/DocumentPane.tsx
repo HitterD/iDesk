@@ -1,7 +1,8 @@
-import { ChevronRight, Download, FileCheck, FileText, Printer, Upload } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Download, FileCheck, FileText, FileWarning, Printer, RotateCw, Upload } from 'lucide-react';
 import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 import type { ReactNode } from 'react';
 import type { FlowRevision } from './flowTypes';
+import { FinalHistory } from './FinalHistory';
 
 const when = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -26,18 +27,32 @@ interface DocumentPaneProps {
     showActions?: boolean;
     /** Heading of those actions next to `form`. */
     actionsTitle?: string;
+    /** Once the document is final: which final version is on the left (null = the one in use), and how to change it. */
+    finals?: { shown: number | null; onShow: (version: number | null) => void };
+    onRetry?: () => void;
 }
 
 /** The "Dokumen" tab (mockup renderDocPane): the PDF itself on the left, the actions and the version history on the right. */
-export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan, form, showActions = true, actionsTitle = 'Dokumen' }: DocumentPaneProps) {
+export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan, form, showActions = true, actionsTitle = 'Dokumen', finals, onRetry }: DocumentPaneProps) {
     const ordered = [...revisions].sort((a, b) => b.version - a.version);
     const latest = ordered[0]?.version;
     return (
         <div className="req-docpane">
             <section className="req-card req-docpane__paper" aria-label="Pratinjau dokumen">
+                {finals && finals.shown !== null && (
+                    <div className="dp-old" role="status">
+                        <FileWarning aria-hidden="true" /><span>v{finals.shown} sudah diganti v{latest}</span>
+                        <button type="button" className="req-btn req-btn--sm" onClick={() => finals.onShow(null)}><ArrowLeft aria-hidden="true" />Kembali ke v{latest}</button>
+                    </div>
+                )}
                 {latest === undefined ? <p className="req-muted">Belum ada dokumen.</p>
-                    : previewError ? <p role="alert" className="req-dialog__error">Pratinjau gagal dimuat. Unduh dokumennya untuk melihat isinya.</p>
-                        : previewData ? <div className="req-docpane__frame"><PdfCanvasViewer data={previewData} label={`Pratinjau dokumen v${latest}`} /></div>
+                    : previewError ? (
+                        <div className="ga-msg" role="alert">
+                            <p>Pratinjau gagal dimuat.</p>
+                            {onRetry && <button type="button" className="req-btn req-btn--sm" onClick={onRetry}><RotateCw aria-hidden="true" />Coba lagi</button>}
+                        </div>
+                    )
+                        : previewData ? <div className="req-docpane__frame"><PdfCanvasViewer data={previewData} label={`Pratinjau dokumen v${finals?.shown ?? latest}`} /></div>
                             : <p aria-busy="true" className="req-muted">Memuat pratinjau…</p>}
             </section>
             <div className="req-docpane__side">
@@ -53,7 +68,7 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                         </div>
                     )}
                 </section>}
-                <section className="req-card" aria-label="Riwayat versi">
+                {finals ? <FinalHistory revisions={ordered} shown={finals.shown} onShow={finals.onShow} onViewScan={onViewScan} /> : <section className="req-card" aria-label="Riwayat versi">
                     <h3>Riwayat versi</h3>
                     <ol className="req-revs">
                         {ordered.map((revision) => (
@@ -69,7 +84,7 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                             </li>
                         ))}
                     </ol>
-                </section>
+                </section>}
             </div>
         </div>
     );

@@ -55,6 +55,13 @@ function canCancel(view: RequestFlowView): boolean {
     return false;
 }
 
+const wibDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
+/** An access given before the request was withdrawn is not taken away by it; it runs until its own end. */
+function keptAccessText(end: string | null | undefined): string {
+    if (!end) return 'akses tetap aktif';
+    return end.slice(0, 10) < wibDay.format(new Date()) ? `akses sudah berakhir ${dayLabel(end)}` : `akses tetap aktif sampai ${dayLabel(end)}`;
+}
+
 /** The requester and ICT may open the stored credentials; the server decides per role and audits every read. */
 const showCredentials = (view: RequestFlowView): StepAction[] =>
     view.eform?.hasCredentials ? [{ act: 'showCred', label: 'Lihat kredensial', icon: 'key' }] : NO_ACTIONS;
@@ -93,6 +100,12 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
                     ? 'Akses yang sudah diberikan sebelumnya tidak berubah.'
                     : 'Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.'}`,
                 more: view.accessKept && (role === 'REQUESTER' || role === 'ICT') ? showCredentials(view) : NO_ACTIONS,
+            });
+        }
+        if (view.accessKept) {
+            return step({
+                tone: 'navy', icon: 'xC', title: `Permintaan dibatalkan, ${keptAccessText(view.eform?.endDate)}`, sub: 'Akses yang diberikan sebelumnya tidak ikut dibatalkan.',
+                second: (role === 'REQUESTER' || role === 'ICT') && view.eform?.hasCredentials ? P('showCred', 'Lihat kredensial', 'key', '') : undefined,
             });
         }
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
