@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { TicketMergeService } from './ticket-merge.service';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { TicketType, Ticket, TicketStatus } from '../entities/ticket.entity';
@@ -99,6 +99,33 @@ describe('TicketMergeService Oracle scope', () => {
         expect(reply.content.startsWith('\u21a9 Budi: printer mati')).toBe(true);
         expect(orig.pinnedAt ?? null).toBeNull();
         expect(reply.mentionedUserIds).toEqual(['u']);
+    });
+
+    it.each(['Hardware', 'E-Form'])('refuses the whole merge while a later secondary ticket has a running %s request', async (kind) => {
+        const primary = { id: 'p', ticketNumber: 'P', status: TicketStatus.IN_PROGRESS };
+        const secondaries = ['s1', 's2'].map((id) => (
+            { id, ticketNumber: id.toUpperCase(), userId: `req-${id}`, status: TicketStatus.IN_PROGRESS, description: '' }
+        ));
+        const manager = {
+            findOne: jest.fn(async (entity: any) => entity === User ? { id: 'u', role: UserRole.ADMIN } : entity === Ticket ? primary : null),
+            find: jest.fn(async (entity: any) => entity === Ticket ? secondaries : []),
+            query: jest.fn(async (_sql: string, [ticketId]: [string]) => ticketId === 's2' ? [{ kind }] : []),
+            create: jest.fn((_entity: any, data: any) => data),
+            save: jest.fn(async (_entity: any, data: any) => data),
+        };
+        const auditService = { log: jest.fn() };
+        const service = new TicketMergeService({} as any, {} as any, {} as any,
+            { transaction: async (fn: any) => fn(manager) } as any, {} as any, auditService as any);
+
+        const error = await service.mergeTickets('p', ['s1', 's2'], 'u').catch((e) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error.message).toBe(
+            `Tiket #S2 tidak bisa digabungkan. Tiket tidak bisa dibatalkan karena permintaan ${kind} pada tiket ini masih berjalan. Batalkan permintaannya dulu atau tunggu sampai selesai.`,
+        );
+        expect(manager.save).not.toHaveBeenCalled();
+        expect(auditService.log).not.toHaveBeenCalled();
+        expect(secondaries.map((ticket) => ticket.status)).toEqual([TicketStatus.IN_PROGRESS, TicketStatus.IN_PROGRESS]);
     });
 
     it('blocks AGENT_ORACLE merge containing a standard ticket before writes', async () => {
