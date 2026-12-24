@@ -15,6 +15,20 @@ import { computeResolutionDeadline } from '../ticketing/utils/resolution-deadlin
 import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { HandlingSiteService } from '../sites/handling-site.service';
 import { UserRole } from '../users/enums/user-role.enum';
+import { VPN_PERMANENT_REFUSED, vpnPeriodError } from '../request-flow/domain/eform-period';
+import { DEFAULT_TIMEZONE, localDateKey } from '../sla-config/business-hours.calc';
+
+const VPN_TYPE_NAME = /vpn/i;
+
+/** VPN is never permanent (owner decision); why this period is not allowed, or null. Other types have no rule here. */
+function accessPeriodError(
+    typeName: string | undefined,
+    period: { validFrom?: string | Date | null; validUntil?: string | Date | null; createdAt?: Date },
+): string | null {
+    if (!VPN_TYPE_NAME.test(typeName ?? '')) return null;
+    const day = (value?: string | Date | null) => (value ? localDateKey(new Date(value), DEFAULT_TIMEZONE) : undefined);
+    return vpnPeriodError({ formData: { dariTanggal: day(period.validFrom) }, createdAt: period.createdAt }, day(period.validUntil));
+}
 
 @Injectable()
 export class AccessRequestService {
@@ -43,6 +57,9 @@ export class AccessRequestService {
 
         const accessType = await this.accessTypeRepo.findOne({ where: { id: dto.accessTypeId } });
         if (!accessType) throw new NotFoundException('Access type not found');
+
+        const invalidPeriod = accessPeriodError(accessType.name, dto);
+        if (invalidPeriod) throw new BadRequestException(invalidPeriod);
 
         // Create ticket
         const ticket = this.ticketRepo.create({
@@ -228,6 +245,8 @@ export class AccessRequestService {
             if (accessRequest.status !== AccessRequestStatus.VERIFIED) {
                 throw new BadRequestException('Request must be verified first');
             }
+            // Requests filed before the rule: nothing here can change their dates, so they are filed again.
+            if (accessPeriodError(existing.accessType?.name, accessRequest)) throw new BadRequestException(VPN_PERMANENT_REFUSED);
 
             accessRequest.status = AccessRequestStatus.ACCESS_CREATED;
             accessRequest.accessCreatedAt = new Date();

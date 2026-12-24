@@ -18,6 +18,8 @@ export function accessDataError(formType: EFormType, dto: AccessData, requestedE
     if (formType !== EFormType.VPN) return null;
     if (dto.mode !== 'CREDENTIALS') return ACCESS_DATA_ERROR.vpnNeedsCredentials;
     if (!dto.server?.trim()) return ACCESS_DATA_ERROR.serverRequired;
-    if (!dto.accessExpiresAt && !requestedEnd) return PERIOD_ERROR.endRequired;
+    // Left out keeps the date asked for; `null` would clear it, which leaves the access permanent.
+    const end = dto.accessExpiresAt === undefined ? requestedEnd : dto.accessExpiresAt;
+    if (!end) return PERIOD_ERROR.endRequired;
     return null;
 }

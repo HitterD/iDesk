@@ -150,6 +150,17 @@ describe('Edit E-Form setelah diajukan', () => {
         });
     });
 
+    it.each([
+        [undefined, 'Isi tanggal selesai'],
+        ['2028-01-01', 'Maksimal 12 bulan'],
+    ])('VPN tidak bisa dibuat permanen lewat edit (tanggal akhir %s)', async (endDate, message) => {
+        const { service, manager, documents, ctx } = setup(false);
+        ctx.eform.formType = EFormType.VPN;
+        await expect(service.editEform(actor, ID, { ...dto, endDate } as never)).rejects.toThrow(message);
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(documents.bump).not.toHaveBeenCalled();
+    });
+
     it('menolak pengeditan oleh bukan pemohon/ICT dan permintaan yang sudah selesai', async () => {
         await expect(setup(false).service.editEform({ ...actor, userId: 'other' }, ID, dto)).rejects.toThrow('Hanya pemohon');
         await expect(setup(true, EFormStatus.CONFIRMED).service.editEform(actor, ID, dto)).rejects.toThrow('tidak bisa diubah lagi');
