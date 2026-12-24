@@ -2,7 +2,7 @@ import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ticket, TicketStatus, TICKET_INACTIVE_STATUSES } from '../../ticketing/entities/ticket.entity';
-import { assertNoCancelOverRunningRequest } from '../../ticketing/services/request-flow-status-guard';
+import { assertNoCancelOverRunningRequest, assertNoManualFlowFinish } from '../../ticketing/services/request-flow-status-guard';
 import { User } from '../../users/entities/user.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { WorkflowAction, ActionType, AssignmentType, NotificationRecipient } from '../types/workflow.types';
@@ -122,10 +122,12 @@ export class ActionExecutorService {
 
     private async changeStatus(ticket: Ticket, status: string): Promise<any> {
         const oldStatus = ticket.status;
-        // Q20: an automation cannot cancel over a running request either; the throw is logged as a failed action.
+        // Same rules as a manual change: no cancel (Q20) and no finish (B2) over a running request.
+        // The throw is logged as a failed action.
         if (status === TicketStatus.CANCELLED) {
             await assertNoCancelOverRunningRequest(this.ticketRepo.manager, ticket.id);
         }
+        await assertNoManualFlowFinish(this.ticketRepo.manager, ticket.id, oldStatus, status as TicketStatus);
         await this.ticketRepo.update(ticket.id, { status: status as any });
 
         this.logger.log(`Workflow: Changed status from ${oldStatus} to ${status} for ticket ${ticket.ticketNumber}`);
