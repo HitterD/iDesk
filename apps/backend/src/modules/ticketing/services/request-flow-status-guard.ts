@@ -94,3 +94,9 @@ export async function assertNoCancelOverRunningRequest(manager: QueryManager | n
 export async function blocksCancelOverRunningRequest(manager: QueryManager, ticketId: string): Promise<boolean> {
     return (await runningRequestOn(manager, ticketId)) !== null;
 }
+
+/** Both bulk rules in one: a running request ticket is neither finished nor cancelled. */
+export async function blocksBulkStatusChange(manager: QueryManager, ticketId: string, to: TicketStatus): Promise<boolean> {
+    if (to === TicketStatus.CANCELLED) return blocksCancelOverRunningRequest(manager, ticketId);
+    return blocksManualFlowFinish(manager, ticketId, to);
+}

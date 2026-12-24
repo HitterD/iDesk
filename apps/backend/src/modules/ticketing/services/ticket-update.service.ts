@@ -24,9 +24,7 @@ import { assertTicketRoleAccess, isOracleTicket } from './ticket-oracle-access';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 import { ModuleAssignmentPolicyService } from './module-assignment-policy.service';
 import { computeResolutionDeadline, TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
-import {
-    assertNoCancelOverRunningRequest, assertNoManualFlowFinish, blocksCancelOverRunningRequest, blocksManualFlowFinish,
-} from './request-flow-status-guard';
+import { assertNoCancelOverRunningRequest, assertNoManualFlowFinish, blocksBulkStatusChange } from './request-flow-status-guard';
 import { SlaClockService } from './sla-clock.service';
 import { TicketVendorVisitService } from './ticket-vendor-visit.service';
 import { TicketSystemEvent, diffActivity, snapshotTicket, systemEvent } from '../utils/ticket-activity.util';
@@ -565,12 +563,8 @@ export class TicketUpdateService {
                             failed.push(ticket.id);
                             continue;
                         }
-                        // B2: a running request ticket is finished through its final step, never in bulk.
-                        if (await blocksManualFlowFinish(queryRunner.manager, ticket.id, updateData.status)) {
-                            failed.push(ticket.id);
-                            continue;
-                        }
-                        if (updateData.status === TicketStatus.CANCELLED && await blocksCancelOverRunningRequest(queryRunner.manager, ticket.id)) {
+                        // B2/Q20: a running request ticket is neither finished nor cancelled in bulk.
+                        if (await blocksBulkStatusChange(queryRunner.manager, ticket.id, updateData.status)) {
                             failed.push(ticket.id);
                             continue;
                         }
