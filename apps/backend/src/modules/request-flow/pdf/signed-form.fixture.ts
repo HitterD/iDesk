@@ -66,7 +66,8 @@ export async function readText(pdf: Buffer): Promise<Array<Array<{ str: string; 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const pdfParse = require('pdf-parse');
     const pages: Array<Array<{ str: string; x: number; y: number }>> = [];
-    await pdfParse(pdf, {
+    // pdf-parse's old pdf.js misreads a Buffer that shares Node's pool (64 KB since Node 24.24): give it its own memory.
+    await pdfParse(Buffer.from(new Uint8Array(pdf).buffer), {
         pagerender: async (page: any) => {
             const content = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: true });
             pages[page.pageIndex] = content.items.map((i: any) => ({ str: i.str, x: i.transform[4], y: page.view[3] - i.transform[5] }));
