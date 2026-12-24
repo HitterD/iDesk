@@ -110,7 +110,7 @@ describe('RequestFlowPanel', () => {
     });
 
     it('IT reminding an approver sends it directly', async () => {
-        renderPanel(view('appr_mgr', 'ICT'));
+        renderPanel(view('appr_mgr', 'ICT', { kind: 'HARDWARE' }));
         fireEvent.click(await screen.findByRole('button', { name: 'Ingatkan' }));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/remind`, {}));
     });

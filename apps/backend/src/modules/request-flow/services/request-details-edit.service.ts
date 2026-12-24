@@ -114,8 +114,8 @@ export class RequestDetailsEditService {
             // Owner decision Q13: the paper was signed for this access, period and purpose; when one changes it is void.
             const changedParts = [access.length && 'Jenis akses', period.length && 'Periode akses', purpose.length && 'Alasan'].filter((part): part is string => Boolean(part));
             const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
-            // The requester's report stays open only while the request stays with IT.
-            const issue = voidedForm === null && signedSteps(ctx).length === 0 ? openAccessIssue(eform) : null;
+            // What the requester reported stays with the request until IT gives the access again, whatever is edited meanwhile.
+            const issue = openAccessIssue(eform);
             // The paper in use stays the one signed for its own end date, whatever date IT gave since.
             const paperStays = changedParts.length === 0 && signedSteps(ctx).length === 0;
             await manager.update(EFormRequest, { id: eform.id }, {

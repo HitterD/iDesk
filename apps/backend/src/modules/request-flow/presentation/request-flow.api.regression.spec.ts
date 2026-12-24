@@ -66,7 +66,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         approveAndStartWith: jest.Mock;
     };
     let docsSvc: { bump: jest.Mock };
-    const finalsSvc = { preview: jest.fn() };
+    const finalsSvc = { preview: jest.fn(), build: jest.fn() };
     let activeUserIds: Set<string>;
     let notifier: { askApprover: jest.Mock; tellRequester: jest.Mock; tellUser: jest.Mock };
 
@@ -123,7 +123,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         );
         const fulfillService = new RequestFulfillFlowService(
             dataSource as never, reader as never, {} as never, docsSvc as never, stepper, notifier as never,
-            { logAsync: jest.fn() } as never,
+            { logAsync: jest.fn() } as never, finalsSvc as never,
         );
         const userRepo = {
             exists: jest.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => activeUserIds.has(where.id)),
@@ -228,7 +228,8 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
         expect(res.headers['content-disposition']).not.toContain('Fiktif');
         expect(finalsSvc.preview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1' }), TICKET_ID, expect.objectContaining({ password: 'Fiktif#1' }));
 
-        await post().send({ layout: 'AUTO' }).expect(400);
+        await post().send({ ...body, uploadId: 'bukan-uuid' }).expect(400);
+        await post().send({ ...body, paperEndDate: '31-12-2027' }).expect(400);
         await post().send({ ...body, position: { ...position, server: { quad: [0, 0, 2, 0, 2, 1, 0, 1] } } }).expect(400);
         await post().send({ ...body, position: { ...position, server: { quad: [0, 0] } } }).expect(400);
         await post().send({ ...body, accessExpiresAt: '31-12-2027' }).expect(400);

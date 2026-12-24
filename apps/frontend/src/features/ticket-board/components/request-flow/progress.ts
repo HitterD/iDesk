@@ -65,8 +65,10 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
             }],
         },
         ...(adminClosed ? [
-            { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: 'Penutupan administratif tanpa pemberian akses', who: 'Tim IT' }] },
-            { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Tidak ada kredensial atau konfirmasi pemohon' }] },
+            { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: view.accessKept ? 'Akses sudah pernah diberikan' : 'Penutupan administratif tanpa pemberian akses', who: view.accessKept && view.grantedBy ? nameAndTime(view.grantedBy) : 'Tim IT' }] },
+            { name: 'Selesai', subs: [view.accessKept
+                ? { k: 'done', label: 'Akses sebelumnya tidak berubah', who: 'Ditutup tanpa form ber-TTD baru' }
+                : { k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Tidak ada kredensial atau konfirmasi pemohon' }] },
         ] : [grantStage(view), accessClosingStage(view)]),
     ];
 }

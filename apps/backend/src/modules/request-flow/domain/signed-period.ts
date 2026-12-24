@@ -1,4 +1,5 @@
 import type { EFormRequest } from '../../eform-request/entities/eform-request.entity';
+import type { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 
 /**
  * The end date as the signed paper shows it ('' = none), kept in `formData` (jsonb, so no migration) from the first
@@ -27,6 +28,18 @@ export function signedEndOf(eform: WithFormData): string | null {
     if (typeof form[SIGNED_END_KEY] === 'string') return day(form[SIGNED_END_KEY]);
     return form[GRANTED_KEY] === undefined ? currentEndOf(eform) : null;
 }
+
+/**
+ * The end date on one uploaded form. The version's own date wins. Without one, the paper still matches the answers as
+ * long as no access was given; after that the answers hold ICT's date, so only the paper itself can tell (null).
+ */
+export function uploadEndOf(eform: WithFormData, upload: Pick<EFormSignedUpload, 'signedEndDate'>): string | null {
+    return typeof upload.signedEndDate === 'string' ? day(upload.signedEndDate) : endOfNewPaper(eform);
+}
+
+/** What is known about the end date on a paper that comes in now. */
+export const endOfNewPaper = (eform: WithFormData): string | null =>
+    eform.formData?.[GRANTED_KEY] === undefined ? currentEndOf(eform) : null;
 
 /** Owner decision Q21: ICT may shorten the signed period, never extend it. No end date is the longest of all. */
 export const isLongerThanSigned = (accessEnd: string, paperEnd: string): boolean =>

@@ -30,13 +30,17 @@ function context(over: { status?: EFormStatus; formType?: EFormType; requesterId
     };
 }
 
-function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null = null, uploadRow: Record<string, unknown> | null = null) {
+const UPLOAD = { id: 'up-1', version: 1, status: 'PENDING_REVIEW' };
+
+function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null = null, uploadRow: Record<string, unknown> | null = UPLOAD, revisionLabels: string[] = []) {
+    const onPaper = ctx.eform?.approvalMode === 'PAPER_UPLOAD' && uploadRow;
     const manager = {
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         create: jest.fn((_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),
         delete: jest.fn(async () => undefined),
         findOne: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? uploadRow : credentialRow)),
+        find: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? (onPaper ? [uploadRow] : []) : revisionLabels.map((label, i) => ({ id: `r${i}`, label })))),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
     const reader = { load: jest.fn(async () => ctx) };
@@ -49,7 +53,7 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
     const stepper = { tell: jest.fn(async () => undefined), tellWithin: jest.fn(async () => async () => undefined) };
     const notifier = { tellRequester: jest.fn(async () => undefined) };
     const audit = { logAsync: jest.fn(), log: jest.fn(async (_row: unknown) => undefined) };
-    const service = new RequestFulfillFlowService(dataSource as never, reader as never, credentials as never, documents as never, stepper as never, notifier as never, audit as never);
+    const service = new RequestFulfillFlowService(dataSource as never, reader as never, credentials as never, documents as never, stepper as never, notifier as never, audit as never, { build: jest.fn() } as never);
     return { service, manager, credentials, documents, stepper, notifier, audit };
 }
 
@@ -160,20 +164,21 @@ describe('RequestFulfillFlowService.fulfill', () => {
 
     it('keeps the end date the paper was signed for when IT gives another one, also when access is given again', async () => {
         const written = (setupOf: ReturnType<typeof setup>) => (setupOf.manager.update.mock.calls as any[]).find(([entity]) => entity === EFormRequest)[2].formData;
-        const give = async (formData: Record<string, unknown>, accessExpiresAt: string) => {
-            const made = setup(context({ approvalMode: 'PAPER_UPLOAD', formData }), null, { id: 'up-1', version: 1 });
-            await made.service.fulfill(IT, TID, { mode: 'CREDENTIALS', username: 'u', password: 'Fiktif#1', server: 's', accessExpiresAt } as FulfillDto);
+        const give = async (formData: Record<string, unknown>, accessExpiresAt: string, upload = {}, paperEndDate?: string) => {
+            const made = setup(context({ approvalMode: 'PAPER_UPLOAD', formData }), null, { ...UPLOAD, ...upload });
+            await made.service.fulfill(IT, TID, { mode: 'CREDENTIALS', username: 'u', password: 'Fiktif#1', server: 's', accessExpiresAt, paperEndDate } as FulfillDto);
             return written(made);
         };
         const start = localDateKey(new Date(), DEFAULT_TIMEZONE);
         const at = (days: number) => localDateKey(new Date(Date.now() + days * 86_400_000), DEFAULT_TIMEZONE);
         const first = await give({ alasan: 'WFH', dariTanggal: start, sampaiTanggal: at(90) }, at(30));
         expect(first).toMatchObject({ sampaiTanggal: at(30), signedEndDate: at(90) });
-        const again = await give({ ...first, accessIssue: { note: 'x', byName: 'y', at: 'z' } }, at(60));
+        const again = await give({ ...first, accessIssue: { note: 'x', byName: 'y', at: 'z' } }, at(60), { signedEndDate: at(90) });
         expect(again).toMatchObject({ sampaiTanggal: at(60), signedEndDate: at(90) });
-        // Given before the signed date was kept: it stays unknown instead of taking IT's earlier date for the paper's.
+        // Given before the signed date was kept: IT has to read it on the paper, its own earlier date is not taken for it.
         const { signedEndDate: _none, ...older } = first;
-        expect(await give(older, at(60))).not.toHaveProperty('signedEndDate');
+        await expect(give(older, at(60))).rejects.toThrow('belum diketahui');
+        expect(await give(older, at(60), {}, at(90))).not.toHaveProperty('signedEndDate');
     });
 
     it('PAPER_UPLOAD Form valid completes immediately, marks signed upload VALIDATED, and saves accessExpiresAt without signature', async () => {
@@ -195,16 +200,17 @@ describe('RequestFulfillFlowService.fulfill', () => {
             eformRequestId: 'ef-1',
             accessExpiresAt: new Date(`${expiryStr}T00:00:00+07:00`),
         }));
-        expect(manager.update).toHaveBeenCalledWith(EFormSignedUpload, { id: 'up-1' }, expect.objectContaining({
+        expect(manager.update).toHaveBeenCalledWith(EFormSignedUpload, { id: 'up-1', eformRequestId: 'ef-1' }, expect.objectContaining({
             status: 'VALIDATED',
             reviewedById: 'it-1',
+            signedEndDate: expiryStr,
         }));
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
             status: EFormStatus.CONFIRMED,
             resolvedAt: expect.any(Date),
             formData: expect.objectContaining({ sampaiTanggal: expiryStr }),
         }));
-        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Form valid'), 'it-1', manager);
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Form valid'), 'it-1', manager, expect.any(Function));
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
             target: TicketStatus.RESOLVED,
             phase: 'FULFILLED',
@@ -217,7 +223,7 @@ describe('RequestFulfillFlowService.fulfill', () => {
         await service.fulfill(IT, TID, dto());
         const written = (manager.update.mock.calls as unknown as [unknown, unknown, { formData?: object }][]).find(([entity]) => entity === EFormRequest)![2];
         expect(written.formData).not.toHaveProperty('accessIssue');
-        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.any(String), 'it-1', manager);
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.any(String), 'it-1', manager, expect.any(Function));
         expect(notifier.tellRequester).toHaveBeenCalledWith(ctx, 'Akses aktif', expect.stringContaining('Akses belum berfungsi'));
     });
 
@@ -393,7 +399,7 @@ describe('RequestFulfillFlowService.credentials', () => {
         const svc = new RequestFulfillFlowService(
             { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager } as never,
             { load: jest.fn(async () => ctx) } as never,
-            credentials as never, documents as never, stepper as never, notifier as never, audit as never, userSignatures as never,
+            credentials as never, documents as never, stepper as never, notifier as never, audit as never, { build: jest.fn() } as never, userSignatures as never,
         );
         const req = { ip: '10.0.0.15' } as any;
 
@@ -435,6 +441,24 @@ describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', 
         }));
         expect(notifier.tellRequester).toHaveBeenCalledWith(ctx, 'Ditutup tanpa pemberian akses', expect.stringContaining(note));
         expect(audit.logAsync).not.toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_FULFILL }));
+    });
+
+    it('an access given earlier survives the closing: credentials kept and readable, and nothing says it was never given', async () => {
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH' } });
+        const { service, manager, documents, stepper, notifier } = setup(ctx, null, null, ['Dibuat dari pengajuan', 'Form valid & akses diberikan — Bagas', 'Isian diubah oleh Leony']);
+        await service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Form baru tidak dikirim', withoutRequester: true });
+
+        expect(manager.delete).not.toHaveBeenCalled();
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ formData: { alasan: 'WFH', administrativeClosureReason: 'Form baru tidak dikirim', accessKeptOnClosure: true } }));
+        const said = JSON.stringify([(documents.bump.mock.calls as unknown[][])[0][2], (stepper.tellWithin.mock.calls as unknown[][])[0][2], (notifier.tellRequester.mock.calls as unknown[][])[0].slice(1)]);
+        expect(said).toContain('Ditutup tanpa form ber-TTD baru');
+        expect(said).not.toContain('tanpa pemberian akses');
+
+        const row = { encryptedUsername: 'enc(leony.r)', encryptedPassword: 'enc(S3cret!x)', provisionedAt: new Date() };
+        const reader = { ...IT, userId: 'req-1', role: UserRole.USER };
+        const closed = (formData: Record<string, unknown>) => setup(context({ status: EFormStatus.CANCELLED, formData }), row).service.credentials(reader, TID);
+        await expect(closed({ administrativeClosureReason: 'x', accessKeptOnClosure: true })).resolves.toMatchObject({ username: 'leony.r' });
+        await expect(closed({ administrativeClosureReason: 'x' })).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('rejects withoutRequester on appr_mgr, appr_gm, review, and PENDING_ICT', async () => {

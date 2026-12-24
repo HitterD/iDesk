@@ -156,6 +156,23 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
         });
     });
 
+    it('knows a signed form that no longer counts, and a closing that leaves an earlier access standing', async () => {
+        await withSyntheticTables(async (runner) => {
+            const eform = 'eeee4444-4444-4444-8444-444444444444';
+            const read = async () => (await loadFlowListFields(runner.manager, [{ id: T_EF_ADMIN_CLOSED }], { userId: U_ICT, role: UserRole.AGENT_OPERATIONAL_SUPPORT })).get(T_EF_ADMIN_CLOSED);
+            await runner.query(`UPDATE eform_requests SET "formData" = "formData" || '{"accessKeptOnClosure":true}'::jsonb WHERE "id" = $1`, [eform]);
+            expect(await read()).toMatchObject({ flowPhase: 'rejected', flowPhaseLabel: 'Ditutup tanpa form ber-TTD baru' });
+
+            await runner.query(`UPDATE eform_requests SET "status" = 'AWAITING_SIGNED_UPLOAD' WHERE "id" = $1`, [eform]);
+            expect(await read()).toMatchObject({ flowPhase: 'upload', flowPhaseLabel: 'Menunggu form ber-TTD', eformSignedFormStale: false });
+            const upload = (version: number, status: string) => runner.query(`INSERT INTO eform_signed_uploads ("eformRequestId", "version", "status") VALUES ($1, $2, $3)`, [eform, version, status]);
+            await upload(1, 'STALE');
+            expect(await read()).toMatchObject({ flowPhaseLabel: 'Menunggu form ber-TTD baru', eformSignedFormStale: true, eformRevisionRequested: false });
+            await upload(2, 'REVISION_REQUESTED');
+            expect(await read()).toMatchObject({ flowPhaseLabel: 'Menunggu form ber-TTD', eformSignedFormStale: false, eformRevisionRequested: true });
+        });
+    });
+
     it('excludes inactive GM approvals from DevicesAccessService.approvals while returning active GM items', async () => {
         await withSyntheticTables(async (runner) => {
             const access = new DevicesAccessService(

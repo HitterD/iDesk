@@ -12,7 +12,7 @@ import { canEditItems } from './nextStep';
 import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
 import { RequestFlowDialogs, type RequestPanelDialog } from './RequestFlowDialogs';
-import { isApprovalPhase, isWithoutRequesterFlow } from './requestFinalStep';
+import { grantsWithForm, isWithoutRequesterFlow } from './requestFinalStep';
 import { RequestItemsCard } from './RequestItemsCard';
 import { useDocumentPreview } from './useDocumentPreview';
 import { saveResponse } from '@/lib/pdf/downloadFile';
@@ -71,8 +71,8 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             setDialog('editDetails');
             return;
         }
-        if (isApprovalPhase(view.phase) && view.kind === 'EFORM') {
-            setDialog('signedResolve');
+        if (grantsWithForm(view)) {
+            setDialog('grant');
         } else if (isWithoutRequesterFlow(view)) {
             setWithoutRequester(true);
             setComplete(false);
@@ -161,7 +161,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
         if (DIALOG_ACTS[act]) {
             setComplete(false);
             setWithoutRequester(false);
-            setDialog(DIALOG_ACTS[act]);
+            setDialog((act === 'fulfill' || act === 'paper') && grantsWithForm(view) ? 'grant' : DIALOG_ACTS[act]);
         }
     };
 
@@ -199,7 +199,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             {slot === 'document' && (
                 <DocumentPane revisions={view.revisions} previewData={preview.data} previewError={preview.error} onPrint={printDocument} onDownload={(v) => void openPdf(v)}
                     onViewScan={setScanVersion}
-                    onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => setDialog('signedResolve') : undefined} />
+                    onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => onAct('paper') : undefined} />
             )}
             {scanVersion !== null && <ScanViewerDialog ticketId={ticketId} version={scanVersion} onClose={() => setScanVersion(null)} />}
             <RequestFlowDialogs

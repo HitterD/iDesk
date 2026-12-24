@@ -30,6 +30,8 @@ export interface NonSlaStageDisplay {
 const MS_PER_DAY = 86_400_000;
 const LONG_WAIT_DAYS = 7;
 export const CLOSED_WITHOUT_ACCESS_LABEL = 'Ditutup tanpa pemberian akses';
+/** An access given earlier still stands (backend `CLOSED_KEEPING_ACCESS_LABEL`). */
+const CLOSED_KEEPING_ACCESS_LABEL = 'Ditutup tanpa form ber-TTD baru';
 
 export function isAdministrativeClosureStage(
     input?: Pick<NonSlaStageInput, 'requestKind' | 'ticketType' | 'flowPhase' | 'flowPhaseLabel' | 'administrativeClosureReason'> | null,
@@ -82,11 +84,12 @@ export function describeNonSlaStage(input: NonSlaStageInput, now: Date = new Dat
     const status = input.status ?? '';
     const closureReason = input.administrativeClosureReason?.trim();
     if (isAdministrativeClosureStage(input)) {
+        const label = input.flowPhaseLabel === CLOSED_KEEPING_ACCESS_LABEL ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL;
         return {
-            top: CLOSED_WITHOUT_ACCESS_LABEL,
+            top: label,
             bottom: '',
-            chipText: CLOSED_WITHOUT_ACCESS_LABEL,
-            tooltip: `${CLOSED_WITHOUT_ACCESS_LABEL}${closureReason ? `: ${closureReason}` : ''} · Hardware & E-Form tidak memakai SLA`,
+            chipText: label,
+            tooltip: `${label}${closureReason ? `: ${closureReason}` : ''} · Hardware & E-Form tidak memakai SLA`,
             isLong: false,
             isScheduled: false,
             isDone: false,

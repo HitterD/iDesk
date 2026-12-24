@@ -11,7 +11,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
-import { openAccessIssue, type AccessIssue } from '../domain/access-issue';
+import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, openAccessIssue, type AccessIssue } from '../domain/access-issue';
 import type { ApprovalRoute } from '../domain/approval-route';
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { isGrantRevision } from '../domain/grant-revision';
@@ -68,6 +68,8 @@ export interface RequestFlowView {
     phase: FlowPhase;
     phaseLabel: string;
     administrativeClosureReason?: string;
+    /** Closed without a new signed form, but the access given earlier still stands. */
+    accessKept?: boolean;
     phaseSince: string | null;
     installScheduledAt: string | null;
     installScheduleMissed?: boolean;
@@ -213,14 +215,16 @@ export class RequestFlowQueryService {
             && typeof rawClosureReason === 'string'
             && Boolean(rawClosureReason.trim());
         const administrativeClosureReason = administrativeClosure ? rawClosureReason.trim() : undefined;
+        const accessKept = administrativeClosure && Boolean(ctx.eform?.formData?.[ACCESS_KEPT_KEY]);
         const resolved = ctx.eform?.status === EFormStatus.CONFIRMED && ctx.ticket.status === TicketStatus.RESOLVED;
         const accessIssue = openAccessIssue(ctx.eform);
         const grant = ctx.eform ? [...revisions].reverse().find((r) => isGrantRevision(r.label)) : undefined;
         return {
             kind: ctx.kind,
             phase,
-            phaseLabel: resolved ? LABEL_RESOLVED : this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }, administrativeClosure),
+            phaseLabel: resolved ? LABEL_RESOLVED : this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }, administrativeClosure, accessKept),
             ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
+            ...(accessKept ? { accessKept: true } : {}),
             phaseSince,
             installScheduledAt,
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
@@ -291,10 +295,11 @@ export class RequestFlowQueryService {
         row: InstallationSchedule | null,
         subject: LabelSubject,
         administrativeClosure = false,
+        accessKept = false,
     ): string {
         if (phase === 'schedule' && schedule && schedule.chosen === null) return LABEL_SCHEDULE_WAITING;
         if (phase === 'install' && row?.status === InstallStatus.IN_PROGRESS) return LABEL_INSTALLING;
-        return phaseLabelOf(phase, subject, administrativeClosure);
+        return phaseLabelOf(phase, subject, administrativeClosure, accessKept);
     }
 
     /** The newest schedule that still stands; superseded and cancelled ones are history. */
@@ -385,7 +390,7 @@ export class RequestFlowQueryService {
 
     private async eformView(ctx: FlowContext): Promise<NonNullable<RequestFlowView['eform']>> {
         const eform = ctx.eform!;
-        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
+        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, [ACCESS_KEPT_KEY]: _kept, [ACCESS_ISSUE_KEY]: _issue, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
         const fields: Record<string, string> = {};
         const extras: Record<string, unknown> = { ...rest, requestedWebsites: eform.requestedWebsites, networkPurpose: eform.networkPurpose };
         for (const [key, value] of Object.entries(extras)) {

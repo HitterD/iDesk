@@ -26,6 +26,7 @@ import { validateFileMagicBytes } from '../../../shared/core/validators/magic-by
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { periodError } from '../domain/eform-period';
+import { endOfNewPaper } from '../domain/signed-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
@@ -52,6 +53,8 @@ const mimeFromExt = (nameOrPath: string): string => {
     return SAFE_MIME_BY_EXT[ext] ?? 'application/octet-stream';
 };
 
+const UPLOAD_STATUSES: readonly EFormStatus[] = [EFormStatus.AWAITING_SIGNED_UPLOAD, EFormStatus.PENDING_ICT];
+const IN_APP_UPLOAD_STATUSES: readonly EFormStatus[] = [EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
 const SAFE_STORED_NAME = /^[0-9a-f-]{36}\.(pdf|jpe?g|png)$/i;
 const PDF_MIME = 'application/pdf';
 const ORIGINAL_SUFFIX = ' (asli)';
@@ -204,7 +207,7 @@ export class EformSignedUploadService {
         files: Express.Multer.File[] | undefined,
         options?: { initial?: boolean; chat?: { messageId?: string; attachmentPath?: string } },
     ): Promise<EFormSignedUpload> {
-        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; publish: () => Promise<void> };
+        let txResult: { ctx: FlowContext; saved: EFormSignedUpload; isReupload: boolean; inApp: boolean; publish: () => Promise<void> };
         let committed = false;
         let fromChat: Express.Multer.File | null = null;
         try {
@@ -229,13 +232,16 @@ export class EformSignedUploadService {
             txResult = await this.dataSource.transaction(async (manager) => {
                 const ctx = await this.reader.load(ticketId, manager, true);
                 if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
-                if (ctx.eform.approvalMode !== 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.notSimpleFlow);
+                const inApp = ctx.eform.approvalMode !== 'PAPER_UPLOAD';
+                if (inApp && ctx.eform.formType === EFormType.SYNOLOGY_NAS) throw new ConflictException(MESSAGES.notSimpleFlow);
 
                 const isRequester = actor.userId === ctx.requesterId;
                 const isIct = this.isSiteIct(actor, ctx.ticket.siteId);
                 if (!isRequester && !isIct) throw new ForbiddenException(MESSAGES.uploadDenied);
 
-                if (ctx.eform.status !== EFormStatus.AWAITING_SIGNED_UPLOAD && ctx.eform.status !== EFormStatus.PENDING_ICT) {
+                // Signed in the app (older requests): only IT brings in a paper form, to finish with it. The approval goes on untouched.
+                if (inApp && !isIct) throw new ConflictException(MESSAGES.notSimpleFlow);
+                if (!(inApp ? IN_APP_UPLOAD_STATUSES : UPLOAD_STATUSES).includes(ctx.eform.status)) {
                     throw new ConflictException(MESSAGES.uploadWrongState);
                 }
 
@@ -270,12 +276,12 @@ export class EformSignedUploadService {
                     uploadedById: actor.userId,
                     status: 'PENDING_REVIEW',
                     files: fileMeta,
+                    signedEndDate: endOfNewPaper(ctx.eform),
                 }));
 
-                await manager.update(EFormRequest, { id: ctx.eform.id }, {
-                    status: EFormStatus.PENDING_ICT,
-                    signedUploadReminderSentAt: null,
-                });
+                if (!inApp) {
+                    await manager.update(EFormRequest, { id: ctx.eform.id }, { status: EFormStatus.PENDING_ICT, signedUploadReminderSentAt: null });
+                }
 
                 const fromChatText = fromChat ? ` dari chat (${fromChat.originalname})` : '';
                 const text = options?.initial
@@ -289,7 +295,7 @@ export class EformSignedUploadService {
                     target: TicketStatus.IN_PROGRESS,
                     text,
                 });
-                return { ctx, saved, isReupload, publish };
+                return { ctx, saved, isReupload, inApp, publish };
             });
             committed = true;
         } catch (err) {
@@ -297,14 +303,14 @@ export class EformSignedUploadService {
             throw err;
         }
 
-        const { ctx, saved, isReupload, publish } = txResult;
+        const { ctx, saved, isReupload, inApp, publish } = txResult;
         try {
             await publish();
         } catch (err: any) {
             this.logger.warn(`Failed publishing signed-upload message for ${ticketId}: ${err?.message ?? err}`);
         }
         try {
-            await this.notifier.tellIctOnUpload(ctx, actor.userId, saved.version, isReupload);
+            if (!inApp) await this.notifier.tellIctOnUpload(ctx, actor.userId, saved.version, isReupload);
         } catch (err: any) {
             this.logger.warn(`Failed notifying ICT on signed-upload for ${ticketId}: ${err?.message ?? err}`);
         }

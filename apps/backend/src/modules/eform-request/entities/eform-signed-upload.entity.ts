@@ -70,6 +70,10 @@ export class EFormSignedUpload {
   @Column({ type: 'jsonb' })
   files: SignedUploadFileMeta[];
 
+  /** End date this paper was signed for (YYYY-MM-DD, '' = none on the paper); null when nobody knows yet (see `uploadEndOf`). */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  signedEndDate: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

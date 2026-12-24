@@ -1,6 +1,6 @@
 import { flowApprovalLabels } from './approvalLabels';
 import { givesNoCredentials } from './dialogs/accessData';
-import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { closureLabel, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -88,10 +88,11 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             return step({
                 tone: 'navy',
                 icon: 'xC',
-                title: CLOSED_WITHOUT_ACCESS_LABEL,
-                sub: reason
-                    ? `Alasan: ${reason}. Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.`
-                    : 'Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.',
+                title: closureLabel(view),
+                sub: `${reason ? `Alasan: ${reason}. ` : ''}${view.accessKept
+                    ? 'Akses yang sudah diberikan sebelumnya tidak berubah.'
+                    : 'Tidak ada akses atau kredensial yang diberikan. Silakan buat tiket baru bila masih dibutuhkan.'}`,
+                more: view.accessKept && (role === 'REQUESTER' || role === 'ICT') ? showCredentials(view) : NO_ACTIONS,
             });
         }
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
@@ -208,9 +209,13 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 title: 'Menunggu form ber-TTD',
                 sub: view.eform?.signedUploads?.[0]?.status === 'STALE'
                     ? `${view.eform.signedUploads[0].revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
-                    : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
-                second: P('resolveWithoutRequester', 'Tutup tanpa pemberian akses', 'check', ''),
-                more: [{ act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' }],
+                    : view.accessIssue ? `${ISSUE_LABEL}: ${view.accessIssue.note}` : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
+                second: P('fulfill', 'Berikan akses', 'key', ''),
+                more: [
+                    { act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' },
+                    ...showCredentials(view),
+                    { act: 'resolveWithoutRequester', label: view.grantedBy ? 'Tutup tanpa form baru' : 'Tutup tanpa pemberian akses', icon: 'xC' },
+                ],
             });
         case 'review':
             return step({
@@ -221,8 +226,13 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
         case 'appr_gm':
             return step({
                 tone: 'navy', icon: 'pen', title: `Menunggu tanda tangan ${phase === 'appr_mgr' ? flowApprovalLabels(view).manager.toLowerCase() : flowApprovalLabels(view).gm}`,
-                sub: 'Tidak ada yang perlu Anda lakukan. Bila form ber-TTD dikirim lewat chat atau kertas, pakai "Selesaikan dengan form ber-TTD".',
-                second: P('remind', 'Ingatkan', 'bell', ''), more: [{ act: 'paper', label: 'Selesaikan dengan form ber-TTD', icon: 'upload' }, ...editMore],
+                ...(view.kind === 'EFORM' ? {
+                    sub: 'Form ber-TTD lengkap sudah diterima? Langsung berikan akses.',
+                    second: P('fulfill', 'Berikan akses', 'key', ''), more: [{ act: 'remind', label: 'Ingatkan', icon: 'bell' }],
+                } : {
+                    sub: 'Tidak ada yang perlu Anda lakukan. Bila form ber-TTD dikirim lewat chat atau kertas, pakai "Selesaikan dengan form ber-TTD".',
+                    second: P('remind', 'Ingatkan', 'bell', ''), more: [{ act: 'paper', label: 'Selesaikan dengan form ber-TTD', icon: 'upload' }, ...editMore],
+                }),
             });
         case 'procure':
             return step({ mine: true, icon: 'package', title: 'Catat pembelian barang', sub: 'Isi vendor & biaya. Barang tidak tersedia? Ganti dulu lewat "Ubah barang".', primary: P('procure', 'Catat pembelian', 'package'), second: P('editItems', 'Ubah barang', 'pen', '') });
@@ -297,9 +307,9 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 return step({
                     mine: true,
                     icon: 'check',
-                    title: 'Form ber-TTD sudah diupload',
-                    sub: 'Periksa form ber-TTD. Pilih Form valid untuk memberi akses, atau Minta revisi.',
-                    primary: P('fulfill', 'Form valid', 'check', 'green'),
+                    title: 'Form ber-TTD sudah masuk',
+                    sub: '',
+                    primary: P('fulfill', 'Berikan akses', 'key', 'green'),
                     ...(hasUploads ? { second: P('reviseSigned', 'Minta revisi', 'undo', '') } : {}),
                 });
             }

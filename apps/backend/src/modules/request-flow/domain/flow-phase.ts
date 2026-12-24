@@ -28,8 +28,11 @@ export const PHASE_LABEL: Record<FlowPhase, string> = {
 /** The phase chip text; the approval phases name the approver the way this kind of request does (see approver-labels). */
 export const CLOSED_WITHOUT_ACCESS_LABEL = 'Ditutup tanpa pemberian akses';
 
-export function phaseLabelOf(phase: FlowPhase, subject: LabelSubject, administrativeClosure = false): string {
-    if (phase === 'rejected' && subject.kind === 'EFORM' && administrativeClosure) return CLOSED_WITHOUT_ACCESS_LABEL;
+/** Closed the same way, but an access given earlier still stands. */
+export const CLOSED_KEEPING_ACCESS_LABEL = 'Ditutup tanpa form ber-TTD baru';
+
+export function phaseLabelOf(phase: FlowPhase, subject: LabelSubject, administrativeClosure = false, accessKept = false): string {
+    if (phase === 'rejected' && subject.kind === 'EFORM' && administrativeClosure) return accessKept ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL;
     if (phase === 'appr_mgr') return approverLabels(subject).waiting.MANAGER;
     if (phase === 'appr_gm') return approverLabels(subject).waiting.GM;
     return PHASE_LABEL[phase];

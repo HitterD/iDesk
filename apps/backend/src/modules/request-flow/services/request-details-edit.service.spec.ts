@@ -1,6 +1,7 @@
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
+import { openAccessIssue } from '../domain/access-issue';
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { RequestFlow } from '../entities/request-flow.entity';
@@ -19,7 +20,7 @@ function setup(signed: boolean, status = EFormStatus.PENDING_ICT, storedDivision
         eform: { id: 'request', status, formType: EFormType.WEBSITE, formData: { alasan: 'Akses lama', ...(storedDivision ? { divisi: storedDivision } : {}) } },
         signed: { manager: signed, gm: signed },
     };
-    const manager = { update: jest.fn(async (..._args: unknown[]) => undefined) };
+    const manager = { update: jest.fn(async (..._args: unknown[]) => undefined), findOne: jest.fn(async (): Promise<unknown> => null) };
     const ds = { transaction: (cb: (m: unknown) => unknown) => cb(manager) };
     const reader = { load: jest.fn(async () => ctx) };
     const stepper = { advance: jest.fn(async () => 'MANAGER'), tellWithin: jest.fn(async () => jest.fn()) };
@@ -132,6 +133,20 @@ describe('Edit E-Form setelah diajukan', () => {
             await voided.service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
             expect(voided.written().formData).not.toHaveProperty('signedEndDate');
             expect(voided.written().formData).not.toHaveProperty('fulfilledWithoutCredentials');
+        });
+
+        it('laporan "akses belum berfungsi" tidak hilang walau form ber-TTD batal', async () => {
+            const { service, written } = paper({ formData: { alasan: 'WFH', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31', accessIssue: issue } });
+            await service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(written()).toMatchObject({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, formData: { accessIssue: issue } });
+            expect(openAccessIssue({ status: written().status as EFormStatus, formData: written().formData } as never)).toEqual(issue);
+        });
+
+        it('tiket lama jalur aplikasi: form yang disimpan ICT ikut batal, statusnya tetap di persetujuan', async () => {
+            const { service, manager, written } = paper({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_GM });
+            await expect(service.editEform(actor, ID, { ...same, endDate: '2027-07-01' } as never)).resolves.toMatchObject({ signedFormVoided: false });
+            expect(manager.update).toHaveBeenCalledWith(EFormSignedUpload, { id: 'up-2' }, expect.objectContaining({ status: 'STALE' }));
+            expect(written()).not.toHaveProperty('status');
         });
 
         it('belum ada form yang diupload: tidak ada yang dibatalkan', async () => {

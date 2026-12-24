@@ -740,6 +740,7 @@ export const BentoTicketListPage: React.FC = () => {
 
             {finalStepTicketId && (
                 <RequestFinalStepModal ticketId={finalStepTicketId} requesterId={tickets.find((t) => t.id === finalStepTicketId)?.user?.id}
+                    ticketNumber={tickets.find((t) => t.id === finalStepTicketId)?.ticketNumber}
                     onClose={() => setFinalStepTicketId(null)} />
             )}
         </div >
