@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
-import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { Ticket, TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketUpdatedEvent } from '../../ticketing/events/ticket-updated.event';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { ConfirmDto } from '../dto/confirm.dto';
@@ -27,11 +27,11 @@ function context(kind: 'EFORM' | 'HARDWARE', status?: string): FlowContext {
     };
 }
 
-function setup(ctx: FlowContext) {
+function setup(ctx: FlowContext, ticketStatus = TicketStatus.RESOLVED) {
     const manager = {
         save: jest.fn(async (_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),
-        findOne: jest.fn(async () => null),
+        findOne: jest.fn(async () => ({ id: TID, status: ticketStatus })),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
     const reader = { load: jest.fn(async () => ctx) };
@@ -40,8 +40,9 @@ function setup(ctx: FlowContext) {
     const documents = { bump: jest.fn(async () => 6) };
     const stepper = { tellWithin: jest.fn(async () => async () => undefined) };
     const audit = { logAsync: jest.fn() };
-    const service = new RequestConfirmFlowService(dataSource as never, reader as never, hardware as never, documents as never, stepper as never, audit as never);
-    return { service, manager, dataSource, reader, hardware, documents, stepper, audit, announce };
+    const notifier = { tellIctOnIssue: jest.fn(async () => undefined) };
+    const service = new RequestConfirmFlowService(dataSource as never, reader as never, hardware as never, documents as never, stepper as never, audit as never, notifier as never);
+    return { service, notifier, manager, dataSource, reader, hardware, documents, stepper, audit, announce };
 }
 
 const ok = (): ConfirmDto => ({ result: 'OK' });
@@ -80,8 +81,34 @@ describe('RequestConfirmFlowService.confirm (e-form)', () => {
         expect(documents.bump).not.toHaveBeenCalled();
         expect(stepper.tellWithin).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
             phase: 'ISSUE_REPORTED', target: TicketStatus.IN_PROGRESS, reopenResolved: true,
-            text: 'Pemohon melaporkan kendala — kembali ke IT', reason: 'VPN tidak bisa connect',
+            text: 'Leony melaporkan akses belum berfungsi — kembali ke ICT', reason: 'VPN tidak bisa connect',
         }));
+    });
+
+    it('"Akses belum berfungsi" on a resolved ticket takes a given access back to ICT, keeps the note and tells ICT', async () => {
+        const ctx = context('EFORM', EFormStatus.CONFIRMED);
+        const { service, manager, documents, notifier } = setup(ctx);
+
+        await expect(service.confirm(REQUESTER, TID, issue('Password salah'))).resolves.toEqual({ status: EFormStatus.PENDING_ICT, result: 'ISSUE' });
+
+        expect(manager.findOne).toHaveBeenCalledWith(Ticket, expect.objectContaining({ lock: { mode: 'pessimistic_write' } }));
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, {
+            status: EFormStatus.PENDING_ICT, resolvedAt: null,
+            formData: { accessIssue: { note: 'Password salah', byName: 'Leony', at: expect.any(String) } },
+        });
+        expect(documents.bump).not.toHaveBeenCalled();
+        expect(notifier.tellIctOnIssue).toHaveBeenCalledWith(ctx, 'req-1', 'Password salah');
+    });
+
+    it.each([EFormStatus.CONFIRMED, EFormStatus.AWAITING_CONFIRMATION])('refuses the report once the ticket is closed (%s): the auto-close won', async (status) => {
+        const { service, manager, stepper, notifier } = setup(context('EFORM', status), TicketStatus.CLOSED);
+        await expect(service.confirm(REQUESTER, TID, issue())).rejects.toThrow('Tiket sudah ditutup');
+        for (const write of [manager.update, stepper.tellWithin, notifier.tellIctOnIssue]) expect(write).not.toHaveBeenCalled();
+    });
+
+    it('a given access has nothing to confirm, and a stranger cannot report on it', async () => {
+        await expect(setup(context('EFORM', EFormStatus.CONFIRMED)).service.confirm(REQUESTER, TID, ok())).rejects.toBeInstanceOf(ConflictException);
+        await expect(setup(context('EFORM', EFormStatus.CONFIRMED)).service.confirm({ ...REQUESTER, userId: 'other' }, TID, issue())).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it('only the requester or a processor may answer, and only while waiting for the requester', async () => {
@@ -131,7 +158,7 @@ describe('RequestConfirmFlowService.confirm (hardware)', () => {
     });
 
     it('an issue goes back to the installation and reopens the ticket', async () => {
-        const { service, manager, hardware, documents, stepper } = setup(context('HARDWARE'));
+        const { service, manager, hardware, documents, stepper, notifier } = setup(context('HARDWARE'));
 
         await expect(service.confirm(REQUESTER, TID, issue('Monitor tidak menyala'))).resolves.toEqual({ status: RequestStatus.INSTALLATION, result: 'ISSUE' });
 
@@ -139,7 +166,9 @@ describe('RequestConfirmFlowService.confirm (hardware)', () => {
         expect(documents.bump).not.toHaveBeenCalled();
         expect(stepper.tellWithin).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
             phase: 'ISSUE_REPORTED', target: TicketStatus.IN_PROGRESS, reopenResolved: true, reason: 'Monitor tidak menyala',
+            text: 'Pemohon melaporkan kendala — kembali ke IT',
         }));
+        expect(notifier.tellIctOnIssue).not.toHaveBeenCalled();
     });
 
     it('IT confirming on behalf passes the flag on', async () => {
@@ -231,6 +260,28 @@ describe('RequestFlowFinalizer (ticket closed or disputed outside the request ca
         await finalizer.onTicketUpdated(event({ userId: 'req-1', reason: 'Masih tidak bisa' }));
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ status: EFormStatus.PENDING_ICT }));
         expect(documents.bump).not.toHaveBeenCalled();
+    });
+
+    it('a dispute on a resolved ticket also takes back an access that was already final, with the reason', async () => {
+        const { finalizer, manager, documents } = finalizerSetup(context('EFORM', EFormStatus.CONFIRMED), 'FIN');
+        await finalizer.onTicketUpdated(event({ userId: 'req-1', reason: 'Masih tidak bisa' }));
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({
+            status: EFormStatus.PENDING_ICT, resolvedAt: null, formData: { accessIssue: expect.objectContaining({ note: 'Masih tidak bisa', byName: 'Leony' }) },
+        }));
+        expect(documents.bump).not.toHaveBeenCalled();
+    });
+
+    it.each([EFormStatus.CANCELLED, EFormStatus.REJECTED, EFormStatus.PENDING_ICT])('a dispute leaves an e-form that has no given access alone (%s)', async (status) => {
+        const { finalizer, manager } = finalizerSetup(context('EFORM', status));
+        await finalizer.onTicketUpdated(event({ userId: 'req-1', reason: 'Masih tidak bisa' }));
+        expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it('a dispute never touches a finished hardware request', async () => {
+        const { finalizer, hardware, manager } = finalizerSetup(context('HARDWARE', RequestStatus.COMPLETED));
+        await finalizer.onTicketUpdated(event({ userId: 'req-1', reason: 'Rusak' }));
+        expect(hardware.confirmInstallationWith).not.toHaveBeenCalled();
+        expect(manager.update).not.toHaveBeenCalled();
     });
 
     it('a dispute on the ticket sends hardware back to the installation', async () => {

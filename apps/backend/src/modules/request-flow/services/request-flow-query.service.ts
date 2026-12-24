@@ -10,7 +10,10 @@ import { RequestStatus } from '../../hardware-request/domain/enums/request-statu
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
+import { TicketStatus } from '../../ticketing/entities/ticket.entity';
+import { openAccessIssue, type AccessIssue } from '../domain/access-issue';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { isGrantRevision } from '../domain/grant-revision';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
 import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
@@ -78,6 +81,12 @@ export interface RequestFlowView {
     revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean }[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel: boolean;
+    /** The access is given and the ticket is RESOLVED: until it closes by itself the requester can report an issue. */
+    resolved?: { autoCloseAt: string | null };
+    /** Who gave the access last, and when. */
+    grantedBy?: { name: string; at: string };
+    /** The requester reported the access does not work; IT has to fix it. */
+    accessIssue?: AccessIssue;
     hardware?: {
         /** The hardware request's id: the scheduling and install endpoints are keyed by it. */
         requestId: string;
@@ -118,6 +127,7 @@ const RECIPIENT_SEPARATOR = ', ';
 const START_KEY = 'dariTanggal';
 const END_KEY = 'sampaiTanggal';
 const LABEL_SCHEDULE_WAITING = 'Menunggu pemohon pilih jadwal';
+const LABEL_RESOLVED = 'Resolved';
 const LABEL_INSTALLING = 'Instalasi berlangsung';
 const NOT_ALLOWED = 'Tidak berhak membuka permintaan ini';
 
@@ -129,6 +139,7 @@ const DEAD_SCHEDULE: readonly InstallStatus[] = [InstallStatus.RESCHEDULED, Inst
 const FINISHED_SCHEDULE = InstallStatus.DONE;
 const AWAITING_PICK: readonly InstallStatus[] = [InstallStatus.PROPOSED, InstallStatus.PROPOSED_AWAITING_USER, InstallStatus.RESCHEDULE_REQUESTED];
 
+const isoOrNull = (value: Date | string | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const isoDay = (value: Date | string | null): string | null => (value ? new Date(value).toISOString().slice(0, 10) : null);
 
 /**
@@ -201,10 +212,13 @@ export class RequestFlowQueryService {
             && typeof rawClosureReason === 'string'
             && Boolean(rawClosureReason.trim());
         const administrativeClosureReason = administrativeClosure ? rawClosureReason.trim() : undefined;
+        const resolved = ctx.eform?.status === EFormStatus.CONFIRMED && ctx.ticket.status === TicketStatus.RESOLVED;
+        const accessIssue = openAccessIssue(ctx.eform);
+        const grant = ctx.eform ? [...revisions].reverse().find((r) => isGrantRevision(r.label)) : undefined;
         return {
             kind: ctx.kind,
             phase,
-            phaseLabel: this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }, administrativeClosure),
+            phaseLabel: resolved ? LABEL_RESOLVED : this.labelOf(phase, scheduleView, schedule, { kind: ctx.kind, formType: ctx.eform?.formType }, administrativeClosure),
             ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
             phaseSince,
             installScheduledAt,
@@ -223,6 +237,9 @@ export class RequestFlowQueryService {
             })),
             viewerRoleInFlow: role,
             canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
+            ...(resolved ? { resolved: { autoCloseAt: isoOrNull(ctx.ticket.resolutionDeadlineAt) } } : {}),
+            ...(grant ? { grantedBy: { name: (grant.actorId && people.get(grant.actorId)) || '', at: grant.createdAt.toISOString() } } : {}),
+            ...(accessIssue ? { accessIssue } : {}),
             ...(ctx.hardware ? { hardware: await this.hardwareView(ctx, scheduleView, role === 'ICT') } : { eform: await this.eformView(ctx) }),
         };
     }

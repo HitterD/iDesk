@@ -90,8 +90,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const uploads = request.signedUploads ?? [];
     const latest = uploads[0] ?? null;
     const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
+    const staleReason = latest?.status === 'STALE' ? latest.revisionReason : null;
     const type = getTypeConfig(request.formType ?? event.formType);
-    const badge = cardBadge(request, uploads, isRequester);
+    const badge = cardBadge(request, uploads, isRequester, Boolean(flowView?.accessIssue));
     const number = request.documentNumber ?? event.code;
     const canEditNumber = !isRequester && !isStopped(request.status) && request.status !== 'CONFIRMED' && Boolean(request.documentNumber);
 
@@ -168,6 +169,8 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 </p>
             )}
 
+            {staleReason && <p className="thw-card-note" role="note">{staleReason}. Cetak dan upload form yang baru.</p>}
+
             {latest
                 ? <LatestSignedVersion ticketId={ticketId} upload={latest} onView={(uploadId, fileId) => setViewing({ uploadId, fileId })} onDownload={(id, f) => void download(id, f)} />
                 : !isStopped(request.status) && <NoSignedForm isRequester={isRequester} actionsAbove={Boolean(flowView)} />}
@@ -178,7 +181,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     {actorName ? `Diajukan ${toDisplayName(actorName)}` : 'Diajukan pemohon'} · {formatMessageTime(createdAt)}
                 </span>
                 {!flowView && (
-                    <FallbackActions request={request} isRequester={isRequester} hasUploads={uploads.length > 0} revision={Boolean(revReason)} open={setDlg} />
+                    <FallbackActions request={request} isRequester={isRequester} hasUploads={uploads.length > 0} revision={Boolean(revReason || staleReason)} open={setDlg} />
                 )}
             </footer>
 

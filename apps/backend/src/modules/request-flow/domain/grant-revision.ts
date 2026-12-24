@@ -1,0 +1,5 @@
+/** Labels of the document revision written when IT gives an access; the wording is what older tickets already carry. */
+export const PAPER_GRANT_LABEL = 'Form valid & akses diberikan';
+export const APP_GRANT_LABEL = 'TTD IT — akses diberikan';
+
+export const isGrantRevision = (label: string): boolean => label.startsWith(PAPER_GRANT_LABEL) || label.startsWith(APP_GRANT_LABEL);

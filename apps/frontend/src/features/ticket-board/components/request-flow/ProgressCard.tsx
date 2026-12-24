@@ -34,7 +34,7 @@ export function ProgressCard({ view }: { view: RequestFlowView }) {
     const adminClosed = isAdministrativeClosure(view);
     const closureReason = view.administrativeClosureReason?.trim();
     const label = view.phase === 'done'
-        ? 'Selesai'
+        ? (view.resolved ? 'Resolved' : 'Selesai')
         : adminClosed
             ? CLOSED_WITHOUT_ACCESS_LABEL
             : view.phase === 'rejected'

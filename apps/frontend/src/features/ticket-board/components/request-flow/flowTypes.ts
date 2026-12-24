@@ -19,7 +19,8 @@ export interface SignedUploadFileMeta {
 export interface SignedUploadVersion {
     id: string;
     version: number;
-    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED';
+    /** STALE: the answers changed after this version was signed; `revisionReason` says which. */
+    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE';
     revisionReason: string | null;
     uploadedById: string;
     uploadedByName?: string | null;
@@ -82,6 +83,12 @@ export interface RequestFlowView {
     revisions: FlowRevision[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel?: boolean;
+    /** E-Form only: the access is given and the ticket is RESOLVED until it closes by itself. */
+    resolved?: { autoCloseAt: string | null };
+    /** E-Form only: who gave the access last, and when. */
+    grantedBy?: { name: string; at: string };
+    /** E-Form only: the requester reported the access does not work and ICT has to fix it. */
+    accessIssue?: { note: string; byName: string; at: string };
     hardware?: {
         /** The hardware request id: scheduling and install endpoints are keyed by it. */
         requestId: string;

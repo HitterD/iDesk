@@ -91,6 +91,7 @@ export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', re
             formType={view.eform?.formType ?? ''}
             endDate={view.eform?.endDate}
             approvalMode={view.eform?.approvalMode}
+            issue={view.accessIssue}
             onSubmit={(payload) => action.mutateAsync(flowCalls.fulfill(ticketId, {
                 ...payload,
                 ...(withoutRequester ? { withoutRequester: true } : { complete: true }),

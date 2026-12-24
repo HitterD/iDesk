@@ -306,3 +306,54 @@ describe('nextStep: "Lihat kredensial"', () => {
         expect(offers(view({ phase: 'done' }), 'ICT')).toBe(false);
     });
 });
+
+describe('nextStep: a resolved e-form and what can follow', () => {
+    const resolved = { autoCloseAt: '2026-12-24T08:30:00Z' };
+    const upload = (status: 'STALE' | 'VALIDATED') => {
+        const base = eform({ phase: 'upload' });
+        return { ...base, eform: { ...base.eform!, approvalMode: 'PAPER_UPLOAD' as const, signedUploads: [{ id: 'u', version: 1, status, revisionReason: 'Periode akses diubah', uploadedById: 'r', reviewedById: null, reviewedAt: null, createdAt: '2026-12-23T07:20:00Z', files: [] }] } };
+    };
+    const acts = (n: ReturnType<typeof nextStep>) => n.more.map((m) => m.act);
+
+    it('requester: credentials and "Akses belum berfungsi" in reach, renewal kept in the detail', () => {
+        const n = as(eform({ phase: 'done', resolved }), 'REQUESTER');
+        expect(n).toMatchObject({ mine: false, title: 'Akses sudah aktif', primary: { act: 'showCred' }, second: { act: 'reportIssue', label: 'Akses belum berfungsi' } });
+        expect(n.sub).toContain('24 Des');
+        expect(acts(n)).toEqual(['renew']);
+    });
+
+    it('requester without credentials opens the final document; permanent access has nothing to renew', () => {
+        const base = eform({ phase: 'done', resolved }, 'WEBSITE', null);
+        const n = as({ ...base, eform: { ...base.eform!, hasCredentials: false } }, 'REQUESTER');
+        expect(n.primary).toMatchObject({ act: 'tabDoc' });
+        expect(n.more).toEqual([]);
+    });
+
+    it('after the ticket closed: renewal is the main button again and nothing can be reported', () => {
+        const n = as(eform({ phase: 'done' }), 'REQUESTER');
+        expect(n.primary).toMatchObject({ act: 'renew', label: 'Perpanjang akses' });
+        expect([n.second?.act, ...acts(n)]).not.toContain('reportIssue');
+    });
+
+    it('ICT sees when it closes and may report for the requester; approvers only read', () => {
+        const ict = as(eform({ phase: 'done', resolved }), 'ICT');
+        expect(ict.title).toMatch(/^Akses diberikan, tiket tertutup otomatis Kam, 24 Des/);
+        expect(acts(ict)).toEqual(['showCred', 'reportIssue']);
+        const gm = as(eform({ phase: 'done', resolved }), 'APPROVER');
+        expect(gm).toMatchObject({ title: 'Akses sudah diberikan', second: { act: 'tabDoc' }, more: [] });
+    });
+
+    it('a reported issue is ICT\'s turn; the requester sees it is being checked', () => {
+        const v = eform({ phase: 'fulfill', accessIssue: { note: 'Password salah', byName: 'Rangga', at: '2026-12-23T08:38:00Z' } });
+        expect(as(v, 'ICT')).toMatchObject({ mine: true, title: 'Akses belum berfungsi: Password salah', primary: { act: 'fulfill', label: 'Perbaiki akses' } });
+        expect(as(v, 'REQUESTER').title).toContain('memeriksa akses Anda');
+    });
+
+    it('answers changed after the upload: the requester prints and uploads again', () => {
+        expect(as(upload('STALE'), 'REQUESTER')).toMatchObject({
+            mine: true, title: 'Isian berubah, upload form ber-TTD yang baru', sub: 'Periode akses diubah. Form yang lama tidak berlaku.',
+            primary: { act: 'uploadSigned' }, second: { act: 'printForm' },
+        });
+        expect(as(upload('STALE'), 'ICT').sub).toContain('Periode akses diubah');
+    });
+});

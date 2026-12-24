@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fmtSize, originalOf, renumberToast, versionState } from '../eformCardState';
+import { cardBadge, fmtSize, originalOf, renumberToast, versionState } from '../eformCardState';
+import type { TicketEFormRequest } from '../eformFlow';
 import type { SignedUploadVersion } from '../../request-flow/flowTypes';
 
 const up = (status: SignedUploadVersion['status']) => ({ status } as SignedUploadVersion);
@@ -10,6 +11,17 @@ describe('eformCardState', () => {
         expect(versionState(up('PENDING_REVIEW'), false)).toEqual({ label: 'Digantikan', tone: 'neutral' });
         expect(versionState(up('REVISION_REQUESTED'), false).tone).toBe('red');
         expect(versionState(up('VALIDATED'), true).tone).toBe('green');
+    });
+
+    it('a version signed for other answers no longer counts, and the card asks for a new one', () => {
+        expect(versionState(up('STALE'), true).label).toBe('Tidak berlaku');
+        expect(cardBadge({ status: 'AWAITING_SIGNED_UPLOAD' } as TicketEFormRequest, [up('STALE')], true)).toMatchObject({ text: 'Upload ulang form ber-TTD', step: 1 });
+    });
+
+    it('a reported access goes back to the access step', () => {
+        const request = { status: 'PENDING_ICT' } as TicketEFormRequest;
+        expect(cardBadge(request, [up('VALIDATED')], false, true)).toMatchObject({ text: 'Akses belum berfungsi', step: 2 });
+        expect(cardBadge(request, [up('PENDING_REVIEW')], false)).toMatchObject({ text: 'Menunggu pemberian akses', step: 2 });
     });
 
     it('sizes read in Indonesian', () => {

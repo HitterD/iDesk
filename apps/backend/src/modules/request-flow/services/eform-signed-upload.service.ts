@@ -411,7 +411,8 @@ export class EformSignedUploadService {
      */
     async renumberLatest(eformRequestId: string, oldNo: string, newNo: string, actorId: string): Promise<SignedFormRenumber | null> {
         const latest = await this.dataSource.manager.findOne(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
-        if (!latest) return null;
+        // A stale version has to be signed again anyway, on a form that already carries the new number.
+        if (!latest || latest.status === 'STALE') return null;
         const outcome = await Promise.all(latest.files.map((f) => this.renumberFile(f, oldNo, newNo)));
         const files = outcome.map((o) => o.meta);
         const updated = outcome.filter((o) => o.changed).length;

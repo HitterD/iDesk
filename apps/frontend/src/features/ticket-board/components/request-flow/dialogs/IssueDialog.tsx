@@ -3,6 +3,9 @@ import type { RequestKind } from '../requestKind';
 import { FlowDialog } from './FlowDialog';
 import { REASON_MIN } from './ApprovalDialog';
 
+/** Same limit as the server (`CONFIRM_NOTE_MAX`). */
+const NOTE_MAX = 1000;
+
 interface IssueDialogProps {
     open: boolean;
     onClose: () => void;
@@ -10,22 +13,26 @@ interface IssueDialogProps {
     onSubmit: (note: string) => Promise<unknown>;
 }
 
-const NEXT: Record<RequestKind, string> = {
-    HARDWARE: 'Tiket kembali ke IT dan pemasangan diperiksa lagi.',
-    EFORM: 'IT akan memeriksa akses Anda lagi.',
+interface IssueCopy { title: string; intro?: string; question: string; submit: string }
+
+const COPY: Record<RequestKind, IssueCopy> = {
+    HARDWARE: { title: 'Ada kendala', intro: 'Tiket kembali ke IT dan pemasangan diperiksa lagi.', question: 'Apa kendalanya?', submit: 'Kirim ke IT' },
+    EFORM: { title: 'Akses belum berfungsi', question: 'Apa yang terjadi?', submit: 'Kirim ke ICT' },
 };
 
-/** "Ada kendala": the requester tells IT what is wrong; the ticket goes back to IT. */
+/** The requester tells IT what is wrong; the ticket goes back to IT. */
 export function IssueDialog({ open, onClose, kind, onSubmit }: IssueDialogProps) {
     const [note, setNote] = useState('');
+    const copy = COPY[kind];
+    const ready = note.trim().length >= REASON_MIN;
     return (
         <FlowDialog
-            open={open} onClose={onClose} title="Ada kendala" intro={NEXT[kind]}
-            submitLabel="Kirim ke IT" canSubmit={note.trim().length >= REASON_MIN} onSubmit={() => onSubmit(note.trim())}
+            open={open} onClose={onClose} title={copy.title} intro={copy.intro}
+            submitLabel={copy.submit} canSubmit={ready} missing={note && !ready ? `Minimal ${REASON_MIN} karakter` : null} onSubmit={() => onSubmit(note.trim())}
         >
             <label className="req-dialog__field">
-                <span>Apa kendalanya? (minimal {REASON_MIN} karakter)</span>
-                <textarea value={note} onChange={(event) => setNote(event.target.value)} aria-label="Apa kendalanya?" />
+                <span>{copy.question}</span>
+                <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={NOTE_MAX} aria-label={copy.question} />
             </label>
         </FlowDialog>
     );

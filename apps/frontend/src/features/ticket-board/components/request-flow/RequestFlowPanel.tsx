@@ -143,6 +143,11 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             else document.getElementById('request-document')?.scrollIntoView({ behavior: 'smooth' });
             return;
         }
+        if (act === 'printForm') {
+            void api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: view.documentVersion }, responseType: 'arraybuffer' })
+                .then((res) => printPdfData(res.data as ArrayBuffer)).catch((err) => toast.error(getApiErrorMessage(err, 'Gagal mencetak form')));
+            return;
+        }
         if (act === 'showCred') {
             void api.get(`/request-flow/${ticketId}/credentials`).then((res) => { setCredentials(res.data as Credentials); setDialog('credentials'); })
                 .catch((err) => toast.error(getApiErrorMessage(err, 'Gagal membuka kredensial')));

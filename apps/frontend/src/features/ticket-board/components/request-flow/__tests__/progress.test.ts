@@ -43,10 +43,10 @@ describe('stageInfo', () => {
         expect(stageInfo(v({ phase: 'done' })).stages.every((s) => s.state === 'done')).toBe(true);
     });
 
-    it('PAPER_UPLOAD e-form shows 4 simple stages (Pengajuan > Form ber-TTD > Konfirmasi ICT > Selesai)', () => {
+    it('PAPER_UPLOAD e-form shows 4 simple stages (Pengajuan > Form ber-TTD > Pemberian akses > Selesai)', () => {
         const baseEform = { formType: 'VPN', documentNumber: 'F/ICT/04/0200', startDate: '2026-12-01', endDate: '2027-02-28', approvalMode: 'PAPER_UPLOAD' as const, fields: {}, hasCredentials: false, requiresGm: true };
         const uploadPhase = stageInfo(v({ kind: 'EFORM', phase: 'upload', hardware: undefined, eform: baseEform }));
-        expect(uploadPhase.stages.map((s) => s.name)).toEqual(['Pengajuan', 'Form ber-TTD', 'Konfirmasi ICT', 'Selesai']);
+        expect(uploadPhase.stages.map((s) => s.name)).toEqual(['Pengajuan', 'Form ber-TTD', 'Pemberian akses', 'Selesai']);
         expect(uploadPhase.curIdx).toBe(1);
         expect(uploadPhase.stages[0].state).toBe('done');
         expect(uploadPhase.stages[1].state).toBe('cur');
@@ -102,6 +102,20 @@ describe('stageInfo, the closing step', () => {
 
     it('once done, does not claim a confirmation that may have been skipped', () => {
         expect(closing({ phase: 'done' })).toMatchObject({ label: 'Permintaan selesai', who: 'Pemasangan selesai', state: 'done' });
-        expect(closing({ phase: 'done', kind: 'EFORM' })).toMatchObject({ label: 'Permintaan selesai', who: 'Akses aktif' });
+        expect(closing({ phase: 'done', kind: 'EFORM' })).toMatchObject({ label: 'Akses aktif', who: 'Tiket ditutup', state: 'done' });
+    });
+
+    it.each(['PAPER_UPLOAD', 'IN_APP'] as const)('%s, RESOLVED: the last step is still running and says when the ticket closes (WIB)', (approvalMode) => {
+        const eform = { formType: 'VPN', documentNumber: 'F/1', startDate: '', endDate: null, approvalMode, fields: {}, hasCredentials: true, requiresGm: true };
+        const { stages, curIdx } = stageInfo(v({ phase: 'done', kind: 'EFORM', hardware: undefined, eform, grantedBy: { name: 'Nadia', at: '2026-12-23T08:30:00Z' }, resolved: { autoCloseAt: '2026-12-24T08:30:00Z' } }));
+        expect(curIdx).toBe(3);
+        expect(stages[3]).toMatchObject({ state: 'cur', subs: [{ label: 'Resolved', who: 'Tertutup otomatis 24 Des, 15.30' }] });
+        expect(stages[2]).toMatchObject({ state: 'done', subs: [{ who: 'Nadia, 23 Des, 15.30' }] });
+    });
+
+    it('a reported issue shows on the access step, with who and when', () => {
+        const { stages, curIdx } = stageInfo(v({ phase: 'fulfill', kind: 'EFORM', hardware: undefined, accessIssue: { note: 'Password salah', byName: 'Rangga', at: '2026-12-23T08:38:00Z' } }));
+        expect(curIdx).toBe(2);
+        expect(stages[2].subs[0]).toMatchObject({ label: 'Pemohon melaporkan akses belum berfungsi', who: 'Rangga, 23 Des, 15.38' });
     });
 });

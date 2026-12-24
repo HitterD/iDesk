@@ -5,6 +5,7 @@ import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-re
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
 import { TicketUpdatedEvent } from '../../ticketing/events/ticket-updated.event';
+import { backToIct } from '../domain/access-issue';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
 import { finalRevisionLabel } from './request-confirm-flow.service';
 import { RequestDocumentService } from './request-document.service';
@@ -12,6 +13,8 @@ import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 
 const SYSTEM_USER = 'system';
 const FINAL_KIND = 'FIN';
+/** The access was given: waiting for the requester, or already final while the ticket is still RESOLVED. */
+const EFORM_GIVEN: readonly EFormStatus[] = [EFormStatus.AWAITING_CONFIRMATION, EFormStatus.CONFIRMED];
 const HARDWARE_DONE: readonly string[] = [RequestStatus.COMPLETED, RequestStatus.CLOSED];
 
 /**
@@ -82,8 +85,12 @@ export class RequestFlowFinalizer {
         if (ctx.hardware?.status === RequestStatus.AWAITING_USER_CONFIRMATION) {
             const done = await this.dataSource.transaction((manager) => this.hardware.confirmInstallationWith(manager, ctx.hardware!.id, event.userId, { kind: 'REPORT_ISSUE', comments: event.reason }, false));
             done.announce();
-        } else if (ctx.eform?.status === EFormStatus.AWAITING_CONFIRMATION) {
-            await this.dataSource.transaction((manager) => manager.update(EFormRequest, { id: ctx.eform!.id }, { status: EFormStatus.PENDING_ICT }));
+        } else if (ctx.eform) {
+            await this.dataSource.transaction(async (manager) => {
+                const { eform, requesterName } = await this.reader.load(ctx.ticket.id, manager, true);
+                if (!eform || !EFORM_GIVEN.includes(eform.status)) return;
+                await manager.update(EFormRequest, { id: eform.id }, backToIct(eform, { note: event.reason!, byName: requesterName }));
+            });
         }
     }
 }

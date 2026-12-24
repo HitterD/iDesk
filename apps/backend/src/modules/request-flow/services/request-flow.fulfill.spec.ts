@@ -186,9 +186,19 @@ describe('RequestFulfillFlowService.fulfill', () => {
         }));
         expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.stringContaining('Form valid'), 'it-1', manager);
         expect(stepper.tellWithin).toHaveBeenCalledWith(manager, expect.anything(), expect.objectContaining({
-            target: TicketStatus.CLOSED,
-            phase: 'CONFIRMED',
+            target: TicketStatus.RESOLVED,
+            phase: 'FULFILLED',
         }));
+    });
+
+    it('PAPER_UPLOAD: giving the access again closes the reported issue and writes the next final version', async () => {
+        const ctx = context({ approvalMode: 'PAPER_UPLOAD', formData: { alasan: 'WFH', sampaiTanggal: '2099-12-31', accessIssue: { note: 'Password salah', byName: 'Leony', at: '2026-12-23T08:38:00.000Z' } } });
+        const { service, manager, documents, notifier } = setup(ctx, null, { id: 'up-1', version: 1, status: 'VALIDATED' });
+        await service.fulfill(IT, TID, dto());
+        const written = (manager.update.mock.calls as unknown as [unknown, unknown, { formData?: object }][]).find(([entity]) => entity === EFormRequest)![2];
+        expect(written.formData).not.toHaveProperty('accessIssue');
+        expect(documents.bump).toHaveBeenCalledWith('flow-1', 'FIN', expect.any(String), 'it-1', manager);
+        expect(notifier.tellRequester).toHaveBeenCalledWith(ctx, 'Akses aktif', expect.stringContaining('Akses belum berfungsi'));
     });
 
     it('rejects accessExpiresAt before today or >366 days from startDate for VPN/Network/Flashdisk', async () => {

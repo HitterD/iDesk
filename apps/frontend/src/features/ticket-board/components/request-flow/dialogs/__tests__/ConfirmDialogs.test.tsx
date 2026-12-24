@@ -17,8 +17,13 @@ describe('IssueDialog', () => {
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('Layar tidak menyala'));
     });
 
-    it('says what happens next in the words of the kind', () => {
-        render(<IssueDialog open onClose={vi.fn()} kind="EFORM" onSubmit={vi.fn()} />);
-        expect(screen.getByText(/IT akan memeriksa akses Anda lagi/)).toBeInTheDocument();
+    it('asks in the words of the kind; hardware keeps its own', () => {
+        const { unmount } = render(<IssueDialog open onClose={vi.fn()} kind="EFORM" onSubmit={vi.fn()} />);
+        expect(screen.getByLabelText('Apa yang terjadi?')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Kirim ke ICT' })).toBeDisabled();
+        unmount();
+        render(<IssueDialog open onClose={vi.fn()} kind="HARDWARE" onSubmit={vi.fn()} />);
+        expect(screen.getByText(/pemasangan diperiksa lagi/)).toBeInTheDocument();
+        expect(screen.getByLabelText('Apa kendalanya?')).toBeInTheDocument();
     });
 });

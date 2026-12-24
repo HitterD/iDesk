@@ -20,6 +20,7 @@ export interface NextStep {
 }
 
 const NO_ACTIONS: StepAction[] = [];
+const ISSUE_LABEL = 'Akses belum berfungsi';
 const AUTO_CLOSE_NOTE = 'Tiket tertutup otomatis setelah 1 hari kerja tanpa respons.';
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' });
@@ -67,6 +68,7 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
     const schedule = view.hardware?.schedule ?? null;
     const slotsOffered = canPickSlot(schedule);
 
+    if (view.resolved) return whileResolved(view, step, P);
     if (phase === 'done' && view.kind === 'EFORM' && role === 'REQUESTER') {
         const end = view.eform?.endDate;
         return step({
@@ -99,6 +101,13 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
     if (role === 'REQUESTER') {
         if (phase === 'upload') {
             const latest = view.eform?.signedUploads?.[0];
+            if (latest?.status === 'STALE') {
+                return step({
+                    mine: true, icon: 'upload', title: 'Isian berubah, upload form ber-TTD yang baru',
+                    sub: `${latest.revisionReason ?? 'Isian diubah'}. Form yang lama tidak berlaku.`,
+                    primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Cetak form', 'printer', ''),
+                });
+            }
             const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
             return step({
                 mine: true,
@@ -115,8 +124,8 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             return view.kind === 'HARDWARE'
                 ? step({ mine: true, icon: 'checkC', title: 'Apakah perangkat sudah terpasang dan berfungsi?', sub: 'Tekan "Ya" untuk menutup tiket. Ada masalah? Pilih "Ada kendala".', primary: P('confirm', 'Ya, sudah berfungsi', 'check', 'green'), second: P('reportIssue', 'Ada kendala', 'alert', '') })
                 : step({
-                    mine: true, icon: 'key', title: 'Akses Anda sudah aktif — silakan dicoba', sub: 'Berhasil login? Tekan "Ya". Gagal? Pilih "Ada kendala".',
-                    primary: P('confirm', 'Ya, berhasil', 'check', 'green'), second: P('reportIssue', 'Ada kendala', 'alert', ''),
+                    mine: true, icon: 'key', title: 'Akses Anda sudah aktif — silakan dicoba', sub: 'Berhasil login? Tekan "Ya". Gagal? Pilih "Akses belum berfungsi".',
+                    primary: P('confirm', 'Ya, berhasil', 'check', 'green'), second: P('reportIssue', ISSUE_LABEL, 'alert', ''),
                     more: showCredentials(view),
                 });
         }
@@ -150,8 +159,32 @@ function waitingFor(view: RequestFlowView): string {
         case 'appr_gm': return `tanda tangan ${flowApprovalLabels(view).gm}`;
         case 'schedule': return canPickSlot(view.hardware?.schedule) ? 'pemohon memilih jadwal' : 'IT menyiapkan jadwal';
         case 'confirm': return 'konfirmasi pemohon';
-        default: return 'tim IT';
+        default: return view.accessIssue ? 'tim IT memeriksa akses Anda' : 'tim IT';
     }
+}
+
+/**
+ * The access is given and the ticket is RESOLVED: nobody has to confirm anything. Until the ticket closes by itself the
+ * requester (or ICT for them) can say it does not work. Renewing stays one click away, as after closing.
+ */
+function whileResolved(view: RequestFlowView, step: Make, P: Action): NextStep {
+    const closesAt = view.resolved?.autoCloseAt ? slotLabel.format(new Date(view.resolved.autoCloseAt)) : null;
+    const document: StepAction = { act: 'tabDoc', label: 'Dokumen final', icon: 'fileCheck' };
+    if (view.viewerRoleInFlow === 'REQUESTER') {
+        const credentials = Boolean(view.eform?.hasCredentials);
+        return step({
+            icon: 'key', title: 'Akses sudah aktif', sub: closesAt ? `Tiket tertutup otomatis ${closesAt}.` : '',
+            primary: credentials ? P('showCred', 'Lihat kredensial', 'key') : { ...document, cls: 'efb' },
+            second: P('reportIssue', ISSUE_LABEL, 'alert', ''),
+            more: view.eform?.endDate ? [{ act: 'renew', label: 'Perpanjang akses', icon: 'refresh' }] : NO_ACTIONS,
+        });
+    }
+    const ict = view.viewerRoleInFlow === 'ICT';
+    const title = !ict ? 'Akses sudah diberikan' : closesAt ? `Akses diberikan, tiket tertutup otomatis ${closesAt}` : 'Akses diberikan';
+    return step({
+        tone: 'navy', icon: 'checkC', title, sub: '', second: { ...document, cls: '' },
+        more: ict ? [...showCredentials(view), { act: 'reportIssue', label: ISSUE_LABEL, icon: 'alert' }] : NO_ACTIONS,
+    });
 }
 
 type Make = (o: Partial<NextStep> & Pick<NextStep, 'icon' | 'title' | 'sub'>) => NextStep;
@@ -173,7 +206,9 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 tone: 'navy',
                 icon: 'hourglass',
                 title: 'Menunggu form ber-TTD',
-                sub: 'Pemohon belum mengunggah form yang sudah ditandatangani.',
+                sub: view.eform?.signedUploads?.[0]?.status === 'STALE'
+                    ? `${view.eform.signedUploads[0].revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
+                    : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
                 second: P('resolveWithoutRequester', 'Tutup tanpa pemberian akses', 'check', ''),
                 more: [{ act: 'uploadSigned', label: 'Unggah atas nama pemohon', icon: 'upload' }],
             });
@@ -251,12 +286,18 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 });
         }
         case 'fulfill':
+            if (view.accessIssue) {
+                return step({
+                    mine: true, icon: 'alert', title: `${ISSUE_LABEL}: ${view.accessIssue.note}`, sub: 'Perbaiki akses, lalu simpan data akses yang benar.',
+                    primary: P('fulfill', 'Perbaiki akses', 'key', 'green'), more: showCredentials(view),
+                });
+            }
             if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
                 const hasUploads = (view.eform?.signedUploads?.length ?? 0) > 0;
                 return step({
                     mine: true,
                     icon: 'check',
-                    title: 'Form ber-TTD diunggah — Konfirmasi ICT',
+                    title: 'Form ber-TTD sudah diupload',
                     sub: 'Periksa form ber-TTD. Pilih Form valid untuk memberi akses, atau Minta revisi.',
                     primary: P('fulfill', 'Form valid', 'check', 'green'),
                     ...(hasUploads ? { second: P('reviseSigned', 'Minta revisi', 'undo', '') } : {}),

@@ -164,7 +164,9 @@ export async function fetchActionItemData(
             [userId, oneHourAgo],
         ).catch(() => []) : Promise.resolve([]),
         isUser ? entityManager.query(
-            `SELECT id, "ticketNumber", title, "updatedAt", "resolutionDeadlineAt" FROM tickets WHERE "userId" = $1 AND status = 'RESOLVED' AND "deletedAt" IS NULL ORDER BY "updatedAt" DESC LIMIT 50`,
+            `SELECT id, "ticketNumber", title, "updatedAt", "resolutionDeadlineAt" FROM tickets t WHERE "userId" = $1 AND status = 'RESOLVED' AND "deletedAt" IS NULL
+               AND NOT EXISTS (SELECT 1 FROM request_flows rf JOIN eform_requests ef ON ef.id = rf."eformRequestId" WHERE rf."ticketId" = t.id AND ef.status = 'CONFIRMED')
+             ORDER BY "updatedAt" DESC LIMIT 50`,
             [userId],
         ).catch(() => []) : Promise.resolve([]),
         isAgentOrAdmin ? entityManager.query(

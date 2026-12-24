@@ -2,18 +2,20 @@ import type { TicketPillTone } from '@/components/ui/ticket-pill';
 import type { SignedUploadFileMeta, SignedUploadVersion } from '../request-flow/flowTypes';
 import type { TicketEFormRequest } from './eformFlow';
 
-export const EFORM_STAGES = ['Pengajuan', 'Form ber-TTD', 'Konfirmasi ICT', 'Selesai'] as const;
+export const EFORM_STAGES = ['Pengajuan', 'Form ber-TTD', 'Pemberian akses', 'Selesai'] as const;
 
 export interface CardBadge { text: string; tone: TicketPillTone; step: number }
 
 /** The card's status pill and the stepper position (-1 when the request stopped). */
-export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean): CardBadge {
+export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean, issueReported = false): CardBadge {
     if (req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 3 };
     if (req.status === 'AWAITING_CONFIRMATION') return { text: 'Menunggu konfirmasi pemohon', tone: 'amber', step: 3 };
     if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason?.trim() ? 'Ditutup tanpa pemberian akses' : 'Dibatalkan', tone: 'neutral', step: -1 };
     if (req.status === 'REJECTED') return { text: 'Ditolak', tone: 'red', step: -1 };
     if (uploads[0]?.status === 'REVISION_REQUESTED') return { text: 'Revisi diminta', tone: 'red', step: 1 };
-    if (req.status === 'PENDING_ICT') return { text: isRequester ? 'Form diterima, menunggu ICT' : 'Menunggu konfirmasi ICT', tone: 'amber', step: 2 };
+    if (uploads[0]?.status === 'STALE') return { text: 'Upload ulang form ber-TTD', tone: 'amber', step: 1 };
+    if (req.status === 'PENDING_ICT' && issueReported) return { text: 'Akses belum berfungsi', tone: 'red', step: 2 };
+    if (req.status === 'PENDING_ICT') return { text: isRequester ? 'Form diterima, menunggu ICT' : 'Menunggu pemberian akses', tone: 'amber', step: 2 };
     return { text: 'Menunggu form ber-TTD', tone: 'amber', step: 1 };
 }
 
@@ -21,6 +23,7 @@ export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[
 export function versionState(up: SignedUploadVersion, isLatest: boolean): { label: string; tone: TicketPillTone } {
     if (up.status === 'VALIDATED') return { label: 'Tervalidasi', tone: 'green' };
     if (up.status === 'REVISION_REQUESTED') return { label: 'Diminta revisi', tone: 'red' };
+    if (up.status === 'STALE') return { label: 'Tidak berlaku', tone: 'amber' };
     if (up.status === 'SUPERSEDED' || !isLatest) return { label: 'Digantikan', tone: 'neutral' };
     return { label: 'Menunggu pemeriksaan', tone: 'amber' };
 }

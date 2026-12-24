@@ -68,9 +68,9 @@ const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
     SIGNED: { icon: PenLine, text: 'ditandatangani penyetuju', tone: 'ok' },
     RETURNED: { icon: RotateCcw, text: 'dikembalikan ke IT untuk diubah', tone: 'warn' },
     REMINDED: { icon: Bell, text: 'pengingat persetujuan dikirim', tone: 'info' },
-    FULFILLED: { icon: KeyRound, text: 'akses diberikan, menunggu konfirmasi pemohon', tone: 'warn' },
+    FULFILLED: { icon: KeyRound, text: 'akses diberikan', tone: 'ok' },
     CONFIRMED: { icon: CheckCircle2, text: 'dikonfirmasi selesai', tone: 'ok' },
-    ISSUE_REPORTED: { icon: MessageSquareWarning, text: 'dilaporkan bermasalah oleh pemohon', tone: 'bad' },
+    ISSUE_REPORTED: { icon: MessageSquareWarning, text: 'dilaporkan belum berfungsi', tone: 'bad' },
 };
 
 const FALLBACK_PHASE: PhaseLineMeta = { icon: ShieldCheck, text: 'diperbarui', tone: 'info' };
