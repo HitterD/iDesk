@@ -12,7 +12,7 @@ import { parseForward } from './forwardMessage';
 import { StickerBody } from './StickerBody';
 import { SWIPE_REPLY_PX, useSwipeReply } from './useSwipeReply';
 import { formatDateTimeID } from '@/lib/utils/dateFormat';
-import { DELETED_QUOTE, formatMessageTime, parseQuote, PHOTO_ONLY_PATTERN, toDisplayName, type ReadTick } from './messageThread';
+import { DELETED_QUOTE, formatMessageTime, isPendingMessage, parseQuote, PHOTO_ONLY_PATTERN, toDisplayName, type ReadTick } from './messageThread';
 import type { TicketDetail } from './types';
 import { MessageWithTables } from './sheet/SheetTableView';
 import { hasMessageTable } from './sheet/gfmTable';
@@ -242,6 +242,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                             {/* An album leads the bubble and the text reads as its caption (WhatsApp). */}
                             {hasAlbum && <MessageAttachments
                                 attachments={message.attachments}
+                                messageId={message.isInternal || isPendingMessage(message.id) ? undefined : message.id}
                                 attachmentInfo={message.attachmentInfo}
                                 onImageClick={onImageClick}
                                 onPdfClick={onPdfClick}
@@ -274,6 +275,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                             )} />}
                             {!hasAlbum && <MessageAttachments
                                 attachments={message.attachments}
+                                messageId={message.isInternal || isPendingMessage(message.id) ? undefined : message.id}
                                 attachmentInfo={message.attachmentInfo}
                                 onImageClick={onImageClick}
                                 onPdfClick={onPdfClick}

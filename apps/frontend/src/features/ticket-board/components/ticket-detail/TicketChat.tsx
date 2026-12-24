@@ -459,6 +459,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                 <div className="mt-2">
                                     <MessageAttachments
                                         attachments={initialAttachments}
+                                        messageId={initialMessage?.id}
                                         attachmentInfo={initialMessage?.attachmentInfo}
                                         onImageClick={onImageClick}
                                         onPdfClick={(url, filename) => pdfPreview.openPreview(url, filename, 'PDF Attachment')}

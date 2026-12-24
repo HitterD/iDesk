@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
 import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
-import { EFormSignedUpload, type SignedUploadStatus } from '../../eform-request/entities/eform-signed-upload.entity';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
 import { InstallStatus } from '../../hardware-request/domain/enums/install-status.enum';
@@ -13,6 +13,7 @@ import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../sha
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY, openAccessIssue, type AccessIssue } from '../domain/access-issue';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { signedFormRefusal } from '../domain/signed-form-rights';
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { isGrantRevision } from '../domain/grant-revision';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
@@ -21,8 +22,9 @@ import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/f
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { isAssetTracked, mayHaveNoAssetCode } from '../domain/asset-tracking';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../entities/request-document-revision.entity';
+import { RequestDocumentRevision, type RequestDocumentRevisionKind, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { signedUploadView, type SignedUploadView } from './signed-upload-view';
 
 export type ViewerRoleInFlow = 'REQUESTER' | 'APPROVER_CURRENT' | 'APPROVER' | 'ICT' | 'OBSERVER';
 
@@ -81,7 +83,7 @@ export interface RequestFlowView {
     returnedReason: string | null;
     rescheduleCount: number;
     documentVersion: number;
-    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean }[];
+    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean; signedForm?: SignedFormSourceInfo }[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel: boolean;
     /** The access is given and the ticket is RESOLVED: until it closes by itself the requester can report an issue. */
@@ -112,17 +114,10 @@ export interface RequestFlowView {
         answers: { department: string; division: string; jobTitle: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
-        signedUploads: Array<{
-            id: string;
-            version: number;
-            status: SignedUploadStatus;
-            revisionReason: string | null;
-            uploadedByName: string;
-            reviewedByName: string | null;
-            reviewedAt: string | null;
-            createdAt: string;
-            files: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
-        }>;
+        /** The viewer may bring in or replace the signed form now (from the computer or the chat). */
+        canChangeSignedForm: boolean;
+        /** Every version of the signed form, newest first, wherever it came from. */
+        signedUploads: SignedUploadView[];
     };
 }
 
@@ -239,13 +234,14 @@ export class RequestFlowQueryService {
             revisions: revisions.map((r) => ({
                 version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
                 ...(scanned.has(r.version) ? { hasScan: true } : {}),
+                ...(r.signedFormSource ? { signedForm: r.signedFormSource } : {}),
             })),
             viewerRoleInFlow: role,
             canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
             ...(resolved ? { resolved: { autoCloseAt: isoOrNull(ctx.ticket.resolutionDeadlineAt) } } : {}),
             ...(grant ? { grantedBy: { name: (grant.actorId && people.get(grant.actorId)) || '', at: grant.createdAt.toISOString() } } : {}),
             ...(accessIssue ? { accessIssue } : {}),
-            ...(ctx.hardware ? { hardware: await this.hardwareView(ctx, scheduleView, role === 'ICT') } : { eform: await this.eformView(ctx) }),
+            ...(ctx.hardware ? { hardware: await this.hardwareView(ctx, scheduleView, role === 'ICT') } : { eform: await this.eformView(ctx, viewer, role) }),
         };
     }
 
@@ -388,7 +384,7 @@ export class RequestFlowQueryService {
         };
     }
 
-    private async eformView(ctx: FlowContext): Promise<NonNullable<RequestFlowView['eform']>> {
+    private async eformView(ctx: FlowContext, viewer: FlowViewer, role: ViewerRoleInFlow): Promise<NonNullable<RequestFlowView['eform']>> {
         const eform = ctx.eform!;
         const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, [ACCESS_KEPT_KEY]: kept, [GIVEN_END_KEY]: givenEnd, [ACCESS_ISSUE_KEY]: _issue, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
         const fields: Record<string, string> = {};
@@ -420,17 +416,8 @@ export class RequestFlowQueryService {
             },
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
-            signedUploads: uploads.map((u) => ({
-                id: u.id,
-                version: u.version,
-                status: u.status,
-                revisionReason: u.revisionReason ?? null,
-                uploadedByName: uploadPeople.get(u.uploadedById) ?? ctx.requesterName,
-                reviewedByName: u.reviewedById ? (uploadPeople.get(u.reviewedById) ?? null) : null,
-                reviewedAt: u.reviewedAt ? new Date(u.reviewedAt).toISOString() : null,
-                createdAt: new Date(u.createdAt).toISOString(),
-                files: (u.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes })),
-            })),
+            canChangeSignedForm: !signedFormRefusal(eform, { isRequester: viewer.userId === ctx.requesterId, isIct: role === 'ICT' }),
+            signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName)),
         };
     }
 }

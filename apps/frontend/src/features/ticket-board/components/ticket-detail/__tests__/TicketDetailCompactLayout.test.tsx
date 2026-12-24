@@ -80,7 +80,7 @@ const flowView = {
     documentVersion: 1,
     revisions: [],
     viewerRoleInFlow: 'REQUESTER',
-    eform: { formType: 'VPN', documentNumber: 'F/ICT/04/0026', startDate: '2027-01-01', endDate: '2027-12-31', approvalMode: 'PAPER_UPLOAD', fields: {}, hasCredentials: true, requiresGm: false },
+    eform: { formType: 'VPN', documentNumber: 'F/ICT/04/0026', startDate: '2027-01-01', endDate: '2027-12-31', approvalMode: 'PAPER_UPLOAD', canChangeSignedForm: true, fields: {}, hasCredentials: true, requiresGm: false },
 };
 
 function stubTicket(ticket: typeof regularTicket) {
@@ -219,12 +219,13 @@ describe('Ticket detail compact laptop behavior (ICT & Requester)', () => {
             expect(stream.contains(floatBar)).toBe(false);
             expect(floatBar.textContent).toContain('Upload form ber-TTD');
 
-            // Clicking the CTA directly inside `request-status-float` opens the action dialog immediately.
+            // Clicking the CTA directly inside `request-status-float` opens the file picker at once.
             const floatCta = floatBar.querySelector('button[data-primary="true"]') as HTMLButtonElement;
             expect(floatCta).toBeTruthy();
+            const openPicker = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
             fireEvent.click(floatCta);
-            expect(screen.getByRole('dialog')).toBeInTheDocument();
-            fireEvent.keyDown(document, { key: 'Escape' });
+            expect(openPicker).toHaveBeenCalledTimes(1);
+            openPicker.mockRestore();
 
             // Clicking "Detail" in the floating pill scrolls `.chat-stream` back to the top bar and hides the float pill.
             fireEvent.click(screen.getByRole('button', { name: 'Lihat status lengkap di atas' }));

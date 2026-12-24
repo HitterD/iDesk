@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CloudUpload, FileText, Image as ImageIcon, Info, Upload, X } from 'lucide-react';
+import { CloudUpload, FileText, Image as ImageIcon, Upload, X } from 'lucide-react';
 
 export const SIGNED_FORM_MAX_FILES = 3;
 export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
@@ -8,7 +8,6 @@ const ALLOWED_EXT = ['.pdf', '.jpg', '.jpeg', '.png'];
 export interface EformSignedUploadBoxProps {
     files: File[];
     onChange: (files: File[]) => void;
-    showSkipNotice?: boolean;
     hint?: string;
     onValidationError?: (msg: string) => void;
 }
@@ -28,7 +27,6 @@ const fileExt = (name: string): string => {
 export function EformSignedUploadBox({
     files,
     onChange,
-    showSkipNotice = true,
     hint,
     onValidationError,
 }: EformSignedUploadBoxProps) {
@@ -135,19 +133,6 @@ export function EformSignedUploadBox({
                         );
                     })}
                 </ul>
-            )}
-
-            {showSkipNotice && (
-                <div className="up-skip">
-                    <Info size={16} aria-hidden="true" />
-                    <div>
-                        <b>Belum punya form yang sudah ditandatangani? Tidak apa-apa.</b>
-                        <span>
-                            Anda bisa <b>mengirim permintaan sekarang</b> dan mengunggahnya belakangan di halaman tiket atau di{' '}
-                            <b>E-Form saya</b>. Permintaan baru diproses IT setelah form ber-TTD diunggah.
-                        </span>
-                    </div>
-                </div>
             )}
         </div>
     );
