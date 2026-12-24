@@ -26,6 +26,7 @@ import { EformSignedUploadService } from '../services/eform-signed-upload.servic
 import { ApproverDirectoryService } from '../services/approver-directory.service';
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDetailsEditService } from '../services/request-details-edit.service';
+import { RequestDocumentRepairService } from '../services/request-document-repair.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
 import { FinalDocumentService } from '../services/final-document.service';
 import { RequestDocumentService } from '../services/request-document.service';
@@ -67,6 +68,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
     };
     let docsSvc: { bump: jest.Mock };
     const finalsSvc = { preview: jest.fn(), build: jest.fn() };
+    const repairSvc = { repair: jest.fn() };
     let activeUserIds: Set<string>;
     let notifier: { askApprover: jest.Mock; tellRequester: jest.Mock; tellUser: jest.Mock };
 
@@ -156,6 +158,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                 { provide: EFormDocumentService, useValue: {} },
                 { provide: RequestDocumentService, useValue: docsSvc },
                 { provide: FinalDocumentService, useValue: finalsSvc },
+                { provide: RequestDocumentRepairService, useValue: repairSvc },
                 { provide: RequestFlowStepper, useValue: stepper },
                 { provide: AuditService, useValue: { logAsync: jest.fn() } },
                 { provide: EventEmitter2, useValue: { emit: jest.fn() } },
@@ -214,6 +217,24 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
             id: EFORM_ID, formType: EFormType.VPN, siteId: 'site-1', requesterId: 'req-1', status: EFormStatus.PENDING_GM,
             approvalMode: 'IN_APP', currentApproverId: GM_ID, requiresGm: true, gmApproverId: GM_ID, gmApprovedAt: null,
         };
+    });
+
+    it('POST /request-flow/:ticketId/final-document/repair: ICT only, and a reason and the version it replaces are required', async () => {
+        repairSvc.repair.mockResolvedValue({ version: 7 });
+        const post = () => request(app.getHttpServer()).post(`/request-flow/${TICKET_ID}/final-document/repair`);
+        const body = { uploadId: EFORM_ID, layout: 'AUTO', server: '203.0.113.24', username: 'uji.vpn', password: 'Fiktif#1', useSavedSignature: true, reason: '  IP salah ketik ', replacesVersion: 6 };
+
+        await post().send(body).expect(200, { version: 7 });
+        expect(repairSvc.repair).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1' }), TICKET_ID, expect.objectContaining({ reason: 'IP salah ketik', replacesVersion: 6 }), expect.anything());
+
+        for (const bad of [{ reason: undefined }, { reason: '  abc  ' }, { replacesVersion: undefined }, { accessExpiresAt: '31-12-2027' }, { uploadId: 'x' }, { mode: 'NO_CREDENTIALS' }]) {
+            await post().send({ ...body, ...bad }).expect(400);
+        }
+        for (const role of [UserRole.USER, UserRole.MANAGER, UserRole.AGENT_ORACLE]) {
+            actor = { ...actor, role };
+            await post().send(body).expect(403);
+        }
+        expect(repairSvc.repair).toHaveBeenCalledTimes(1);
     });
 
     it('POST /request-flow/:ticketId/final-document/preview: ICT only, checked input, never cached, says what was made', async () => {

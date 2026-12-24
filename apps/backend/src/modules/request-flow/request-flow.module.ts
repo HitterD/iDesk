@@ -25,6 +25,7 @@ import { RequestInstallFlowService } from './services/request-install-flow.servi
 import { RequestProcurementFlowService } from './services/request-procurement-flow.service';
 import { RequestConfirmFlowService } from './services/request-confirm-flow.service';
 import { RequestDocumentNumberService } from './services/request-document-number.service';
+import { RequestDocumentRepairService } from './services/request-document-repair.service';
 import { RequestFlowFinalizer } from './services/request-flow-finalizer';
 import { RequestFulfillFlowService } from './services/request-fulfill-flow.service';
 import { DevicesAccessService } from './services/devices-access.service';
@@ -45,7 +46,7 @@ import { UsersModule } from '../users/users.module';
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService, FinalDocumentService,
         RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
-        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService,
+        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestDocumentRepairService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService,
     ],
 })
 export class RequestFlowModule {}

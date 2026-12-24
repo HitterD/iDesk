@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleSlash, FileSignature, KeyRound, MessageSquareWarning, PenLine, RotateCcw,
+    ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleSlash, FileCheck, FileSignature, KeyRound, MessageSquareWarning, PenLine, RotateCcw,
     ShieldCheck, ThumbsUp, Undo2, Upload, UserCheck, XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -71,6 +71,7 @@ const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
     REMINDED: { icon: Bell, text: 'pengingat persetujuan dikirim', tone: 'info' },
     FULFILLED: { icon: KeyRound, text: 'akses diberikan', tone: 'ok' },
     CONFIRMED: { icon: CheckCircle2, text: 'dikonfirmasi selesai', tone: 'ok' },
+    DOCUMENT_REPAIRED: { icon: FileCheck, text: 'dokumen final diperbaiki', tone: 'info' },
     ISSUE_REPORTED: { icon: MessageSquareWarning, text: 'dilaporkan belum berfungsi', tone: 'bad' },
 };
 

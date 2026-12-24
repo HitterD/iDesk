@@ -82,3 +82,12 @@ describe('unknown statuses', () => {
         warn.mockRestore();
     });
 });
+
+describe('phaseLabelOf: an e-form that ended while an access given earlier still stands', () => {
+    it('withdrawn is not called refused; every other ending keeps its words', () => {
+        expect(phaseLabelOf('rejected', { kind: 'EFORM', formType: 'VPN' }, false, true)).toBe('Dibatalkan');
+        expect(phaseLabelOf('rejected', { kind: 'EFORM', formType: 'VPN' }, true, true)).toBe('Ditutup tanpa form ber-TTD baru');
+        expect(phaseLabelOf('rejected', { kind: 'EFORM', formType: 'VPN' })).toBe('Ditolak');
+        expect(phaseLabelOf('rejected', { kind: 'HARDWARE' })).toBe('Ditolak');
+    });
+});

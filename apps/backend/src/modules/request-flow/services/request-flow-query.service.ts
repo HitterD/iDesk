@@ -9,10 +9,12 @@ import { InstallStatus } from '../../hardware-request/domain/enums/install-statu
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY, openAccessIssue, type AccessIssue } from '../domain/access-issue';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { repairRefusal } from '../domain/document-repair';
 import { signedFormRefusal } from '../domain/signed-form-rights';
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { isGrantRevision } from '../domain/grant-revision';
@@ -83,7 +85,7 @@ export interface RequestFlowView {
     returnedReason: string | null;
     rescheduleCount: number;
     documentVersion: number;
-    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean; signedForm?: SignedFormSourceInfo }[];
+    revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean; signedForm?: SignedFormSourceInfo; hasPdf?: boolean; correctionReason?: string }[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel: boolean;
     /** The access is given and the ticket is RESOLVED: until it closes by itself the requester can report an issue. */
@@ -116,6 +118,8 @@ export interface RequestFlowView {
         requiresGm: boolean;
         /** The viewer may bring in or replace the signed form now (from the computer or the chat). */
         canChangeSignedForm: boolean;
+        /** The viewer may correct the final document now ("Perbaiki dokumen"). */
+        canRepairDocument: boolean;
         /** Every version of the signed form, newest first, wherever it came from. */
         signedUploads: SignedUploadView[];
     };
@@ -235,6 +239,8 @@ export class RequestFlowQueryService {
                 version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
                 ...(scanned.has(r.version) ? { hasScan: true } : {}),
                 ...(r.signedFormSource ? { signedForm: r.signedFormSource } : {}),
+                ...(r.finalPdfName ? { hasPdf: true } : {}),
+                ...(r.correctionReason ? { correctionReason: r.correctionReason } : {}),
             })),
             viewerRoleInFlow: role,
             canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
@@ -417,6 +423,7 @@ export class RequestFlowQueryService {
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
             canChangeSignedForm: !signedFormRefusal(eform, { isRequester: viewer.userId === ctx.requesterId, isIct: role === 'ICT' }),
+            canRepairDocument: !repairRefusal(eform, role === 'ICT', localDateKey(this.now(), DEFAULT_TIMEZONE)),
             signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName)),
         };
     }

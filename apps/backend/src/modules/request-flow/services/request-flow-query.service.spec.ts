@@ -241,7 +241,7 @@ describe('RequestFlowQueryService.view', () => {
         expect(view.hardware).toBeUndefined();
         expect(view.eform).toEqual({
             formType: 'VPN', documentNumber: 'F/ICT/04/0120', startDate: '2026-11-23', endDate: '2027-01-01',
-            approvalMode: 'IN_APP', canChangeSignedForm: false, signedUploads: [],
+            approvalMode: 'IN_APP', canChangeSignedForm: false, canRepairDocument: false, signedUploads: [],
             fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, answers: { department: '', division: '', jobTitle: '', nasSelections: [], screenshots: [], selectedNasServers: [] }, hasCredentials: true, requiresGm: true,
         });
         expect(view.phase).toBe('appr_mgr');
