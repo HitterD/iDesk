@@ -76,6 +76,23 @@ describe('stampDocumentNumber', () => {
         await expect(stampDocumentNumber(Buffer.from('not a pdf'), OLD_NO, NEW_NO)).resolves.toEqual({ ok: false, reason: 'UNREADABLE' });
     });
 
+    // Node copies a small Buffer into a shared pool at a shifting offset, which pdf-parse's old pdf.js ignores.
+    // Under 4 KB the file is pooled on every Node 24; since 24.24 the limit is 32 KB, so real signed forms are too.
+    it('reads a small PDF every time, wherever Node puts it in its buffer pool', async () => {
+        const doc = await PDFDocument.create();
+        doc.addPage([595, 842]).drawText(`: ${OLD_NO}`, { x: 415, y: 800, size: 8 });
+        const pdf = Buffer.from(await doc.save());
+        expect(pdf.length).toBeLessThan(4096);
+
+        const refusals: string[] = [];
+        for (let attempt = 0; attempt < 20; attempt++) {
+            Buffer.from('x'.repeat(1 + attempt * 37)); // moves the pool offset
+            const result = await stampDocumentNumber(pdf, OLD_NO, NEW_NO);
+            if (result.ok === false) refusals.push(result.reason);
+        }
+        expect(refusals).toEqual([]);
+    });
+
     it('uses the small header size for a long number, like the generator', async () => {
         const pdf = await generated(OLD_NO);
         const result = await stampDocumentNumber(pdf, OLD_NO, 'F/ICT/04-NAS/000000031');
