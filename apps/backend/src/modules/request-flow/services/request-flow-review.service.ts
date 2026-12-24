@@ -31,6 +31,7 @@ import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText } from '../pdf/hardware-request-pdf';
 import type { ApproveDto } from '../dto/approve.dto';
 import type { ReviewDto } from '../dto/review.dto';
+import { keptAccessMarks } from './kept-access';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -250,7 +251,12 @@ export class RequestFlowReviewService {
                 announce = (await this.hardware.cancelWith(manager, { id: actor.userId, role: isIt ? 'ICT_STAFF' : 'USER' }, ctx.hardware.id, { allowed: isIt ? IT_CANCEL_STATES : REQUESTER_CANCEL_STATES })).announce;
             } else {
                 if (EFORM_FINISHED.includes(ctx.eform!.status)) throw new ConflictException(MESSAGES.cancelFinished);
-                await manager.update(EFormRequest, { id: ctx.eform!.id }, { status: EFormStatus.CANCELLED, currentApproverId: null, resolvedAt: new Date() });
+                // An access given earlier is not taken away by this: it stays watched until it ends.
+                const kept = await keptAccessMarks(manager, ctx.flow.id, ctx.eform!);
+                await manager.update(EFormRequest, { id: ctx.eform!.id }, {
+                    status: EFormStatus.CANCELLED, currentApproverId: null, resolvedAt: new Date(),
+                    ...(kept ? { formData: { ...(ctx.eform!.formData ?? {}), ...kept } as never } : {}),
+                });
                 await manager.update(EFormApproval, { eformRequestId: ctx.eform!.id, action: 'PENDING' }, { action: 'REJECTED', actionAt: new Date(), notes: 'Dibatalkan' });
             }
             await this.documents.bump(ctx.flow.id, 'FIN', `Dibatalkan oleh ${actor.fullName} · terkunci`, actor.userId, manager);

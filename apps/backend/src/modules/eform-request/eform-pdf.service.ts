@@ -252,16 +252,17 @@ export class EFormPdfService {
         doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#000000').text('PEMOHON', startX, curY);
 
         curY += 14;
-        const secret = (value: string | undefined, fallback: string): GridCell =>
-          ({ label: '', value: value || fallback, bold: Boolean(value), muted: !value });
+        // Only a VPN access has these to fill in; the other forms leave the row to the applicant's own data.
+        const access = (label: string, value: string | undefined, fallback = 'Diisi oleh ICT'): { right?: GridCell } =>
+          (eformRequest.formType === EFormType.VPN ? { right: { label, value: value || fallback, bold: Boolean(value), muted: !value } } : {});
         const email = eformRequest.requesterEmail || `${eformRequest.requesterName.toLowerCase().replace(/\s+/g, '.')}@kapalapi.co.id`;
         const division = String(eformRequest.formData?.divisi ?? '').trim();
         const accessEnd = eformRequest.formData?.sampaiTanggal ? formatDateId(eformRequest.formData.sampaiTanggal) : NO_END_DATE;
         const pemohonEnd = drawFieldGrid(doc, startX, curY, pageWidth, [
           { left: { label: 'Nama:', value: eformRequest.requesterName || '-', bold: true }, right: { label: 'Berlaku s/d:', value: accessEnd } },
-          { left: { label: 'E-mail:', value: email }, right: { ...secret(credential?.vpnServer, 'Diisi oleh ICT'), label: 'IP Server:' } },
-          { left: { label: 'Jabatan:', value: eformRequest.requesterJobTitle || 'Staff' }, right: { ...secret(credential?.username, 'Diisi oleh ICT'), label: 'Username:' } },
-          { left: { label: 'Departemen:', value: eformRequest.requesterDepartment || '-' }, right: { ...secret(credential?.password, isConfirmed ? '-' : 'Diisi oleh ICT'), label: 'Password:' } },
+          { left: { label: 'E-mail:', value: email }, ...access('IP Server:', credential?.vpnServer) },
+          { left: { label: 'Jabatan:', value: eformRequest.requesterJobTitle || 'Staff' }, ...access('Username:', credential?.username) },
+          { left: { label: 'Departemen:', value: eformRequest.requesterDepartment || '-' }, ...access('Password:', credential?.password, isConfirmed ? '-' : undefined) },
           { left: { label: 'Divisi:', value: division || '-' } },
         ], 8, flow);
 

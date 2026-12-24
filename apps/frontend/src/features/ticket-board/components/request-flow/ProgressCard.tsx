@@ -1,5 +1,5 @@
 import { Check, ListChecks, X } from 'lucide-react';
-import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, type RequestFlowView } from './flowTypes';
+import { closureLabel, isAdministrativeClosure, type RequestFlowView } from './flowTypes';
 import { stageInfo, type Stage } from './progress';
 
 function StageBody({ stage }: { stage: Stage }) {
@@ -36,7 +36,7 @@ export function ProgressCard({ view }: { view: RequestFlowView }) {
     const label = view.phase === 'done'
         ? (view.resolved ? 'Resolved' : 'Selesai')
         : adminClosed
-            ? CLOSED_WITHOUT_ACCESS_LABEL
+            ? closureLabel(view)
             : view.phase === 'rejected'
                 ? 'Ditolak'
                 : `Tahap ${curIdx + 1} dari ${stages.length}`;

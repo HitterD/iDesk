@@ -460,6 +460,16 @@ export class RequestFlowController {
         return this.signedUploads.revise(actorOf(req), ticketId, dto.reason);
     }
 
+    @Post(':ticketId/signed-form/:uploadId/discard')
+    @HttpCode(200)
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'ICT takes back a wrong file it stored on an older request that is signed in the app' })
+    discardSignedForm(
+        @Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Param('uploadId', ParseUUIDPipe) uploadId: string,
+    ) {
+        return this.signedUploads.discard(actorOf(req), ticketId, uploadId);
+    }
+
     @Get(':ticketId/signed-form/:uploadId/files/:fileId')
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'Download or preview a file from a signed-form upload version' })

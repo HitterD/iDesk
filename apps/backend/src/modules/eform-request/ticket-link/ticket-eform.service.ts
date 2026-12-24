@@ -12,6 +12,7 @@ import { validateTicketSiteAccess } from '../../ticketing/utils/site-access.util
 import { NotificationService } from '../../notifications/notification.service';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { TicketEFormLinkService } from './ticket-eform-link.service';
+import { ACCESS_KEPT_KEY } from '../../request-flow/domain/access-issue';
 import { accessName, eformCode } from './eform-ticket.util';
 
 /** Type-specific fields IT may prefill; everything else in `details` is ignored. */
@@ -35,6 +36,8 @@ export interface TicketEFormSummary {
     requiresGm: boolean;
     rejectionReason: string | null;
     administrativeClosureReason?: string;
+    /** Closed without a new signed form, but the access given earlier still stands. */
+    accessKept?: boolean;
     createdAt: Date;
     submittedAt: Date | null;
     resolvedAt: Date | null;
@@ -141,6 +144,7 @@ export class TicketEFormService {
                 requiresGm: Boolean(request.requiresGm),
                 rejectionReason: request.rejectionReason || null,
                 ...(request.status === EFormStatus.CANCELLED && typeof closureReason === 'string' ? { administrativeClosureReason: closureReason } : {}),
+                ...(request.status === EFormStatus.CANCELLED && request.formData?.[ACCESS_KEPT_KEY] ? { accessKept: true } : {}),
                 createdAt: request.createdAt,
                 submittedAt: request.submittedAt ?? null,
                 resolvedAt: request.resolvedAt ?? null,

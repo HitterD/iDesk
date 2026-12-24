@@ -1,8 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, Raw, Repository } from 'typeorm';
 import { EFormRequest, EFormStatus } from '../entities';
+import { ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../../request-flow/domain/access-issue';
 import { NotificationCenterService } from '../../notifications/notification-center.service';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { runOncePerPeriod } from '../../../shared/core/utils/run-exclusive';
@@ -72,7 +73,12 @@ export class EFormExpirationReminderCron {
 
   async scanAndNotify(referenceNow = new Date()): Promise<number> {
     const confirmedRequests = await this.eformRepo.find({
-      where: { status: EFormStatus.CONFIRMED },
+      where: [
+        { status: EFormStatus.CONFIRMED },
+        // The space before ->> matters: without it TypeORM does not translate the column name and the whole query fails.
+        // Closed without a new signed form while the access given earlier still works: it ends like any other.
+        { status: EFormStatus.CANCELLED, formData: Raw((column) => `${column} ->> '${ACCESS_KEPT_KEY}' = 'true'`) },
+      ],
     });
 
     if (confirmedRequests.length === 0) {
@@ -89,7 +95,7 @@ export class EFormExpirationReminderCron {
       const credDate = credExpiresByReq.get(req.id);
       const sampaiTanggalStr = credDate
         ? localDateKey(credDate, DEFAULT_TIMEZONE)
-        : req.formData?.sampaiTanggal;
+        : req.formData?.[GIVEN_END_KEY] ?? req.formData?.sampaiTanggal;
       if (!sampaiTanggalStr) {
         // Permanent access (e.g. Website permanent), skip
         continue;

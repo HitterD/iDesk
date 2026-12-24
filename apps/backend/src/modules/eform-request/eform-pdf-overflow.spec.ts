@@ -112,7 +112,8 @@ describe('EFormPdfService multi-page long answers without truncation', () => {
     expect(withFooter.text).toContain('situs-nomor-199.example.com');
     expect(withFooter.text).toContain('ALASAN-END');
     expect(withFooter.text).toContain('DIISI OLEH ICT');
-    expect(withFooter.perPage[2].text).not.toContain('Lanjutan:');
+    // The label only stands where an answer really goes on.
+    for (const p of withFooter.perPage.filter((page) => page.text.includes('Lanjutan:'))) expect(p.text).toMatch(/^Lanjutan: \S/);
     for (const p of withFooter.perPage) {
       expect(p.maxBodyY).toBeLessThanOrEqual(FOOTER_Y - 6);
       expect(p.minFooterY).toBeGreaterThanOrEqual(FOOTER_Y);

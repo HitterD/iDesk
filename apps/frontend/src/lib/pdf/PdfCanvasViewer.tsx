@@ -6,14 +6,17 @@ interface PdfCanvasViewerProps {
     label: string;
     /** Widest a page is drawn, in CSS px. */
     maxWidth?: number;
+    /** Draw every page exactly this wide (CSS px), sharp on dense screens; for a frame that zooms and scrolls by itself. */
+    width?: number;
 }
 
 const MIN_WIDTH = 300;
 const SIDE_GUTTER = 28;
 const DEFAULT_WIDTH = 640;
+const MAX_DENSITY = 2;
 
 /** Draws every page of a PDF onto canvases with pdfjs-dist: nothing depends on the browser's own PDF plugin (no blank iframe). */
-export function PdfCanvasViewer({ data, label, maxWidth = 720 }: PdfCanvasViewerProps) {
+export function PdfCanvasViewer({ data, label, maxWidth = 720, width: exactWidth }: PdfCanvasViewerProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const [failed, setFailed] = useState(false);
 
@@ -34,14 +37,16 @@ export function PdfCanvasViewer({ data, label, maxWidth = 720 }: PdfCanvasViewer
                 if (cancelled) { void loaded.destroy(); return; }
                 doc = loaded;
                 host.innerHTML = '';
-                const width = Math.min(maxWidth, Math.max(MIN_WIDTH, host.clientWidth - SIDE_GUTTER || DEFAULT_WIDTH));
+                const density = exactWidth ? Math.min(MAX_DENSITY, window.devicePixelRatio || 1) : 1;
+                const width = exactWidth ?? Math.min(maxWidth, Math.max(MIN_WIDTH, host.clientWidth - SIDE_GUTTER || DEFAULT_WIDTH));
                 for (let pageNo = 1; pageNo <= loaded.numPages; pageNo++) {
                     const page = await loaded.getPage(pageNo);
-                    const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+                    const viewport = page.getViewport({ scale: (width * density) / page.getViewport({ scale: 1 }).width });
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.round(viewport.width);
                     canvas.height = Math.round(viewport.height);
                     canvas.className = 'pv-canvas';
+                    if (exactWidth) canvas.style.width = `${exactWidth}px`;
                     const context = canvas.getContext('2d');
                     if (context) {
                         const task = page.render({ canvasContext: context, viewport });
@@ -61,7 +66,7 @@ export function PdfCanvasViewer({ data, label, maxWidth = 720 }: PdfCanvasViewer
             render?.cancel();
             void doc?.destroy();
         };
-    }, [data, maxWidth]);
+    }, [data, maxWidth, exactWidth]);
 
     return (
         <>

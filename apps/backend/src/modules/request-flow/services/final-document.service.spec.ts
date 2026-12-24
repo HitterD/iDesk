@@ -28,6 +28,8 @@ describe('FinalDocumentService', () => {
     let upload: Partial<EFormSignedUpload>;
     let revision: Partial<RequestDocumentRevision> | null;
     let edited: boolean;
+    let newer: Partial<EFormSignedUpload>[];
+    let numberChange: { version: number } | null;
 
     beforeAll(async () => {
         form = await paperForm();
@@ -44,10 +46,13 @@ describe('FinalDocumentService', () => {
         };
         revision = null;
         edited = false;
+        newer = [];
+        numberChange = null;
     });
 
     const manager = {
-        findOne: jest.fn(async (entity: unknown): Promise<unknown> => (entity === EFormRequest ? request : entity === EFormSignedUpload ? upload : revision)),
+        findOne: jest.fn(async (entity: unknown, opts?: any): Promise<unknown> => (entity === EFormRequest ? request : entity === EFormSignedUpload ? upload : opts?.where?.label ? numberChange : revision)),
+        find: jest.fn(async () => [...newer, upload]),
         exists: jest.fn(async () => edited),
     };
     const ctx = () => ({
@@ -56,7 +61,7 @@ describe('FinalDocumentService', () => {
     });
     const service = () => new FinalDocumentService({ manager } as never, { load: async () => ctx() } as never, new EFormPdfService());
     const input = (over: Partial<FinalDocumentInput> = {}): FinalDocumentInput => ({
-        source: { uploadId: UPLOAD_ID }, layout: 'AUTO', position: positionOf(form.cells), numberOnPaper: true, access: ACCESS,
+        source: { uploadId: UPLOAD_ID }, layout: 'AUTO', position: positionOf(form.cells), paperQr: '999999-TST-0001/v1', access: ACCESS,
         grantedBy: 'RINA CONTOH', accessEnd: '2027-12-31', signature, ...over,
     });
     const build = (over: Partial<FinalDocumentInput> = {}) => service().build(ctx() as never, 5, input(over), manager as never);
@@ -121,7 +126,7 @@ describe('FinalDocumentService', () => {
         });
 
         it('prints the number on a paper that was printed before it had one, and needs the header for that (Q17)', async () => {
-            const made = await build({ numberOnPaper: false });
+            const made = await build({ paperQr: 'DRAFT-VPN/v1' });
             expect(made.form).toBe('OVERLAY');
             const [x, y] = form.cells.number;
             const number = (await readText(made.shared))[0].filter((t) => t.str === ': F/ICT/04/9999').pop()!;
@@ -129,8 +134,16 @@ describe('FinalDocumentService', () => {
             expect(Math.abs(number.y - (y + 2.5 + 7.5 * 0.718))).toBeLessThan(0.5);
 
             const { number: _cut, ...rest } = form.cells;
-            expect(await build({ numberOnPaper: false, position: positionOf(rest) })).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'NUMBER_POSITION' });
-            expect(await build({ numberOnPaper: true, position: positionOf(rest) })).toMatchObject({ form: 'OVERLAY' });
+            expect(await build({ paperQr: undefined, position: positionOf(rest) })).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'NUMBER_POSITION' });
+            expect(await build({ position: positionOf(rest) })).toMatchObject({ form: 'OVERLAY' });
+        });
+
+        it('prints the current number when it was changed after the paper was printed', async () => {
+            numberChange = { version: 3 };
+            const numbers = async (paperQr: string) => (await readText((await build({ paperQr })).shared))[0].filter((t) => t.str === ': F/ICT/04/9999').length;
+            expect(await numbers('999999-TST-0001/v2')).toBe(2);
+            expect(await numbers('999999-TST-0001/v3')).toBe(1);
+            expect(await numbers('999999-TST-0002/v9')).toBe(2);
         });
 
         it.each([90, 180, 270])('a scan stored with /Rotate %i: same place, and shown upright', async (turn) => {
@@ -213,6 +226,19 @@ describe('FinalDocumentService', () => {
             expect((await build()).twoPageReason).toBe('DIGITALLY_SIGNED');
         });
 
+        it('an approver signed in iDesk after the paper came in: two pages, so that signature is in the document', async () => {
+            const sign = (signedAt: string, over = {}) => { request = paperRequest({ signatures: [{ signerRole: 'GM', signerName: 'ANDI CONTOH', signatureData: signature, signedAt: new Date(signedAt), ...over }] } as never); };
+            // The upload came in at 2026-12-23T07:00Z.
+            sign('2026-12-23T08:00:00Z');
+            expect(await build()).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'SIGNED_LATER' });
+            sign('2026-12-23T06:00:00Z');
+            expect((await build()).form).toBe('OVERLAY');
+            sign('2026-12-23T08:00:00Z', { signatureData: null, how: 'paper' });
+            expect((await build()).form).toBe('OVERLAY');
+            sign('2026-12-23T08:00:00Z', { signerRole: 'VOID_GM' });
+            expect((await build()).form).toBe('OVERLAY');
+        });
+
         it('a password too long for its cell makes both copies two pages', async () => {
             const long = 'W'.repeat(60);
             const made = await build({ access: { ...ACCESS, password: long } });
@@ -234,9 +260,28 @@ describe('FinalDocumentService', () => {
 
         it('granted again: compares with the signed date, not with the date ICT gave the first time', async () => {
             request = paperRequest({ formData: { ...formData(), sampaiTanggal: '2027-06-30', signedEndDate: '2027-12-31', fulfilledWithoutCredentials: false } } as never);
+            upload.signedEndDate = '2027-12-31';
             expect((await build({ accessEnd: '2027-06-30' })).twoPageReason).toBe('PERIOD_DIFFERS');
             expect((await build({ accessEnd: '2027-12-31' })).form).toBe('OVERLAY');
             await expect(build({ accessEnd: '2028-06-30', statedPaperEnd: '2029-01-01' })).rejects.toThrow('melebihi');
+        });
+
+        it('a paper that came in after a grant has its own date: never the one of the paper before it', async () => {
+            // The request still carries 31-12-2027 of the first paper; nobody has read the new one yet.
+            request = paperRequest({ formData: { ...formData(), sampaiTanggal: '2027-06-30', signedEndDate: '2027-12-31', fulfilledWithoutCredentials: false } } as never);
+            await expect(build({ accessEnd: '2027-06-30' })).rejects.toThrow('belum diketahui');
+            await expect(build({ accessEnd: '2027-12-31', statedPaperEnd: '2027-09-30' })).rejects.toThrow('melebihi form ber-TTD (30-09-2027)');
+            expect((await build({ accessEnd: '2027-09-30', statedPaperEnd: '2027-09-30' })).form).toBe('OVERLAY');
+            // Once stored on the version, that answer wins over a later one.
+            upload.signedEndDate = '2027-09-30';
+            await expect(build({ accessEnd: '2027-12-31', statedPaperEnd: '2027-12-31' })).rejects.toThrow('30-09-2027');
+        });
+
+        it('a paper without an end date allows every date, and that is not the same as unknown', async () => {
+            request = paperRequest({ formType: EFormType.WEBSITE, formData: { ...formData(), sampaiTanggal: '2027-06-30', fulfilledWithoutCredentials: true } } as never);
+            expect((await build({ access: null, accessEnd: '', statedPaperEnd: '' })).form).toBe('OVERLAY');
+            upload.signedEndDate = '';
+            expect((await build({ access: null, accessEnd: '2028-06-30' })).twoPageReason).toBe('PERIOD_DIFFERS');
         });
 
         it('granted before the signed date was kept: ICT has to say what the paper shows', async () => {
@@ -257,6 +302,19 @@ describe('FinalDocumentService', () => {
             await expect(build({ access: null })).rejects.toThrow('wajib diisi');
             upload.status = 'STALE';
             await expect(build()).rejects.toThrow('tidak berlaku lagi');
+            // An older version does not come back to life when a newer one was voided or refused.
+            upload.status = 'SUPERSEDED';
+            newer = [{ id: 'newer', version: 3, status: 'STALE' }];
+            await expect(build()).rejects.toThrow('tidak berlaku lagi');
+            newer = [];
+            upload.status = 'REVISION_REQUESTED';
+            await expect(build()).rejects.toThrow('sudah meminta revisi');
+            // A wrong file IT took back does not take the older versions with it.
+            upload.status = 'DISCARDED';
+            await expect(build()).rejects.toThrow('sudah dibuang');
+            upload.status = 'SUPERSEDED';
+            newer = [{ id: 'newer', version: 3, status: 'DISCARDED' }];
+            expect((await build()).form).toBe('OVERLAY');
             (upload as unknown) = null;
             await expect(build()).rejects.toThrow('tidak ditemukan');
         });
@@ -302,6 +360,15 @@ describe('FinalDocumentService', () => {
             expect(text).toContain(ACCESS.server);
             expect(text).toContain('RINA CONTOH');
             expect(text.match(/Diisi oleh ICT/g)).toHaveLength(3);
+        });
+
+        it('never shows a VPN as permanent', async () => {
+            request = paperRequest({ formData: { ...paperRequest().formData, sampaiTanggal: '' } } as never);
+            await expect(service().preview(ict, 't-1', dto() as never)).rejects.toThrow('Isi tanggal selesai');
+        });
+
+        it('needs a form to be named', async () => {
+            await expect(service().preview(ict, 't-1', { layout: 'AUTO' } as never)).rejects.toThrow('Pilih form ber-TTD dulu');
         });
 
         it.each([UserRole.USER, UserRole.MANAGER, UserRole.AGENT_ORACLE])('is refused to %s', async (role) => {
