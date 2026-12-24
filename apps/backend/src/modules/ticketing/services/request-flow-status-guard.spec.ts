@@ -1,7 +1,10 @@
 import { ConflictException } from '@nestjs/common';
 import { TicketStatus } from '../entities/ticket.entity';
 import { REQUEST_FLOW_FINAL_STEP_CODE } from '../utils/request-flow-state.util';
-import { assertNoManualFlowFinish, assertNoRequesterCloseOverRunningFlow, blocksManualFlowFinish } from './request-flow-status-guard';
+import {
+    assertNoCancelOverRunningRequest, assertNoManualFlowFinish, assertNoRequesterCloseOverRunningFlow,
+    blocksCancelOverRunningRequest, blocksManualFlowFinish,
+} from './request-flow-status-guard';
 
 const flowWith = (hw: string | null, ef: string | null = null) => ({ query: jest.fn(async () => [{ hw, ef }]) }) as never;
 const noFlow = { query: jest.fn(async () => []) } as never;
@@ -48,5 +51,23 @@ describe('request-flow status guard (B2/B3)', () => {
     it('the requester cannot close over a running request, but can over one awaiting confirmation', async () => {
         await expect(assertNoRequesterCloseOverRunningFlow(flowWith('PROCUREMENT'), 't')).rejects.toThrow(ConflictException);
         await expect(assertNoRequesterCloseOverRunningFlow(flowWith('AWAITING_USER_CONFIRMATION'), 't')).resolves.toBeUndefined();
+    });
+});
+
+describe('cancel over a running request (Q20)', () => {
+    const requestRow = (kind: string) => ({ query: jest.fn(async () => [{ kind }]) }) as never;
+
+    it.each(['Hardware', 'E-Form'])('refuses the cancel and names the %s request', async (kind) => {
+        const error = await assertNoCancelOverRunningRequest(requestRow(kind), 't').catch((e) => e);
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error.message).toBe(
+            `Tiket tidak bisa dibatalkan karena permintaan ${kind} pada tiket ini masih berjalan. Batalkan permintaannya dulu atau tunggu sampai selesai.`,
+        );
+        await expect(blocksCancelOverRunningRequest(requestRow(kind), 't')).resolves.toBe(true);
+    });
+
+    it('lets a ticket without a running request through', async () => {
+        await expect(assertNoCancelOverRunningRequest(noFlow, 't')).resolves.toBeUndefined();
+        await expect(blocksCancelOverRunningRequest(noFlow, 't')).resolves.toBe(false);
     });
 });
