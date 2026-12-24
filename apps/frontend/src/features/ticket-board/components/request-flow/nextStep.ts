@@ -1,4 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
+import { givesNoCredentials } from './dialogs/accessData';
 import { CLOSED_WITHOUT_ACCESS_LABEL, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
@@ -20,8 +21,6 @@ export interface NextStep {
 
 const NO_ACTIONS: StepAction[] = [];
 const AUTO_CLOSE_NOTE = 'Tiket tertutup otomatis setelah 1 hari kerja tanpa respons.';
-/** Access kinds IT activates without handing over a username and password. */
-const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' });
 const dayLabel = (iso: string): string => dateLabel.format(new Date(iso));
@@ -55,6 +54,10 @@ function canCancel(view: RequestFlowView): boolean {
     return false;
 }
 
+/** The requester and ICT may open the stored credentials; the server decides per role and audits every read. */
+const showCredentials = (view: RequestFlowView): StepAction[] =>
+    view.eform?.hasCredentials ? [{ act: 'showCred', label: 'Lihat kredensial', icon: 'key' }] : NO_ACTIONS;
+
 function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
     const tone = view.kind === 'HARDWARE' ? 'hw' : 'ef';
     const primaryClass = view.kind === 'HARDWARE' ? 'hwb' : 'efb';
@@ -75,7 +78,7 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
         });
     }
     if (phase === 'done') {
-        return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', '') });
+        return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', ''), more: role === 'ICT' ? showCredentials(view) : NO_ACTIONS });
     }
     if (phase === 'rejected') {
         if (isAdministrativeClosure(view)) {
@@ -114,7 +117,7 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
                 : step({
                     mine: true, icon: 'key', title: 'Akses Anda sudah aktif — silakan dicoba', sub: 'Berhasil login? Tekan "Ya". Gagal? Pilih "Ada kendala".',
                     primary: P('confirm', 'Ya, berhasil', 'check', 'green'), second: P('reportIssue', 'Ada kendala', 'alert', ''),
-                    more: view.eform?.hasCredentials ? [{ act: 'showCred', label: 'Lihat kredensial', icon: 'eye' }] : NO_ACTIONS,
+                    more: showCredentials(view),
                 });
         }
     }
@@ -261,12 +264,12 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
             }
             return step({
                 mine: true, icon: 'key', title: 'Berikan akses', sub: 'Aktifkan akses di sistem, lalu simpan kredensialnya di sini (terenkripsi).',
-                primary: P('fulfill', NO_CREDENTIAL_KINDS.includes(view.eform?.formType ?? '') ? 'Akses sudah aktif' : 'Isi kredensial', 'key'),
+                primary: P('fulfill', givesNoCredentials(view.eform?.formType ?? '') ? 'Akses sudah aktif' : 'Isi kredensial', 'key'),
             });
         case 'confirm':
             return step({
                 tone: 'navy', icon: 'hourglass', title: 'Menunggu konfirmasi pemohon', sub: AUTO_CLOSE_NOTE,
-                more: [{ act: 'confirmOnBehalf', label: 'Konfirmasi atas nama pemohon', icon: 'check' }],
+                more: [{ act: 'confirmOnBehalf', label: 'Konfirmasi atas nama pemohon', icon: 'check' }, ...showCredentials(view)],
             });
         default:
             return step({ tone: 'navy', icon: 'hourglass', title: 'Sedang diproses', sub: '' });

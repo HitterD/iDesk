@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
+import type { EFormCredential } from './entities/eform-credential.entity';
 
 @Injectable()
 export class EFormCredentialService {
@@ -35,5 +36,11 @@ export class EFormCredentialService {
     let plaintext = decipher.update(ciphertext, 'hex', 'utf8');
     plaintext += decipher.final('utf8');
     return plaintext;
+  }
+
+  /** The stored password, or '' when none was ever stored (`passwordKept` on a first grant). */
+  decryptPassword(row: Pick<EFormCredential, 'encryptedPassword' | 'passwordIv' | 'passwordAuthTag'>): string {
+    if (!row.encryptedPassword) return '';
+    return this.decrypt(row.encryptedPassword, row.passwordIv!, row.passwordAuthTag!);
   }
 }

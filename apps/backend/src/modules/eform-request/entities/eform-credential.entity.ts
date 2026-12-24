@@ -17,8 +17,9 @@ export class EFormCredential {
   @Column({ type: 'text' })
   encryptedUsername: string;
 
-  @Column({ type: 'text' })
-  encryptedPassword: string;
+  /** Null (with its iv and tag) only when `passwordKept` and iDesk never stored the password. */
+  @Column({ type: 'text', nullable: true })
+  encryptedPassword: string | null;
 
   @Column()
   iv: string;
@@ -26,11 +27,15 @@ export class EFormCredential {
   @Column()
   authTag: string;
 
-  @Column()
-  passwordIv: string;
+  @Column({ type: 'varchar', nullable: true })
+  passwordIv: string | null;
 
-  @Column()
-  passwordAuthTag: string;
+  @Column({ type: 'varchar', nullable: true })
+  passwordAuthTag: string | null;
+
+  /** IT said the password the user already has stays valid; one stored earlier for this request is carried over. */
+  @Column({ type: 'boolean', default: false })
+  passwordKept: boolean;
 
   @Column({ type: 'varchar', nullable: true })
   vpnServer: string;

@@ -50,7 +50,11 @@ describe('SignedFormResolveDialog', () => {
         expect(screen.getByRole('radio', { name: /ttd\.pdf/ }).getAttribute('aria-checked')).toBe('true');
         expect(screen.getByText(/Dicatat TTD kertas, diimpor oleh Raka/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /Lanjut/ }));
-        fireEvent.click(screen.getByRole('radio', { name: 'Tanpa kredensial' }));
+        expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
+        expect(screen.getByRole('button', { name: /Simpan & Resolved/ })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
+        fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dewi.vpn' } });
+        fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
         fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Akses VPN diaktifkan di FortiGate' } });
         fireEvent.click(screen.getByRole('button', { name: 'Pakai TTD' }));
         fireEvent.click(screen.getByRole('button', { name: /Simpan & Resolved/ }));
@@ -58,7 +62,7 @@ describe('SignedFormResolveDialog', () => {
         const payload = (onSubmit.mock.calls[0] as unknown[])[0] as { source: { from: string; candidate: { path: string } }; reason?: string; fulfill: Record<string, unknown> };
         expect(payload.source.candidate.path).toBe('/uploads/b.pdf');
         expect(payload.reason).toBeUndefined();
-        expect(payload.fulfill).toMatchObject({ mode: 'NO_CREDENTIALS', complete: true, accessExpiresAt: '2027-12-31' });
+        expect(payload.fulfill).toMatchObject({ mode: 'CREDENTIALS', server: '203.0.113.24', username: 'dewi.vpn', passwordKept: true, complete: true, accessExpiresAt: '2027-12-31' });
     });
 
     it('never blocks on the QR: an older or unreadable QR is shown, with an optional note', async () => {
@@ -67,7 +71,11 @@ describe('SignedFormResolveDialog', () => {
         expect((screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement).disabled).toBe(false);
         fireEvent.change(screen.getByLabelText('Catatan impor'), { target: { value: 'GM tanda tangan di form v2' } });
         fireEvent.click(screen.getByRole('button', { name: /Lanjut/ }));
-        fireEvent.click(screen.getByRole('radio', { name: 'Tanpa kredensial' }));
+        expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
+        expect(screen.getByRole('button', { name: /Simpan & Resolved/ })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
+        fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dewi.vpn' } });
+        fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
         fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Akses VPN diaktifkan di FortiGate' } });
         fireEvent.click(screen.getByRole('button', { name: 'Pakai TTD' }));
         fireEvent.click(screen.getByRole('button', { name: /Simpan & Resolved/ }));

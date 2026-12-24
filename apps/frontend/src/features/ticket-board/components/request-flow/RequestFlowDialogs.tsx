@@ -10,6 +10,7 @@ import type { BasketLine, CatalogEntry } from './picker/basket';
 import { flowCalls, type FlowCall } from './useRequestFlow';
 import { ApprovalDialog } from './dialogs/ApprovalDialog';
 import { ArrivalDialog } from './dialogs/ArrivalDialog';
+import { isVpn } from './dialogs/accessData';
 import { CredentialDialog, type Credentials } from './dialogs/CredentialDialog';
 import { DocNumberDialog } from './dialogs/DocNumberDialog';
 import { EditItemsDialog } from './dialogs/EditItemsDialog';
@@ -131,7 +132,7 @@ export function RequestFlowDialogs({
                 <EditItemsDialog open onClose={dialog === 'reviewItems' ? () => setDialog('review') : close} catalog={catalog} initial={basket} onSubmit={(payload) => send(flowCalls.editItems(ticketId, payload))} />
             )}
             {dialog === 'docNumber' && <DocNumberDialog open onClose={close} current={view.eform?.documentNumber ?? view.hardware?.requestNumber ?? ''} signedUploaded={Boolean(view.eform?.signedUploads?.length)} onSubmit={(value) => sendNumber(value)} />}
-            {dialog === 'credentials' && credentials && <CredentialDialog open onClose={close} credentials={credentials} />}
+            {dialog === 'credentials' && credentials && <CredentialDialog open onClose={close} credentials={credentials} serverLabel={isVpn(view.eform?.formType ?? '') ? 'IP Server' : undefined} />}
             {dialog === 'rejectIT' && <RejectDialog open onClose={close} title="Tolak permintaan" onSubmit={(reason) => send(flowCalls.rejectByIt(ticketId, reason))} />}
             {dialog === 'cancelReq' && <RejectDialog open onClose={close} title="Batalkan permintaan" confirmLabel="Batalkan permintaan" onSubmit={() => send(flowCalls.cancel(ticketId))} noReason />}
             {dialog === 'schedule' && (

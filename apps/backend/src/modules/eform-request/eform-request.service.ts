@@ -387,7 +387,7 @@ export class EFormRequestService {
     if (!credential) throw new NotFoundException('Credentials not ready');
 
     const username = this.credentialService.decrypt(credential.encryptedUsername, credential.iv, credential.authTag);
-    const password = this.credentialService.decrypt(credential.encryptedPassword, credential.passwordIv, credential.passwordAuthTag);
+    const password = this.credentialService.decryptPassword(credential);
 
     this.auditService.logAsync({
       userId,
@@ -400,6 +400,7 @@ export class EFormRequestService {
     return {
       username,
       password,
+      passwordKept: Boolean(credential.passwordKept),
       vpnServer: credential.vpnServer,
       notes: credential.notes,
       provisionedAt: credential.provisionedAt,
@@ -589,9 +590,16 @@ export class EFormRequestService {
       });
 
       if (rawCred) {
+        this.auditService.logAsync({
+          userId: userId!,
+          action: AuditAction.CREDENTIALS_VIEWED,
+          entityType: 'EFormRequest',
+          entityId: id,
+          description: 'Opened the E-Form PDF with its credentials',
+        });
         try {
           const username = this.credentialService.decrypt(rawCred.encryptedUsername, rawCred.iv, rawCred.authTag);
-          const password = this.credentialService.decrypt(rawCred.encryptedPassword, rawCred.passwordIv, rawCred.passwordAuthTag);
+          const password = this.credentialService.decryptPassword(rawCred);
           credentialData = {
             username,
             password,

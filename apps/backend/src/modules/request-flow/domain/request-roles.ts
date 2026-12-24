@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { UserRole } from '../../users/enums/user-role.enum';
 
-/** IT staff who process requests (review, remind, import paper signatures, later steps). Credential readers stay ICT_ROLES. */
+/** IT staff who process requests (review, remind, import paper signatures, later steps). Credential readers (CREDENTIAL_READER_ROLES) are the same roles. */
 export const REQUEST_PROCESSOR_ROLES: readonly UserRole[] = [
     UserRole.ADMIN,
     UserRole.AGENT_ADMIN,

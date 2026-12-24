@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArrivalDialog } from '../ArrivalDialog';
 import { CredentialDialog } from '../CredentialDialog';
 import { DocNumberDialog } from '../DocNumberDialog';
-import { FulfillDialog, fulfillReady } from '../FulfillDialog';
+import { accessMissing } from '../accessData';
+import { FulfillDialog } from '../FulfillDialog';
 import { ProcurementDialog, procureLines } from '../ProcurementDialog';
 
 vi.mock('@/components/ui/SignaturePad', () => ({
@@ -90,19 +91,32 @@ describe('ArrivalDialog', () => {
     });
 });
 
-describe('fulfillReady', () => {
-    it('credentials need a username and a password; no credentials needs a note of 10+ characters', () => {
-        expect(fulfillReady({ mode: 'CREDENTIALS', username: 'a', password: '', note: '' })).toBe(false);
-        expect(fulfillReady({ mode: 'CREDENTIALS', username: 'a', password: 'b', note: '' })).toBe(true);
-        expect(fulfillReady({ mode: 'NO_CREDENTIALS', username: '', password: '', note: '123456789' })).toBe(false);
-        expect(fulfillReady({ mode: 'NO_CREDENTIALS', username: '', password: '', note: 'Folder ditambahkan' })).toBe(true);
+describe('accessMissing', () => {
+    const data = { mode: 'CREDENTIALS' as const, server: '203.0.113.24', username: 'a', password: 'b', passwordKept: false };
+    const none = { ...data, mode: 'NO_CREDENTIALS' as const };
+
+    it('a VPN needs IP Server, Username, Password (or the old one) and an end date', () => {
+        expect(accessMissing('VPN', data, '', '2027-12-31')).toBeNull();
+        expect(accessMissing('VPN', { ...data, server: ' ' }, '', '2027-12-31')).toMatch(/IP Server/);
+        expect(accessMissing('VPN', { ...data, username: ' ' }, '', '2027-12-31')).toMatch(/Username/);
+        expect(accessMissing('VPN', { ...data, password: '' }, '', '2027-12-31')).toMatch(/Password/);
+        expect(accessMissing('VPN', { ...data, password: '', passwordKept: true }, '', '2027-12-31')).toBeNull();
+        expect(accessMissing('VPN', data, '', '')).toMatch(/tanggal/);
+    });
+
+    it('other kinds need a username and a password, or a note of 10+ characters without credentials', () => {
+        expect(accessMissing('NETWORK', { ...data, server: '' }, '', '')).toBeNull();
+        expect(accessMissing('NETWORK', { ...data, password: '' }, '', '')).toMatch(/Password/);
+        expect(accessMissing('SYNOLOGY_NAS', none, '123456789', '')).toMatch(/catatan/);
+        expect(accessMissing('SYNOLOGY_NAS', none, 'Folder ditambahkan', '')).toBeNull();
     });
 });
 
 describe('FulfillDialog', () => {
     it('sends credentials with IT\'s signature', async () => {
         const onSubmit = vi.fn(async () => undefined);
-        render(<FulfillDialog open onClose={vi.fn()} signerName="Yudi" formType="VPN" onSubmit={onSubmit} />);
+        render(<FulfillDialog open onClose={vi.fn()} signerName="Yudi" formType="VPN" endDate="2027-02-28" onSubmit={onSubmit} />);
+        fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
         fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
         fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'S3cret!x' } });
         const send = screen.getByRole('button', { name: 'Berikan akses' });
@@ -131,6 +145,24 @@ describe('CredentialDialog', () => {
         expect(screen.getByText('S3cret!x')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Salin password' }));
         await waitFor(() => expect(writeText).toHaveBeenCalledWith('S3cret!x'));
+    });
+});
+
+describe('CredentialDialog with the old password', () => {
+    it('still reveals and copies it when iDesk has it stored', () => {
+        render(<CredentialDialog open onClose={vi.fn()} credentials={{ username: 'leony.r', password: 'S3cret!x', passwordKept: true }} />);
+        expect(screen.getByText('Password lama tetap berlaku')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Tampilkan password' }));
+        expect(screen.getByText('S3cret!x')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Salin password' })).toBeInTheDocument();
+    });
+
+    it('says the old password stays valid, with nothing to reveal or copy', () => {
+        render(<CredentialDialog open onClose={vi.fn()} serverLabel="IP Server" credentials={{ username: 'leony.r', password: '', passwordKept: true, server: '203.0.113.24' }} />);
+        expect(screen.getByText('Password lama tetap berlaku')).toBeInTheDocument();
+        expect(screen.getByText('IP Server')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Tampilkan password' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Salin password' })).toBeNull();
     });
 });
 

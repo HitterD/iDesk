@@ -287,3 +287,22 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         expect(running.more.map((m) => m.act)).not.toContain('resolveWithoutRequester');
     });
 });
+
+describe('nextStep: "Lihat kredensial"', () => {
+    const offers = (v: RequestFlowView, role: ViewerRoleInFlow) => {
+        const step = as(v, role);
+        return [step.primary, step.second, ...step.more].some((a) => a?.act === 'showCred');
+    };
+
+    it.each(['confirm', 'done'] as const)('%s: ICT and the requester get it; approvers and observers do not', (phase) => {
+        expect(offers(eform({ phase }), 'ICT')).toBe(true);
+        expect(offers(eform({ phase }), 'REQUESTER')).toBe(true);
+        for (const role of ['APPROVER', 'APPROVER_CURRENT', 'OBSERVER'] as const) expect(offers(eform({ phase }), role)).toBe(false);
+    });
+
+    it('is hidden without stored credentials, and on a hardware ticket', () => {
+        const base = eform({ phase: 'done' });
+        expect(offers({ ...base, eform: { ...base.eform!, hasCredentials: false } }, 'ICT')).toBe(false);
+        expect(offers(view({ phase: 'done' }), 'ICT')).toBe(false);
+    });
+});

@@ -51,6 +51,7 @@ describe('EFormRequestService site isolation (P0 credential protection)', () => 
     };
     credentialService = {
       decrypt: jest.fn((val: string) => 'decrypted-' + val),
+      decryptPassword: jest.fn((row: any) => (row.encryptedPassword ? credentialService.decrypt(row.encryptedPassword) : '')),
       encrypt: jest.fn((val: string) => 'enc:' + val),
     };
     pdfService = {
@@ -199,12 +200,21 @@ describe('EFormRequestService site isolation (P0 credential protection)', () => 
       const buf = await service.generatePdf({ role: UserRole.USER, siteId: SITE_SPJ }, 'eform-1', 'u-requester');
       expect(buf).toBeInstanceOf(Buffer);
       expect(credentialService.decrypt).toHaveBeenCalled();
+      expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-requester', action: 'CREDENTIALS_VIEWED', entityId: 'eform-1' }));
+      expect(JSON.stringify(audit.logAsync.mock.calls)).not.toContain('decrypted-');
+    });
+
+    it('a MANAGER gets the PDF without the credentials', async () => {
+      eformRepo.findOne.mockResolvedValue(makeEform({ siteId: SITE_SPJ, requesterId: 'other' }));
+      await service.generatePdf({ role: UserRole.MANAGER, siteId: SITE_SPJ }, 'eform-1', 'mgr-1');
+      expect(credRepo.findOne).not.toHaveBeenCalled();
+      expect(pdfService.generatePdf.mock.calls[0][1]).toBeNull();
+      expect(audit.logAsync).not.toHaveBeenCalled();
     });
   });
 
   describe('getCredentials (P0 + role check)', () => {
     const ictActor = { role: UserRole.AGENT_ADMIN, siteId: SITE_SPJ };
-    const crossActor = { role: UserRole.AGENT, siteId: SITE_SPJ }; // not ICT, not requester
 
     it('blocks cross-site credential read before decrypt', async () => {
       eformRepo.findOne.mockResolvedValue(makeEform({ siteId: SITE_SMG, requesterId: 'someone-else' }));
@@ -225,10 +235,24 @@ describe('EFormRequestService site isolation (P0 credential protection)', () => 
       expect(result.username).toBe('decrypted-u');
     });
 
-    it.each([UserRole.MANAGER, UserRole.AGENT])('%s who is not the requester cannot read credentials', async (role) => {
+    it.each([UserRole.MANAGER, UserRole.USER, UserRole.AGENT_ORACLE, UserRole.AGENT_WEB_DEV])('%s who is not the requester cannot read credentials', async (role) => {
       eformRepo.findOne.mockResolvedValue(makeEform({ siteId: SITE_SPJ, requesterId: 'other' }));
       await expect(service.getCredentials({ role, siteId: SITE_SPJ }, 'eform-1', 'u-x', role)).rejects.toBeInstanceOf(ForbiddenException);
       expect(credentialService.decrypt).not.toHaveBeenCalled();
+    });
+
+    it('an AGENT of the same site reads credentials', async () => {
+      eformRepo.findOne.mockResolvedValue(makeEform({ siteId: SITE_SPJ, requesterId: 'other' }));
+      credRepo.findOne.mockResolvedValue({ encryptedUsername: 'u', encryptedPassword: 'p' });
+      await expect(service.getCredentials({ role: UserRole.AGENT, siteId: SITE_SPJ }, 'eform-1', 'agent-1', UserRole.AGENT))
+        .resolves.toMatchObject({ username: 'decrypted-u', password: 'decrypted-p', passwordKept: false });
+    });
+
+    it('a row whose old password stays valid is read without decrypting a password', async () => {
+      eformRepo.findOne.mockResolvedValue(makeEform({ siteId: SITE_SPJ, requesterId: 'other' }));
+      credRepo.findOne.mockResolvedValue({ encryptedUsername: 'u', encryptedPassword: null, passwordIv: null, passwordAuthTag: null, passwordKept: true });
+      await expect(service.getCredentials(ictActor, 'eform-1', 'ict-user', UserRole.AGENT_ADMIN))
+        .resolves.toMatchObject({ username: 'decrypted-u', password: '', passwordKept: true });
     });
 
     it('logs every credential read without the secrets', async () => {

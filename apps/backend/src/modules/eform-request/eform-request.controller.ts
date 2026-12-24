@@ -100,7 +100,9 @@ export class EFormRequestController {
     return this.eformRequestService.getDetails(actor, id, req.user.userId);
   }
 
+  // On a request ticket the document comes from the flow (`/request-flow/:ticketId/document.pdf`).
   @Get(':id/pdf')
+  @UseGuards(NotInEformFlowGuard)
   @ApiOperation({ summary: 'Download PDF' })
   async getPdf(@Param('id') id: string, @Request() req: any, @Res() res: Response) {
     const actor: SiteActor = { role: req.user.role, siteId: req.user.siteId ?? null };
@@ -130,7 +132,9 @@ export class EFormRequestController {
     return this.eformRequestService.submitCredentials(actor, id, req.user.userId, req.user.role, dto);
   }
 
+  // On a request ticket: `/request-flow/:ticketId/credentials`, which audits the read before decrypting.
   @Get(':id/credentials')
+  @UseGuards(NotInEformFlowGuard)
   @ApiOperation({ summary: 'View credentials (ICT or requester)' })
   async getCredentials(@Request() req: any, @Param('id') id: string) {
     const actor: SiteActor = { role: req.user.role, siteId: req.user.siteId ?? null };

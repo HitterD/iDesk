@@ -1,0 +1,16 @@
+/* IP Server, Username and Password in the access dialogs. */
+/* An e-mail account has no server: its username takes the whole row. */
+.access-row > :only-child { grid-column: 1 / -1; }
+.access-pw { display: flex; gap: 6px; align-items: center; }
+.access-pw input { flex: 1; min-width: 0; }
+.access-pw input:disabled { opacity: .55; cursor: not-allowed; }
+.access-check { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; cursor: pointer; width: fit-content; }
+.req-dialog .access-check input { width: 16px; height: 16px; min-height: 0; padding: 0; accent-color: hsl(var(--req-navy)); }
+.access-missing { flex: 1; align-self: center; margin: 0; font-size: 13px; color: hsl(var(--muted-foreground)); }
+.req-dialog__foot:has(.access-missing) .req-btn--primary:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
+@media (max-width: 640px) {
+    .req-dialog__row.access-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .access-check, .access-pw .req-btn { min-height: 44px; }
+    .req-dialog__foot:has(.access-missing) { flex-wrap: wrap; }
+    .access-missing { flex: 1 0 100%; }
+}

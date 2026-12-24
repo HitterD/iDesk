@@ -18,9 +18,11 @@ afterEach(cleanup);
 describe('FulfillDialog', () => {
   it('requires signature from SignaturePicker before submitting fulfillment payload', async () => {
     const onSubmit = vi.fn(async () => undefined);
-    render(<FulfillDialog open onClose={vi.fn()} signerName="Bagastyo" formType="VPN" onSubmit={onSubmit} />);
+    render(<FulfillDialog open onClose={vi.fn()} signerName="Bagastyo" formType="VPN" endDate="2027-02-28" onSubmit={onSubmit} />);
 
     const send = screen.getByRole('button', { name: 'Berikan akses' });
+    expect(screen.getByRole('status')).toHaveTextContent('Isi IP Server');
+    fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: ' 203.0.113.24 ' } });
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
     expect(send).toBeDisabled();
@@ -32,8 +34,10 @@ describe('FulfillDialog', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         mode: 'CREDENTIALS',
+        server: '203.0.113.24',
         username: 'leony.r',
         password: 'Pass123!',
+        accessExpiresAt: '2027-02-28',
         signatureData: 'data:image/png;base64,ICT_SIG',
         signatureSource: 'draw',
         saveForNext: true,
@@ -59,6 +63,7 @@ describe('FulfillDialog', () => {
     expect(screen.getByLabelText('Akses berakhir pada')).toHaveValue('2027-02-28');
     expect(screen.queryByText('Simpan tanda tangan')).toBeNull();
 
+    fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
     fireEvent.change(screen.getByLabelText('Akses berakhir pada'), { target: { value: '2027-03-31' } });
@@ -69,11 +74,37 @@ describe('FulfillDialog', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         mode: 'CREDENTIALS',
+        server: '203.0.113.24',
         username: 'leony.r',
         password: 'Pass123!',
         accessExpiresAt: '2027-03-31',
       }),
     );
+  });
+
+  it('"Password lama tetap berlaku" replaces the password and sends none, even one typed before', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(<FulfillDialog open onClose={vi.fn()} signerName="Bagastyo" formType="VPN" endDate="2027-02-28" approvalMode="PAPER_UPLOAD" onSubmit={onSubmit} />);
+    fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
+    fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
+    expect(screen.getByLabelText('Password')).toBeDisabled();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Form valid & berikan akses' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+      mode: 'CREDENTIALS', server: '203.0.113.24', username: 'leony.r', passwordKept: true, accessExpiresAt: '2027-02-28',
+    }));
+  });
+
+  it('only a VPN loses "Tanpa kredensial" and gets the old-password choice', () => {
+    const { unmount } = render(<FulfillDialog open onClose={vi.fn()} signerName="B" formType="VPN" onSubmit={vi.fn()} />);
+    expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
+    unmount();
+    render(<FulfillDialog open onClose={vi.fn()} signerName="B" formType="NETWORK" onSubmit={vi.fn()} />);
+    expect(screen.getByRole('radio', { name: 'Tanpa kredensial' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Server')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password lama tetap berlaku')).toBeNull();
   });
 
   it('administrative closure requires a reason and never submits access data', async () => {
