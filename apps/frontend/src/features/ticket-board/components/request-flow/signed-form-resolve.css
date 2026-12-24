@@ -123,6 +123,7 @@
 }
 @media (max-width: 600px) {
     .sfr-foot { display: grid; grid-template-columns: 1fr 1.8fr; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+    .sfr-foot__err { grid-column: 1 / -1; }
     .sfr-foot .req-btn { justify-content: center; }
     .sfr-foot .req-btn--primary { font-size: 14px; padding: 0 12px; }
     .sfr .req-dialog__row { grid-template-columns: minmax(0, 1fr); }

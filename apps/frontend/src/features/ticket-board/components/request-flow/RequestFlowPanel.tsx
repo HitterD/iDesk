@@ -85,6 +85,8 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     }, [externalAction]);
 
     const isIt = view?.viewerRoleInFlow === 'ICT';
+    // The server refuses a new number once the request has ended.
+    const canEditNumber = isIt && view?.phase !== 'done' && view?.phase !== 'rejected';
     const preview = useDocumentPreview(ticketId, view?.documentVersion, slot === 'document');
 
     const catalog = useQuery<CatalogEntry[]>({
@@ -185,7 +187,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                 <div className="req-panel__cards">
                     <ProgressCard view={view} />
                     {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
-                    {view.eform && <AccessCard eform={view.eform} onEditNumber={isIt ? () => setDialog('docNumber') : undefined} />}
+                    {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
                     <DocumentMini revisions={view.revisions} onOpen={onOpenDocument ?? (() => void openPdf(view.documentVersion))} />
                 </div>
             )}

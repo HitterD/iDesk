@@ -92,3 +92,16 @@ describe('stageInfo', () => {
         expect(installStage.subs[0].who).toBe('Diserahkan langsung (tanpa jadwal)');
     });
 });
+
+describe('stageInfo, the closing step', () => {
+    const closing = (over: Parameters<typeof v>[0]) => stageInfo(v(over)).stages.at(-1)!.subs[0];
+
+    it('before the end, says the ticket also closes without an answer', () => {
+        expect(closing({ phase: 'confirm' })).toMatchObject({ label: 'Konfirmasi pemohon', who: 'Pemohon mengonfirmasi, atau tiket tertutup otomatis' });
+    });
+
+    it('once done, does not claim a confirmation that may have been skipped', () => {
+        expect(closing({ phase: 'done' })).toMatchObject({ label: 'Permintaan selesai', who: 'Pemasangan selesai', state: 'done' });
+        expect(closing({ phase: 'done', kind: 'EFORM' })).toMatchObject({ label: 'Permintaan selesai', who: 'Akses aktif' });
+    });
+});

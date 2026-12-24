@@ -40,6 +40,9 @@ const CONT_TOP = 54;
 /** Printed in the number cell of a preview: the real number is taken when the request is submitted. */
 export const DRAFT_DOC_NO = 'DRAFT - belum bernomor';
 
+/** Printed for an access with no end date. */
+const NO_END_DATE = 'Permanen';
+
 /** Above this many characters the document number is printed smaller so it fits the header cell. */
 export const DOC_NO_FIT_CHARS = 18;
 
@@ -244,8 +247,9 @@ export class EFormPdfService {
           ({ label: '', value: value || fallback, bold: Boolean(value), muted: !value });
         const email = eformRequest.requesterEmail || `${eformRequest.requesterName.toLowerCase().replace(/\s+/g, '.')}@kapalapi.co.id`;
         const division = String(eformRequest.formData?.divisi ?? '').trim();
+        const accessEnd = eformRequest.formData?.sampaiTanggal ? formatDateId(eformRequest.formData.sampaiTanggal) : NO_END_DATE;
         const pemohonEnd = drawFieldGrid(doc, startX, curY, pageWidth, [
-          { left: { label: 'Nama:', value: eformRequest.requesterName || '-', bold: true }, right: { label: 'Nomor HP:', value: '-' } },
+          { left: { label: 'Nama:', value: eformRequest.requesterName || '-', bold: true }, right: { label: 'Berlaku s/d:', value: accessEnd } },
           { left: { label: 'E-mail:', value: email }, right: { ...secret(credential?.vpnServer, 'Diisi oleh ICT'), label: 'IP Server:' } },
           { left: { label: 'Jabatan:', value: eformRequest.requesterJobTitle || 'Staff' }, right: { ...secret(credential?.username, 'Diisi oleh ICT'), label: 'Username:' } },
           { left: { label: 'Departemen:', value: eformRequest.requesterDepartment || '-' }, right: { ...secret(credential?.password, isConfirmed ? '-' : 'Diisi oleh ICT'), label: 'Password:' } },
@@ -385,8 +389,7 @@ export class EFormPdfService {
         const sampaiY = dariY + 17;
         doc.text('Sampai:', startX, sampaiY + 2);
         doc.rect(dateBoxX, sampaiY, dateBoxW, 14).lineWidth(0.6).stroke('#000000');
-        const sampaiVal = eformRequest.formData?.sampaiTanggal ? formatDateId(eformRequest.formData?.sampaiTanggal) : 'Permanen';
-        doc.font('Helvetica').fontSize(8).text(sampaiVal, dateBoxX + 6, sampaiY + 3);
+        doc.font('Helvetica').fontSize(8).text(accessEnd, dateBoxX + 6, sampaiY + 3);
 
         const alasanY = ensureSpace(sampaiY + 17, 28);
         doc.text('Alasan:', startX, alasanY + 2);

@@ -47,6 +47,17 @@ function renderPanel(flow: RequestFlowView) {
 describe('RequestFlowPanel', () => {
     beforeEach(() => { vi.mocked(api.get).mockReset(); vi.mocked(api.post).mockReset(); vi.mocked(api.post).mockResolvedValue({ data: {} }); });
 
+    it.each(['fulfill', 'confirm'] as const)('lets IT change the document number while the request is %s', async (phase) => {
+        renderPanel(view(phase, 'ICT'));
+        expect(await screen.findByRole('button', { name: 'Ubah nomor dokumen' })).toBeInTheDocument();
+    });
+
+    it.each(['done', 'rejected'] as const)('has no "Ubah nomor" once the request is %s: the server refuses it', async (phase) => {
+        renderPanel(view(phase, 'ICT'));
+        expect(await screen.findByText('Nomor dokumen')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Ubah nomor dokumen' })).not.toBeInTheDocument();
+    });
+
     it('shows the next-step bar and the progress of the request', async () => {
         renderPanel(view('review', 'ICT'));
         expect(await screen.findByRole('button', { name: 'Tinjau sekarang' })).toBeInTheDocument();
