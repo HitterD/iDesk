@@ -7,7 +7,6 @@ import { EFormCredentialService } from '../../eform-request/eform-credential.ser
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
-import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { CREDENTIAL_READER_ROLES } from '../../eform-request/eform-roles.constants';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
@@ -15,13 +14,12 @@ import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
-import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
-import { periodError, vpnPeriodError } from '../domain/eform-period';
+import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../domain/flow-phase';
-import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
-import { DataSource, EntityManager, Not } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { APP_GRANT_LABEL, PAPER_GRANT_LABEL } from '../domain/grant-revision';
+import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService, type FinalDocumentInput } from './final-document.service';
 import { keptAccessMarks } from './kept-access';
 import { RequestDocumentService } from './request-document.service';
@@ -32,7 +30,7 @@ import { RequestFlowStepper } from './request-flow-stepper';
 import { HardwareRequestCommandService } from '../../hardware-request/services/hardware-request-command.service';
 import { completedStepText, finishWithoutConfirmation } from './request-final-step.helper';
 import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
-import { paperEndOf, paperOf, type SignedFormPick } from './signed-form-pick';
+import { paperOf, type SignedFormPick } from './signed-form-pick';
 import { signOpenStepsOnPaper } from './signed-form-steps';
 
 const MESSAGES = {
@@ -50,11 +48,7 @@ const MESSAGES = {
     notReady: 'Kredensial belum tersedia',
 } as const;
 
-const ICT_SIGNER_ROLE = 'ICT';
 const ISSUE_CORRECTION = 'Akses belum berfungsi';
-
-/** How `eform_credentials.accessExpiresAt` holds a day: midnight WIB. */
-const credentialEnd = (day: string | undefined): Date | null => (day ? new Date(`${day}T00:00:00+07:00`) : null);
 
 export interface FulfillResult { status: EFormStatus; mode: FulfillDto['mode'] }
 export interface CredentialsView { username: string; password: string; passwordKept: boolean; server: string; note: string; provisionedAt: Date }
@@ -107,13 +101,13 @@ export class RequestFulfillFlowService {
             if (!sig && (named || eform.approvalMode !== 'PAPER_UPLOAD')) throw new BadRequestException(MESSAGES.signatureRequired);
             const dataError = accessDataError(eform.formType, dto, eform.formData?.sampaiTanggal);
             if (dataError) throw new BadRequestException(dataError);
-            this.checkExpiry(eform, dto.accessExpiresAt);
+            assertAccessEnd(eform, dto.accessExpiresAt);
             const paper = await paperOf(manager, ctx, dto);
             if (!paper && eform.approvalMode === 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.noForm);
-            const paperEnd = paper ? await this.signedEnd(manager, eform, paper, dto) : signedEndOf(eform);
+            const paperEnd = paper ? await signedEndFor(manager, eform, paper, dto) : signedEndOf(eform);
 
             const keptCredentials = await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
-            if (paper) await this.acceptPaper(manager, eform, paper, paperEnd!, actor);
+            if (paper) await acceptPaper(manager, eform, paper, paperEnd!, actor);
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: paper ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION,
                 currentApproverId: null,
@@ -185,14 +179,6 @@ export class RequestFulfillFlowService {
         return { status: finished ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION, mode: dto.mode };
     }
 
-    /** The end date on the chosen paper: the stored one, else what ICT reads on it. The access may not outlast it (Q21). */
-    private async signedEnd(manager: EntityManager, eform: EFormRequest, paper: SignedFormPick, dto: FulfillDto): Promise<string> {
-        const end = (await paperEndOf(manager, eform, paper)) ?? dto.paperEndDate;
-        if (end === undefined) throw new BadRequestException(PERIOD_REFUSED.unknown);
-        if (isLongerThanSigned(dto.accessExpiresAt ?? currentEndOf(eform), end)) throw new BadRequestException(PERIOD_REFUSED.longer(end));
-        return end;
-    }
-
     /**
      * Stores what IT gives now. After an issue it replaces the earlier access, except a password that stays valid. The
      * screen asks access data only for a VPN: any other access keeps the credentials it had (returns true), with the new end.
@@ -203,22 +189,9 @@ export class RequestFulfillFlowService {
         const previous = dto.passwordKept ? await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } }) : null;
         if (keeps) await manager.update(EFormCredential, { eformRequestId: eform.id }, { accessExpiresAt: credentialEnd(dto.accessExpiresAt ?? currentEndOf(eform)) as never });
         else await manager.delete(EFormCredential, { eformRequestId: eform.id });
-        await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
         if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto, previous);
-        if (!signatureData) return keeps;
-        await manager.save(EFormSignature, manager.create(EFormSignature, {
-            eformRequestId: eform.id, signerId: actor.userId, signerName: actor.fullName, signatureData, how: 'digital', signerRole: ICT_SIGNER_ROLE,
-        }));
+        await replaceIctSignature(manager, eform.id, actor, signatureData);
         return keeps;
-    }
-
-    /** The upload the document is made from is the valid one, and keeps the end date that was on it. */
-    private async acceptPaper(manager: EntityManager, eform: EFormRequest, paper: SignedFormPick, paperEnd: string, actor: FlowActor): Promise<void> {
-        if (!('uploadId' in paper)) return;
-        await manager.update(EFormSignedUpload, { eformRequestId: eform.id, id: Not(paper.uploadId), status: 'PENDING_REVIEW' }, { status: 'SUPERSEDED' });
-        await manager.update(EFormSignedUpload, { id: paper.uploadId, eformRequestId: eform.id }, {
-            status: 'VALIDATED', reviewedById: actor.userId, reviewedAt: new Date(), signedEndDate: paperEnd,
-        });
     }
 
     private finalInput(eform: EFormRequest, source: SignedFormPick, actor: FlowActor, dto: FulfillDto, signature: string | null): FinalDocumentInput {
@@ -328,40 +301,12 @@ export class RequestFulfillFlowService {
         }
     }
 
-    private checkExpiry(eform: EFormRequest, accessExpiresAt?: string): void {
-        // Left out keeps the date asked for: an old VPN request may have none, or one beyond 12 months (never permanent).
-        if (accessExpiresAt === undefined) {
-            const kept = eform.formType === EFormType.VPN ? vpnPeriodError(eform) : null;
-            if (kept) throw new BadRequestException(kept);
-            return;
-        }
-        const today = localDateKey(new Date(), DEFAULT_TIMEZONE);
-        if (accessExpiresAt && accessExpiresAt < today) {
-            throw new BadRequestException('Tanggal berakhir tidak boleh sebelum hari ini');
-        }
-        const rawStart = typeof eform.formData?.dariTanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(eform.formData.dariTanggal)
-            ? eform.formData.dariTanggal
-            : localDateKey(eform.submittedAt ?? eform.createdAt ?? new Date(), DEFAULT_TIMEZONE);
-        const err = periodError(eform.formType, rawStart, accessExpiresAt);
-        if (err) throw new BadRequestException(err);
-    }
-
     private async storeCredentials(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, previous: EFormCredential | null): Promise<void> {
-        const user = this.credentialCrypto.encrypt(dto.username!.trim());
-        const pass = dto.passwordKept ? null : this.credentialCrypto.encrypt(dto.password!);
-        // Kept: the stored password (if there ever was one) moves along, still encrypted.
-        const password = pass
-            ? { encryptedPassword: pass.ciphertext, passwordIv: pass.iv, passwordAuthTag: pass.authTag }
-            : { encryptedPassword: previous?.encryptedPassword ?? null, passwordIv: previous?.passwordIv ?? null, passwordAuthTag: previous?.passwordAuthTag ?? null };
         const expiryStr = dto.accessExpiresAt ?? (typeof eform.formData?.sampaiTanggal === 'string' && eform.formData.sampaiTanggal ? eform.formData.sampaiTanggal : undefined);
         const accessExpiresAt = credentialEnd(expiryStr);
         await manager.save(EFormCredential, manager.create(EFormCredential, {
             eformRequestId: eform.id,
-            encryptedUsername: user.ciphertext, iv: user.iv, authTag: user.authTag,
-            ...password,
-            passwordKept: Boolean(dto.passwordKept),
-            // An e-mail account has no server to hand over.
-            vpnServer: eform.formType === EFormType.EMAIL ? '' : dto.server?.trim() ?? '',
+            ...sealedLogin(this.credentialCrypto, eform.formType, dto, previous),
             notes: dto.note ?? '',
             provisionedById: actor.userId,
             accessCreatedAt: new Date(),

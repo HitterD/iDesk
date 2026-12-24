@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react';
-import { AlertTriangle, ChevronRight, Download, FileCheck, FileText, Image as ImageIcon, Loader2, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Download, FileCheck, FileText, Image as ImageIcon, Loader2, Printer, RefreshCw, Trash2, Upload, Wrench } from 'lucide-react';
 import { SignedFormViewerDialog } from '../ticket-eform/SignedFormViewerDialog';
 import { versionState } from '../ticket-eform/eformCardState';
 import type { FlowRevision, RequestFlowView, SignedUploadVersion } from './flowTypes';
@@ -86,10 +86,12 @@ export function SignedFormInput({ inputRef, label, onFiles }: { inputRef: RefObj
 interface FinalCardProps {
     view: RequestFlowView; ticketId: string; canPrint: boolean;
     onDownload: (version: number) => void; onPrint: () => void; onViewScan: (version: number) => void;
+    /** ICT, while the access has not ended. */
+    onRepair?: () => void;
 }
 
 /** The locked document and the signed form it was made from. */
-export function FinalDocumentCard({ view, ticketId, canPrint, onDownload, onPrint, onViewScan }: FinalCardProps) {
+export function FinalDocumentCard({ view, ticketId, canPrint, onDownload, onPrint, onViewScan, onRepair }: FinalCardProps) {
     const [viewing, setViewing] = useState(false);
     const final = latestFinal(view.revisions);
     if (!final) return null;
@@ -111,6 +113,7 @@ export function FinalDocumentCard({ view, ticketId, canPrint, onDownload, onPrin
             <div className="req-btnrow">
                 <button type="button" className="req-btn req-btn--sm req-btn--primary req-btn--navy" onClick={() => onDownload(final.version)}><Download aria-hidden="true" />Unduh</button>
                 <button type="button" className="req-btn req-btn--sm" onClick={onPrint} disabled={!canPrint}><Printer aria-hidden="true" />Cetak</button>
+                {onRepair && <button type="button" className="req-btn req-btn--sm" onClick={onRepair}><Wrench aria-hidden="true" />Perbaiki dokumen</button>}
             </div>
             {viewing && upload && <Viewer ticketId={ticketId} upload={upload} onClose={() => setViewing(false)} />}
         </section>

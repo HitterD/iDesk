@@ -14,7 +14,7 @@ import { ProgressCard } from './ProgressCard';
 import { RequestFlowDialogs, type RequestPanelDialog } from './RequestFlowDialogs';
 import { grantsWithForm, isWithoutRequesterFlow } from './requestFinalStep';
 import { RequestItemsCard } from './RequestItemsCard';
-import { FinalDocumentCard, FinalDocumentMini, OtherSignedForms, SignedFormCard, SignedFormInput } from './SignedFormCard';
+import { FinalDocumentCard, FinalDocumentMini, OtherSignedForms, SignedFormCard, SignedFormInput, latestFinal } from './SignedFormCard';
 import { useSignedFormUpload } from './signedForm';
 import { useDocumentPreview } from './useDocumentPreview';
 import { saveResponse } from '@/lib/pdf/downloadFile';
@@ -66,6 +66,8 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const [withoutRequester, setWithoutRequester] = useState(false);
     const [credentials, setCredentials] = useState<Credentials | null>(null);
     const [scanVersion, setScanVersion] = useState<number | null>(null);
+    /** An earlier final version ICT or the requester looks at; null = the one in use. */
+    const [oldVersion, setOldVersion] = useState<number | null>(null);
     const picker = useRef<HTMLInputElement>(null);
     const { uploadFiles } = useSignedFormUpload(ticketId);
 
@@ -91,7 +93,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const isIt = view?.viewerRoleInFlow === 'ICT';
     // The server refuses a new number once the request has ended.
     const canEditNumber = isIt && view?.phase !== 'done' && view?.phase !== 'rejected';
-    const preview = useDocumentPreview(ticketId, view?.documentVersion, slot === 'document');
+    const preview = useDocumentPreview(ticketId, oldVersion ?? view?.documentVersion, slot === 'document');
 
     const catalog = useQuery<CatalogEntry[]>({
         queryKey: ['request-flow', 'catalog'],
@@ -120,7 +122,8 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     };
     // Printed and signed, or an older request that got a paper form after all: the signed form has its own card.
     const hasPaperForm = view.kind === 'EFORM' && (view.eform?.approvalMode === 'PAPER_UPLOAD' || Boolean(view.eform?.signedUploads?.length));
-    const isFinal = view.phase === 'done' && (hasPaperForm || view.revisions.some((r) => r.signedForm));
+    // Every finished e-form with a wet signature, also one from before the final document was made from the signed form.
+    const isFinal = view.phase === 'done' && view.kind === 'EFORM' && view.eform?.formType !== 'SYNOLOGY_NAS' && Boolean(latestFinal(view.revisions));
     const openDocument = onOpenDocument ?? (() => void openPdf(view.documentVersion));
     const openPdf = async (version: number) => {
         try {
@@ -201,12 +204,14 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             {slot === 'document' && (
                 <DocumentPane revisions={view.revisions} previewData={preview.data} previewError={preview.error} onPrint={printDocument} onDownload={(v) => void openPdf(v)}
                     onViewScan={setScanVersion}
-                    showActions={!isFinal}
+                    showActions={!isFinal} onRetry={preview.retry}
+                    finals={isFinal ? { shown: oldVersion, onShow: setOldVersion } : undefined}
                     actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' ? 'Form untuk dicetak' : undefined}
                     form={(isFinal || hasPaperForm) && (
                         <>
                             {isFinal
-                                ? <FinalDocumentCard view={view} ticketId={ticketId} canPrint={Boolean(preview.data)} onDownload={(v) => void openPdf(v)} onPrint={printDocument} onViewScan={setScanVersion} />
+                                ? <FinalDocumentCard view={view} ticketId={ticketId} canPrint={Boolean(preview.data)} onDownload={(v) => void openPdf(v)} onPrint={oldVersion === null ? printDocument : () => onAct('printForm')} onViewScan={setScanVersion}
+                                    onRepair={view.eform?.canRepairDocument ? () => { setOldVersion(null); setDialog('repair'); } : undefined} />
                                 : <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
                             <OtherSignedForms view={view} ticketId={ticketId} onViewScan={setScanVersion} />
                         </>

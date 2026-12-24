@@ -14,6 +14,14 @@ export const emptyAccessData = (formType: string): AccessData => ({
     mode: givesNoCredentials(formType) ? 'NO_CREDENTIALS' : 'CREDENTIALS', server: '', username: '', password: '', passwordKept: false,
 });
 
+/** What was given before, put into the fields that are still empty: it may arrive after ICT started typing. */
+export const withPrevious = (now: AccessData, previous: Partial<AccessData>): AccessData => ({
+    ...now,
+    server: now.server || (previous.server ?? ''),
+    username: now.username || (previous.username ?? ''),
+    ...(now.password || now.passwordKept ? {} : { password: previous.password ?? '', passwordKept: Boolean(previous.passwordKept) }),
+});
+
 /** The first thing still to fill in, or null. The server applies the same rules (`access-data.ts`). */
 export function accessMissing(formType: string, data: AccessData, note: string, endDate: string): string | null {
     if (data.mode === 'NO_CREDENTIALS') return note.trim().length >= NOTE_MIN ? null : `Isi catatan minimal ${NOTE_MIN} karakter`;

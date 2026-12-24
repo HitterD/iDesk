@@ -101,6 +101,54 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
 
 const MID = '0b6d3c4e-1111-4222-8333-444455550001';
 
+describe('EformSignedUploadService: another form for a document that is already final', () => {
+    const chat = { messageId: MID, attachmentPath: '/uploads/tickets/t/form.pdf' };
+    const final = (over: Record<string, unknown> = {}, formData: Record<string, unknown> = {}) => {
+        const ctx = makeCtx({ status: EFormStatus.CONFIRMED });
+        Object.assign(ctx.eform!, { formData: { sampaiTanggal: '2099-01-31', fulfilledWithoutCredentials: false, ...formData }, ...over });
+        return ctx;
+    };
+
+    it('ICT: stored as the next version, with nothing told or moved yet and its own end date still to be read', async () => {
+        const { service, saved, manager, stepper, notifier } = setup(final(), { version: 1, status: 'VALIDATED', files: [] });
+        await expect(service.upload(ICT, TID, [], { repair: true, chat })).resolves.toMatchObject({ version: 2 });
+        expect(saved[0]).toMatchObject({ signedEndDate: null, status: 'SUPERSEDED' });
+        expect(manager.update).not.toHaveBeenCalledWith(EFormRequest, expect.anything(), expect.anything());
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+        expect(notifier.tellIctOnUpload).not.toHaveBeenCalled();
+    });
+
+    it('a request moved from the old pages has no grant mark: its paper date is still asked for', async () => {
+        const { service, saved } = setup(final({}, { fulfilledWithoutCredentials: undefined }));
+        await service.upload(ICT, TID, [], { repair: true, chat });
+        expect(saved[0].signedEndDate).toBeNull();
+        expect(uploadEndOf(final({}, { fulfilledWithoutCredentials: undefined }).eform!, saved[0])).toBeNull();
+    });
+
+    it('nobody without the repair mark, and never the requester or another role', async () => {
+        await expect(setup(final()).service.upload(ICT, TID, [pdfFile()])).rejects.toThrow('sudah selesai');
+        await expect(setup(final()).service.upload(REQUESTER, TID, [pdfFile()])).rejects.toThrow('sudah selesai');
+        await expect(setup(final()).service.upload(REQUESTER, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+        await expect(setup(final()).service.upload({ ...ICT, role: UserRole.MANAGER }, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+        await expect(setup(final()).service.upload({ ...ICT, siteId: 'site-2' }, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+    });
+
+    it('not before the document is final, after the access ended, or for Synology NAS', async () => {
+        await expect(setup(makeCtx()).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('belum final');
+        await expect(setup(final({}, { sampaiTanggal: '2020-01-31' })).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('sudah berakhir');
+        await expect(setup(final({ formType: EFormType.SYNOLOGY_NAS })).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('hanya untuk E-Form dengan form ber-TTD');
+    });
+
+    it('a form picked by mistake can be taken back, but not one a document was made from', async () => {
+        const w = setup(final(), { id: UPID, version: 2, status: 'PENDING_REVIEW', files: [] });
+        w.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: 'other' } }] as never);
+        await expect(w.service.discard(ICT, TID, UPID)).resolves.toEqual({ discarded: true });
+        await expect(w.service.discard(REQUESTER, TID, UPID)).rejects.toThrow('Hanya tim ICT');
+        w.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: UPID } }] as never);
+        await expect(w.service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+    });
+});
+
 describe('EformSignedUploadService.upload from the chat', () => {
     it('ICT on behalf of the requester: uses the file sent in the chat as the next signed-form version', async () => {
         const { service, saved, manager, stepper } = setup(makeCtx(), null);

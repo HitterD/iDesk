@@ -88,6 +88,8 @@ export enum AuditAction {
     CREDENTIALS_VIEWED = 'CREDENTIALS_VIEWED',
     /** Someone opened a final e-form document; `newValue.copy` says whether that copy carries the password. */
     EFORM_DOCUMENT_DOWNLOADED = 'EFORM_DOCUMENT_DOWNLOADED',
+    /** ICT corrected a final E-Form document: a new version, the earlier ones stay. */
+    EFORM_DOCUMENT_REPAIRED = 'EFORM_DOCUMENT_REPAIRED',
     /** IT answered OK or issue on a request ticket in the requester's place. */
     REQUEST_CONFIRMED_ON_BEHALF = 'REQUEST_CONFIRMED_ON_BEHALF',
     REQUEST_APPROVE = 'REQUEST_APPROVE',

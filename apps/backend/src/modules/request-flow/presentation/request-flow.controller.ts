@@ -30,6 +30,7 @@ import { PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { PreviewFinalDocumentDto } from '../dto/preview-final-document.dto';
 import { ProcureDto } from '../dto/procure.dto';
 import { RejectDto } from '../dto/reject.dto';
+import { RepairDocumentDto } from '../dto/repair-document.dto';
 import { ReviewDto } from '../dto/review.dto';
 import { ReviseSignedFormDto } from '../dto/revise-signed-form.dto';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
@@ -50,6 +51,7 @@ import { RequestInstallFlowService } from '../services/request-install-flow.serv
 import { RequestDetailsEditService } from '../services/request-details-edit.service';
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
+import { RequestDocumentRepairService } from '../services/request-document-repair.service';
 import { RequestFulfillFlowService } from '../services/request-fulfill-flow.service';
 import { RequestProcurementFlowService } from '../services/request-procurement-flow.service';
 import { FlowActor, REQUEST_SCANS_DIR, scanFileFilter, RequestFlowReviewService } from '../services/request-flow-review.service';
@@ -100,6 +102,7 @@ export class RequestFlowController {
         private readonly signedUploads: EformSignedUploadService,
         private readonly approverDirectory: ApproverDirectoryService,
         private readonly finals: FinalDocumentService,
+        private readonly repairs: RequestDocumentRepairService,
     ) {}
 
     @Post('hardware')
@@ -391,6 +394,14 @@ export class RequestFlowController {
         res.end(buffer);
     }
 
+    @Post(':ticketId/final-document/repair')
+    @HttpCode(200)
+    @Roles(...REQUEST_PROCESSOR_ROLES)
+    @ApiOperation({ summary: 'ICT corrects a final e-form document (signed form or access data) with a reason, as a new version' })
+    repairFinalDocument(@Request() req: any, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: RepairDocumentDto) {
+        return this.repairs.repair(actorOf(req), ticketId, dto, req);
+    }
+
     @Get(':ticketId/document/scan')
     @Roles(...REQUESTER_ROLES)
     @ApiOperation({ summary: 'The scan an imported paper-signature version came from (?v=N), shown inline' })
@@ -443,9 +454,10 @@ export class RequestFlowController {
         @UploadedFiles() files: Express.Multer.File[] | undefined,
         @Body() fromChat: SignedFormFromChatDto,
         @Query('initial') initial?: string,
+        @Query('repair') repair?: string,
     ) {
         const chat = fromChat?.messageId || fromChat?.attachmentPath ? { messageId: fromChat.messageId, attachmentPath: fromChat.attachmentPath } : undefined;
-        return this.signedUploads.upload(actorOf(req), ticketId, files, { initial: initial === 'true', chat });
+        return this.signedUploads.upload(actorOf(req), ticketId, files, { initial: initial === 'true', repair: repair === 'true', chat });
     }
 
     @Post(':ticketId/signed-form/revise')

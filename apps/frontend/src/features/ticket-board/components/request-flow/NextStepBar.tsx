@@ -60,7 +60,7 @@ export function NextStepBar({ view, onAct, onOpenDocument }: NextStepBarProps) {
     const Icon = stepIcon(step.icon);
     const finished = view.phase === 'done' || view.phase === 'rejected';
     const stageShort = finished
-        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : view.accessKept ? 'Dibatalkan' : 'Ditolak')
         : `Tahap ${curIdx + 1}/${stages.length}`;
     const stageText = finished ? stageShort : `${stageShort} · ${stages[curIdx].name}`;
     const inlineAction = step.primary ?? step.second;
@@ -159,7 +159,7 @@ export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
     const { stages, curIdx } = stageInfo(view);
     const finished = view.phase === 'done' || view.phase === 'rejected';
     const stageShort = finished
-        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : 'Ditolak')
+        ? (view.phase === 'done' ? (view.resolved ? 'Resolved' : 'Selesai') : isAdministrativeClosure(view) ? 'Ditutup' : view.accessKept ? 'Dibatalkan' : 'Ditolak')
         : `Tahap ${curIdx + 1}/${stages.length}`;
     const inlineAction = step.primary ?? step.second;
     const parallelSecond = step.primary && original.second ? original.second : undefined;
