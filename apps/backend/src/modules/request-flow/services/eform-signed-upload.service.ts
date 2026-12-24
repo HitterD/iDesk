@@ -288,7 +288,8 @@ export class EformSignedUploadService {
                     eformRequestId: ctx.eform.id,
                     version,
                     uploadedById: actor.userId,
-                    status: 'PENDING_REVIEW',
+                    // Picked for a correction it waits for nobody: a closed tab must not leave it looking like a form to be checked.
+                    status: repair ? 'SUPERSEDED' : 'PENDING_REVIEW',
                     files: fileMeta,
                     signedEndDate: sentBeforeEdit ? null : endOfNewPaper(ctx.eform),
                 }));

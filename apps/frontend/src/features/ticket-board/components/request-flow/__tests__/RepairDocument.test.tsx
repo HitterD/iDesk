@@ -87,6 +87,14 @@ describe('the history of a final document', () => {
 });
 
 describe('"Perbaiki dokumen" from the Dokumen tab', () => {
+    it('is there on a request moved from the old pages, whose only version the server calls final', async () => {
+        open(flow({ documentVersion: 1, revisions: [{ version: 1, kind: 'FIN', label: 'Dibuat dari data lama', actorName: '', createdAt: '2026-11-22T00:00:00Z' }] }, { approvalMode: 'IN_APP', signedUploads: [], hasCredentials: false }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Perbaiki dokumen' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        expect(dialog.getByText('Belum ada form di tiket ini.')).toBeInTheDocument();
+        expect(dialog.getByRole('button', { name: 'Simpan v2' })).toBeDisabled();
+    });
+
     it('is not there when the server says no', async () => {
         open(flow({ viewerRoleInFlow: 'REQUESTER' }, { canRepairDocument: false }));
         await screen.findByRole('region', { name: 'Riwayat' });
