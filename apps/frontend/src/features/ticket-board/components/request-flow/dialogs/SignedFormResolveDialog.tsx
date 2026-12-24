@@ -5,6 +5,8 @@ import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { TicketActionDialog } from '../../ticket-detail/TicketActionDialog';
 import { suggestedCandidate, type ChatFormCandidate } from '../signedFormSources';
+import { AccessDataFields } from './AccessDataFields';
+import { accessMissing, accessPayload, emptyAccessData, NOTE_MIN, type AccessData } from './accessData';
 import '../signed-form-resolve.css';
 
 export const NOTE_MAX = 500;
@@ -27,8 +29,6 @@ function qrText(state: QrState, ticketNumber: string, version: number): string {
     if (state.kind === 'other') return 'QR bukan dari dokumen tiket ini. Tetap bisa dipakai bila TTD-nya sudah lengkap.';
     return 'QR tidak terbaca. Tetap bisa dipakai bila TTD-nya sudah lengkap.';
 }
-const NOTE_MIN = 10;
-const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 
 export interface PendingStep { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedHow?: string }
 
@@ -96,9 +96,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
     const [qrState, setQrState] = useState<QrState | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [reason, setReason] = useState('');
-    const [mode, setMode] = useState<'CREDENTIALS' | 'NO_CREDENTIALS'>(NO_CREDENTIAL_KINDS.includes(formType) ? 'NO_CREDENTIALS' : 'CREDENTIALS');
-    const [username, setUsername] = useState('');
-    const [password, setPassword] = useState('');
+    const [access, setAccess] = useState<AccessData>(() => emptyAccessData(formType));
     const [note, setNote] = useState('');
     const [expires, setExpires] = useState(endDate ? endDate.slice(0, 10) : '');
     const [accessPath, setAccessPath] = useState<string | null>(null);
@@ -116,8 +114,8 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
     const open_ = approvals.filter((a) => !a.signed);
     const qrOff = Boolean(source && qrState && qrState.kind !== 'match');
     const step1Ready = Boolean(source) && !reading && !loadError;
-    const step2Ready = (mode === 'CREDENTIALS' ? username.trim() !== '' && password !== '' : note.trim().length >= NOTE_MIN)
-        && Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const signatureReady = Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const missing = accessMissing(formType, access, note, expires) ?? (signatureReady ? null : 'Isi tanda tangan');
 
     const choose = async (next: SignedSource) => {
         const ticket = ++pick.current;
@@ -161,8 +159,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
         if (!source) return;
         setBusy(true);
         setError(null);
-        const fulfill: Record<string, unknown> = withAccessStep ? { mode, ...toSignaturePayload(signature), complete: true, ...(expires ? { accessExpiresAt: expires } : {}) } : {};
-        if (withAccessStep && mode === 'CREDENTIALS') Object.assign(fulfill, { username: username.trim(), password });
+        const fulfill: Record<string, unknown> = withAccessStep ? { ...accessPayload(access), ...toSignaturePayload(signature), complete: true, ...(expires ? { accessExpiresAt: expires } : {}) } : {};
         if (withAccessStep && note.trim()) fulfill.note = note.trim();
         try {
             const saved = await onSubmit({ source, qr, ...(reason.trim() ? { reason: reason.trim() } : {}), fulfill, ...(withAccessStep && accessPath ? { accessAttachmentPath: accessPath } : {}) });
@@ -284,19 +281,9 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                             {!formSaved && <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={() => setStep(1)}>Ganti</button>}
                         </div>
 
-                        <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
-                            {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([m, text]) => (
-                                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'is-on' : ''} onClick={() => setMode(m)}>{text}</button>
-                            ))}
-                        </div>
-                        {mode === 'CREDENTIALS' && (
-                            <div className="req-dialog__row">
-                                <label className="req-dialog__field"><span>Username</span><input aria-label="Username" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
-                                <label className="req-dialog__field"><span>Password</span><input aria-label="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-                            </div>
-                        )}
+                        <AccessDataFields formType={formType} value={access} onChange={setAccess} />
                         <label className="req-dialog__field">
-                            <span>{mode === 'CREDENTIALS' ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
+                            <span>{access.mode === 'CREDENTIALS' ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
                             <textarea aria-label="Catatan" value={note} onChange={(e) => setNote(e.target.value)} />
                         </label>
                         <div className="req-dialog__row">
@@ -333,6 +320,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                 {!done && (
                     <div className="req-dialog__foot sfr-foot">
                         {error && <p role="alert" className="req-dialog__error sfr-foot__err">{error}</p>}
+                        {step === 2 && missing && !error && <p className="access-missing" role="status">{missing}</p>}
                         {step === 1 ? (
                             <>
                                 <button type="button" className="req-btn" onClick={onClose}>Batal</button>
@@ -351,7 +339,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                                 {formSaved
                                     ? <button type="button" className="req-btn" onClick={onClose} disabled={busy}>Tutup</button>
                                     : <button type="button" className="req-btn" onClick={() => setStep(1)} disabled={busy}><ArrowLeft aria-hidden="true" />Kembali</button>}
-                                <button type="button" className="req-btn req-btn--primary req-btn--green" disabled={!step2Ready || busy} onClick={() => void submit()}>
+                                <button type="button" className="req-btn req-btn--primary req-btn--green" disabled={Boolean(missing) || busy} onClick={() => void submit()}>
                                     {busy ? <><Loader2 className="sfr-spin" aria-hidden="true" />Menyimpan…</> : <><Check aria-hidden="true" />Simpan &amp; Resolved</>}
                                 </button>
                             </>

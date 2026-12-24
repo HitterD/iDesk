@@ -13,6 +13,7 @@ import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { accessDataError } from '../domain/access-data';
 import { periodError } from '../domain/eform-period';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
@@ -43,7 +44,7 @@ const MESSAGES = {
 const ICT_SIGNER_ROLE = 'ICT';
 
 export interface FulfillResult { status: EFormStatus; mode: FulfillDto['mode'] }
-export interface CredentialsView { username: string; password: string; server: string; note: string; provisionedAt: Date }
+export interface CredentialsView { username: string; password: string; passwordKept: boolean; server: string; note: string; provisionedAt: Date }
 
 /** IT gives an e-form access on its request ticket; the requester (and IT of the site) can read the credentials back. */
 @Injectable()
@@ -84,6 +85,8 @@ export class RequestFulfillFlowService {
             if (!eform) throw new ConflictException(MESSAGES.notEform);
             if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
             if (!sig && eform.approvalMode !== 'PAPER_UPLOAD') throw new BadRequestException('Tanda tangan wajib diisi');
+            const dataError = accessDataError(eform.formType, dto, eform.formData?.sampaiTanggal);
+            if (dataError) throw new BadRequestException(dataError);
             this.checkExpiry(eform, dto.accessExpiresAt);
 
             // A retry after an issue replaces what IT gave before.
@@ -163,6 +166,7 @@ export class RequestFulfillFlowService {
             newValue: {
                 ticketId: ctx.ticket.id,
                 mode: dto.mode,
+                passwordKept: Boolean(dto.passwordKept),
                 accessExpiresAt: dto.accessExpiresAt ?? null,
                 confirmationSkipped: finished,
                 ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
@@ -240,7 +244,8 @@ export class RequestFulfillFlowService {
         });
         const view: CredentialsView = {
             username: this.credentialCrypto.decrypt(row.encryptedUsername, row.iv, row.authTag),
-            password: this.credentialCrypto.decrypt(row.encryptedPassword, row.passwordIv, row.passwordAuthTag),
+            password: this.credentialCrypto.decryptPassword(row),
+            passwordKept: Boolean(row.passwordKept),
             server: row.vpnServer ?? '',
             note: row.notes ?? '',
             provisionedAt: row.provisionedAt,
@@ -257,7 +262,7 @@ export class RequestFulfillFlowService {
             if (mode !== 'NO_CREDENTIALS' || Object.values(grantFields).some((value) => value !== undefined)) {
                 throw new BadRequestException(MESSAGES.administrativeOnly);
             }
-        } else if (dto.mode === 'CREDENTIALS' && (!dto.username?.trim() || !dto.password)) {
+        } else if (dto.mode === 'CREDENTIALS' && (!dto.username?.trim() || (!dto.password && !dto.passwordKept))) {
             throw new BadRequestException(MESSAGES.credentialsRequired);
         }
     }
@@ -277,15 +282,16 @@ export class RequestFulfillFlowService {
 
     private async storeCredentials(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto): Promise<void> {
         const user = this.credentialCrypto.encrypt(dto.username!.trim());
-        const pass = this.credentialCrypto.encrypt(dto.password!);
+        const pass = dto.passwordKept ? null : this.credentialCrypto.encrypt(dto.password!);
         const expiryStr = dto.accessExpiresAt ?? (typeof eform.formData?.sampaiTanggal === 'string' && eform.formData.sampaiTanggal ? eform.formData.sampaiTanggal : undefined);
         const accessExpiresAt = expiryStr ? new Date(`${expiryStr}T00:00:00+07:00`) : null;
         await manager.save(EFormCredential, manager.create(EFormCredential, {
             eformRequestId: eform.id,
             encryptedUsername: user.ciphertext, iv: user.iv, authTag: user.authTag,
-            encryptedPassword: pass.ciphertext, passwordIv: pass.iv, passwordAuthTag: pass.authTag,
+            encryptedPassword: pass?.ciphertext ?? null, passwordIv: pass?.iv ?? null, passwordAuthTag: pass?.authTag ?? null,
+            passwordKept: Boolean(dto.passwordKept),
             // An e-mail account has no server to hand over.
-            vpnServer: eform.formType === EFormType.EMAIL ? '' : dto.server ?? '',
+            vpnServer: eform.formType === EFormType.EMAIL ? '' : dto.server?.trim() ?? '',
             notes: dto.note ?? '',
             provisionedById: actor.userId,
             accessCreatedAt: new Date(),

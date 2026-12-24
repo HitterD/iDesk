@@ -23,7 +23,7 @@ function context(over: { status?: EFormStatus; formType?: EFormType; requesterId
         ticket: { id: TID, ticketNumber: '221126-QC-0035', siteId: 'site-1', status: TicketStatus.IN_PROGRESS } as never,
         kind: over.hardware ? 'HARDWARE' : 'EFORM', requesterId: over.requesterId ?? 'req-1', requesterName: 'Leony', number: 'F/ICT/04/0120',
         hardware,
-        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', siteId: 'site-1', formData: over.formData ?? { alasan: 'WFH' } } as never),
+        eform: over.hardware ? null : ({ id: 'ef-1', formType: over.formType ?? EFormType.VPN, status: over.status ?? EFormStatus.PENDING_ICT, approvalMode: over.approvalMode ?? 'IN_APP', siteId: 'site-1', formData: over.formData ?? { alasan: 'WFH', sampaiTanggal: '2099-12-31' } } as never),
         signed: { manager: true, gm: false }, phase: 'other', step: null, approverId: null,
     };
 }
@@ -41,6 +41,7 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
     const credentials = {
         encrypt: jest.fn((v: string) => ({ ciphertext: `enc(${v})`, iv: `iv(${v})`, authTag: `tag(${v})` })),
         decrypt: jest.fn((c: string) => c.replace(/^enc\(|\)$/g, '')),
+        decryptPassword: jest.fn((row: { encryptedPassword: string; passwordKept?: boolean }): string => (row.passwordKept ? '' : credentials.decrypt(row.encryptedPassword))),
     };
     const documents = { bump: jest.fn(async () => 4) };
     const stepper = { tell: jest.fn(async () => undefined), tellWithin: jest.fn(async () => async () => undefined) };
@@ -50,7 +51,7 @@ function setup(ctx: FlowContext, credentialRow: Record<string, unknown> | null =
     return { service, manager, credentials, documents, stepper, notifier, audit };
 }
 
-const dto = (over: Partial<FulfillDto> = {}): FulfillDto => ({ mode: 'CREDENTIALS', username: 'leony.r', password: 'S3cret!x', signatureData: SIGNATURE, ...over }) as FulfillDto;
+const dto = (over: Partial<FulfillDto> = {}): FulfillDto => ({ mode: 'CREDENTIALS', username: 'leony.r', password: 'S3cret!x', server: 'vpn.example.com', signatureData: SIGNATURE, ...over }) as FulfillDto;
 
 describe('RequestFulfillFlowService.fulfill from "Resolved" (complete)', () => {
     it('skips the requester confirmation: e-form CONFIRMED, FIN revision, skip in the chat', async () => {
@@ -196,14 +197,62 @@ describe('RequestFulfillFlowService.fulfill', () => {
         const overYearStr = localDateKey(new Date(Date.now() + 370 * 86_400_000), DEFAULT_TIMEZONE);
 
         const ctx = context({ approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN, formData: { alasan: 'WFH', dariTanggal: todayStr } });
-        await expect(setup(ctx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Aktifkan akses', accessExpiresAt: yesterdayStr } as FulfillDto))
+        await expect(setup(ctx).service.fulfill(IT, TID, dto({ accessExpiresAt: yesterdayStr }) as FulfillDto))
             .rejects.toThrow('Tanggal berakhir tidak boleh sebelum hari ini');
-        await expect(setup(ctx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Aktifkan akses', accessExpiresAt: overYearStr } as FulfillDto))
+        await expect(setup(ctx).service.fulfill(IT, TID, dto({ accessExpiresAt: overYearStr }) as FulfillDto))
             .rejects.toThrow('Maksimal 12 bulan');
 
         const webCtx = context({ approvalMode: 'PAPER_UPLOAD', formType: EFormType.WEBSITE, formData: { alasan: 'Riset', dariTanggal: todayStr } });
         await expect(setup(webCtx).service.fulfill(IT, TID, { mode: 'NO_CREDENTIALS', note: 'Dibuka di firewall', accessExpiresAt: overYearStr } as FulfillDto))
             .resolves.toEqual({ status: EFormStatus.CONFIRMED, mode: 'NO_CREDENTIALS' });
+    });
+});
+
+describe('RequestFulfillFlowService.fulfill: VPN access data', () => {
+    const refused = async (over: Partial<FulfillDto>, message: string, ctx = context()) => {
+        const { service, manager, documents, stepper } = setup(ctx);
+        await expect(service.fulfill(IT, TID, dto(over))).rejects.toThrow(new BadRequestException(message));
+        for (const write of [manager.save, manager.update, manager.delete, documents.bump, stepper.tellWithin]) expect(write).not.toHaveBeenCalled();
+    };
+
+    it.each(['IN_APP', 'PAPER_UPLOAD'] as const)('%s: needs credentials, an IP Server and an end date', async (approvalMode) => {
+        const ctx = () => context({ approvalMode });
+        await refused({ mode: 'NO_CREDENTIALS', note: 'Akses sudah diaktifkan' }, 'Akses VPN wajib dicatat dengan IP Server, Username dan Password', ctx());
+        await refused({ server: undefined }, 'IP Server wajib diisi', ctx());
+        await refused({ server: '   ' }, 'IP Server wajib diisi', ctx());
+        await refused({}, 'Isi tanggal selesai', context({ approvalMode, formData: { alasan: 'WFH' } }));
+    });
+
+    it('"Password lama tetap berlaku" stores the access without a password', async () => {
+        const { service, manager, credentials, audit } = setup(context());
+        await service.fulfill(IT, TID, dto({ password: undefined, passwordKept: true }));
+        expect(credentials.encrypt).toHaveBeenCalledTimes(1);
+        expect(manager.save).toHaveBeenCalledWith(EFormCredential, expect.objectContaining({
+            encryptedUsername: 'enc(leony.r)', encryptedPassword: null, passwordIv: null, passwordAuthTag: null, passwordKept: true, vpnServer: 'vpn.example.com',
+        }));
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ passwordKept: true }) }));
+    });
+
+    it('refuses a new password together with "Password lama tetap berlaku", and the choice outside VPN', async () => {
+        await refused({ passwordKept: true }, 'Kosongkan password bila password lama tetap berlaku');
+        await refused({ passwordKept: true, password: undefined }, '"Password lama tetap berlaku" hanya untuk akses VPN', context({ formType: EFormType.EMAIL }));
+    });
+
+    it('other types keep their rules: no IP Server needed, and "Tanpa kredensial" still works', async () => {
+        for (const formType of Object.values(EFormType).filter((type) => type !== EFormType.VPN)) {
+            const { service } = setup(context({ formType, formData: { alasan: 'WFH' } }));
+            await expect(service.fulfill(IT, TID, dto({ server: undefined }))).resolves.toMatchObject({ mode: 'CREDENTIALS' });
+            await expect(service.fulfill(IT, TID, dto({ mode: 'NO_CREDENTIALS', note: 'Akses sudah diaktifkan' }))).resolves.toMatchObject({ mode: 'NO_CREDENTIALS' });
+        }
+    });
+
+    it('the password never reaches the audit, the chat, the document label or the notice', async () => {
+        for (const over of [{ approvalMode: 'IN_APP' as const }, { approvalMode: 'PAPER_UPLOAD' as const }]) {
+            const { service, audit, stepper, documents, notifier } = setup(context(over));
+            await service.fulfill(IT, TID, dto());
+            const told = [audit.logAsync, stepper.tellWithin, documents.bump, notifier.tellRequester].map((fn) => (fn.mock.calls as unknown[][]).map((args) => args.filter((arg) => typeof arg !== 'function')));
+            expect(JSON.stringify(told)).not.toMatch(/S3cret/);
+        }
     });
 });
 
@@ -214,27 +263,34 @@ describe('RequestFulfillFlowService.credentials', () => {
     it('the requester reads them, wherever IT handled the request', async () => {
         const { service } = setup(context(), ROW);
         await expect(service.credentials(REQUESTER, TID)).resolves.toEqual({
-            username: 'leony.r', password: 'S3cret!x', server: 'vpn.example.com', note: 'Ganti password', provisionedAt: ROW.provisionedAt,
+            username: 'leony.r', password: 'S3cret!x', passwordKept: false, server: 'vpn.example.com', note: 'Ganti password', provisionedAt: ROW.provisionedAt,
         });
     });
 
-    it('ICT of the same site reads them (ADMIN, AGENT_ADMIN, AGENT_OPERATIONAL_SUPPORT)', async () => {
-        for (const role of [UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT]) {
-            const { service } = setup(context(), ROW);
-            await expect(service.credentials({ ...IT, role, siteId: role === UserRole.ADMIN ? null : 'site-1' }, TID)).resolves.toMatchObject({ username: 'leony.r' });
-        }
+    const READERS = [UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT];
+
+    it.each(READERS)('%s of the same site reads them, and the read is audited', async (role) => {
+        const { service, audit } = setup(context(), ROW);
+        await expect(service.credentials({ ...IT, role, siteId: role === UserRole.ADMIN ? null : 'site-1' }, TID)).resolves.toMatchObject({ username: 'leony.r' });
+        expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ userId: 'it-1', action: AuditAction.CREDENTIALS_VIEWED }));
     });
 
-    it('a MANAGER who is not the requester cannot read credentials', async () => {
+    // The approvers (atasan, GM) come in as MANAGER or USER; every role outside READERS is refused, whatever is added later.
+    it.each(Object.values(UserRole).filter((role) => !READERS.includes(role)))('%s who is not the requester cannot read them', async (role) => {
         const { service, credentials, audit } = setup(context(), ROW);
-        await expect(service.credentials({ ...IT, userId: 'mgr-1', role: UserRole.MANAGER }, TID)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.credentials({ ...IT, userId: 'mgr-1', role }, TID)).rejects.toBeInstanceOf(ForbiddenException);
         expect(credentials.decrypt).not.toHaveBeenCalled();
         expect(audit.log).not.toHaveBeenCalled();
     });
 
-    it('an AGENT, another requester and ICT of another site are refused before any decryption', async () => {
+    it('says the old password stays valid when none was stored', async () => {
+        const { service } = setup(context(), { ...ROW, encryptedPassword: null, passwordIv: null, passwordAuthTag: null, passwordKept: true });
+        await expect(service.credentials(REQUESTER, TID)).resolves.toMatchObject({ username: 'leony.r', password: '', passwordKept: true });
+    });
+
+    it('an AGENT of another site, another requester and ICT of another site are refused before any decryption', async () => {
         for (const actor of [
-            { ...IT, role: UserRole.AGENT },
+            { ...IT, role: UserRole.AGENT, siteId: 'site-2' },
             { ...REQUESTER, userId: 'someone-else' },
             { ...IT, siteId: 'site-2' },
         ]) {
@@ -297,7 +353,7 @@ describe('RequestFulfillFlowService.credentials', () => {
 
 describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', () => {
     it('closes paper upload administratively without recording or notifying a grant', async () => {
-        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN });
+        const ctx = context({ status: EFormStatus.AWAITING_SIGNED_UPLOAD, approvalMode: 'PAPER_UPLOAD', formType: EFormType.VPN, formData: { alasan: 'WFH' } });
         const { service, manager, documents, stepper, notifier, audit } = setup(ctx);
 
         const note = 'Bukti tanda tangan belum diterima';

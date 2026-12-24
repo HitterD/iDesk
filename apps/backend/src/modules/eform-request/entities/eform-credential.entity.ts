@@ -17,8 +17,9 @@ export class EFormCredential {
   @Column({ type: 'text' })
   encryptedUsername: string;
 
-  @Column({ type: 'text' })
-  encryptedPassword: string;
+  /** Null (with its iv and tag) when `passwordKept`: IT said the password the user already has stays valid. */
+  @Column({ type: 'text', nullable: true })
+  encryptedPassword: string | null;
 
   @Column()
   iv: string;
@@ -26,11 +27,14 @@ export class EFormCredential {
   @Column()
   authTag: string;
 
-  @Column()
-  passwordIv: string;
+  @Column({ type: 'varchar', nullable: true })
+  passwordIv: string | null;
 
-  @Column()
-  passwordAuthTag: string;
+  @Column({ type: 'varchar', nullable: true })
+  passwordAuthTag: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  passwordKept: boolean;
 
   @Column({ type: 'varchar', nullable: true })
   vpnServer: string;

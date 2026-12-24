@@ -32,7 +32,7 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 
 /**
  * IT gives the requested access: either with a username and password (stored encrypted) or without credentials (an
- * account the requester already has; the note says what was done). The signature is IT's, as on the paper form.
+ * account the requester already has; the note says what was done). VPN always takes credentials. The signature is IT's, as on the paper form.
  */
 export class FulfillDto {
     @IsIn(FULFILL_MODES)
@@ -44,6 +44,11 @@ export class FulfillDto {
     /** Not trimmed: a password may start or end with a space. */
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX)
     password?: string;
+
+    /** VPN only: no new password, the one the requester already has stays valid. */
+    @IsOptional()
+    @IsBoolean()
+    passwordKept?: boolean;
 
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX) @Transform(trim)
     server?: string;

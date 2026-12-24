@@ -1,0 +1,23 @@
+import { EFormType } from '../../eform-request/entities/eform-request.entity';
+import type { FulfillDto } from '../dto/fulfill.dto';
+import { PERIOD_ERROR } from './eform-period';
+
+export const ACCESS_DATA_ERROR = {
+    vpnNeedsCredentials: 'Akses VPN wajib dicatat dengan IP Server, Username dan Password',
+    serverRequired: 'IP Server wajib diisi',
+    keptOnlyVpn: '"Password lama tetap berlaku" hanya untuk akses VPN',
+    keptWithPassword: 'Kosongkan password bila password lama tetap berlaku',
+} as const;
+
+type AccessData = Pick<FulfillDto, 'mode' | 'server' | 'password' | 'passwordKept' | 'accessExpiresAt'>;
+
+/** Why this access data is not enough for the form type, or null. `requestedEnd` is the end date asked for in the form. */
+export function accessDataError(formType: EFormType, dto: AccessData, requestedEnd: unknown): string | null {
+    if (dto.passwordKept && formType !== EFormType.VPN) return ACCESS_DATA_ERROR.keptOnlyVpn;
+    if (dto.passwordKept && dto.password) return ACCESS_DATA_ERROR.keptWithPassword;
+    if (formType !== EFormType.VPN) return null;
+    if (dto.mode !== 'CREDENTIALS') return ACCESS_DATA_ERROR.vpnNeedsCredentials;
+    if (!dto.server?.trim()) return ACCESS_DATA_ERROR.serverRequired;
+    if (!dto.accessExpiresAt && !requestedEnd) return PERIOD_ERROR.endRequired;
+    return null;
+}

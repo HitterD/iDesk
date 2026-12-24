@@ -11,8 +11,9 @@ interface FlowDialogProps {
     children: ReactNode;
     /** The one button that sends the form. */
     submitLabel: string;
-    /** Why the button is off: it is shown in place of the form errors so nobody has to guess. */
     canSubmit: boolean;
+    /** What still has to be filled in, next to the buttons. */
+    missing?: string | null;
     onSubmit: () => Promise<unknown>;
     /** Close after a successful send (default). */
     closeOnSuccess?: boolean;
@@ -20,7 +21,7 @@ interface FlowDialogProps {
 }
 
 /** Shared frame of the request dialogs: title, body, one primary button, the server's message when it refuses. */
-export function FlowDialog({ open, onClose, title, intro, children, submitLabel, canSubmit, onSubmit, closeOnSuccess = true, danger = false }: FlowDialogProps) {
+export function FlowDialog({ open, onClose, title, intro, children, submitLabel, canSubmit, missing, onSubmit, closeOnSuccess = true, danger = false }: FlowDialogProps) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +47,7 @@ export function FlowDialog({ open, onClose, title, intro, children, submitLabel,
                     {error && <p role="alert" className="req-dialog__error">{error}</p>}
                 </div>
                 <div className="req-dialog__foot">
+                    {missing && <p className="access-missing" role="status">{missing}</p>}
                     <button type="button" className="req-btn" onClick={onClose} disabled={busy}>Batal</button>
                     <button
                         type="button"

@@ -34,6 +34,7 @@ async function fillBothSteps() {
     const next = screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement;
     await vi.waitFor(() => expect(next.disabled).toBe(false));
     fireEvent.click(next);
+    fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dewi.vpn' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'contoh-sandi' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pakai TTD' }));
