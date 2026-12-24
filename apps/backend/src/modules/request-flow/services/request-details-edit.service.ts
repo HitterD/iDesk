@@ -7,6 +7,7 @@ import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-re
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { signedPeriodMarks } from '../domain/signed-period';
 import { ACCESS_ISSUE_KEY, openAccessIssue } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
@@ -115,9 +116,11 @@ export class RequestDetailsEditService {
             const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
             // The requester's report stays open only while the request stays with IT.
             const issue = voidedForm === null && signedSteps(ctx).length === 0 ? openAccessIssue(eform) : null;
+            // The paper in use stays the one signed for its own end date, whatever date IT gave since.
+            const paperStays = changedParts.length === 0 && signedSteps(ctx).length === 0;
             await manager.update(EFormRequest, { id: eform.id }, {
                 ...(voidedForm === null ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
-                formData: { ...nextData, ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
+                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),

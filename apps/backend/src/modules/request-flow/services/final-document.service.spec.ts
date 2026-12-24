@@ -57,7 +57,7 @@ describe('FinalDocumentService', () => {
     const service = () => new FinalDocumentService({ manager } as never, { load: async () => ctx() } as never, new EFormPdfService());
     const input = (over: Partial<FinalDocumentInput> = {}): FinalDocumentInput => ({
         source: { uploadId: UPLOAD_ID }, layout: 'AUTO', position: positionOf(form.cells), numberOnPaper: true, access: ACCESS,
-        grantedBy: 'RINA CONTOH', accessEnd: '2027-12-31', paperEnd: '2027-12-31', signature, ...over,
+        grantedBy: 'RINA CONTOH', accessEnd: '2027-12-31', signature, ...over,
     });
     const build = (over: Partial<FinalDocumentInput> = {}) => service().build(ctx() as never, 5, input(over), manager as never);
     const words = async (pdf: Buffer, page = 0) => (await readText(pdf))[page].map((t) => t.str).join('|');
@@ -207,6 +207,35 @@ describe('FinalDocumentService', () => {
             const made = await build({ access: { ...ACCESS, password: long } });
             expect(made).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'TEXT_TOO_LONG' });
             expect(await readText(made.shared)).toHaveLength(2);
+        });
+    });
+
+    describe('the signed end date (Q21)', () => {
+        const formData = () => paperRequest().formData as Record<string, unknown>;
+
+        it('shorter is allowed on two pages; longer or no end date is refused, also in the preview', async () => {
+            expect((await build({ accessEnd: '2027-06-30' })).twoPageReason).toBe('PERIOD_DIFFERS');
+            await expect(build({ accessEnd: '2028-01-01' })).rejects.toThrow('melebihi form ber-TTD (31-12-2027)');
+            await expect(build({ accessEnd: '', layout: 'TWO_PAGE' })).rejects.toThrow('form baru dengan TTD baru');
+            const ict = { userId: 'it-1', role: UserRole.AGENT, siteId: 'site-1', fullName: 'RINA CONTOH' };
+            await expect(service().preview(ict, 't-1', { uploadId: UPLOAD_ID, layout: 'AUTO', accessExpiresAt: '2028-01-01' })).rejects.toThrow('melebihi');
+        });
+
+        it('granted again: compares with the signed date, not with the date ICT gave the first time', async () => {
+            request = paperRequest({ formData: { ...formData(), sampaiTanggal: '2027-06-30', signedEndDate: '2027-12-31', fulfilledWithoutCredentials: false } } as never);
+            expect((await build({ accessEnd: '2027-06-30' })).twoPageReason).toBe('PERIOD_DIFFERS');
+            expect((await build({ accessEnd: '2027-12-31' })).form).toBe('OVERLAY');
+            await expect(build({ accessEnd: '2028-06-30', statedPaperEnd: '2029-01-01' })).rejects.toThrow('melebihi');
+        });
+
+        it('granted before the signed date was kept: ICT has to say what the paper shows', async () => {
+            request = paperRequest({ formData: { ...formData(), sampaiTanggal: '2027-06-30', fulfilledWithoutCredentials: false } } as never);
+            await expect(build({ accessEnd: '2027-06-30' })).rejects.toThrow('belum diketahui');
+            const ict = { userId: 'it-1', role: UserRole.AGENT, siteId: 'site-1', fullName: 'RINA CONTOH' };
+            expect(await service().preview(ict, 't-1', { uploadId: UPLOAD_ID, layout: 'AUTO', position: positionOf(form.cells) } as never)).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'PAPER_END_UNKNOWN' });
+            expect((await build({ accessEnd: '2027-06-30', statedPaperEnd: '2027-12-31' })).twoPageReason).toBe('PERIOD_DIFFERS');
+            expect((await build({ accessEnd: '2027-06-30', statedPaperEnd: '2027-06-30' })).form).toBe('OVERLAY');
+            await expect(build({ accessEnd: '2028-01-01', statedPaperEnd: '2027-12-31' })).rejects.toThrow('melebihi');
         });
     });
 

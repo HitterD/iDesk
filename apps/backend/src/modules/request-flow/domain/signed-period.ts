@@ -1,0 +1,39 @@
+import type { EFormRequest } from '../../eform-request/entities/eform-request.entity';
+
+/**
+ * The end date as the signed paper shows it ('' = none), kept in `formData` (jsonb, so no migration) from the first
+ * grant on: a grant overwrites `sampaiTanggal` with the date ICT gives. An edit that makes the paper void drops
+ * it: the next paper is signed for the date in the answers.
+ */
+export const SIGNED_END_KEY = 'signedEndDate';
+/** Written by every grant and dropped by an edit that voids the paper: without `SIGNED_END_KEY` it marks a grant from before that key. */
+const GRANTED_KEY = 'fulfilledWithoutCredentials';
+
+export const PERIOD_REFUSED = {
+    longer: (paperEnd: string): string =>
+        `Tanggal berakhir melebihi form ber-TTD (${paperEnd.split('-').reverse().join('-')}). Untuk masa akses lebih panjang, pemohon perlu membuat form baru dengan TTD baru.`,
+    unknown: 'Tanggal berakhir di form ber-TTD belum diketahui karena akses ini pernah diberikan sebelumnya. Isi tanggal yang tertulis di form.',
+} as const;
+
+type WithFormData = Pick<EFormRequest, 'formData'>;
+const day = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 10) : '');
+
+/** End of the access as it stands now (YYYY-MM-DD, '' = none). */
+export const currentEndOf = (eform: WithFormData): string => day(eform.formData?.sampaiTanggal);
+
+/** The end date on the signed paper, or null when an older grant overwrote it and nobody can tell from the data. */
+export function signedEndOf(eform: WithFormData): string | null {
+    const form = eform.formData ?? {};
+    if (typeof form[SIGNED_END_KEY] === 'string') return day(form[SIGNED_END_KEY]);
+    return form[GRANTED_KEY] === undefined ? currentEndOf(eform) : null;
+}
+
+/** Owner decision Q21: ICT may shorten the signed period, never extend it. No end date is the longest of all. */
+export const isLongerThanSigned = (accessEnd: string, paperEnd: string): boolean =>
+    paperEnd !== '' && (accessEnd === '' || accessEnd > paperEnd);
+
+/** What an edit keeps while the signed paper stays valid: the signed date, or the mark that it is unknown. */
+export function signedPeriodMarks(eform: WithFormData): Record<string, unknown> {
+    const form = eform.formData ?? {};
+    return Object.fromEntries([SIGNED_END_KEY, GRANTED_KEY].filter((key) => form[key] !== undefined).map((key) => [key, form[key]]));
+}

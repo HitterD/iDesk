@@ -13,6 +13,7 @@ import { assertSiteAccess, resolveSiteScope, type SiteActor } from '../../../sha
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { openAccessIssue, type AccessIssue } from '../domain/access-issue';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { SIGNED_END_KEY } from '../domain/signed-period';
 import { isGrantRevision } from '../domain/grant-revision';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
 import { canCancelFlow } from '../domain/cancel-policy';
@@ -384,7 +385,7 @@ export class RequestFlowQueryService {
 
     private async eformView(ctx: FlowContext): Promise<NonNullable<RequestFlowView['eform']>> {
         const eform = ctx.eform!;
-        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
+        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
         const fields: Record<string, string> = {};
         const extras: Record<string, unknown> = { ...rest, requestedWebsites: eform.requestedWebsites, networkPurpose: eform.networkPurpose };
         for (const [key, value] of Object.entries(extras)) {

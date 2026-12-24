@@ -37,7 +37,8 @@ const hardwareBody = (): CreateHardwareTicketDto => ({
 
 const eformBody = (over: Partial<CreateEformTicketDto> = {}): CreateEformTicketDto => ({
     formType: EFormType.VPN,
-    formData: { alasan: 'Kerja remote saat dinas', kebutuhanAkses: 'Remote PC Kantor' },
+    // `signedEndDate` is iDesk's own: a requester cannot send it along.
+    formData: { alasan: 'Kerja remote saat dinas', kebutuhanAkses: 'Remote PC Kantor', signedEndDate: '2099-01-01' },
     termsAccepted: true,
     signatureData: SIGNATURE,
     startDate: '2026-12-01',

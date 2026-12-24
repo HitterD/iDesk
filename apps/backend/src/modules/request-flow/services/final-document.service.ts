@@ -15,6 +15,7 @@ import type { DocumentCopy } from '../domain/document-copy';
 import { hasSecret, passwordText, type FinalAccess } from '../domain/final-access-text';
 import { EDIT_LABEL } from '../domain/grant-revision';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, signedEndOf } from '../domain/signed-period';
 import type { FinalDocumentLayout, PreviewFinalDocumentDto } from '../dto/preview-final-document.dto';
 import { RequestDocumentRevision, type FinalDocumentForm, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
 import { documentQrText } from '../pdf/hardware-request-pdf';
@@ -49,7 +50,7 @@ const MESSAGES = {
 const unprintable = (field: string): string => `${field} memuat karakter yang tidak bisa dicetak di form. Pakai huruf, angka, dan simbol biasa.`;
 
 /** Why a document became two pages; CHOSEN means ICT asked for it. */
-export type TwoPageReason = OverlayProblem | 'CHOSEN' | 'NO_POSITION' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS';
+export type TwoPageReason = OverlayProblem | 'CHOSEN' | 'NO_POSITION' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN';
 export type SignedFormPick = { uploadId: string } | { scanVersion: number };
 
 export interface FinalDocumentInput {
@@ -60,9 +61,10 @@ export interface FinalDocumentInput {
     /** VPN only; every other form has no access data to print. */
     access: FinalAccess | null;
     grantedBy: string;
-    /** End of the access (YYYY-MM-DD, '' = none) and the end date the signed paper shows. */
+    /** End of the access (YYYY-MM-DD, '' = none). */
     accessEnd: string;
-    paperEnd: string;
+    /** What ICT read on the paper; only used when the stored date is unknown (see `signedEndOf`). */
+    statedPaperEnd?: string;
     /** ICT's signature as an image data URL. */
     signature: string | null;
     correctionReason?: string;
@@ -79,7 +81,7 @@ export interface FinalCopies {
 }
 
 interface Made { buffer: Buffer; form: FinalDocumentForm; twoPageReason: TwoPageReason | null }
-interface Prepared { request: EFormRequest; scan: Buffer; digitallySigned: boolean; signature: Buffer | null; version: number }
+interface Prepared { request: EFormRequest; scan: Buffer; digitallySigned: boolean; signature: Buffer | null; version: number; paperEnd: string | null }
 
 /**
  * Makes the final document of a signed E-Form: ICT's data printed on the signed scan itself or, when that cannot be
@@ -108,25 +110,28 @@ export class FinalDocumentService {
                 userId: actor.userId, signatureData: dto.signatureData, useSavedSignature: dto.useSavedSignature, signatureSource: dto.signatureSource,
             })
             : null;
-        const paperEnd = paperEndOf(eform);
         const input: FinalDocumentInput = {
             source: pickOf(dto), layout: dto.layout, position: dto.position, numberOnPaper: Boolean(dto.numberOnPaper),
             access: eform.formType === EFormType.VPN
                 ? { server: dto.server ?? '', username: dto.username ?? '', password: dto.password ?? '', passwordKept: Boolean(dto.passwordKept) }
                 : null,
-            grantedBy: actor.fullName, accessEnd: dto.accessExpiresAt ?? paperEnd, paperEnd, signature: sig?.signatureData ?? null,
+            grantedBy: actor.fullName, accessEnd: dto.accessExpiresAt ?? currentEndOf(eform), statedPaperEnd: dto.paperEndDate, signature: sig?.signatureData ?? null,
         };
         const { scan } = await this.loadSource(ctx, input.source, this.dataSource.manager);
         return this.make(ctx, await this.prepare(ctx, input, scan, ctx.flow.documentVersion + 1, this.dataSource.manager), input, 'FULL');
     }
 
-    /** Both copies of the final version, for `bump` to store. Refuses incomplete VPN access data. */
+    /**
+     * Both copies of the final version, for `bump` to store. Refuses incomplete VPN access data, and an end date later
+     * than the signed one or that cannot be compared with it: every way to a final document passes here.
+     */
     async build(ctx: FlowContext, version: number, input: FinalDocumentInput, manager: EntityManager): Promise<FinalCopies> {
         const eform = this.signedEform(ctx);
         const { access } = input;
         if (eform.formType === EFormType.VPN && !(access?.server.trim() && access.username.trim() && (access.password || access.passwordKept))) {
             throw new BadRequestException(MESSAGES.incomplete);
         }
+        if (paperEndFor(eform, input) === null) throw new BadRequestException(PERIOD_REFUSED.unknown);
         const { scan, info } = await this.loadSource(ctx, input.source, manager);
         const prepared = await this.prepare(ctx, input, scan, version, manager);
         const first = await this.make(ctx, prepared, input, 'FULL');
@@ -144,13 +149,15 @@ export class FinalDocumentService {
     }
 
     private async prepare(ctx: FlowContext, input: FinalDocumentInput, files: ScanFile[], version: number, manager: EntityManager): Promise<Prepared> {
+        const paperEnd = paperEndFor(ctx.eform!, input);
+        if (paperEnd !== null && isLongerThanSigned(input.accessEnd, paperEnd)) throw new BadRequestException(PERIOD_REFUSED.longer(paperEnd));
         await this.assertPrintable(input.access);
         const request = await manager.findOne(EFormRequest, {
             where: { id: ctx.eform!.id }, relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
         });
         if (!request) throw new NotFoundException('Pengajuan akses tidak ditemukan');
         const { doc, digitallySigned } = await loadSignedScan(files);
-        return { request, scan: Buffer.from(await doc.save()), digitallySigned, signature: await signaturePng(input.signature), version };
+        return { request, scan: Buffer.from(await doc.save()), digitallySigned, signature: await signaturePng(input.signature), version, paperEnd };
     }
 
     private async make(ctx: FlowContext, prepared: Prepared, input: FinalDocumentInput, copy: DocumentCopy): Promise<Made> {
@@ -170,10 +177,12 @@ export class FinalDocumentService {
     }
 
     private reasonForTwoPages(prepared: Prepared, input: FinalDocumentInput): TwoPageReason | null {
+        // Only in a preview: tells the screen to ask for the date on the paper.
+        if (prepared.paperEnd === null) return 'PAPER_END_UNKNOWN';
         if (input.layout === 'TWO_PAGE') return 'CHOSEN';
         if (prepared.digitallySigned) return 'DIGITALLY_SIGNED';
         // The paper prints its end date in three places; a different one belongs on a fresh page, not between them.
-        if (input.accessEnd !== input.paperEnd) return 'PERIOD_DIFFERS';
+        if (input.accessEnd !== prepared.paperEnd) return 'PERIOD_DIFFERS';
         return input.position ? null : 'NO_POSITION';
     }
 
@@ -266,9 +275,8 @@ export class FinalDocumentService {
 const today = (): string => localDateKey(new Date(), DEFAULT_TIMEZONE);
 const printedDate = (day: string): string => day.split('-').reverse().join('-');
 
-/** The end date as printed on the paper ('' = none). */
-export const paperEndOf = (eform: Pick<EFormRequest, 'formData'>): string =>
-    (typeof eform.formData?.sampaiTanggal === 'string' ? eform.formData.sampaiTanggal.slice(0, 10) : '');
+/** The stored signed date always wins; ICT's reading of the paper only fills in when there is none. */
+const paperEndFor = (eform: EFormRequest, input: FinalDocumentInput): string | null => signedEndOf(eform) ?? input.statedPaperEnd ?? null;
 
 function pickOf(dto: Pick<PreviewFinalDocumentDto, 'uploadId' | 'scanVersion'>): SignedFormPick {
     if (dto.uploadId) return { uploadId: dto.uploadId };

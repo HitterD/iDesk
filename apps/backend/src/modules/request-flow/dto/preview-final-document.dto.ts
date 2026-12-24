@@ -1,12 +1,14 @@
 import { Transform, Type } from 'class-transformer';
 import {
-    ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
+    ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { FULFILL_FIELD_MAX } from './fulfill.dto';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const CORNER_NUMBERS = 8;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MESSAGE = 'Tanggal berakhir harus berformat YYYY-MM-DD';
 
 /** One cell on the scan: its corners as fractions of the page (see `CellPosition`) and the paper colour around the text. */
 export class CellPositionDto {
@@ -64,8 +66,12 @@ export class PreviewFinalDocumentDto {
     @IsOptional() @IsBoolean()
     passwordKept?: boolean;
 
-    @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Tanggal berakhir harus berformat YYYY-MM-DD' })
+    @IsOptional() @Matches(DAY, { message: DAY_MESSAGE }) @IsISO8601({ strict: true }, { message: DAY_MESSAGE })
     accessExpiresAt?: string;
+
+    /** End date ICT reads on the paper; only used when an older grant overwrote it (reason PAPER_END_UNKNOWN). */
+    @IsOptional() @Matches(DAY, { message: DAY_MESSAGE }) @IsISO8601({ strict: true }, { message: DAY_MESSAGE })
+    paperEndDate?: string;
 
     @ValidateIf((o: PreviewFinalDocumentDto) => Boolean(o.signatureData))
     @IsString() @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)

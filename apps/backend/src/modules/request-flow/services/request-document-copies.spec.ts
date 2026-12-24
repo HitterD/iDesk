@@ -91,10 +91,11 @@ describe('RequestDocumentService: copies of a final document', () => {
     });
 
     it('a document without a password has one copy, for everyone', async () => {
-        const { service, row, files } = await issued({ full: null });
+        const { service, row, files, audit } = await issued({ full: null });
         expect(row.fullPdfName).toBeNull();
         expect(files()).toHaveLength(1);
         expect((await service.renderPdf(cases[0][1], 't-1')).buffer.equals(SHARED)).toBe(true);
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ copy: 'SHARED' }) }));
     });
 
     it('hardware documents are served as before, without an e-form audit entry', async () => {

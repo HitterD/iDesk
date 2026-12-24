@@ -361,7 +361,8 @@ export class RequestFlowController {
             'Content-Type': 'application/pdf',
             'Content-Disposition': contentDisposition('attachment', fileName),
             'Content-Length': buffer.length.toString(),
-            'Cache-Control': 'private, no-cache',
+            // The copy for the requester and ICT can carry a password.
+            'Cache-Control': 'private, no-store',
         });
         res.end(buffer);
     }

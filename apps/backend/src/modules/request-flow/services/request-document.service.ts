@@ -137,7 +137,8 @@ export class RequestDocumentService {
         const mayReadPassword = copyForViewer(viewer, ctx.requesterId, ctx.ticket.siteId) === 'FULL';
         const sealed = mayReadPassword ? revision.fullPdfName : null;
         if (ctx.eform) {
-            const copy: DocumentCopy = sealed ? 'FULL' : 'MASKED';
+            // SHARED: the document has no password, so there is nothing to mask.
+            const copy: DocumentCopy | 'SHARED' = sealed ? 'FULL' : revision.fullPdfName ? 'MASKED' : 'SHARED';
             const entry = {
                 userId: viewer.userId, action: AuditAction.EFORM_DOCUMENT_DOWNLOADED, entityType: 'EFormRequest', entityId: ctx.eform.id,
                 description: sealed ? 'Opened the final E-Form document with its password' : 'Opened the final E-Form document',
