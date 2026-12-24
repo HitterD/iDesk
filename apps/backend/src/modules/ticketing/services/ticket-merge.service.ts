@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
@@ -16,6 +16,7 @@ import { User } from '../../users/entities/user.entity';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { AuditService, AuditAction } from '../../audit';
 import { assertTicketRoleAccess } from './ticket-oracle-access';
+import { assertNoCancelOverRunningRequest } from './request-flow-status-guard';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 
 const QUOTE_HEAD = /^(↩️?[^\r\n]*\r?\n(?:\r?\n)?)/;
@@ -107,6 +108,11 @@ export class TicketMergeService {
                 if (TICKET_INACTIVE_STATUSES.includes(secondaryTicket.status)) {
                     throw new BadRequestException(`Cannot merge resolved, closed or cancelled ticket: ${secondaryTicket.ticketNumber}`);
                 }
+                // Merging cancels the secondary ticket, so the cancel rule applies; name the ticket that blocks.
+                await assertNoCancelOverRunningRequest(manager, secondaryTicket.id).catch((error: unknown) => {
+                    if (!(error instanceof ConflictException)) throw error;
+                    throw new ConflictException(`Tiket #${secondaryTicket.ticketNumber} tidak bisa digabungkan. ${error.message}`);
+                });
             }
 
             const ticketNumbers: string[] = [];
