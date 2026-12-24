@@ -122,6 +122,22 @@ export function drawWrappedBox(
   return height;
 }
 
+/**
+ * Centred text that ends where a single line at `y` would end and grows upwards, for a value written on a signature
+ * line: what is below never moves. Text taller than `maxHeight` is printed smaller, in full.
+ */
+export function drawTextEndingAt(
+  doc: PdfDoc, text: string, x: number, y: number, width: number,
+  { fontSize, minFontSize, maxHeight }: { fontSize: number; minFontSize: number; maxHeight: number },
+): void {
+  const bottom = y + doc.fontSize(fontSize).heightOfString('A', { width });
+  let size = fontSize;
+  while (size > minFontSize && doc.fontSize(size).heightOfString(text, { width }) > maxHeight) size -= 0.5;
+  doc.fontSize(size);
+  doc.text(text, x, bottom - doc.heightOfString(text, { width }), { width, align: 'center' });
+  doc.fontSize(fontSize);
+}
+
 /** Splits `text` into visual lines guaranteed to fit inside `maxWidth` with the current font on `doc`. */
 function wrapTextLines(doc: PdfDoc, text: string, maxWidth: number): string[] {
   const lines: string[] = [];

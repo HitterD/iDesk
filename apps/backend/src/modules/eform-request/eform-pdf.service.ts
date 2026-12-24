@@ -5,7 +5,7 @@ import * as QRCode from 'qrcode';
 import { EFormRequest, EFormStatus, EFormType } from './entities';
 import { resolveSantosLogoPath } from '../../shared/core/utils/brand-logo.util';
 import { EFORM_DOCUMENT_CODE } from './eform-document-number';
-import { drawFieldGrid, drawPaginatedBox, drawWrappedBox, drawWrappedRows, type GridCell, type PageFlow } from './eform-pdf-wrap';
+import { drawFieldGrid, drawPaginatedBox, drawTextEndingAt, drawWrappedBox, drawWrappedRows, type GridCell, type PageFlow } from './eform-pdf-wrap';
 
 export interface DecryptedCredentialData {
   username?: string;
@@ -40,6 +40,9 @@ const FOOTER_Y = 770;
 const BODY_LIMIT_WITH_FOOTER = FOOTER_Y - 6;
 const BODY_LIMIT_NO_FOOTER = 810;
 const CONT_TOP = 54;
+
+/** Room for the name between the "Nama Pemohon" heading and its dotted line: three lines at the normal size. */
+const REQUESTER_NAME_FIT = { fontSize: 7.5, minFontSize: 5, maxHeight: 30 };
 
 /** Printed in the number cell of a preview: the real number is taken when the request is submitted. */
 export const DRAFT_DOC_NO = 'DRAFT - belum bernomor';
@@ -453,7 +456,7 @@ export class EFormPdfService {
 
         doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
         doc.text(formattedCreatedDate, startX, sigLineY - 12, { width: sigColW, align: 'center' });
-        doc.text(eformRequest.requesterName, startX + sigColW, sigLineY - 12, { width: sigColW, align: 'center' });
+        drawTextEndingAt(doc, eformRequest.requesterName, startX + sigColW, sigLineY - 12, sigColW, REQUESTER_NAME_FIT);
 
         // ==========================================
         // 5. APPROVERS (one format for every endpoint and approval mode)
