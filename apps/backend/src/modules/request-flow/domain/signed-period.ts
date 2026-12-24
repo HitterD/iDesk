@@ -1,4 +1,4 @@
-import type { EFormRequest } from '../../eform-request/entities/eform-request.entity';
+import { EFormStatus, type EFormRequest } from '../../eform-request/entities/eform-request.entity';
 import type { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { GIVEN_END_KEY } from './access-issue';
 
@@ -17,7 +17,9 @@ export const PERIOD_REFUSED = {
     unknown: 'Tanggal berakhir di form ber-TTD belum diketahui. Isi tanggal yang tertulis di form.',
 } as const;
 
-type WithFormData = Pick<EFormRequest, 'formData'>;
+type WithFormData = Pick<EFormRequest, 'formData'> & Partial<Pick<EFormRequest, 'status'>>;
+/** An access was given: by the mark, or because the request is finished (those moved from the old pages have no mark). */
+const wasGranted = (eform: WithFormData): boolean => eform.formData?.[GRANTED_KEY] !== undefined || eform.status === EFormStatus.CONFIRMED;
 const day = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 10) : '');
 
 /** End of the access as it stands now (YYYY-MM-DD, '' = none). */
@@ -27,14 +29,14 @@ export const currentEndOf = (eform: WithFormData): string => day(eform.formData?
 export function givenEndOf(eform: WithFormData): string | null {
     const form = eform.formData ?? {};
     if (typeof form[GIVEN_END_KEY] === 'string') return day(form[GIVEN_END_KEY]);
-    return form[GRANTED_KEY] === undefined ? null : currentEndOf(eform);
+    return wasGranted(eform) ? currentEndOf(eform) : null;
 }
 
 /** The end date on the signed paper, or null when an older grant overwrote it and nobody can tell from the data. */
 export function signedEndOf(eform: WithFormData): string | null {
     const form = eform.formData ?? {};
     if (typeof form[SIGNED_END_KEY] === 'string') return day(form[SIGNED_END_KEY]);
-    return form[GRANTED_KEY] === undefined ? currentEndOf(eform) : null;
+    return wasGranted(eform) ? null : currentEndOf(eform);
 }
 
 /**
@@ -49,7 +51,7 @@ export function uploadEndOf(eform: WithFormData, upload: Pick<EFormSignedUpload,
 
 /** What is known about the end date on a paper that comes in now. */
 export const endOfNewPaper = (eform: WithFormData): string | null =>
-    eform.formData?.[GRANTED_KEY] === undefined ? currentEndOf(eform) : null;
+    wasGranted(eform) ? null : currentEndOf(eform);
 
 /** Owner decision Q21: ICT may shorten the signed period, never extend it. No end date is the longest of all. */
 export const isLongerThanSigned = (accessEnd: string, paperEnd: string): boolean =>

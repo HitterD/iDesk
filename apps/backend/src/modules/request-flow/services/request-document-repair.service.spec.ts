@@ -5,6 +5,7 @@ import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upl
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { BACKFILL_LABEL } from '../domain/grant-revision';
 import type { RepairDocumentDto } from '../dto/repair-document.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
 import type { FinalDocumentInput } from './final-document.service';
@@ -115,6 +116,21 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
         await w.service.repair(ICT, TID, dto({ paperEndDate: END }));
         expect(w.manager.save).toHaveBeenCalledWith(EFormCredential, expect.objectContaining({ eformRequestId: 'ef-1', accessCreatedAt: new Date(`${localDateKey(GRANTED_AT, DEFAULT_TIMEZONE)}T00:00:00+07:00`) }));
         expect(w.eform.formData).toMatchObject({ fulfilledWithoutCredentials: false });
+    });
+
+    it('a request moved from the old pages: ICT is asked for the date on the paper, and the access may not outlast it (Q21)', async () => {
+        // What the backfill leaves: one GEN version and the old answers, without any mark of the grant.
+        const w = world({
+            eform: { formData: { dariTanggal: START, sampaiTanggal: END } }, credential: null, uploads: [{ id: V1, version: 1, status: 'SUPERSEDED', signedEndDate: null, files: [] }],
+            revisions: [{ version: 1, label: BACKFILL_LABEL, createdAt: new Date() }],
+        });
+        await expect(w.service.repair(ICT, TID, dto())).rejects.toThrow('belum diketahui');
+        await expect(w.service.repair(ICT, TID, dto({ paperEndDate: dayFromNow(100) }))).rejects.toThrow('melebihi form ber-TTD');
+        expect(w.calls).toEqual([]);
+        await w.service.repair(ICT, TID, dto({ paperEndDate: END }));
+        expect(w.uploads[0]).toMatchObject({ status: 'VALIDATED', signedEndDate: END });
+        // No grant version either: the day the old request was finished.
+        expect(w.built[0].grantedOn).toBe(localDateKey(GRANTED_AT, DEFAULT_TIMEZONE));
     });
 
     it('another form: that one becomes the form in use, the earlier one is history', async () => {

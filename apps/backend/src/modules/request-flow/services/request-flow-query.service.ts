@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
-import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
+import { EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
@@ -17,7 +17,7 @@ import type { ApprovalRoute } from '../domain/approval-route';
 import { repairRefusal } from '../domain/document-repair';
 import { signedFormRefusal } from '../domain/signed-form-rights';
 import { SIGNED_END_KEY } from '../domain/signed-period';
-import { isGrantRevision } from '../domain/grant-revision';
+import { isGrantRevision, wasFinalWhenMoved } from '../domain/grant-revision';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
 import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
@@ -218,6 +218,7 @@ export class RequestFlowQueryService {
         const resolved = ctx.eform?.status === EFormStatus.CONFIRMED && ctx.ticket.status === TicketStatus.RESOLVED;
         const accessIssue = openAccessIssue(ctx.eform);
         const grant = ctx.eform ? [...revisions].reverse().find((r) => isGrantRevision(r.label)) : undefined;
+        const movedFinal = ctx.eform?.status === EFormStatus.CONFIRMED && ctx.eform.formType !== EFormType.SYNOLOGY_NAS && wasFinalWhenMoved(revisions);
         return {
             kind: ctx.kind,
             phase,
@@ -236,7 +237,7 @@ export class RequestFlowQueryService {
             rescheduleCount: flow.rescheduleCount,
             documentVersion: flow.documentVersion,
             revisions: revisions.map((r) => ({
-                version: r.version, kind: r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
+                version: r.version, kind: movedFinal && r.version === 1 ? 'FIN' as const : r.kind, label: r.label, actorName: (r.actorId && people.get(r.actorId)) || '', createdAt: r.createdAt.toISOString(),
                 ...(scanned.has(r.version) ? { hasScan: true } : {}),
                 ...(r.signedFormSource ? { signedForm: r.signedFormSource } : {}),
                 ...(r.finalPdfName ? { hasPdf: true } : {}),

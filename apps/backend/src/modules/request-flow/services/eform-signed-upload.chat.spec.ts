@@ -112,10 +112,17 @@ describe('EformSignedUploadService: another form for a document that is already 
     it('ICT: stored as the next version, with nothing told or moved yet and its own end date still to be read', async () => {
         const { service, saved, manager, stepper, notifier } = setup(final(), { version: 1, status: 'VALIDATED', files: [] });
         await expect(service.upload(ICT, TID, [], { repair: true, chat })).resolves.toMatchObject({ version: 2 });
-        expect(saved[0].signedEndDate).toBeNull();
+        expect(saved[0]).toMatchObject({ signedEndDate: null, status: 'SUPERSEDED' });
         expect(manager.update).not.toHaveBeenCalledWith(EFormRequest, expect.anything(), expect.anything());
         expect(stepper.tellWithin).not.toHaveBeenCalled();
         expect(notifier.tellIctOnUpload).not.toHaveBeenCalled();
+    });
+
+    it('a request moved from the old pages has no grant mark: its paper date is still asked for', async () => {
+        const { service, saved } = setup(final({}, { fulfilledWithoutCredentials: undefined }));
+        await service.upload(ICT, TID, [], { repair: true, chat });
+        expect(saved[0].signedEndDate).toBeNull();
+        expect(uploadEndOf(final({}, { fulfilledWithoutCredentials: undefined }).eform!, saved[0])).toBeNull();
     });
 
     it('nobody without the repair mark, and never the requester or another role', async () => {

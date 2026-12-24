@@ -5,6 +5,7 @@ import { RequestStatus } from '../../hardware-request/domain/enums/request-statu
 import { HandlingTeam, TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { departmentDivision, generateNextTicketNumber } from '../../ticketing/utils/ticket-number-generator';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { BACKFILL_LABEL } from '../domain/grant-revision';
 import { HardwareSource, RequestKind, ticketTypeOf } from '../domain/request-kind';
 
 /**
@@ -18,7 +19,7 @@ import { HardwareSource, RequestKind, ticketTypeOf } from '../domain/request-kin
 export interface BackfillResult { created: number; linked: number; skipped: number }
 
 const DIVISION_FALLBACK = 'GEN';
-const FIRST_REVISION = { version: 1, kind: 'GEN', label: 'Dibuat dari data lama' } as const;
+const FIRST_REVISION = { version: 1, kind: 'GEN', label: BACKFILL_LABEL } as const;
 /** The old hardware flow had IT review and approve; nobody signed as manager, so IT picks the route on the ticket. */
 const HARDWARE_ROUTE_PENDING: ReadonlyArray<string> = [RequestStatus.SUBMITTED, RequestStatus.UNDER_REVIEW];
 const NOT_STARTED: ReadonlyArray<string> = [RequestStatus.DRAFT, RequestStatus.CANCELLED];
