@@ -6,6 +6,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import type { FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { EformSignedUploadService } from './eform-signed-upload.service';
+import { uploadEndOf } from '../domain/signed-period';
 
 jest.mock('./chat-attachment.helper', () => ({
     ...jest.requireActual('./chat-attachment.helper'),
@@ -74,6 +75,7 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
         update: jest.fn(async () => undefined),
         findOne: jest.fn(async () => latestUpload),
         find: jest.fn(async () => (latestUpload ? [latestUpload] : [])),
+        query: jest.fn(async (): Promise<unknown[]> => []),
     };
     const dataSource = { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)), manager };
     const reader = { load: jest.fn(async () => ctx) };
@@ -152,9 +154,26 @@ describe('a chat file turned into the signed form in one click', () => {
 
     it('ICT may use one, without pointing the requester at the note', async () => {
         inInternalNote();
-        const { service, saved } = setup(makeCtx());
+        const { service, saved, stepper } = setup(makeCtx());
         await service.upload(ICT, TID, [], CHAT);
         expect(saved[0].files[0].chat).toBeUndefined();
+        const told = (stepper.tellWithin.mock.calls as unknown as Array<[unknown, unknown, { text: string }]>)[0][2].text;
+        expect(told).toContain('mengunggah form ber-TTD');
+        expect(told).not.toContain('catatan.pdf');
+    });
+
+    it('a file sent before the answers were last edited does not get the date of the new answers', async () => {
+        const ctx = makeCtx();
+        ctx.eform!.formData = { sampaiTanggal: '2027-12-31' };
+        const older = setup(ctx);
+        older.manager.query.mockResolvedValue([{}]);
+        await older.service.upload(REQUESTER, TID, [], CHAT);
+        expect(older.saved[0].signedEndDate).toBeNull();
+        expect(uploadEndOf(ctx.eform!, older.saved[0])).toBeNull();
+
+        const newer = setup(ctx);
+        await newer.service.upload(REQUESTER, TID, [], CHAT);
+        expect(uploadEndOf(ctx.eform!, newer.saved[0])).toBe('2027-12-31');
     });
 
     it('pressing twice keeps one version', async () => {

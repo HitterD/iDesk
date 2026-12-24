@@ -51,6 +51,19 @@ export async function assertChatFileCounts(manager: EntityManager, eformRequestI
     throw new ConflictException(taken[0].status === 'REVISION_REQUESTED' ? FORM_REFUSED.revision : FORM_REFUSED.stale);
 }
 
+/**
+ * The answers were edited after this chat message was sent. Compared in the database: the two columns keep time in
+ * different ways (without and with a zone), so comparing them here could be hours off.
+ */
+export async function sentBeforeLastEdit(manager: EntityManager, flowId: string, messageId: string): Promise<boolean> {
+    const rows: unknown[] = await manager.query(
+        `SELECT 1 FROM request_document_revisions r JOIN ticket_messages m ON m.id = $2
+         WHERE r."flowId" = $1 AND r.label LIKE $3 AND r."createdAt" >= m."createdAt" LIMIT 1`,
+        [flowId, messageId, `${EDIT_LABEL}%`],
+    );
+    return rows.length > 0;
+}
+
 /** The answers were edited after this document version: a paper imported into it no longer matches them. */
 export const editedAfter = (manager: EntityManager, flowId: string, version: number): Promise<boolean> =>
     manager.exists(RequestDocumentRevision, { where: { flowId, version: MoreThan(version), label: Like(`${EDIT_LABEL}%`) } });
