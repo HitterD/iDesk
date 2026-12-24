@@ -16,6 +16,7 @@ describe('TicketUpdateService — resolution confirmation', () => {
     let mockTicketRepo: any;
     let service: TicketUpdateService;
     let flowRows: unknown[];
+    let runningRows: unknown[];
 
     const makeTicket = (status: TicketStatus): Partial<Ticket> => ({
         id: 'ticket-1', ticketNumber: 'TKT-1', status, priority: TicketPriority.MEDIUM,
@@ -27,8 +28,12 @@ describe('TicketUpdateService — resolution confirmation', () => {
         ticket = makeTicket(TicketStatus.IN_PROGRESS);
         businessHours = { calculateSlaTarget: jest.fn().mockResolvedValue(DEADLINE) };
         flowRows = [];
+        runningRows = [];
         const manager = {
-            query: jest.fn(async (sql: string) => (sql.includes('LEFT JOIN hardware_requests') ? flowRows : [])),
+            query: jest.fn(async (sql: string) => {
+                if (sql.includes('LEFT JOIN hardware_requests')) return flowRows;
+                return sql.includes('installation_schedules s WHERE s."ticketId"') ? runningRows : [];
+            }),
             findOne: jest.fn((entity: unknown) => Promise.resolve(entity === Ticket ? ticket : admin)),
             save: jest.fn(async (_e: unknown, t: Ticket) => t),
         };
@@ -36,6 +41,7 @@ describe('TicketUpdateService — resolution confirmation', () => {
             findOne: jest.fn(() => Promise.resolve(ticket)),
             find: jest.fn(() => Promise.resolve([ticket])),
             save: jest.fn(async (t: Ticket) => t),
+            manager,
         };
         const siteRoom = { emit: jest.fn() };
         service = new TicketUpdateService(
@@ -133,6 +139,36 @@ describe('TicketUpdateService — resolution confirmation', () => {
 
         it('other status changes on a request ticket still work', async () => {
             flowRows = [{ hw: 'UNDER_REVIEW', ef: null }];
+            const saved = await service.updateTicket('ticket-1', { priority: TicketPriority.HIGH }, admin.id);
+            expect(saved.priority).toBe(TicketPriority.HIGH);
+        });
+    });
+
+    describe('cancel over a running request (Q20)', () => {
+        const cancel = () => service.cancelTicket('ticket-1', admin.id, UserRole.ADMIN, TicketCancelReasonCode.DUPLICATE);
+
+        it('refuses the cancel endpoint and writes nothing', async () => {
+            runningRows = [{ kind: 'E-Form' }];
+            await expect(cancel()).rejects.toThrow('permintaan E-Form pada tiket ini masih berjalan');
+            expect(mockTicketRepo.save).not.toHaveBeenCalled();
+            expect(ticket.status).toBe(TicketStatus.IN_PROGRESS);
+        });
+
+        it('refuses CANCELLED through a plain status change too', async () => {
+            runningRows = [{ kind: 'Hardware' }];
+            await expect(service.updateTicket('ticket-1', { status: TicketStatus.CANCELLED }, admin.id))
+                .rejects.toThrow('permintaan Hardware pada tiket ini masih berjalan');
+            expect(ticket.status).toBe(TicketStatus.IN_PROGRESS);
+        });
+
+        it('bulk CANCELLED skips the ticket', async () => {
+            runningRows = [{ kind: 'Hardware' }];
+            await expect(service.bulkUpdate(['ticket-1'], { status: TicketStatus.CANCELLED }, admin.id))
+                .resolves.toEqual({ updated: 0, failed: ['ticket-1'] });
+        });
+
+        it('other status changes are not affected', async () => {
+            runningRows = [{ kind: 'Hardware' }];
             const saved = await service.updateTicket('ticket-1', { priority: TicketPriority.HIGH }, admin.id);
             expect(saved.priority).toBe(TicketPriority.HIGH);
         });

@@ -24,7 +24,9 @@ import { assertTicketRoleAccess, isOracleTicket } from './ticket-oracle-access';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 import { ModuleAssignmentPolicyService } from './module-assignment-policy.service';
 import { computeResolutionDeadline, TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
-import { assertNoManualFlowFinish, blocksManualFlowFinish } from './request-flow-status-guard';
+import {
+    assertNoCancelOverRunningRequest, assertNoManualFlowFinish, blocksCancelOverRunningRequest, blocksManualFlowFinish,
+} from './request-flow-status-guard';
 import { SlaClockService } from './sla-clock.service';
 import { TicketVendorVisitService } from './ticket-vendor-visit.service';
 import { TicketSystemEvent, diffActivity, snapshotTicket, systemEvent } from '../utils/ticket-activity.util';
@@ -115,6 +117,10 @@ export class TicketUpdateService {
             const isParticipant = ticket.participants?.some(p => p.userId === userId);
             if (!isOwner && !isParticipant) {
                 validateTicketSiteAccess(user.role as UserRole, (user as any).siteId ?? null, (ticket as any).siteId ?? null);
+            }
+            // The same rule as the cancel endpoint, which a plain status change must not get around.
+            if (updateData.status === TicketStatus.CANCELLED && ticket.status !== TicketStatus.CANCELLED) {
+                await assertNoCancelOverRunningRequest(manager, ticket.id);
             }
 
             const changes: string[] = [];
@@ -425,6 +431,7 @@ export class TicketUpdateService {
         if (TICKET_INACTIVE_STATUSES.includes(ticket.status)) {
             throw new BadRequestException('Cannot cancel a ticket that is already resolved or cancelled');
         }
+        await assertNoCancelOverRunningRequest(this.ticketRepo.manager, ticket.id);
 
         const oldStatus = ticket.status;
         const previousStatus = ticket.status;
@@ -560,6 +567,10 @@ export class TicketUpdateService {
                         }
                         // B2: a running request ticket is finished through its final step, never in bulk.
                         if (await blocksManualFlowFinish(queryRunner.manager, ticket.id, updateData.status)) {
+                            failed.push(ticket.id);
+                            continue;
+                        }
+                        if (updateData.status === TicketStatus.CANCELLED && await blocksCancelOverRunningRequest(queryRunner.manager, ticket.id)) {
                             failed.push(ticket.id);
                             continue;
                         }
