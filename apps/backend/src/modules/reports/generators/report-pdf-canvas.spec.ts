@@ -96,15 +96,15 @@ describe('report PDF formatting', () => {
         };
 
         it('keeps the cross-site marker and the eligible count whole in a multi-line name cell', () => {
-            const drawn = drawnTexts('Hasby Tri Ananda · Sepanjang (lintas site)\n2 batal · 12 eligible');
+            const drawn = drawnTexts('Andi Contoh Sari · Sepanjang (lintas site)\n2 batal · 12 eligible');
             expect(drawn.some((t) => t.includes('...'))).toBe(false);
             expect(drawn.join(' ')).toContain('(lintas site)');
             expect(drawn).toContain('2 batal · 12 eligible');
         });
 
         it('keeps explicit lines whole when the name and site are on separate lines', () => {
-            const drawn = drawnTexts('Hasby Tri Ananda\nSepanjang (lintas site)\n2 batal · 12 eligible');
-            expect(drawn).toEqual(expect.arrayContaining(['Hasby Tri Ananda', 'Sepanjang (lintas site)', '2 batal · 12 eligible']));
+            const drawn = drawnTexts('Andi Contoh Sari\nSepanjang (lintas site)\n2 batal · 12 eligible');
+            expect(drawn).toEqual(expect.arrayContaining(['Andi Contoh Sari', 'Sepanjang (lintas site)', '2 batal · 12 eligible']));
             expect(drawn.some((t) => t.includes('...'))).toBe(false);
         });
 

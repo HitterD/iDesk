@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { HandlingTeam } from '../ticketing/entities/ticket.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { ReportType, ScheduleType, TargetAgentCategory, type ScheduledReportConfig } from './entities/scheduled-report-config.entity';
-import { DynamicScheduledReportsService, recipientScope } from './generators/dynamic-scheduled-reports.service';
+import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-reports.service';
 import { TicketVolumeReport } from './generators/ticket-volume.report';
 import { fmtWorkDuration } from './overview/report-overview.format';
 import {
@@ -84,6 +84,24 @@ describe('one summary workbook for a month, a quarter and any range', () => {
         const { workbook } = await excel('2026-10-15', '2026-11-30');
         const sheet = workbook.getWorksheet('Executive Dashboard')!;
         expect(sheet.getRow(findRow(sheet, 'Bulan') + 1).getCell(1).value).toBe('Oktober 2026 (mulai 15 Okt)');
+    });
+
+    it.each([
+        ['2026-12-28', '2027-01-03', false],
+        ['2026-11-15', '2026-12-14', false],
+        ['2026-11-15', '2026-12-15', true],
+        ['2026-10-01', '2026-12-28', true],
+        // A month that starts late ends with February: 30 Jan–28 Feb is one month.
+        ['2027-01-30', '2027-02-28', false],
+        ['2027-01-30', '2027-03-01', true],
+    ])('has a month table for %s to %s only when longer than one month (%s)', async (start, end, shown) => {
+        jest.setSystemTime(wib('2027-03-15T09:00:00'));
+        const overview = await reportStack(tickets).overviewService.getExportData(start, end, {});
+        // The two PDFs draw their month table from these rows.
+        expect(overview.monthly.length > 0).toBe(shown);
+        expect(overview.agentMonthly.length > 0).toBe(shown);
+        const sheet = (await excel(start, end)).workbook.getWorksheet('Executive Dashboard')!;
+        expect(findRow(sheet, 'RINGKASAN PER BULAN (BERDASARKAN BULAN TIKET DIBUAT)') > 0).toBe(shown);
     });
 
     it('shows the same working-time averages as the page and the PDF', async () => {
@@ -183,43 +201,37 @@ describe('scheduled reports (stored configs, no data change)', () => {
         expect(listedTickets(mailed.workbook)).toEqual(['DES-1', 'DES-2', 'DES-3']);
     });
 
-    it('gives each agent only their own team when the schedule has no team', async () => {
+    it('mails every recipient every team of the site when the schedule has no team', async () => {
         const [support, webDev] = await scheduled(ReportType.MONTHLY_SUMMARY, {}, [SUPPORT, WEB_DEV]);
-        // Another team's ticket (TIM-DEV) and another site's ticket (LAIN-SITE) stay out.
-        expect(listedTickets(support.workbook)).toEqual(['DES-1', 'DES-2', 'DES-3']);
-        expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
-        expect(support.subject).toContain('IT Support');
-        expect(webDev.subject).toContain('Web Dev');
-        const ownDownload = await excel('2026-12-01', '2026-12-31', undefined, undefined, agentReq(UserRole.AGENT, SITE_A));
-        expect(dumpWorkbook(support.workbook)).toEqual(dumpWorkbook(ownDownload.workbook));
-        const devDownload = await excel('2026-12-01', '2026-12-31', undefined, SITE_A, agentReq(UserRole.AGENT_WEB_DEV, SITE_B));
-        expect(dumpWorkbook(webDev.workbook)).toEqual(dumpWorkbook(devDownload.workbook));
+        // Two teams (DES-*, TIM-DEV); another site's ticket (LAIN-SITE) stays out.
+        const everyTeam = ['DES-1', 'DES-2', 'DES-3', 'TIM-DEV'];
+        expect(listedTickets(support.workbook)).toEqual(everyTeam);
+        expect(listedTickets(webDev.workbook)).toEqual(everyTeam);
+        expect(webDev.subject).toBe(support.subject);
+        expect(support.subject).toContain('Semua Tim');
+        const downloaded = await excel('2026-12-01', '2026-12-31', undefined, SITE_A);
+        expect(dumpWorkbook(support.workbook)).toEqual(dumpWorkbook(downloaded.workbook));
+        expect(dumpWorkbook(webDev.workbook)).toEqual(dumpWorkbook(downloaded.workbook));
     });
 
-    it('keeps other teams out of the technician workbook', async () => {
+    it('puts every team of the site in the technician workbook', async () => {
         const [support, webDev] = await scheduled(ReportType.AGENT_PERFORMANCE, {}, [SUPPORT, WEB_DEV]);
-        expect(listedTickets(support.workbook)).toEqual(['DES-1']);
-        expect(findRow(support.workbook.worksheets[0], AGENT_DEV.fullName)).toBe(0);
-        expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
-        expect(findRow(webDev.workbook.worksheets[0], AGENT_ANDI.fullName)).toBe(0);
+        for (const { workbook } of [support, webDev]) {
+            expect(listedTickets(workbook)).toEqual(['DES-1', 'TIM-DEV']);
+            expect(findRow(workbook.worksheets[0], AGENT_ANDI.fullName)).toBeGreaterThan(0);
+            expect(findRow(workbook.worksheets[0], AGENT_DEV.fullName)).toBeGreaterThan(0);
+        }
     });
 
-    it('keeps other teams out of the ticket volume counts', async () => {
+    it('counts every team of the site, and no other site, in the ticket volume', async () => {
         const [support, webDev] = await scheduled(ReportType.TICKET_VOLUME, {}, [SUPPORT, WEB_DEV]);
-        expect(metric(support.workbook, 'Total Tiket Masuk (Created)')).toBe(3);
-        expect(metric(webDev.workbook, 'Total Tiket Masuk (Created)')).toBe(1);
+        expect(metric(support.workbook, 'Total Tiket Masuk (Created)')).toBe(4);
+        expect(metric(webDev.workbook, 'Total Tiket Masuk (Created)')).toBe(4);
     });
 
-    it('narrows an all-developer schedule to the recipient own team', async () => {
-        const [webDev] = await scheduled(ReportType.MONTHLY_SUMMARY, { targetTeam: 'ALL_DEV' as any }, [WEB_DEV]);
-        expect(webDev.subject).toContain('Web Dev');
+    it.each([HandlingTeam.WEB_DEV, 'ALL_DEV' as const])('holds only the %s tickets when the schedule names that team', async (targetTeam) => {
+        const [webDev] = await scheduled(ReportType.MONTHLY_SUMMARY, { targetTeam }, [WEB_DEV]);
         expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
-    });
-
-    it('leaves a role that may download every team with every team', () => {
-        const config = { siteId: SITE_A, targetTeam: null, targetAgentCategory: null };
-        expect(recipientScope({ role: UserRole.ADMIN, siteId: SITE_B }, config)).toEqual({ siteId: SITE_A, team: undefined });
-        expect(recipientScope({ role: UserRole.AGENT, siteId: SITE_A }, config)).toEqual({ siteId: SITE_A, team: 'OPS_SUPPORT' });
     });
 
     it('mails the technician workbook with the legacy agent category', async () => {
