@@ -39,6 +39,17 @@ export function periodKind(startKey: string, endKey: string): PeriodKind {
     return isWholeQuarter(startKey, endKey) ? 'quarter' : 'range';
 }
 
+/**
+ * Whether a range is longer than one month, not merely across a month boundary: it ends after the day
+ * before the same date a month later. 15 Nov–14 Des and 28 Des–3 Jan are not; 15 Nov–15 Des is.
+ */
+export function isLongerThanOneMonth(startKey: string, endKey: string): boolean {
+    const [y, m, d] = parts(startKey);
+    if (d === 1) return endKey > `${y}-${pad(m)}-${pad(lastDayOf(y, m))}`;
+    const [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
+    return endKey > `${ny}-${pad(nm)}-${pad(Math.min(d - 1, lastDayOf(ny, nm)))}`;
+}
+
 function rangeLabel(startKey: string, endKey: string): { label: string; shortLabel: string } {
     const [ys, ms, ds] = parts(startKey);
     const [ye, me, de] = parts(endKey);

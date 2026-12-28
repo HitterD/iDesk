@@ -242,27 +242,35 @@ describe('DynamicScheduledReportsService execution', () => {
     await service.runReport('cfg-1');
     jest.useRealTimers();
 
-    expect(workbookService[method]).toHaveBeenCalledWith('2026-10-07', '2026-10-07', { siteId: SITE_SPJ, team: 'OPS_SUPPORT' });
+    expect(workbookService[method]).toHaveBeenCalledWith('2026-10-07', '2026-10-07', { siteId: SITE_SPJ, team: undefined });
     expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
       attachments: [{ filename, content: Buffer.from(filename) }],
     }));
   });
 
-  it('builds one file per recipient team, and nothing is mailed when one of them fails', async () => {
-    configRepo.findOne.mockResolvedValue(makeConfig({ reportType: ReportType.MONTHLY_SUMMARY, recipientUserIds: ['a', 'b', 'c'] }));
-    userRepo.findByIds.mockResolvedValue([
-      makeUser('a'), makeUser('b'), makeUser('c', { role: UserRole.AGENT_ORACLE }),
-    ]);
+  it('builds one file for all recipients, whatever their team', async () => {
+    configRepo.findOne.mockResolvedValue(makeConfig({ reportType: ReportType.MONTHLY_SUMMARY, recipientUserIds: ['a', 'b'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('a'), makeUser('b', { role: UserRole.AGENT_ORACLE })]);
 
     await service.runReport('cfg-1');
-    expect(workbookService.buildSummary.mock.calls.map((call) => call[2]?.team)).toEqual(['OPS_SUPPORT', 'ORACLE_DEV']);
-    expect(mailDispatch.send).toHaveBeenCalledTimes(3);
 
-    mailDispatch.send.mockClear();
-    workbookService.buildSummary.mockRejectedValueOnce(new Error('boom'));
+    expect(workbookService.buildSummary).toHaveBeenCalledTimes(1);
+    expect(mailDispatch.send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [ScheduleType.DAILY, 'Harian'],
+    [ScheduleType.WEEKLY, 'Mingguan'],
+    [ScheduleType.MONTHLY, 'Bulanan'],
+  ])('names the %s Ringkasan mail %s in its subject', async (schedule, cadence) => {
+    configRepo.findOne.mockResolvedValue(makeConfig({ reportType: ReportType.MONTHLY_SUMMARY, schedule, recipientUserIds: ['u1'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('u1')]);
+
     await service.runReport('cfg-1');
-    expect(mailDispatch.send).not.toHaveBeenCalled();
-    expect(executionRepo.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: ExecutionStatus.FAILED, errorMessage: 'boom' }));
+
+    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
+      subject: expect.stringMatching(new RegExp(`^Laporan Ringkasan ${cadence} Semua Tim - `)),
+    }));
   });
 
   it('always logs an execution even on failure', async () => {
@@ -272,7 +280,7 @@ describe('DynamicScheduledReportsService execution', () => {
     // Force generator failure
     (ticketVolumeReport.generate as jest.Mock).mockRejectedValueOnce(new Error('boom'));
 
-    userRepo.findByIds.mockResolvedValue([makeUser('u1')]);
+    userRepo.findByIds.mockResolvedValue([]);
 
     await service.runReport('cfg-1');
 

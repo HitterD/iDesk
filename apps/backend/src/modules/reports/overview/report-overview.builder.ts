@@ -8,7 +8,7 @@ import type {
     OverviewAgentPriority, OverviewAgentRow, OverviewAgentTotals, OverviewBreakdownRow, OverviewDay,
     OverviewKpis, OverviewMonthRow, OverviewPeriod, OverviewPrioritySla, OverviewTicketRef, ReportOverview,
 } from './report-overview.types';
-import { MONTHS, MONTHS_SHORT, lastDayOf } from './report-overview.period';
+import { MONTHS, MONTHS_SHORT, isLongerThanOneMonth, lastDayOf } from './report-overview.period';
 
 const TZ = 'Asia/Jakarta';
 const DAY_MS = 86_400_000;
@@ -230,10 +230,10 @@ function monthLabel(month: string, fromKey: string, toKey: string): string {
     return `${MONTHS[m - 1]} ${y}${note}`;
 }
 
-/** One row per month of a period that spans more than one; months that have not started are left out. */
+/** One row per month of a period longer than one month; months that have not started are left out. */
 function monthRows(facts: TicketFacts[], input: BuildOverviewInput): OverviewMonthRow[] {
     const { startDate, endDate } = input.period;
-    if (startDate.slice(0, 7) === endDate.slice(0, 7)) return [];
+    if (!isLongerThanOneMonth(startDate, endDate)) return [];
     const today = localDateKey(input.asOf, TZ);
     const dataEnd = today < endDate ? today : endDate;
     const byMonth = new Map<string, TicketFacts[]>();
