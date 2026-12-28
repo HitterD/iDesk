@@ -74,13 +74,13 @@ describe('active report consumers', () => {
         const totals = { assigned: 12, resolved: 8, pending: 4, resolutionRate: 66.67, avgResponseMinutes: 40, firstResponseEvaluated: 0,
             firstResponseMet: 0, firstResponseRate: null, avgResolutionMinutes: null, slaEvaluated: 10, slaMet: 9, slaBreached: 1,
             slaRate: 90, ratingAvg: null, ratingCount: 0 };
-        const row = { ...totals, agentId: 'h', name: 'Hasby', byPriority: [], breachedTickets: [] };
+        const row = { ...totals, agentId: 'h', name: 'Andi Contoh', byPriority: [], breachedTickets: [] };
         const nobody = { ...row, agentId: 'n', name: 'Nobody', assigned: 0, resolved: 0, resolutionRate: null, avgResponseMinutes: null, slaEvaluated: 0, slaRate: null };
         buildAgentSheet(wb, { title: 'T', periodLabel: 'P', scopeLabel: 'S', agents: [row, nobody], totals });
         const sheet = wb.getWorksheet('Kinerja Teknisi')!;
         expect((sheet.getRow(5).values as unknown[]).slice(1)).toEqual(
             ['Nama Teknisi', 'Tugas', 'Diselesaikan', 'Tingkat Resolusi (%)', 'Rata-rata Respon', 'Rata-rata Resolusi', 'Kepatuhan SLA (%)']);
-        expect((sheet.getRow(6).values as unknown[]).slice(1)).toEqual(['Hasby', 12, 8, '66,7%', '40 mnt kerja', '—', '90,0%']);
+        expect((sheet.getRow(6).values as unknown[]).slice(1)).toEqual(['Andi Contoh', 12, 8, '66,7%', '40 mnt kerja', '—', '90,0%']);
         expect(sheet.getRow(6).getCell(7).font?.color?.argb).toBe(EXCEL_COLORS.positive);
         expect(sheet.getRow(7).getCell(7).value).toBe('—');
         expect(sheet.getRow(7).getCell(7).font?.color?.argb).not.toBe(EXCEL_COLORS.critical);

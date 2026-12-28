@@ -84,6 +84,7 @@ export function fakeTicketRepo(tickets: readonly FixtureTicket[]) {
             }
         };
         const qb: any = {
+            select: () => qb,
             leftJoinAndSelect: () => qb,
             where: (condition: string, params?: Params) => { apply(condition, params); return qb; },
             andWhere: (condition: string, params?: Params) => { apply(condition, params); return qb; },

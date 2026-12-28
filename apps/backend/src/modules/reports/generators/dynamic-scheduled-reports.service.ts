@@ -27,7 +27,7 @@ import { ReportWorkbookService } from '../excel/report-workbook.service';
 import { localDateKey } from '../../sla-config/business-hours.calc';
 import { TicketVolumeReport } from './ticket-volume.report';
 import { ReportsService } from '../reports.service';
-import { ReportTeam, rolesForTeam, teamLabel, ALL_TEAM_AGENT_ROLES } from '../utils/report-team-scope.util';
+import { ReportScope, ReportTeam, resolveReportScope, rolesForTeam, teamForRole, teamLabel, ALL_TEAM_AGENT_ROLES } from '../utils/report-team-scope.util';
 import { TICKET_CROSS_SITE_ROLES } from '../../../shared/core/utils/site-scope.util';
 import { HandlingTeam } from '../../ticketing/entities/ticket.entity';
 import {
@@ -63,6 +63,23 @@ export function effectiveTeam(config: Pick<ScheduledReportConfig, 'targetTeam' |
   if (config.targetAgentCategory === TargetAgentCategory.ORACLE) return HandlingTeam.ORACLE_DEV;
   return undefined;
 }
+
+/**
+ * What a recipient would get downloading this schedule's report themselves: the same rule as the
+ * download endpoints, so an agent of one team is never mailed another team's tickets.
+ */
+export function recipientScope(
+  recipient: Pick<User, 'role' | 'siteId'>,
+  config: Pick<ScheduledReportConfig, 'siteId' | 'targetTeam' | 'targetAgentCategory'>,
+): ReportScope {
+  return resolveReportScope(
+    { role: recipient.role, siteId: recipient.siteId ?? null },
+    teamForRole(recipient.role) ?? effectiveTeam(config),
+    config.siteId,
+  );
+}
+
+interface ReportArtifacts { buffer: Buffer; filename: string; subject: string; body: string }
 
 /** Dev agents handle tickets from every site, so they may receive any site's report. */
 export function isCrossSiteRecipientRole(role: UserRole | string): boolean {
@@ -259,15 +276,13 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       // Compute range
       const dateRange = this.computeDateRange(config.schedule);
 
-      // Generate report buffer + metadata
-      const { buffer, filename, subject, body } = await this.generateReportArtifacts(config, dateRange);
-
       // Load and validate recipients
       const recipientsRaw = config.recipientUserIds?.length
         ? await this.userRepo.findByIds(config.recipientUserIds)
         : [];
 
       const validRecipients = this.filterValidRecipients(recipientsRaw, config);
+      const artifactsByUser = await this.buildForRecipients(config, dateRange, validRecipients);
 
       const recipientsCount = recipientsRaw.length;
       let emailsSent = 0;
@@ -282,6 +297,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
             continue;
           }
           try {
+            const { buffer, filename, subject, body } = artifactsByUser.get(user.id)!;
             await this.mailDispatch.send({
               to: user.email,
               subject,
@@ -366,16 +382,37 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
   }
 
   /**
-   * Generate the Excel buffer and email metadata for a config + date range.
+   * The file for each recipient who can be mailed, one per distinct scope. All are built before the
+   * first mail, so a report that fails to build sends nothing.
+   */
+  private async buildForRecipients(
+    config: ScheduledReportConfig,
+    dateRange: DateRange,
+    recipients: readonly User[],
+  ): Promise<Map<string, ReportArtifacts>> {
+    const byScope = new Map<string, ReportArtifacts>();
+    const byUser = new Map<string, ReportArtifacts>();
+    for (const user of recipients) {
+      if (!user.email) continue;
+      const scope = recipientScope(user, config);
+      const key = `${scope.siteId}:${scope.team}`;
+      const artifacts = byScope.get(key) ?? await this.generateReportArtifacts(config, dateRange, scope);
+      byScope.set(key, artifacts);
+      byUser.set(user.id, artifacts);
+    }
+    return byUser;
+  }
+
+  /**
+   * Generate the Excel buffer and email metadata for a config + date range + recipient scope.
    */
   private async generateReportArtifacts(
     config: ScheduledReportConfig,
     dateRange: DateRange,
-  ): Promise<{ buffer: Buffer; filename: string; subject: string; body: string }> {
+    scope: ReportScope,
+  ): Promise<ReportArtifacts> {
     const periodLabel = `${fmtPeriod(dateRange)} · ${REPORT_COHORT}`;
-    const team = effectiveTeam(config);
-    const scope = { siteId: config.siteId, team };
-    const teamText = teamLabel(team);
+    const teamText = teamLabel(scope.team);
     const scopeText = await this.reportsService.scopeLabel(scope);
 
     if (config.reportType === ReportType.TICKET_VOLUME) {

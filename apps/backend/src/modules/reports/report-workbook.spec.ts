@@ -2,11 +2,12 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { HandlingTeam } from '../ticketing/entities/ticket.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { ReportType, ScheduleType, TargetAgentCategory, type ScheduledReportConfig } from './entities/scheduled-report-config.entity';
-import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-reports.service';
+import { DynamicScheduledReportsService, recipientScope } from './generators/dynamic-scheduled-reports.service';
+import { TicketVolumeReport } from './generators/ticket-volume.report';
 import { fmtWorkDuration } from './overview/report-overview.format';
 import {
     AGENT_ANDI, AGENT_BUDI, AGENT_DEV, AGENT_TAMU, SITE_A, SITE_B,
-    type FixtureTicket, doneTicket, download, dumpWorkbook, findRow, fixtureTicket, listedTickets, loadWorkbook, reportStack, rowValues, wib,
+    type FixtureTicket, doneTicket, download, dumpWorkbook, fakeTicketRepo, findRow, fixtureTicket, listedTickets, loadWorkbook, reportStack, rowValues, wib,
 } from './report-workbook.fixture';
 
 const NOW = wib('2026-12-28T09:59:00');
@@ -136,44 +137,93 @@ describe('one summary workbook for a month, a quarter and any range', () => {
     });
 });
 
-/** Runs a stored schedule through the real workbook service and returns what was mailed. */
-async function scheduled(reportType: ReportType, extra: Partial<ScheduledReportConfig> = {}) {
+const agentReq = (role: UserRole, siteId: string) => ({ user: { id: role, role, siteId } });
+const recipient = (role: UserRole, siteId = SITE_A) => ({ id: role, email: `${role}@example.com`, isActive: true, role, siteId });
+const SUPPORT = recipient(UserRole.AGENT);
+/** Dev agents work across sites, so this one belongs to another site. */
+const WEB_DEV = recipient(UserRole.AGENT_WEB_DEV, SITE_B);
+
+/** Runs a stored schedule through the real report services and returns every mail, in recipient order. */
+async function scheduled(reportType: ReportType, extra: Partial<ScheduledReportConfig> = {}, recipients = [SUPPORT]) {
     const config = {
         id: 'cfg', name: 'n', reportType, schedule: ScheduleType.MONTHLY, sendTime: '08:00', siteId: SITE_A,
-        recipientUserIds: ['r'], targetAgentCategory: null, targetTeam: null, isActive: true, ...extra,
+        recipientUserIds: recipients.map((r) => r.id), targetAgentCategory: null, targetTeam: null, isActive: true, ...extra,
     } as ScheduledReportConfig;
     const send = jest.fn().mockResolvedValue(undefined);
     const save = async (x: unknown) => x;
     const { workbookService, reportsService } = reportStack(tickets);
     const service = new DynamicScheduledReportsService(
-        { findOne: async () => config, save } as any, { create: (x: unknown) => x, save } as any, null as any, null as any,
-        workbookService, reportsService, { send } as any,
-        { findByIds: async () => [{ id: 'r', email: 'r@example.com', isActive: true, role: UserRole.AGENT, siteId: SITE_A }] } as any,
+        { findOne: async () => config, save } as any, { create: (x: unknown) => x, save } as any, null as any,
+        new TicketVolumeReport(fakeTicketRepo(tickets) as any), workbookService, reportsService, { send } as any,
+        { findByIds: async () => recipients } as any,
     );
     await service.runReport('cfg');
-    const [{ filename, content }] = send.mock.calls[0][0].attachments;
-    return { filename, workbook: await loadWorkbook(content) };
+    return Promise.all(send.mock.calls.map(async ([mail]) => ({
+        to: mail.to as string,
+        subject: mail.subject as string,
+        filename: mail.attachments[0].filename as string,
+        workbook: await loadWorkbook(mail.attachments[0].content),
+    })));
 }
+
+const metric = (workbook: Awaited<ReturnType<typeof loadWorkbook>>, label: string) => {
+    const sheet = workbook.worksheets[0];
+    return rowValues(sheet, findRow(sheet, label))[1];
+};
 
 describe('scheduled reports (stored configs, no data change)', () => {
     // Sent in January, so MONTHLY covers December.
     beforeEach(() => jest.setSystemTime(wib('2027-01-01T08:00:00')));
 
     it('mails the same file as the download, scoped to the config site and team', async () => {
-        const mailed = await scheduled(ReportType.MONTHLY_SUMMARY, { targetTeam: HandlingTeam.OPS_SUPPORT });
+        const [mailed] = await scheduled(ReportType.MONTHLY_SUMMARY, { targetTeam: HandlingTeam.OPS_SUPPORT });
         const downloaded = await excel('2026-12-01', '2026-12-31', 'OPS_SUPPORT', SITE_A);
         expect(mailed.filename).toBe(downloaded.filename);
         expect(dumpWorkbook(mailed.workbook)).toEqual(dumpWorkbook(downloaded.workbook));
         expect(listedTickets(mailed.workbook)).toEqual(['DES-1', 'DES-2', 'DES-3']);
     });
 
-    it('keeps another site out of the ticket list when no team is set', async () => {
-        const { workbook } = await scheduled(ReportType.MONTHLY_SUMMARY);
-        expect(listedTickets(workbook)).toEqual(['DES-1', 'DES-2', 'DES-3', 'TIM-DEV']);
+    it('gives each agent only their own team when the schedule has no team', async () => {
+        const [support, webDev] = await scheduled(ReportType.MONTHLY_SUMMARY, {}, [SUPPORT, WEB_DEV]);
+        // Another team's ticket (TIM-DEV) and another site's ticket (LAIN-SITE) stay out.
+        expect(listedTickets(support.workbook)).toEqual(['DES-1', 'DES-2', 'DES-3']);
+        expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
+        expect(support.subject).toContain('IT Support');
+        expect(webDev.subject).toContain('Web Dev');
+        const ownDownload = await excel('2026-12-01', '2026-12-31', undefined, undefined, agentReq(UserRole.AGENT, SITE_A));
+        expect(dumpWorkbook(support.workbook)).toEqual(dumpWorkbook(ownDownload.workbook));
+        const devDownload = await excel('2026-12-01', '2026-12-31', undefined, SITE_A, agentReq(UserRole.AGENT_WEB_DEV, SITE_B));
+        expect(dumpWorkbook(webDev.workbook)).toEqual(dumpWorkbook(devDownload.workbook));
+    });
+
+    it('keeps other teams out of the technician workbook', async () => {
+        const [support, webDev] = await scheduled(ReportType.AGENT_PERFORMANCE, {}, [SUPPORT, WEB_DEV]);
+        expect(listedTickets(support.workbook)).toEqual(['DES-1']);
+        expect(findRow(support.workbook.worksheets[0], AGENT_DEV.fullName)).toBe(0);
+        expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
+        expect(findRow(webDev.workbook.worksheets[0], AGENT_ANDI.fullName)).toBe(0);
+    });
+
+    it('keeps other teams out of the ticket volume counts', async () => {
+        const [support, webDev] = await scheduled(ReportType.TICKET_VOLUME, {}, [SUPPORT, WEB_DEV]);
+        expect(metric(support.workbook, 'Total Tiket Masuk (Created)')).toBe(3);
+        expect(metric(webDev.workbook, 'Total Tiket Masuk (Created)')).toBe(1);
+    });
+
+    it('narrows an all-developer schedule to the recipient own team', async () => {
+        const [webDev] = await scheduled(ReportType.MONTHLY_SUMMARY, { targetTeam: 'ALL_DEV' as any }, [WEB_DEV]);
+        expect(webDev.subject).toContain('Web Dev');
+        expect(listedTickets(webDev.workbook)).toEqual(['TIM-DEV']);
+    });
+
+    it('leaves a role that may download every team with every team', () => {
+        const config = { siteId: SITE_A, targetTeam: null, targetAgentCategory: null };
+        expect(recipientScope({ role: UserRole.ADMIN, siteId: SITE_B }, config)).toEqual({ siteId: SITE_A, team: undefined });
+        expect(recipientScope({ role: UserRole.AGENT, siteId: SITE_A }, config)).toEqual({ siteId: SITE_A, team: 'OPS_SUPPORT' });
     });
 
     it('mails the technician workbook with the legacy agent category', async () => {
-        const mailed = await scheduled(ReportType.AGENT_PERFORMANCE, { targetAgentCategory: TargetAgentCategory.REGULAR });
+        const [mailed] = await scheduled(ReportType.AGENT_PERFORMANCE, { targetAgentCategory: TargetAgentCategory.REGULAR });
         const downloaded = await agentsExcel('2026-12-01', '2026-12-31', 'OPS_SUPPORT', SITE_A);
         expect(mailed.filename).toBe('kinerja-teknisi_2026-12-01_2026-12-31.xlsx');
         expect(dumpWorkbook(mailed.workbook)).toEqual(dumpWorkbook(downloaded.workbook));
