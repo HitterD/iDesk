@@ -1,8 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
-import { Queue } from 'bull';
+import { Job, Queue } from 'bull';
 import { ISendMailOptions } from '@nestjs-modules/mailer';
 import { MailSendResult, MailTransportService } from './mail-transport.service';
+import { toQueuedMail } from './queued-mail';
 
 /**
  * Retries back off from 1 minute and double each time (1, 2, 4 ... 512 minutes): about 17 hours in
@@ -15,6 +16,15 @@ export const EMAIL_JOB_OPTIONS = {
     removeOnComplete: 100,
     removeOnFail: 500,
 };
+
+const DELIVERY_POLL_MS = 250;
+
+/** What is known about one message. `pending` = not delivered yet, but the queue still holds it. */
+export interface MailDelivery {
+    delivered: boolean;
+    pending?: boolean;
+    error?: string;
+}
 
 /**
  * Single entry point for every outgoing email in the application.
@@ -49,22 +59,58 @@ export class MailDispatchService {
      * accepted by the queue — delivery has not happened yet at that point.
      */
     async send(options: ISendMailOptions): Promise<MailSendResult & { queued?: boolean }> {
-        if (this.queueEnabled) {
-            try {
-                await this.emailQueue!.add('send-email', options, EMAIL_JOB_OPTIONS);
-                return { success: true, queued: true };
-            } catch (error) {
-                // Redis went away mid-flight; fall through to a direct send
-                // rather than dropping the notification.
-                this.logger.warn(
-                    `Could not enqueue email, sending synchronously: ${
-                        error instanceof Error ? error.message : String(error)
-                    }`,
-                );
+        if (await this.enqueue(options)) return { success: true, queued: true };
+        return this.transport.send(options);
+    }
+
+    /**
+     * For callers that must record whether a message really went out. Messages are queued as with
+     * `send`, then watched until their first attempt ends or `waitMs` passes. Results follow the
+     * order of `messages`; a `pending` one is retried by the queue afterwards.
+     */
+    async deliver(messages: ISendMailOptions[], waitMs: number): Promise<MailDelivery[]> {
+        const results: (Job | MailDelivery)[] = [];
+        for (const options of messages) {
+            const job = await this.enqueue(options);
+            if (job) results.push(job);
+            else {
+                const sent = await this.transport.send(options);
+                results.push({ delivered: sent.success, error: sent.error });
             }
         }
+        const deadline = Date.now() + waitMs;
+        return Promise.all(results.map((result) => ('delivered' in result ? result : this.firstAttempt(result, deadline))));
+    }
 
-        return this.transport.send(options);
+    /** The queued job, or null when the message has to be sent directly. */
+    private async enqueue(options: ISendMailOptions): Promise<Job | null> {
+        if (!this.queueEnabled) return null;
+        try {
+            return await this.emailQueue!.add('send-email', toQueuedMail(options), EMAIL_JOB_OPTIONS);
+        } catch (error) {
+            // Redis went away mid-flight; the caller sends directly rather than dropping the message.
+            this.logger.warn(`Could not enqueue email, sending synchronously: ${error instanceof Error ? error.message : String(error)}`);
+            return null;
+        }
+    }
+
+    private async firstAttempt(queued: Job, deadline: number): Promise<MailDelivery> {
+        try {
+            for (;;) {
+                const state = await queued.getState();
+                // `delayed` = the attempt failed and the next one is scheduled.
+                if (state === 'completed' || state === 'failed' || state === 'delayed') {
+                    const job = await this.emailQueue!.getJob(queued.id);
+                    if (state !== 'completed') return { delivered: false, pending: state === 'delayed', error: job?.failedReason };
+                    return job?.returnvalue?.skipped ? { delivered: false, error: job.returnvalue.reason } : { delivered: true };
+                }
+                if (Date.now() >= deadline) return { delivered: false, pending: true };
+                await new Promise((resolve) => setTimeout(resolve, DELIVERY_POLL_MS));
+            }
+        } catch (error) {
+            this.logger.warn(`Could not follow email job ${queued.id}: ${error instanceof Error ? error.message : String(error)}`);
+            return { delivered: false, pending: true };
+        }
     }
 
     /** Emails waiting in the queue (including those waiting for a retry) and those that gave up; null without Redis. */

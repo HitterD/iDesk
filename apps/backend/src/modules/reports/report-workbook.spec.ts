@@ -167,16 +167,16 @@ async function scheduled(reportType: ReportType, extra: Partial<ScheduledReportC
         id: 'cfg', name: 'n', reportType, schedule: ScheduleType.MONTHLY, sendTime: '08:00', siteId: SITE_A,
         recipientUserIds: recipients.map((r) => r.id), targetAgentCategory: null, targetTeam: null, isActive: true, ...extra,
     } as ScheduledReportConfig;
-    const send = jest.fn().mockResolvedValue(undefined);
+    const deliver = jest.fn(async (messages: any[]) => messages.map(() => ({ delivered: true })));
     const save = async (x: unknown) => x;
     const { workbookService, reportsService } = reportStack(tickets);
     const service = new DynamicScheduledReportsService(
         { findOne: async () => config, save } as any, { create: (x: unknown) => x, save } as any, null as any,
-        new TicketVolumeReport(fakeTicketRepo(tickets) as any), workbookService, reportsService, { send } as any,
+        new TicketVolumeReport(fakeTicketRepo(tickets) as any), workbookService, reportsService, { deliver } as any,
         { findByIds: async () => recipients } as any,
     );
     await service.runReport('cfg');
-    return Promise.all(send.mock.calls.map(async ([mail]) => ({
+    return Promise.all(deliver.mock.calls.flatMap(([messages]) => messages).map(async (mail) => ({
         to: mail.to as string,
         subject: mail.subject as string,
         filename: mail.attachments[0].filename as string,

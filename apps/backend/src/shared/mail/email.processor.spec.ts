@@ -21,7 +21,7 @@ describe('EmailProcessor retries', () => {
 
 describe('MailDispatchService queue schedule', () => {
     it('retries for about 17 hours before giving up', async () => {
-        const add = jest.fn(async () => undefined);
+        const add = jest.fn(async () => ({ id: '1' }));
         const dispatch = new MailDispatchService({} as any, { add } as any);
         await dispatch.send({ to: 'ani@kapalapi.co.id', subject: 'Hi' });
         expect(add).toHaveBeenCalledWith('send-email', expect.anything(), EMAIL_JOB_OPTIONS);
@@ -35,5 +35,21 @@ describe('MailDispatchService queue schedule', () => {
         const retry = jest.fn(async () => undefined);
         const dispatch = new MailDispatchService({} as any, { getFailed: jest.fn(async () => [{ id: 1, retry }, { id: 2, retry }]) } as any);
         expect(await dispatch.retryFailedJobs()).toBe(2);
+    });
+});
+
+describe('EmailProcessor and finished jobs', () => {
+    const sent = jest.fn(async () => ({ success: true }));
+    const job = (update: jest.Mock) => ({ id: 'j2', data: { to: 'ani@kapalapi.co.id', subject: 'Hi', text: 'x', attachments: [{ filename: 'a', content: 'eA==', encoding: 'base64' }] }, discard: jest.fn(), update });
+
+    it('drops the file bytes of a delivered job', async () => {
+        const j = job(jest.fn(async () => undefined));
+        await new EmailProcessor({ send: sent } as any).handleSendEmail(j as any);
+        expect(j.update).toHaveBeenCalledWith({ to: 'ani@kapalapi.co.id', subject: 'Hi', text: 'x', attachments: undefined });
+    });
+
+    it('does not fail (and so re-send) a delivered mail when dropping the bytes fails', async () => {
+        const j = job(jest.fn(async () => { throw new Error('redis gone'); }));
+        await expect(new EmailProcessor({ send: sent } as any).handleSendEmail(j as any)).resolves.toMatchObject({ success: true });
     });
 });
