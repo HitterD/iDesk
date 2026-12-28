@@ -138,7 +138,7 @@ describe('ScheduledReports site isolation', () => {
       expect(execQb.where).toHaveBeenCalledWith('e.configId IN (:...ids)', { ids: ['cfg-1', 'cfg-2'] });
       expect(active.nextRunAt).toBeInstanceOf(Date);
       expect(active.nextRunAt.getTime()).toBeGreaterThan(Date.now());
-      expect(active.lastExecution).toEqual({ status: 'FAILED', executedAt: failed.executedAt, recipientsCount: 3, emailsSent: 0, errorMessage: 'SMTP down' });
+      expect(active.lastExecution).toEqual({ status: 'FAILED', executedAt: failed.executedAt, recipientsCount: 3, emailsSent: 0, errorMessage: 'SMTP down', pendingCount: 0 });
       expect(paused.nextRunAt).toBeNull();
       expect(paused.lastExecution).toBeNull();
     });

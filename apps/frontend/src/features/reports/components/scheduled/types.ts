@@ -32,6 +32,7 @@ export interface ScheduledReportConfig {
         recipientsCount: number;
         emailsSent: number;
         errorMessage?: string | null;
+        pendingCount?: number;
     } | null;
     createdAt: string;
     updatedAt: string;
@@ -65,3 +66,18 @@ export interface SiteOption {
 
 /** Last-run status in the report's words; shared by the schedule list and its history. */
 export const EXECUTION_STATUS_LABEL: Readonly<Record<string, string>> = { SUCCESS: 'Berhasil', PARTIAL: 'Sebagian terkirim', FAILED: 'Gagal' };
+
+/** A run with mail still on its way is stored as PARTIAL, and reads "Dalam proses". */
+export const executionLabel = (status: string, pendingCount: unknown): string =>
+    Number(pendingCount) > 0 ? 'Dalam proses' : EXECUTION_STATUS_LABEL[status] ?? status;
+
+/** Title of a run's note: a failure, unless every recipient named in it is only waiting for their mail. */
+export function executionNoteTitle(note: string, pendingCount: unknown): 'Keterangan' | 'Penyebab gagal' {
+    try {
+        const { skipped } = JSON.parse(note);
+        return Number(pendingCount) > 0 && skipped.length === Number(pendingCount) ? 'Keterangan' : 'Penyebab gagal';
+    } catch {
+        // A run that broke before sending stores plain text.
+        return 'Penyebab gagal';
+    }
+}

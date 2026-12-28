@@ -316,6 +316,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
 
       const recipientsCount = recipientsRaw.length;
       let emailsSent = 0;
+      let pendingCount = 0;
       const skipped: Array<{ userId: string; reason: string }> = [];
 
       if (validRecipients.length === 0) {
@@ -338,8 +339,12 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
             DELIVERY_WAIT_MS,
           );
           deliveries.forEach((delivery, i) => {
-            if (delivery.delivered) emailsSent++;
-            else skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
+            if (delivery.delivered) {
+              emailsSent++;
+              return;
+            }
+            if (delivery.pending) pendingCount++;
+            skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
           });
         } catch (mailErr) {
           for (const user of addressed) skipped.push({ userId: user.id, reason: `send_failed: ${mailErr}` });
@@ -348,8 +353,9 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
 
       // Determine status
       let status: ExecutionStatus = ExecutionStatus.SUCCESS;
-      // PARTIAL reads "Sebagian terkirim" on screen, so it needs at least one delivered mail.
-      if (emailsSent === 0 && recipientsCount > 0) {
+      // A mail still on its way has not failed: the run is PARTIAL, and `pendingCount` makes the
+      // page say "Dalam proses". Without one, PARTIAL reads "Sebagian terkirim" and needs a delivery.
+      if (emailsSent === 0 && pendingCount === 0 && recipientsCount > 0) {
         status = ExecutionStatus.FAILED;
       } else if (emailsSent < recipientsCount) {
         status = ExecutionStatus.PARTIAL;
@@ -371,6 +377,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
           reportType: config.reportType,
           targetAgentCategory: config.targetAgentCategory,
           targetTeam: effectiveTeam(config) ?? null,
+          pendingCount,
         },
       });
       await this.executionRepo.save(execution);

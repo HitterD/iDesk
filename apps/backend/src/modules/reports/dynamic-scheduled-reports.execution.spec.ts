@@ -284,21 +284,26 @@ describe('DynamicScheduledReportsService execution', () => {
     await service.runReport('cfg-1');
 
     const [[execution]] = executionRepo.save.mock.calls as any;
-    expect(execution).toMatchObject({ status: ExecutionStatus.PARTIAL, recipientsCount: 3, emailsSent: 1 });
+    expect(execution).toMatchObject({ status: ExecutionStatus.PARTIAL, recipientsCount: 3, emailsSent: 1, metadata: { pendingCount: 1 } });
     expect(JSON.parse(execution.errorMessage).skipped).toEqual([
       { userId: 'b', reason: 'queued: masih dalam proses, belum terkirim (percobaan pertama gagal: connect ECONNREFUSED)' },
       { userId: 'c', reason: 'send_failed: 550 User unknown' },
     ]);
   });
 
-  it('does not claim "sebagian terkirim" when nothing went out', async () => {
+  it.each([
+    ['is FAILED when every mail failed', { delivered: false, error: '550' }, ExecutionStatus.FAILED, 0],
+    ['is not FAILED while the mail is still on its way', { delivered: false, pending: true }, ExecutionStatus.PARTIAL, 1],
+  ])('a run with nothing sent %s', async (_, delivery, status, pendingCount) => {
     configRepo.findOne.mockResolvedValue(makeConfig({ recipientUserIds: ['a'] }));
     userRepo.findByIds.mockResolvedValue([makeUser('a')]);
-    mailDispatch.deliver.mockResolvedValueOnce([{ delivered: false, pending: true }]);
+    mailDispatch.deliver.mockResolvedValueOnce([delivery]);
 
     await service.runReport('cfg-1');
 
-    expect(executionRepo.save).toHaveBeenCalledWith(expect.objectContaining({ status: ExecutionStatus.FAILED, emailsSent: 0 }));
+    expect(executionRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ status, emailsSent: 0, metadata: expect.objectContaining({ pendingCount }) }),
+    );
   });
 
   it('always logs an execution even on failure', async () => {

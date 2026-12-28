@@ -16,7 +16,7 @@ import {
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock';
-import { EXECUTION_STATUS_LABEL, ScheduledReportConfig, ScheduledReportExecution } from './types';
+import { executionLabel, executionNoteTitle, ScheduledReportConfig, ScheduledReportExecution } from './types';
 import { formatDistanceToNow, format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 
@@ -223,7 +223,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                                                     isFailed && "bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-200 dark:border-red-800/60"
                                                 )}
                                             >
-                                                {EXECUTION_STATUS_LABEL[ex.status] ?? ex.status}
+                                                {executionLabel(ex.status, ex.metadata?.pendingCount)}
                                             </span>
                                         </div>
 
@@ -241,7 +241,7 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                                         {ex.errorMessage && (
                                             <div className="mt-1 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 font-mono break-all">
                                                 <div className="font-semibold mb-0.5 text-red-700 dark:text-red-300 font-sans">
-                                                    Penyebab gagal:
+                                                    {executionNoteTitle(ex.errorMessage, ex.metadata?.pendingCount)}:
                                                 </div>
                                                 {ex.errorMessage}
                                             </div>

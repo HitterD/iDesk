@@ -20,7 +20,7 @@ maybeDescribe('scheduled report sent again (integration)', () => {
     let queue: Queue;
     let dispatch: MailDispatchService;
     let service: DynamicScheduledReportsService;
-    let history: Array<{ status: string; emailsSent: number; errorMessage: string | null }>;
+    let history: Array<{ status: string; emailsSent: number; errorMessage: string | null; metadata: { pendingCount: number } }>;
 
     beforeAll(async () => {
         const port = await smtp.start();
@@ -83,7 +83,7 @@ maybeDescribe('scheduled report sent again (integration)', () => {
         await service.triggerNow('c');
         expect(await jobs()).toHaveLength(1);
         expect(history.map((h) => h.emailsSent)).toEqual([0, 0]);
-        expect(history[1].errorMessage).toContain('masih dalam proses');
+        expect(history[1]).toMatchObject({ status: 'PARTIAL', errorMessage: expect.stringContaining('masih dalam proses'), metadata: { pendingCount: 1 } });
 
         smtp.busy = false;
         await service.triggerNow('c');
