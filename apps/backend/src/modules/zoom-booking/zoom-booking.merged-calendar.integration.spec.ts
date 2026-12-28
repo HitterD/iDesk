@@ -16,6 +16,7 @@ import { BookingStatus } from './enums/booking-status.enum';
 import { User } from '../users/entities/user.entity';
 import { AuditService } from '../audit/audit.service';
 import { ZoomApiAdapter } from './adapters/zoom-api.adapter';
+import { isolatedPostgres } from '../../../test/isolated-postgres';
 
 const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -31,6 +32,7 @@ const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
  *     reflected in `bookingsOverflow` (drives the "+N lainnya" pill).
  */
 maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
+    const database = isolatedPostgres('zoom_calendar');
     let app: TestingModule;
     let ds: DataSource;
     let service: ZoomBookingService;
@@ -54,21 +56,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
     beforeAll(async () => {
         app = await Test.createTestingModule({
             imports: [
-                TypeOrmModule.forRoot({
-                    type: 'postgres',
-                    url: process.env.TEST_DATABASE_URL,
-                    entities: [
-                        ZoomAccount,
-                        ZoomBooking,
-                        ZoomMeeting,
-                        ZoomParticipant,
-                        ZoomSettings,
-                        ZoomAuditLog,
-                        User,
-                    ],
-                    synchronize: false,
-                    dropSchema: false,
-                }),
+                TypeOrmModule.forRoot(database.options),
                 TypeOrmModule.forFeature([
                     ZoomAccount,
                     ZoomBooking,
@@ -100,6 +88,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
         }).compile();
 
         ds = app.get(DataSource);
+        await database.create(ds);
         service = app.get(ZoomBookingService);
         accountRepo = ds.getRepository(ZoomAccount);
         bookingRepo = ds.getRepository(ZoomBooking);
@@ -169,7 +158,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
             const created = await settingsRepo.save(settingsRepo.create(settingsPayload as any));
             settingsId = (Array.isArray(created) ? created[0] : created).id;
         }
-    });
+    }, 60_000);
 
     afterAll(async () => {
         // Clean up only the rows this suite created (scoped by tag/date).
@@ -192,7 +181,7 @@ maybeDescribe('ZoomBookingService.getMergedCalendar (integration)', () => {
             .where('id IN (:...ids)', { ids: [userAId, userBId] })
             .execute();
 
-        await ds.destroy();
+        await database.drop(ds);
         await app.close();
     });
 

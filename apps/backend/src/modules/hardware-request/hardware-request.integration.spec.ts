@@ -1,12 +1,4 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
-import { HardwareRequestModule } from './hardware-request.module';
-import { HardwareCatalog } from './domain/entities/hardware-catalog.entity';
-import { HardwareRequest } from './domain/entities/hardware-request.entity';
-import { HardwareRequestItem } from './domain/entities/hardware-request-item.entity';
-import { HardwareRequestActivity } from './domain/entities/hardware-request-activity.entity';
-import { HardwareRequestComment } from './domain/entities/hardware-request-comment.entity';
+import { createHardwareTestApp } from '../../../test/hardware-test-app';
 import { HardwareRequestCommandService } from './services/hardware-request-command.service';
 import { ProcurementDecisionService } from './services/procurement-decision.service';
 import { HardwareRequestQueryService } from './services/hardware-request-query.service';
@@ -15,14 +7,11 @@ import { HardwareCommentService } from './services/hardware-comment.service';
 import { ItemCategory } from './domain/enums/item-category.enum';
 import { RequestStatus } from './domain/enums/request-status.enum';
 import { HardwareRole } from './domain/enums/hardware-role.enum';
-import { User } from '../users/entities/user.entity';
-import { Site } from '../sites/entities/site.entity';
 
 const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 maybeDescribe('HardwareRequest happy path (integration)', () => {
-    let app: TestingModule;
-    let ds: DataSource;
+    let testApp: Awaited<ReturnType<typeof createHardwareTestApp>>;
     let commands: HardwareRequestCommandService;
     let procurement: ProcurementDecisionService;
     let queries: HardwareRequestQueryService;
@@ -34,49 +23,22 @@ maybeDescribe('HardwareRequest happy path (integration)', () => {
     let siteId: string;
 
     beforeAll(async () => {
-        app = await Test.createTestingModule({
-            imports: [
-                TypeOrmModule.forRoot({
-                    type: 'postgres',
-                    url: process.env.TEST_DATABASE_URL,
-                    entities: [
-                        HardwareCatalog, HardwareRequest, HardwareRequestItem,
-                        HardwareRequestActivity, HardwareRequestComment, User, Site,
-                    ],
-                    synchronize: false,
-                    dropSchema: false,
-                }),
-                HardwareRequestModule,
-            ],
-        }).compile();
-
-        ds = app.get(DataSource);
+        testApp = await createHardwareTestApp();
+        const { app, newUser } = testApp;
         commands = app.get(HardwareRequestCommandService);
         procurement = app.get(ProcurementDecisionService);
         queries = app.get(HardwareRequestQueryService);
         catalog = app.get(HardwareCatalogService);
         comments = app.get(HardwareCommentService);
 
-        // Prepare test users + site via direct inserts
-        const userRepo = ds.getRepository(User);
-        const siteRepo = ds.getRepository(Site);
-        userId = ((await userRepo.save(userRepo.create({
-            email: `user-${Date.now()}@test`, fullName: 'Test User',
-        } as any))) as any).id;
-        leadId = ((await userRepo.save(userRepo.create({
-            email: `lead-${Date.now()}@test`, fullName: 'Test Lead',
-        } as any))) as any).id;
-        procId = ((await userRepo.save(userRepo.create({
-            email: `proc-${Date.now()}@test`, fullName: 'Test Proc',
-        } as any))) as any).id;
-        siteId = ((await siteRepo.save(siteRepo.create({
-            name: `Test Site ${Date.now()}`,
-        } as any))) as any).id;
-    });
+        userId = await newUser('Test User');
+        leadId = await newUser('Test Lead');
+        procId = await newUser('Test Proc');
+        siteId = testApp.siteId;
+    }, 60_000);
 
     afterAll(async () => {
-        await ds.destroy();
-        await app.close();
+        await testApp?.close();
     });
 
     it('runs DRAFT → SUBMITTED → UNDER_REVIEW → APPROVED → PROCUREMENT → INSTALLATION', async () => {

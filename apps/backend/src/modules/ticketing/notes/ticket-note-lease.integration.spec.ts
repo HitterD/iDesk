@@ -1,6 +1,8 @@
 import { DataSource } from 'typeorm';
 import { CreatePrivateTicketNotes1794050000000 } from '../../../migrations/1794050000000-CreatePrivateTicketNotes';
 import { randomUUID } from 'crypto';
+// Static on purpose: the service drags in ~2000 modules, and loading them inside a test ate its 5 s timeout.
+import { TicketNoteNotificationService } from './ticket-note-notification.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const describeDatabase = url ? describe : describe.skip;
@@ -61,7 +63,6 @@ describeDatabase('private note PostgreSQL constraints and leases', () => {
         expect(results.flatMap(result => result[0])).toHaveLength(1);
     });
     it('worker flush delivers claimed rows instead of saving the driver result tuple', async () => {
-        const { TicketNoteNotificationService } = await import('./ticket-note-notification.service');
         await source.query(`INSERT INTO ticket_note_deliveries("eventId","noteId","recipientId",sequence,kind,"dedupKey") VALUES ($1,$2,$3,2,'MESSAGE','two')`, [randomUUID(), note, actor]);
         const delivered: string[] = [];
         const service = new TicketNoteNotificationService(source, {} as any, {} as any);
