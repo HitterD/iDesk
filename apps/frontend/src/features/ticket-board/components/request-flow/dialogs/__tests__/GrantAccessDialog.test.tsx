@@ -223,6 +223,29 @@ describe('GrantAccessDialog', () => {
             expect(previews().some((body) => 'reason' in body)).toBe(false);
         });
 
+        it('an e-mail account: its login can be corrected, and is never sent for the document', async () => {
+            const email = (hasCredentials: boolean) => view({ phase: 'done', documentVersion: 6 }, { formType: 'EMAIL', hasCredentials });
+            const { onSubmit } = repair({ view: email(true), previousAccess: { username: 'budi@contoh.test', password: 'Fiktif#27' } });
+            expect(screen.queryByLabelText('IP Server')).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: 'Ganti password' }));
+            type('Password', 'Fiktif#28');
+            type('Alasan perbaikan', 'Password salah ketik');
+            await waitFor(() => expect(saveIt()).toBeEnabled(), { timeout: 3000 });
+            await act(async () => { fireEvent.click(saveIt()); });
+            expect(onSubmit.mock.calls[0][0]).toMatchObject({ username: 'budi@contoh.test', password: 'Fiktif#28' });
+            expect(JSON.stringify(previews())).not.toMatch(/Fiktif|budi@/);
+            cleanup();
+            // Never stored: only the form is corrected, or the login is filled in completely.
+            const old = repair({ view: email(false), previousAccess: null });
+            type('Alasan perbaikan', 'Form salah');
+            await waitFor(() => expect(saveIt()).toBeEnabled(), { timeout: 3000 });
+            type('Username', 'budi@contoh.test');
+            expect(saveIt()).toBeDisabled();
+            type('Username', '');
+            await act(async () => { fireEvent.click(saveIt()); });
+            expect(old.onSubmit.mock.calls[0][0]).not.toHaveProperty('username');
+        });
+
         it('data that arrives after ICT started typing fills only the fields still empty', () => {
             const props = { view: view({ phase: 'done' }), ticketId: 't-1', ticketNumber: 'T-1', signerName: 'Rina', sources: [UPLOAD], repair: { version: 6 }, onStore: vi.fn(), onSubmit: vi.fn(), onClose: vi.fn() };
             const { rerender } = render(<GrantAccessDialog {...props} previousAccess={null} />);

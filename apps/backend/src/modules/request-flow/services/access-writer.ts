@@ -19,6 +19,12 @@ const PAST_END = 'Tanggal berakhir tidak boleh sebelum hari ini';
 /** How `eform_credentials.accessExpiresAt` holds a day: midnight WIB. */
 export const credentialEnd = (day: string | undefined): Date | null => (day ? new Date(`${day}T00:00:00+07:00`) : null);
 
+/** Shorter ones could be part of an ordinary word. */
+const PASSWORD_CHECK_MIN = 4;
+/** The text (a note, a reason) is read in the ticket's chat: the password may not be in it. */
+export const mentionsPassword = (text: string | undefined, password: string | undefined): boolean =>
+    (password?.length ?? 0) >= PASSWORD_CHECK_MIN && Boolean(text?.includes(password!));
+
 type Crypto = Pick<EFormCredentialService, 'encrypt'>;
 export interface LoginData { server?: string; username?: string; password?: string; passwordKept?: boolean }
 

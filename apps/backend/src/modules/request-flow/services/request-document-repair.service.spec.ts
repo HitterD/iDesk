@@ -229,10 +229,43 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
         await w.service.repair(ICT, TID, dto({ ...plain, accessExpiresAt: dayFromNow(100) }));
         expect(w.built[0].access).toBeNull();
         expect(w.credential).toMatchObject({ encryptedPassword: 'enc-lama', accessExpiresAt: new Date(`${dayFromNow(100)}T00:00:00+07:00`) });
-        await expect(w.service.repair(ICT, TID, dto())).rejects.toThrow('hanya untuk akses VPN');
+        await expect(world({ eform: { formType: EFormType.WEBSITE } }).service.repair(ICT, TID, dto({ server: undefined }))).rejects.toThrow('hanya untuk akses VPN dan Email');
         const bare = world({ credential: null, eform: { formType: EFormType.WEBSITE, formData: { dariTanggal: START, sampaiTanggal: '', signedEndDate: '', fulfilledWithoutCredentials: true } }, uploads: [{ id: V1, version: 1, status: 'VALIDATED', signedEndDate: '', files: [] }] });
         await expect(bare.service.repair(ICT, TID, dto({ ...plain, accessExpiresAt: '' }))).resolves.toEqual({ version: 7 });
         expect(bare.eform.formData).toMatchObject({ fulfilledWithoutCredentials: true, sampaiTanggal: '' });
+    });
+
+    describe('an e-mail account (Q22)', () => {
+        const mail = (credential?: Row | null) => world({ eform: { formType: EFormType.EMAIL }, credential });
+        const login = { server: undefined, username: 'budi@contoh.test' };
+
+        it('username and first password can be corrected: stored encrypted, never handed to the document', async () => {
+            const w = mail();
+            await w.service.repair(ICT, TID, dto(login));
+            expect(w.credential).toMatchObject({ encryptedUsername: 'enc16', encryptedPassword: `enc${SECRET.length}`, vpnServer: '', notes: 'Lewat portal' });
+            expect(w.built[0].access).toBeNull();
+            expect(JSON.stringify([w.built, w.eform, w.audit.logAsync.mock.calls, w.stepper.tellWithin.mock.calls.map(([, , told]) => told), w.notifier.tellRequester.mock.calls])).not.toContain(SECRET);
+        });
+
+        it('and filled in on a ticket that never had them', async () => {
+            const w = mail(null);
+            await w.service.repair(ICT, TID, dto(login));
+            expect(w.manager.save).toHaveBeenCalledWith(EFormCredential, expect.objectContaining({ encryptedPassword: `enc${SECRET.length}`, vpnServer: '' }));
+            expect(w.eform.formData).toMatchObject({ fulfilledWithoutCredentials: false });
+        });
+
+        it('the stored password may stay, when there is one', async () => {
+            const kept = mail();
+            await kept.service.repair(ICT, TID, dto({ ...login, password: undefined, passwordKept: true }));
+            expect(kept.credential).toMatchObject({ encryptedUsername: 'enc16', encryptedPassword: 'enc-lama' });
+            await expect(mail(null).service.repair(ICT, TID, dto({ ...login, password: undefined, passwordKept: true }))).rejects.toThrow('awal email wajib diisi');
+        });
+
+        it('half a login or an IP Server is refused', async () => {
+            await expect(mail().service.repair(ICT, TID, dto({ ...login, password: undefined }))).rejects.toThrow('Username dan password wajib');
+            await expect(mail().service.repair(ICT, TID, dto({ ...login, username: undefined }))).rejects.toThrow('Username dan password wajib');
+            await expect(mail().service.repair(ICT, TID, dto({ username: 'a' }))).rejects.toThrow('IP Server hanya untuk VPN');
+        });
     });
 
     it('ICT\'s signature on the form is the one of who corrected it', async () => {

@@ -106,9 +106,11 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     }, [asksPaperEnd, chosen]);
     const readPaperEnd = (next: { date: string; none: boolean }) => chosen && setPaperEnds((all) => ({ ...all, [chosen.key]: next }));
 
+    // An older e-mail ticket may have no login stored: its document can be corrected without one (Q22).
+    const loginLeftOut = Boolean(repair && !vpn && !view.eform?.hasCredentials && !access.username.trim() && !access.password);
     const refusal = state.status === 'error' ? state.message : null;
     const missing = !chosen ? 'Pilih form ber-TTD'
-        : (asksAccess ? accessMissing(formType, access, '', ends) : null)
+        : (asksAccess && !loginLeftOut ? accessMissing(formType, access, '', ends) : null)
         ?? (paperEnd && !paperEnd.none && !paperEnd.date ? 'Isi tanggal berakhir yang tertulis di form' : null)
         ?? (signed ? null : 'Bubuhkan tanda tangan, lalu tekan "Simpan & kunci"')
         ?? refusal
@@ -140,7 +142,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         setBusy(true);
         setError(null);
         try {
-            const { mode, ...login } = asksAccess ? accessPayload(access) : { mode: 'NO_CREDENTIALS' };
+            const { mode, ...login } = asksAccess && !loginLeftOut ? accessPayload(access) : { mode: 'NO_CREDENTIALS' };
             await onSubmit(repair
                 ? { ...login, ...document, ...signed, reason: reason.trim(), replacesVersion: repair.version }
                 : { mode, ...login, ...document, ...signed, ...(note?.trim() ? { note: note.trim() } : {}) });

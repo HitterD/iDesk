@@ -10,12 +10,12 @@ import { EFormRequest, EFormType } from '../../eform-request/entities/eform-requ
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
-import { accessDataError } from '../domain/access-data';
+import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
 import { REPAIR_LABEL, REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { REPAIR_REASON_MIN, type RepairDocumentDto } from '../dto/repair-document.dto';
-import { acceptPaper, assertAccessEnd, credentialEnd, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
+import { acceptPaper, assertAccessEnd, credentialEnd, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService } from './final-document.service';
 import { grantedDayOf } from './granted-day';
 import { RequestDocumentService } from './request-document.service';
@@ -34,11 +34,9 @@ const MESSAGES = {
     reasonShort: `Alasan perbaikan minimal ${REPAIR_REASON_MIN} karakter`,
     reasonHasPassword: 'Alasan perbaikan tidak boleh memuat password. Alasan ini dibaca di chat dan riwayat.',
     loginRequired: 'Username dan password wajib diisi',
-    vpnOnly: 'IP Server, Username dan Password hanya untuk akses VPN',
+    noLogin: 'Username dan Password hanya untuk akses VPN dan Email, IP Server hanya untuk VPN',
     changedMeanwhile: 'Dokumen ini baru saja diperbarui. Muat ulang tiket, lalu periksa versi terbarunya.',
 } as const;
-/** A shorter password would match ordinary words of the reason by chance. */
-const PASSWORD_CHECK_MIN = 4;
 
 export interface RepairResult { version: number }
 
@@ -68,7 +66,7 @@ export class RequestDocumentRepairService {
         if (!isUUID(ticketId)) throw new BadRequestException(MESSAGES.badTicketId);
         const reason = dto.reason?.trim() ?? '';
         if (reason.length < REPAIR_REASON_MIN) throw new BadRequestException(MESSAGES.reasonShort);
-        if ((dto.password?.length ?? 0) >= PASSWORD_CHECK_MIN && reason.includes(dto.password!)) throw new BadRequestException(MESSAGES.reasonHasPassword);
+        if (mentionsPassword(reason, dto.password)) throw new BadRequestException(MESSAGES.reasonHasPassword);
         const paper = pickOf(dto);
         if (!dto.signatureData && !dto.useSavedSignature) throw new BadRequestException(MESSAGES.signatureRequired);
         const sig = await prepareSigningSnapshot(this.userSignatures, {
@@ -139,10 +137,11 @@ export class RequestDocumentRepairService {
 
     private checkAccess(eform: EFormRequest, dto: RepairDocumentDto): void {
         const vpn = eform.formType === EFormType.VPN;
-        if (!vpn && (dto.server || dto.username || dto.password || dto.passwordKept)) throw new BadRequestException(MESSAGES.vpnOnly);
+        const mayLogin = vpn || eform.formType === EFormType.EMAIL;
+        if ((!vpn && dto.server) || (!mayLogin && givesLogin(dto))) throw new BadRequestException(MESSAGES.noLogin);
         const problem = accessDataError(eform.formType, { ...dto, mode: vpn ? 'CREDENTIALS' : 'NO_CREDENTIALS' }, currentEndOf(eform));
         if (problem) throw new BadRequestException(problem);
-        if (vpn && (!dto.username?.trim() || (!dto.password && !dto.passwordKept))) throw new BadRequestException(MESSAGES.loginRequired);
+        if ((vpn || givesLogin(dto)) && (!dto.username?.trim() || (!dto.password && !dto.passwordKept))) throw new BadRequestException(MESSAGES.loginRequired);
         assertAccessEnd(eform, dto.accessExpiresAt);
     }
 
@@ -152,10 +151,12 @@ export class RequestDocumentRepairService {
     ): Promise<boolean> {
         const row = await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } });
         const accessExpiresAt = credentialEnd(end) as never;
-        if (eform.formType !== EFormType.VPN) {
+        // An e-mail account's login is corrected here too, but never printed (Q22). Left out, whatever is stored stays.
+        if (eform.formType !== EFormType.VPN && !givesLogin(dto)) {
             if (row) await manager.update(EFormCredential, { id: row.id }, { accessExpiresAt });
             return Boolean(row);
         }
+        if (eform.formType === EFormType.EMAIL && dto.passwordKept && !row?.encryptedPassword) throw new BadRequestException(ACCESS_DATA_ERROR.emailNeedsCredentials);
         const login = sealedLogin(this.credentialCrypto, eform.formType, dto, row);
         if (row) await manager.update(EFormCredential, { id: row.id }, { ...login, accessExpiresAt });
         // Older tickets were finished without storing the login.
@@ -165,6 +166,8 @@ export class RequestDocumentRepairService {
         return true;
     }
 }
+
+const givesLogin = (dto: Pick<RepairDocumentDto, 'username' | 'password' | 'passwordKept'>): boolean => Boolean(dto.username || dto.password || dto.passwordKept);
 
 function pickOf(dto: Pick<RepairDocumentDto, 'uploadId' | 'scanVersion'>): SignedFormPick {
     if (dto.uploadId) return { uploadId: dto.uploadId };

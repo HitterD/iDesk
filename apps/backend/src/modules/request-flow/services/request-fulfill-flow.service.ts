@@ -19,7 +19,7 @@ import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../dom
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager } from 'typeorm';
 import { APP_GRANT_LABEL, PAPER_GRANT_LABEL } from '../domain/grant-revision';
-import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
+import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService, type FinalDocumentInput } from './final-document.service';
 import { keptAccessMarks } from './kept-access';
 import { RequestDocumentService } from './request-document.service';
@@ -49,8 +49,6 @@ const MESSAGES = {
     notReady: 'Kredensial belum tersedia',
 } as const;
 
-/** Shorter ones could be part of an ordinary word. */
-const PASSWORD_CHECK_MIN = 4;
 const ISSUE_CORRECTION = 'Akses belum berfungsi';
 
 export interface FulfillResult { status: EFormStatus; mode: FulfillDto['mode'] }
@@ -301,7 +299,7 @@ export class RequestFulfillFlowService {
     }
 
     private checkInput(dto: FulfillDto): void {
-        if ((dto.password?.length ?? 0) >= PASSWORD_CHECK_MIN && dto.note?.includes(dto.password!)) throw new BadRequestException(MESSAGES.noteHasPassword);
+        if (mentionsPassword(dto.note, dto.password)) throw new BadRequestException(MESSAGES.noteHasPassword);
         // With a signed form the document itself says what was given; without one the note has to.
         const hasForm = dto.uploadId !== undefined || dto.scanVersion !== undefined;
         if (((dto.mode === 'NO_CREDENTIALS' && !hasForm) || dto.withoutRequester) && (dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
