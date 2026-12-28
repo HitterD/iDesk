@@ -209,6 +209,53 @@ describe('iPop visibility of iDesk-filed tickets', () => {
     });
 });
 
+// iPop keeps only the iDesk id of a ticket it has no copy of (the technician preview), so both forms must behave alike.
+describe('IpopTicketService.getByNumber by ticket number or iDesk id', () => {
+    const ID = '23841455-c9a9-494c-952f-e68309dc9fca';
+    const forms = [
+        ['ticket number', '041026-INS-0001', { ticketNumber: '041026-INS-0001' }],
+        ['iDesk id', ID, { id: ID }],
+        ['upper-case iDesk id', ID.toUpperCase(), { id: ID.toUpperCase() }],
+    ] as const;
+    const EBBK = { source: 'EBBK', ticketSource: TicketSource.API, modules: null, ownTicketsOnly: true };
+    const idesk = (over: Record<string, unknown> = {}) => ticket({
+        id: ID, ticketNumber: '041026-INS-0001', externalSource: null, externalRef: null,
+        ticketType: TicketType.SERVICE, user: { employeeId: '00000024', fullName: 'Budi' }, ...over,
+    });
+    const setup = (found: unknown) => {
+        const ctx = build();
+        ctx.ticketRepo.findOne.mockReset().mockResolvedValue(found);
+        return ctx;
+    };
+
+    it.each(forms)('reads a ticket by its %s', async (_form, ref, where) => {
+        const { service, ticketRepo } = setup(idesk());
+
+        await expect(service.getByNumber(ref)).resolves.toMatchObject({ ticketId: ID, ticketNumber: '041026-INS-0001' });
+        expect(ticketRepo.findOne.mock.calls[0][0].where).toEqual(where);
+    });
+
+    describe.each(forms)('asked by %s', (_form, ref) => {
+        it.each([
+            ['an ICT budget ticket filed in iDesk', { ticketType: TicketType.ICT_BUDGET }],
+            ['a hardware installation ticket filed in iDesk', { ticketType: TicketType.HARDWARE_INSTALLATION }],
+            ['a ticket whose requester has no NIK', { user: { employeeId: null } }],
+        ])('is 404 for %s', async (_case, over) => {
+            await expect(setup(idesk(over)).service.getByNumber(ref)).rejects.toThrow(NotFoundException);
+        });
+
+        it('is 404 when there is no such ticket', async () => {
+            await expect(setup(null).service.getByNumber(ref)).rejects.toThrow(`No ticket ${ref} visible to this app`);
+        });
+
+        it('keeps a connected app to the tickets it filed', async () => {
+            await expect(setup(idesk()).service.getByNumber(ref, EBBK)).rejects.toThrow(NotFoundException);
+            await expect(setup(idesk({ externalSource: 'EBBK' })).service.getByNumber(ref, EBBK))
+                .resolves.toMatchObject({ ticketId: ID, origin: 'EBBK' });
+        });
+    });
+});
+
 describe('IpopTicketService.getMessages', () => {
     const msg = (over: Record<string, unknown> = {}) => ({
         id: 'm-1', content: '<p>Sudah saya cek</p>', senderId: 'u-agent', sender: { fullName: 'Agent A', employeeId: '00000099' },

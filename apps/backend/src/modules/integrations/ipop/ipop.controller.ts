@@ -59,7 +59,7 @@ export class IpopController {
     }
 
     @Get('tickets/:ticketNumber')
-    @ApiOperation({ summary: 'Progress of one iPop ticket' })
+    @ApiOperation({ summary: 'Progress of one iPop ticket; the path takes the ticket number or iDesk ticket id' })
     get(@Param('ticketNumber') ticketNumber: string): Promise<IpopTicketView> {
         return this.tickets.getByNumber(ticketNumber);
     }

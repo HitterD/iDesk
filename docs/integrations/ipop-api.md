@@ -129,7 +129,13 @@ Responses:
 
 ## 4. Ticket progress
 
-- `GET /tickets/{ticketNumber}`: any ticket iPop may see (iPop- or iDesk-filed).
+- `GET /tickets/{ticketNumber or ticketId}`: any ticket iPop may see (iPop- or iDesk-filed).
+  - `ticketId` is the iDesk UUID in the dashed form, upper or lower case (`bb4ed960-03e1-4428-8f64-136f60340381`).
+    Everything else is matched as a ticket number, exactly as iDesk returns it (case-sensitive).
+  - Both forms follow the same sharing rules. A ticket that does not exist and one that is not shared with iPop
+    both answer `404`:
+    `{ "statusCode": 404, "message": "No ticket {what you asked} visible to this app", "timestamp": "…", "path": "/v1/integrations/ipop/tickets/…" }`.
+  - `/messages` under this path (section 4.1) still takes the ticket number only: use `ticketNumber` from this answer.
 - `GET /tickets?externalRef=...`: tickets filed through iPop only.
 - `GET /tickets?nik=...&state=open|all`: all tickets of that requester, iPop- and iDesk-filed
   (newest first, max 100). Tickets filed through iPop are included whatever their type; hardware-installation
