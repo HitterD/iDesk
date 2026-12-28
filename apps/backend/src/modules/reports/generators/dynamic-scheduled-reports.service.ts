@@ -21,12 +21,13 @@ import {
   ExecutionStatus,
 } from '../entities/scheduled-report-execution.entity';
 
-import { AgentPerformanceReport, DateRange } from './agent-performance.report';
-import { rankAgents, summarizeAgentMetrics } from '../utils/report-metrics.util';
-import { fmtPeriod, fmtPct, fmtMinutes, REPORT_COHORT, DAILY_CREATED_LABEL, DAILY_DONE_LONG_LABEL } from './report-pdf-canvas';
+import { DateRange } from './agent-performance.report';
+import { fmtDec, fmtPeriod, fmtPct, REPORT_COHORT, DAILY_CREATED_LABEL, DAILY_DONE_LONG_LABEL } from './report-pdf-canvas';
+import { ReportWorkbookService } from '../excel/report-workbook.service';
+import { localDateKey } from '../../sla-config/business-hours.calc';
 import { TicketVolumeReport } from './ticket-volume.report';
 import { ReportsService } from '../reports.service';
-import { ReportTeam, rolesForTeam, teamLabel, ALL_TEAM_AGENT_ROLES } from '../utils/report-team-scope.util';
+import { ReportScope, ReportTeam, resolveReportScope, rolesForTeam, teamForRole, teamLabel, ALL_TEAM_AGENT_ROLES } from '../utils/report-team-scope.util';
 import { TICKET_CROSS_SITE_ROLES } from '../../../shared/core/utils/site-scope.util';
 import { HandlingTeam } from '../../ticketing/entities/ticket.entity';
 import {
@@ -62,6 +63,23 @@ export function effectiveTeam(config: Pick<ScheduledReportConfig, 'targetTeam' |
   if (config.targetAgentCategory === TargetAgentCategory.ORACLE) return HandlingTeam.ORACLE_DEV;
   return undefined;
 }
+
+/**
+ * What a recipient would get downloading this schedule's report themselves: the same rule as the
+ * download endpoints, so an agent of one team is never mailed another team's tickets.
+ */
+export function recipientScope(
+  recipient: Pick<User, 'role' | 'siteId'>,
+  config: Pick<ScheduledReportConfig, 'siteId' | 'targetTeam' | 'targetAgentCategory'>,
+): ReportScope {
+  return resolveReportScope(
+    { role: recipient.role, siteId: recipient.siteId ?? null },
+    teamForRole(recipient.role) ?? effectiveTeam(config),
+    config.siteId,
+  );
+}
+
+interface ReportArtifacts { buffer: Buffer; filename: string; subject: string; body: string }
 
 /** Dev agents handle tickets from every site, so they may receive any site's report. */
 export function isCrossSiteRecipientRole(role: UserRole | string): boolean {
@@ -113,7 +131,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
     private readonly schedulerRegistry: SchedulerRegistry,
 
     private readonly ticketVolumeReport: TicketVolumeReport,
-    private readonly agentPerformanceReport: AgentPerformanceReport,
+    private readonly workbookService: ReportWorkbookService,
     private readonly reportsService: ReportsService,
 
     private readonly mailDispatch: MailDispatchService,
@@ -258,15 +276,13 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       // Compute range
       const dateRange = this.computeDateRange(config.schedule);
 
-      // Generate report buffer + metadata
-      const { buffer, filename, subject, body } = await this.generateReportArtifacts(config, dateRange);
-
       // Load and validate recipients
       const recipientsRaw = config.recipientUserIds?.length
         ? await this.userRepo.findByIds(config.recipientUserIds)
         : [];
 
       const validRecipients = this.filterValidRecipients(recipientsRaw, config);
+      const artifactsByUser = await this.buildForRecipients(config, dateRange, validRecipients);
 
       const recipientsCount = recipientsRaw.length;
       let emailsSent = 0;
@@ -281,6 +297,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
             continue;
           }
           try {
+            const { buffer, filename, subject, body } = artifactsByUser.get(user.id)!;
             await this.mailDispatch.send({
               to: user.email,
               subject,
@@ -365,16 +382,37 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
   }
 
   /**
-   * Generate the Excel buffer and email metadata for a config + date range.
+   * The file for each recipient who can be mailed, one per distinct scope. All are built before the
+   * first mail, so a report that fails to build sends nothing.
+   */
+  private async buildForRecipients(
+    config: ScheduledReportConfig,
+    dateRange: DateRange,
+    recipients: readonly User[],
+  ): Promise<Map<string, ReportArtifacts>> {
+    const byScope = new Map<string, ReportArtifacts>();
+    const byUser = new Map<string, ReportArtifacts>();
+    for (const user of recipients) {
+      if (!user.email) continue;
+      const scope = recipientScope(user, config);
+      const key = `${scope.siteId}:${scope.team}`;
+      const artifacts = byScope.get(key) ?? await this.generateReportArtifacts(config, dateRange, scope);
+      byScope.set(key, artifacts);
+      byUser.set(user.id, artifacts);
+    }
+    return byUser;
+  }
+
+  /**
+   * Generate the Excel buffer and email metadata for a config + date range + recipient scope.
    */
   private async generateReportArtifacts(
     config: ScheduledReportConfig,
     dateRange: DateRange,
-  ): Promise<{ buffer: Buffer; filename: string; subject: string; body: string }> {
+    scope: ReportScope,
+  ): Promise<ReportArtifacts> {
     const periodLabel = `${fmtPeriod(dateRange)} · ${REPORT_COHORT}`;
-    const team = effectiveTeam(config);
-    const scope = { siteId: config.siteId, team };
-    const teamText = teamLabel(team);
+    const teamText = teamLabel(scope.team);
     const scopeText = await this.reportsService.scopeLabel(scope);
 
     if (config.reportType === ReportType.TICKET_VOLUME) {
@@ -389,10 +427,16 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       };
     }
 
-    if (config.reportType === ReportType.AGENT_PERFORMANCE) {
-      const perf = await this.agentPerformanceReport.generate(dateRange, scope);
-      const buffer = await this.buildPerformanceExcel(perf.data, dateRange, scopeText);
-      const filename = `agent-performance-${config.siteId}-${Date.now()}.xlsx`;
+    // Ringkasan and Kinerja Teknisi are the very files the Reports page downloads for these days.
+    const days = [localDateKey(dateRange.startDate), localDateKey(dateRange.endDate)] as const;
+    const isAgents = config.reportType === ReportType.AGENT_PERFORMANCE;
+    const report = isAgents
+      ? await this.workbookService.buildAgents(...days, scope)
+      : await this.workbookService.buildSummary(...days, scope);
+    const buffer = (await report.workbook.xlsx.writeBuffer()) as unknown as Buffer;
+    const { filename } = report;
+
+    if (isAgents) {
       return {
         buffer,
         filename,
@@ -401,19 +445,11 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       };
     }
 
-    // MONTHLY_SUMMARY → combined volume + performance (for the computed range)
-    const [volume, perf] = await Promise.all([
-      this.ticketVolumeReport.generate(dateRange, scope),
-      this.agentPerformanceReport.generate(dateRange, scope),
-    ]);
-
-    const buffer = await this.buildCombinedExcel(volume.data, perf.data, dateRange, scopeText);
-    const filename = `monthly-summary-${config.siteId}-${Date.now()}.xlsx`;
     return {
       buffer,
       filename,
       subject: `Laporan Ringkasan Bulanan ${teamText} - ${periodLabel}`,
-      body: `Terlampir laporan ringkasan ${teamText} (volume + performa) untuk periode ${periodLabel} (site: ${config.siteId}).`,
+      body: `Terlampir laporan ringkasan ${teamText} untuk periode ${periodLabel} (site: ${config.siteId}).`,
     };
   }
 
@@ -431,7 +467,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       summary,
       curRow,
       [
-        { label: 'Total Tiket Masuk', value: (data.summary.totalCreated ?? 0).toLocaleString('id-ID'), subtext: `Rata-rata ${data.summary.avgPerDay ?? 0} tiket/hari` },
+        { label: 'Total Tiket Masuk', value: (data.summary.totalCreated ?? 0).toLocaleString('id-ID'), subtext: `Rata-rata ${fmtDec(data.summary.avgPerDay)} tiket/hari` },
         { label: 'Total Tiket Selesai', value: (data.summary.totalResolved ?? 0).toLocaleString('id-ID'), subtext: `Peak: ${data.summary.peakCount ?? 0} (${data.summary.peakDay ?? '-'})` },
         { label: 'Tiket Pending/Open', value: (data.summary.totalPending ?? 0).toLocaleString('id-ID'), subtext: 'Memerlukan tindak lanjut' },
       ],
@@ -489,160 +525,6 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
     if (data.daily && data.daily.length > 0) {
       applyAutoFilter(daily, 'A', 1, 'D', 1 + data.daily.length);
       applyFullBorders(daily, 1, 1 + data.daily.length, 4);
-    }
-    autoFitColumns(daily, 16, 28);
-
-    return (await wb.xlsx.writeBuffer()) as unknown as Buffer;
-  }
-
-  private async buildPerformanceExcel(data: any[], dateRange: DateRange, scopeText: string): Promise<Buffer> {
-    const wb = createStyledWorkbook();
-    const periodStr = `${fmtPeriod(dateRange)} · ${REPORT_COHORT}`;
-
-    const sheet = wb.addWorksheet('Agent Performance');
-    let curRow = drawCorporateExcelHeader(sheet, 'LAPORAN KINERJA TEKNISI / AGENT TERJADWAL', periodStr, scopeText, 'G');
-
-    const summary = summarizeAgentMetrics(data);
-    const { totalAssigned, totalResolved, slaComplianceRate: avgSla } = summary;
-
-    curRow = drawExecutiveKpiCards(
-      sheet,
-      curRow,
-      [
-        { label: 'Total Tugas', value: totalAssigned.toLocaleString('id-ID'), subtext: `${data.length} Teknisi Terdaftar` },
-        { label: 'Total Selesai', value: totalResolved.toLocaleString('id-ID'), subtext: `${fmtPct(summary.resolutionRate)} Resolusi` },
-        { label: 'Kepatuhan SLA', value: fmtPct(avgSla), subtext: `${summary.slaCompliant}/${summary.slaEvaluated} dievaluasi` },
-      ],
-      [['A', 'B'], ['C', 'D'], ['E', 'G']]
-    );
-
-    const tableHeadRow = curRow;
-    const header = sheet.getRow(tableHeadRow);
-    header.values = ['Nama Teknisi', 'Tugas', 'Selesai', 'Tingkat Resolusi (%)', 'Avg Respon', 'Avg Resolusi', 'Kepatuhan SLA (%)'];
-    applyHeaderStyle(header);
-    setupFreezePanes(sheet, tableHeadRow);
-    curRow++;
-
-    rankAgents(data).forEach((row, idx) => {
-      const r = sheet.getRow(curRow);
-      r.values = [
-        row.agentName,
-        row.totalAssigned,
-        row.totalResolved,
-        fmtPct(row.resolutionRate),
-        fmtMinutes(row.avgResponseTimeMinutes),
-        fmtMinutes(row.avgResolutionTimeMinutes),
-        fmtPct(row.slaComplianceRate),
-      ];
-      applyRowStyle(r, idx);
-      curRow++;
-    });
-
-    if (data.length > 0) {
-      applyAutoFilter(sheet, 'A', tableHeadRow, 'G', curRow - 1);
-      applyFullBorders(sheet, tableHeadRow, curRow - 1, 7);
-    }
-    autoFitColumns(sheet, 16, 32);
-
-    return (await wb.xlsx.writeBuffer()) as unknown as Buffer;
-  }
-
-  private async buildCombinedExcel(volumeData: any, perfData: any[], dateRange: DateRange, scopeText: string): Promise<Buffer> {
-    const wb = createStyledWorkbook();
-    const periodStr = `${fmtPeriod(dateRange)} · ${REPORT_COHORT}`;
-
-    // Sheet 1: Executive Dashboard / Volume Summary
-    const vol = wb.addWorksheet('Executive Summary');
-    let curRow = drawCorporateExcelHeader(vol, 'RINGKASAN EKSEKUTIF & VOLUME TIKET TERJADWAL', periodStr, scopeText, 'E');
-
-    const totalCreated = volumeData.summary?.totalCreated ?? 0;
-    const totalResolved = volumeData.summary?.totalResolved ?? 0;
-    const totalPending = volumeData.summary?.totalPending ?? 0;
-
-    curRow = drawExecutiveKpiCards(
-      vol,
-      curRow,
-      [
-        { label: 'Total Tiket Masuk', value: totalCreated.toLocaleString('id-ID'), subtext: `Rata-rata ${volumeData.summary?.avgPerDay ?? 0} tiket/hari` },
-        { label: 'Total Selesai', value: totalResolved.toLocaleString('id-ID'), subtext: `${fmtPct(volumeData.summary.resolutionRate)} Resolusi · ${volumeData.summary.totalCancelled} Dibatalkan` },
-        { label: 'Tiket Pending', value: totalPending.toLocaleString('id-ID'), subtext: 'Memerlukan tindak lanjut' },
-      ],
-      [['A', 'B'], ['C', 'D'], ['E', 'E']]
-    );
-
-    const mHead = vol.getCell(`A${curRow}`);
-    vol.mergeCells(`A${curRow}:E${curRow}`);
-    mHead.value = 'RINGKASAN METRIK OPERASIONAL';
-    Object.assign(mHead, { style: EXCEL_STYLES.sectionHeader });
-    vol.getRow(curRow).height = 22;
-    curRow++;
-
-    const metricHeaderRow = curRow;
-    vol.getRow(metricHeaderRow).values = ['Parameter Metrik', 'Nilai Realisasi'];
-    vol.mergeCells(`B${metricHeaderRow}:E${metricHeaderRow}`);
-    applyHeaderStyle(vol.getRow(metricHeaderRow));
-    curRow++;
-
-    const rows = [
-      ['Periode Laporan', periodStr],
-      ['Total Tiket Terdaftar', totalCreated],
-      ['Tiket Diselesaikan', totalResolved],
-      ['Dibatalkan', volumeData.summary.totalCancelled],
-      ['Tiket tidak dibatalkan', volumeData.summary.totalEligible],
-      ['Kepatuhan SLA', fmtPct(summarizeAgentMetrics(perfData).slaComplianceRate)],
-      ['Tiket Masih Pending', totalPending],
-      ['Rata-rata Tiket Per Hari', volumeData.summary?.avgPerDay ?? 0],
-    ];
-
-    rows.forEach((r, idx) => {
-      const row = vol.getRow(curRow);
-      row.values = [r[0], r[1]];
-      vol.mergeCells(`B${curRow}:E${curRow}`);
-      applyRowStyle(row, idx);
-      curRow++;
-    });
-
-    applyFullBorders(vol, metricHeaderRow, curRow - 1, 5);
-    vol.columns = [{ width: 28 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }];
-
-    // Sheet 2: Agent Performance
-    const agents = wb.addWorksheet('Agent Performance');
-    const aHead = agents.addRow(['Nama Teknisi', 'Tugas', 'Selesai', 'Tingkat Resolusi (%)', 'Avg Respon', 'Kepatuhan SLA (%)']);
-    applyHeaderStyle(aHead);
-    setupFreezePanes(agents, 1);
-
-    rankAgents(perfData).forEach((a, idx) => {
-      const row = agents.addRow([
-        a.agentName,
-        a.totalAssigned,
-        a.totalResolved,
-        fmtPct(a.resolutionRate),
-        fmtMinutes(a.avgResponseTimeMinutes),
-        fmtPct(a.slaComplianceRate),
-      ]);
-      applyRowStyle(row, idx);
-    });
-
-    if (perfData.length > 0) {
-      applyAutoFilter(agents, 'A', 1, 'F', 1 + perfData.length);
-      applyFullBorders(agents, 1, 1 + perfData.length, 6);
-    }
-    autoFitColumns(agents, 16, 30);
-
-    // Sheet 3: Daily Volume
-    const daily = wb.addWorksheet('Daily Volume');
-    const dHead = daily.addRow(['Tanggal', DAILY_CREATED_LABEL, DAILY_DONE_LONG_LABEL, 'Tiket Pending']);
-    applyHeaderStyle(dHead);
-    setupFreezePanes(daily, 1);
-
-    (volumeData.daily || []).forEach((d: any, idx: number) => {
-      const row = daily.addRow([d.date, d.created, d.resolved, d.pending]);
-      applyRowStyle(row, idx);
-    });
-
-    if (volumeData.daily && volumeData.daily.length > 0) {
-      applyAutoFilter(daily, 'A', 1, 'D', 1 + volumeData.daily.length);
-      applyFullBorders(daily, 1, 1 + volumeData.daily.length, 4);
     }
     autoFitColumns(daily, 16, 28);
 

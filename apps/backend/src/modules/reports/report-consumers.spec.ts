@@ -3,7 +3,7 @@ import { PassThrough } from 'stream';
 import { PDFGeneratorService } from './generators/pdf-generator.service';
 import { ReportCanvas, fmtMinutes, fmtHours, fmtPct } from './generators/report-pdf-canvas';
 import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-reports.service';
-import { ReportsService } from './reports.service';
+import { buildAgentSheet } from './excel/agent-performance.sheet';
 import { EXCEL_COLORS } from './utils/excel-styles.util';
 import { generateExecutiveInsights } from './utils/executive-insights.util';
 
@@ -59,92 +59,32 @@ describe('active report consumers', () => {
         expect(JSON.stringify(table.mock.calls)).not.toMatch(/lintas site|batal|eligible/i);
         expect(JSON.stringify(header.mock.calls)).toContain('Tiket dibuat dalam periode; status saat laporan diambil');
     });
-    it.each(['buildPerformanceExcel', 'buildCombinedExcel', 'buildVolumeExcel'])('renders real scheduled workbook cells: %s', async method => {
+    it('renders real scheduled volume workbook cells with a one-decimal daily average', async () => {
         const service: any = new DynamicScheduledReportsService(null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any);
-        const args = method === 'buildCombinedExcel' ? [volume, agents, range, 'Site S1 — Team'] : [method === 'buildVolumeExcel' ? volume : agents, range, 'Site S1 — Team'];
-        const text = await cells(await service[method](...args));
+        const busy = { ...volume, summary: { ...volume.summary, avgPerDay: 9.2 } };
+        const text = await cells(await service.buildVolumeExcel(busy, range, 'Site S1 — Team'));
         expect(text.join(' ')).toContain('Site S1 — Team');
         expect(text.join(' ')).toContain('Tiket dibuat dalam periode; status saat laporan diambil');
+        expect(text.join(' ')).toContain('Rata-rata 9,2 tiket/hari');
+        expect(text.join(' ')).toContain('Dibatalkan');
         expect(text.join(' ')).not.toContain('null%');
-        expect(text.join(' ')).not.toContain('null m');
-        // Cancelled stays visible in the volume report only, never in agent performance.
-        if (method === 'buildVolumeExcel') expect(text.join(' ')).toContain('Dibatalkan');
-        if (method !== 'buildVolumeExcel') {
-            expect(text).toContain('—');
-            expect(text.join(' ')).toContain('50,0%');
-        }
     });
-    it('renders monthly and comprehensive workbook cells with eligible denominator', async () => {
-        const qb: any = { leftJoinAndSelect: () => qb, where: () => qb, orderBy: () => qb, andWhere: () => qb, getMany: async () => [] };
-        const service: any = new ReportsService({ logAsync: jest.fn() } as any, { createQueryBuilder: () => qb } as any, null as any,
-            { generate: async () => ({ data: agents }) } as any, { generate: async () => ({ data: volume }) } as any, null as any, null as any);
-        service.scopeLabel = async () => 'Site S1 — Team';
-        service.getMonthlyStats = async () => ({ month: 10, year: 2026, totalTickets: 10, resolvedTickets: 8,
-            cancelledTickets: 2, eligibleTickets: 8, openTickets: 0, resolutionRate: 100, avgResolutionTimeHours: null });
-        for (const monthly of [true, false]) {
-            const res: any = new PassThrough(); res.setHeader = jest.fn();
-            const chunks: Buffer[] = []; res.on('data', (chunk: Buffer) => chunks.push(chunk));
-            const done = new Promise<void>(resolve => res.on('end', resolve));
-            if (monthly) await service.generateExcelReport(res, 10, 2026);
-            else await service.generateCustomRangeExcel(res, range.startDate, range.endDate);
-            await done;
-            const text = (await cells(Buffer.concat(chunks))).join(' ');
-            expect(text).toContain('Dibatalkan');
-            expect(text).toContain('Tiket dibuat dalam periode; status saat laporan diambil');
-            expect(text).toContain(monthly ? '100,0%' : '50,0%');
-            expect(text).toContain('—');
-        }
-    });
-    describe('per-agent Excel columns', () => {
-        const crossAgents = [agent('Hasby', 12, 8, 10, 9), agent('Nobody', 0, 0, 0, 0)];
-        const sheetRows = (wb: ExcelJS.Workbook, name: string) => {
-            const rows: Record<string, unknown>[] = [];
-            const sheet = wb.getWorksheet(name)!;
-            let headers: string[] | null = null;
-            sheet.eachRow(row => {
-                const values = (row.values as unknown[]).slice(1).map(v => String(v ?? ''));
-                if (!headers) { if (values.includes('Nama Teknisi')) headers = values; return; }
-                rows.push(Object.fromEntries(headers.map((h, i) => [h, values[i]])));
-            });
-            return { rows, sheet };
-        };
-        const load = async (buffer: Buffer) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buffer as any); return wb; };
-
-        it.each([['buildPerformanceExcel', 'Agent Performance'], ['buildCombinedExcel', 'Agent Performance']])(
-            'scheduled %s shows Tugas without cancelled, eligible or site columns', async (method, sheetName) => {
-                const service: any = new DynamicScheduledReportsService(null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any);
-                const args = method === 'buildCombinedExcel' ? [volume, crossAgents, range, 'Site S1'] : [crossAgents, range, 'Site S1'];
-                const { rows } = sheetRows(await load(await service[method](...args)), sheetName);
-                const hasby = rows.find(r => r['Nama Teknisi'] === 'Hasby')!;
-                expect(hasby).toMatchObject({ Tugas: '12', Selesai: '8' });
-                for (const gone of ['Dibatalkan', 'Eligible', 'Site Asal', 'Lintas Site', 'Ditugaskan']) expect(hasby).not.toHaveProperty(gone);
-            });
-
-        it('interactive agent sheet shows Tugas only, uniform duration headers and no red for unevaluated SLA', async () => {
-            const qb: any = { leftJoinAndSelect: () => qb, where: () => qb, orderBy: () => qb, andWhere: () => qb, getMany: async () => [] };
-            const service: any = new ReportsService({ logAsync: jest.fn() } as any, { createQueryBuilder: () => qb } as any, null as any,
-                { generate: async () => ({ data: crossAgents }) } as any, { generate: async () => ({ data: volume }) } as any, null as any, null as any);
-            service.scopeLabel = async () => 'Site S1';
-            const res: any = new PassThrough(); res.setHeader = jest.fn();
-            const chunks: Buffer[] = []; res.on('data', (chunk: Buffer) => chunks.push(chunk));
-            const done = new Promise<void>(resolve => res.on('end', resolve));
-            await service.generateCustomRangeExcel(res, range.startDate, range.endDate, undefined, { siteId: 'selected' });
-            await done;
-            const wb = await load(Buffer.concat(chunks));
-            const { rows, sheet } = sheetRows(wb, 'Kinerja Teknisi');
-            expect(rows.find(r => r['Nama Teknisi'] === 'Hasby')).toMatchObject({ Tugas: '12', Diselesaikan: '8' });
-            const headers = (sheet.getRow(1).values as unknown[]).join('|');
-            expect(headers).not.toContain('(Menit)');
-            expect(headers).not.toMatch(/Dibatalkan|Eligible|Site Asal|Lintas Site/);
-            const slaCol = (sheet.getRow(1).values as unknown[]).indexOf('Kepatuhan SLA (%)');
-            const nobody = sheet.getRow(3);
-            expect(nobody.getCell(slaCol).value).toBe('—');
-            expect(nobody.getCell(slaCol).font?.color?.argb).not.toBe(EXCEL_COLORS.critical);
-            expect(sheet.getRow(2).getCell(slaCol).font?.color?.argb).toBe(EXCEL_COLORS.positive);
-            const daily = (wb.getWorksheet('Volume Harian')!.getRow(1).values as unknown[]).join('|');
-            expect(daily).toContain('Dari tiket hari itu yang kini selesai');
-            expect(daily).not.toContain('Tiket Selesai');
-        });
+    it('leaves unevaluated SLA uncoloured and unmeasured times blank in the technician workbook', async () => {
+        const wb = new ExcelJS.Workbook();
+        const totals = { assigned: 12, resolved: 8, pending: 4, resolutionRate: 66.67, avgResponseMinutes: 40, firstResponseEvaluated: 0,
+            firstResponseMet: 0, firstResponseRate: null, avgResolutionMinutes: null, slaEvaluated: 10, slaMet: 9, slaBreached: 1,
+            slaRate: 90, ratingAvg: null, ratingCount: 0 };
+        const row = { ...totals, agentId: 'h', name: 'Andi Contoh', byPriority: [], breachedTickets: [] };
+        const nobody = { ...row, agentId: 'n', name: 'Nobody', assigned: 0, resolved: 0, resolutionRate: null, avgResponseMinutes: null, slaEvaluated: 0, slaRate: null };
+        buildAgentSheet(wb, { title: 'T', periodLabel: 'P', scopeLabel: 'S', agents: [row, nobody], totals });
+        const sheet = wb.getWorksheet('Kinerja Teknisi')!;
+        expect((sheet.getRow(5).values as unknown[]).slice(1)).toEqual(
+            ['Nama Teknisi', 'Tugas', 'Diselesaikan', 'Tingkat Resolusi (%)', 'Rata-rata Respon', 'Rata-rata Resolusi', 'Kepatuhan SLA (%)']);
+        expect((sheet.getRow(6).values as unknown[]).slice(1)).toEqual(['Andi Contoh', 12, 8, '66,7%', '40 mnt kerja', '—', '90,0%']);
+        expect(sheet.getRow(6).getCell(7).font?.color?.argb).toBe(EXCEL_COLORS.positive);
+        expect(sheet.getRow(7).getCell(7).value).toBe('—');
+        expect(sheet.getRow(7).getCell(7).font?.color?.argb).not.toBe(EXCEL_COLORS.critical);
+        expect(sheet.getRow(8).getCell(1).value).toBe('Total Tim');
     });
     describe('PDF cohort labels', () => {
         const COHORT = 'Tiket dibuat dalam periode; status saat laporan diambil';

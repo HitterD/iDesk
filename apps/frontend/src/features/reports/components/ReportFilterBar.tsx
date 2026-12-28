@@ -10,14 +10,14 @@ import {
 import { cn } from '@/lib/utils';
 import { ALL_TEAMS_LABEL, REPORT_TEAMS_SCOPE_TITLE, TEAM_FILTER_ORDER, reportTeamLabel, type ReportTeam } from '../reportTeams';
 import {
-    MAX_PERIOD_DAYS, MONTHS_SHORT, lastMonth, monthPeriod, periodDays, periodLabel, presetOf, thisMonth, wholeMonth, type ReportPeriod,
+    MAX_PERIOD_DAYS, MONTHS_SHORT, lastMonth, lastQuarter, monthPeriod, periodDays, periodLabel, presetOf, thisMonth, thisQuarter, wholeMonth, type ReportPeriod,
 } from '../overview/period';
 
 const ALL_VALUE = 'ALL';
 
 interface PeriodPopProps { value: ReportPeriod; onChange: (p: ReportPeriod) => void; now?: Date }
 
-/** "Periode": this month, last month, any month, or a date range. Applies to every tab and export. */
+/** "Periode": this or last month or quarter, any month, or a date range. Applies to every tab and export. */
 export const PeriodPop: React.FC<PeriodPopProps> = ({ value, onChange, now = new Date() }) => {
     const [open, setOpen] = useState(false);
     const month = wholeMonth(value);
@@ -39,6 +39,8 @@ export const PeriodPop: React.FC<PeriodPopProps> = ({ value, onChange, now = new
                     <div className="rep-preset" role="group" aria-label="Pilihan cepat">
                         <button type="button" className="res-tag" aria-pressed={preset === 'this-month'} onClick={() => pick(thisMonth(now))}>Bulan ini</button>
                         <button type="button" className="res-tag" aria-pressed={preset === 'last-month'} onClick={() => pick(lastMonth(now))}>Bulan lalu</button>
+                        <button type="button" className="res-tag" aria-pressed={preset === 'this-quarter'} onClick={() => pick(thisQuarter(now))}>Kuartal ini</button>
+                        <button type="button" className="res-tag" aria-pressed={preset === 'last-quarter'} onClick={() => pick(lastQuarter(now))}>Kuartal lalu</button>
                     </div>
                     <div>
                         <div className="flex items-center justify-between mb-2">
@@ -106,7 +108,7 @@ export const TeamPop: React.FC<TeamPopProps> = ({ locked, value, onChange }) => 
 interface ExportMenuProps {
     /** Which PDF the current tab prints: "ringkasan" or "kinerja teknisi". */
     pdfName: string;
-    /** Which Excel workbook the current period gives: "bulanan" or "lengkap". */
+    /** Which Excel workbook the tab and period give: "bulanan", "kuartalan", "periode" or "kinerja teknisi". */
     excelName: string;
     disabled?: boolean;
     onPreview: () => void;

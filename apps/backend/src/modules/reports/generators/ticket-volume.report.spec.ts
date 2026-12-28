@@ -50,6 +50,14 @@ describe('TicketVolumeReport (with site filter)', () => {
     expect(calledWithSite).toBe(true);
   });
 
+  it('keeps one decimal in the daily average (819 tickets over 89 days is 9,2)', async () => {
+    const qb = (ticketRepo.createQueryBuilder as jest.Mock)();
+    qb.getMany.mockResolvedValue(Array.from({ length: 819 }, () => ({ status: 'TODO', createdAt: new Date('2026-10-01T03:00:00Z') })));
+    const result = await service.generate({ startDate: new Date('2026-09-30T17:00:00Z'), endDate: new Date('2026-12-28T16:59:59Z') });
+    expect(result.data.daily).toHaveLength(89);
+    expect(result.data.summary.avgPerDay).toBe(9.2);
+  });
+
   it('retains historical cancellations but excludes them from pending and eligible', async () => {
     const qb = (ticketRepo.createQueryBuilder as jest.Mock)();
     qb.getMany.mockResolvedValue(['CANCELLED', 'RESOLVED', 'TODO'].map(status => ({ status, createdAt: new Date('2026-01-02') })));

@@ -13,7 +13,7 @@ import { ScheduledReportExecution, ExecutionStatus } from './entities/scheduled-
 import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { HandlingTeam } from '../ticketing/entities/ticket.entity';
-import { AgentPerformanceReport } from './generators/agent-performance.report';
+import { ReportWorkbookService } from './excel/report-workbook.service';
 import { TicketVolumeReport } from './generators/ticket-volume.report';
 import { ReportsService } from './reports.service';
 
@@ -59,7 +59,7 @@ describe('DynamicScheduledReportsService execution', () => {
   let executionRepo: jest.Mocked<Repository<ScheduledReportExecution>>;
   let schedulerRegistry: jest.Mocked<SchedulerRegistry>;
   let ticketVolumeReport: jest.Mocked<TicketVolumeReport>;
-  let agentPerformanceReport: jest.Mocked<AgentPerformanceReport>;
+  let workbookService: jest.Mocked<ReportWorkbookService>;
   let reportsService: jest.Mocked<ReportsService>;
   let mailDispatch: jest.Mocked<MailDispatchService>;
   let userRepo: jest.Mocked<Repository<User>>;
@@ -95,8 +95,10 @@ describe('DynamicScheduledReportsService execution', () => {
       }),
     } as any;
 
-    agentPerformanceReport = {
-      generate: jest.fn().mockResolvedValue({ data: [] }),
+    const workbook = (filename: string) => ({ workbook: { xlsx: { writeBuffer: async () => Buffer.from(filename) } }, filename, periodLabel: 'x', scopeLabel: 'y' });
+    workbookService = {
+      buildSummary: jest.fn().mockResolvedValue(workbook('period-report-x.xlsx')),
+      buildAgents: jest.fn().mockResolvedValue(workbook('kinerja-teknisi_x.xlsx')),
     } as any;
 
     reportsService = { scopeLabel: jest.fn().mockResolvedValue('Sepanjang (SPJ) — Semua tim') } as any;
@@ -115,7 +117,7 @@ describe('DynamicScheduledReportsService execution', () => {
       executionRepo as any,
       schedulerRegistry as any,
       ticketVolumeReport as any,
-      agentPerformanceReport as any,
+      workbookService as any,
       reportsService as any,
       mailDispatch as any,
       userRepo as any,
@@ -194,9 +196,9 @@ describe('DynamicScheduledReportsService execution', () => {
 
     await service.runReport('cfg-1');
 
-    // Generator called with REGULAR category
-    expect(agentPerformanceReport.generate).toHaveBeenCalledWith(
-      expect.any(Object),
+    // Workbook built with the REGULAR category's team
+    expect(workbookService.buildAgents).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
       expect.objectContaining({ siteId: SITE_SPJ, team: 'OPS_SUPPORT' }),
     );
 
@@ -228,6 +230,41 @@ describe('DynamicScheduledReportsService execution', () => {
     expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'web@ex.com' }));
   });
 
+  it.each([
+    [ReportType.AGENT_PERFORMANCE, 'buildAgents', 'kinerja-teknisi_x.xlsx'],
+    [ReportType.MONTHLY_SUMMARY, 'buildSummary', 'period-report-x.xlsx'],
+  ] as const)('attaches the download workbook of yesterday (WIB) for %s', async (reportType, method, filename) => {
+    // 06:00 WIB on Thu 8 Oct 2026 is still 7 Oct in UTC.
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-07T23:00:00.000Z'));
+    configRepo.findOne.mockResolvedValue(makeConfig({ reportType, recipientUserIds: ['u1'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('u1')]);
+
+    await service.runReport('cfg-1');
+    jest.useRealTimers();
+
+    expect(workbookService[method]).toHaveBeenCalledWith('2026-10-07', '2026-10-07', { siteId: SITE_SPJ, team: 'OPS_SUPPORT' });
+    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
+      attachments: [{ filename, content: Buffer.from(filename) }],
+    }));
+  });
+
+  it('builds one file per recipient team, and nothing is mailed when one of them fails', async () => {
+    configRepo.findOne.mockResolvedValue(makeConfig({ reportType: ReportType.MONTHLY_SUMMARY, recipientUserIds: ['a', 'b', 'c'] }));
+    userRepo.findByIds.mockResolvedValue([
+      makeUser('a'), makeUser('b'), makeUser('c', { role: UserRole.AGENT_ORACLE }),
+    ]);
+
+    await service.runReport('cfg-1');
+    expect(workbookService.buildSummary.mock.calls.map((call) => call[2]?.team)).toEqual(['OPS_SUPPORT', 'ORACLE_DEV']);
+    expect(mailDispatch.send).toHaveBeenCalledTimes(3);
+
+    mailDispatch.send.mockClear();
+    workbookService.buildSummary.mockRejectedValueOnce(new Error('boom'));
+    await service.runReport('cfg-1');
+    expect(mailDispatch.send).not.toHaveBeenCalled();
+    expect(executionRepo.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: ExecutionStatus.FAILED, errorMessage: 'boom' }));
+  });
+
   it('always logs an execution even on failure', async () => {
     const cfg = makeConfig();
     configRepo.findOne.mockResolvedValue(cfg);
@@ -235,7 +272,7 @@ describe('DynamicScheduledReportsService execution', () => {
     // Force generator failure
     (ticketVolumeReport.generate as jest.Mock).mockRejectedValueOnce(new Error('boom'));
 
-    userRepo.findByIds.mockResolvedValue([]);
+    userRepo.findByIds.mockResolvedValue([makeUser('u1')]);
 
     await service.runReport('cfg-1');
 

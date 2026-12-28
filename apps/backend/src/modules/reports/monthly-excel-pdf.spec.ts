@@ -92,18 +92,14 @@ describe('Monthly Excel & PDF Reports (Panel 4, 5, 6, 7)', () => {
         const slaSummary = summarizePrioritySla(tickets, { asOf });
 
         buildMonthlyDashboardSheet(wb, {
-            monthName: 'Oktober',
-            year: 2026,
+            title: 'LAPORAN EKSEKUTIF BULANAN (MONTHLY REPORT) — OKTOBER 2026',
+            periodLabel: 'Oktober 2026',
             startDate: wib('2026-10-01T00:00:00'),
             endDate: wib('2026-10-31T23:59:59'),
             scopeLabel: 'PT Santos Jaya Abadi — All Sites',
-            total: 4,
-            resolved: 2,
-            cancelled: 1,
-            eligible: 3,
-            open: 1,
-            resRate: 66.7,
-            avgHours: 24,
+            kpis: { created: 4, resolved: 2, cancelled: 1, eligible: 3, pending: 1, resolutionRate: 66.7, avgResolutionMinutes: 1440 },
+            monthly: [],
+            schedule: SCHEDULE,
             byPriority: { CRITICAL: 1, HIGH: 1, MEDIUM: 1, LOW: 1 },
             byCategory: { Infrastructure: 1 },
             byStatus: { RESOLVED: 2, WAITING_VENDOR: 1, CANCELLED: 1 },

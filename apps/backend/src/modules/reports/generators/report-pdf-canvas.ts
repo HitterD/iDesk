@@ -137,9 +137,13 @@ export const toneForRate = (rate: number | null, good = 90, warn = 75): Tone =>
 
 // ─── Canvas ──────────────────────────────────────────────────
 
-export interface HeaderInfo { title: string; period: string; scope: string; docNo: string }
-/** `delta` is an optional third line comparing with an earlier period ("+12 vs Nov"). */
-export interface Kpi { label: string; value: string; note?: string; tone?: Tone; delta?: { text: string; tone?: Tone } }
+/** With `wrapPeriod`, a period line too long for the page breaks at " · " instead of being cut. */
+export interface HeaderInfo { title: string; period: string; scope: string; docNo: string; wrapPeriod?: boolean }
+/**
+ * `delta` is an optional third line comparing with an earlier period ("+12 vs Nov"). With `wrap`, one too wide for
+ * its card goes onto two lines instead of being cut.
+ */
+export interface Kpi { label: string; value: string; note?: string; tone?: Tone; delta?: { text: string; tone?: Tone; wrap?: boolean } }
 export interface Column { header: string; width: number; align?: 'left' | 'right' | 'center' }
 export interface Cell { text: string; color?: string; bold?: boolean }
 export interface MiniStat { label: string; value: string; tone?: Tone }
@@ -156,11 +160,18 @@ const HEADER_SIZE_FLOOR = 5.5;
 const HEADER_LINE_H = 10;
 const HEADER_MAX_LINES = 3;
 const BANNER = { y: 8, h: 18 } as const;
+const DELTA_LINE_H = 9;
+const PERIOD_LINE_H = 15;
 const NOTE_KEEP_WITH_TABLE = 100;
 /** Appended to a heading repeated above a table continued on a new page. */
 const CONTINUED_SUFFIX = ' (lanjutan)';
 const VOWEL = /[aeiouAEIOU]/;
 const LETTER = /[a-zA-Z]/;
+const MIN_ROW_H = 22;
+const CELL_LINE_H = 11;
+const ROW_PAD = 11;
+const cellPad = (width: number) => (width < 60 ? 4 : 8);
+const cellFontSize = (width: number) => (width < 55 ? 8 : 9);
 /** Horizontal room a header loses to padding: right-aligned headers only need the right padding plus a little. */
 const headerRoom = (c: Column) => c.width - (c.width < 60 ? 8 : c.align === 'right' ? 12 : 16);
 
@@ -186,6 +197,11 @@ export class ReportCanvas {
         if (this.y + height <= this.contentBottom) return;
         this.doc.addPage();
         this.y = PAGE.margin;
+    }
+
+    /** Pages started so far, the current one included. */
+    get pageCount(): number {
+        return this.doc.bufferedPageRange().count;
     }
 
     gap(points: number): void {
@@ -304,8 +320,10 @@ export class ReportCanvas {
         doc.text(info.title, x, y, { width: this.contentW });
         y += doc.heightOfString(info.title, { width: this.contentW }) + 4;
         this.font(true, 11, INK.brand);
-        this.line(info.period, x, y, this.contentW);
-        y += 16;
+        const tooLong = info.wrapPeriod && doc.widthOfString(info.period) > this.contentW;
+        const periodLines = tooLong ? this.wrap(info.period.replace(' · ', '\n'), this.contentW) : [info.period];
+        periodLines.forEach((text, i) => this.line(text, x, y + i * PERIOD_LINE_H, this.contentW));
+        y += 16 + (periodLines.length - 1) * PERIOD_LINE_H;
         this.font(false, 9, INK.secondary);
         this.line(`Cakupan: ${info.scope}`, x, y, this.contentW);
         this.y = y + 26;
@@ -328,8 +346,10 @@ export class ReportCanvas {
     kpis(cards: Kpi[]): void {
         const { doc } = this;
         const gap = 10;
-        const h = cards.some((c) => c.delta) ? 82 : 68;
         const w = (this.contentW - gap * (cards.length - 1)) / cards.length;
+        const deltas = cards.map((c) => this.deltaLines(c.delta, w - 22));
+        const extra = Math.max(0, ...deltas.map((lines) => lines.length - 1)) * DELTA_LINE_H;
+        const h = cards.some((c) => c.delta) ? 82 + extra : 68;
         this.ensure(h + 16);
         cards.forEach((card, i) => {
             const x = PAGE.margin + i * (w + gap);
@@ -353,10 +373,18 @@ export class ReportCanvas {
             }
             if (card.delta) {
                 this.font(false, 7.5, card.delta.tone ? TONE_COLOR[card.delta.tone] : INK.tertiary);
-                this.line(card.delta.text, x + 12, this.y + 65, w - 22);
+                deltas[i].forEach((text, li) => this.line(text, x + 12, this.y + 65 + li * DELTA_LINE_H, w - 22));
             }
         });
         this.y += h + 18;
+    }
+
+    /** The comparison line of a card; a wrapping one breaks before "vs", keeping the period it names whole. */
+    private deltaLines(delta: Kpi['delta'], width: number): string[] {
+        if (!delta) return [];
+        this.font(false, 7.5, INK.tertiary);
+        if (!delta.wrap || this.doc.widthOfString(delta.text) <= width) return [delta.text];
+        return this.wrap(delta.text.replace(' vs ', '\nvs ').replace('belum ada data ', 'belum ada data\n'), width);
     }
 
     /** "Poin utama": the sentences an executive reads first. */
@@ -563,23 +591,39 @@ export class ReportCanvas {
         this.y += 8;
     }
 
+    /** Column widths scaled to the page and the header wrapped to them. */
+    private tableHead(columns: Column[]): { cols: Column[]; headSize: number; headLines: string[][]; headH: number } {
+        const totalW = columns.reduce((sum, c) => sum + c.width, 0);
+        const cols = columns.map((c) => ({ ...c, width: (c.width * this.contentW) / totalW }));
+        // Headers never get cut: a header too wide for its column wraps (one line keeps the usual 22 pt row).
+        const headSize = this.headerSize(cols);
+        // Every header line is drawn (headerSize shrinks the font until each header fits HEADER_MAX_LINES).
+        const headLines = cols.map((c) => this.headerLines(c.header, headerRoom(c)));
+        return { cols, headSize, headLines, headH: 12 + Math.max(...headLines.map((lines) => lines.length)) * HEADER_LINE_H };
+    }
+
+    /** Cells wrap onto extra lines instead of being cut; the row grows to the tallest cell. */
+    private tableRow(cols: Column[], row: Cell[]): { cellLines: string[][]; rowH: number } {
+        const cellLines = row.map((cell, ci) => {
+            this.font(Boolean(cell.bold), cellFontSize(cols[ci].width), cell.color ?? INK.text);
+            return this.wrap(cell.text, cols[ci].width - cellPad(cols[ci].width) * 2);
+        });
+        return { cellLines, rowH: Math.max(MIN_ROW_H, ROW_PAD + Math.max(...cellLines.map((l) => l.length)) * CELL_LINE_H) };
+    }
+
+    /** Height a table needs on one page, so its section can keep it together. */
+    tableHeight(columns: Column[], rows: Cell[][]): number {
+        const { cols, headH } = this.tableHead(columns);
+        return rows.reduce((sum, row) => sum + this.tableRow(cols, row).rowH, headH);
+    }
+
     /**
      * Table with a light header row that repeats on every page it spans. Column widths are relative. With
      * `continuedHeading`, a continued page first repeats that heading followed by " (lanjutan)".
      */
     table(columns: Column[], rows: Cell[][], emptyText = 'Tidak ada data pada periode ini.', continuedHeading?: string): void {
         const { doc } = this;
-        const totalW = columns.reduce((sum, c) => sum + c.width, 0);
-        const cols = columns.map((c) => ({ ...c, width: (c.width * this.contentW) / totalW }));
-        const minRowH = 22;
-        const lineH = 11;
-        const rowPad = 11;
-        const cellPad = (w: number) => (w < 60 ? 4 : 8);
-        // Headers never get cut: a header too wide for its column wraps (one line keeps the usual 22 pt row).
-        const headSize = this.headerSize(cols);
-        // Every header line is drawn (headerSize shrinks the font until each header fits HEADER_MAX_LINES).
-        const headLines = cols.map((c) => this.headerLines(c.header, headerRoom(c)));
-        const headH = 12 + Math.max(...headLines.map((lines) => lines.length)) * HEADER_LINE_H;
+        const { cols, headSize, headLines, headH } = this.tableHead(columns);
 
         const drawHead = () => {
             doc.roundedRect(PAGE.margin, this.y, this.contentW, headH, 5).fill(INK.fill);
@@ -594,22 +638,16 @@ export class ReportCanvas {
             this.y += headH;
         };
 
-        this.ensure(headH + minRowH * Math.min(rows.length || 1, 3));
+        this.ensure(headH + MIN_ROW_H * Math.min(rows.length || 1, 3));
         drawHead();
         if (rows.length === 0) {
             this.font(false, 9, INK.tertiary);
             this.line(emptyText, PAGE.margin + 8, this.y + 7, this.contentW - 16);
-            this.y += minRowH + 12;
+            this.y += MIN_ROW_H + 12;
             return;
         }
         rows.forEach((row) => {
-            // Cells wrap onto extra lines instead of being cut; the row grows to the tallest cell.
-            const cellLines = row.map((cell, ci) => {
-                const pad = cellPad(cols[ci].width);
-                this.font(Boolean(cell.bold), cols[ci].width < 55 ? 8 : 9, cell.color ?? INK.text);
-                return this.wrap(cell.text, cols[ci].width - pad * 2);
-            });
-            const rowH = Math.max(minRowH, rowPad + Math.max(...cellLines.map((l) => l.length)) * lineH);
+            const { cellLines, rowH } = this.tableRow(cols, row);
             if (this.y + rowH > this.contentBottom) {
                 doc.addPage();
                 this.y = PAGE.margin;
@@ -620,8 +658,8 @@ export class ReportCanvas {
             row.forEach((cell, ci) => {
                 const c = cols[ci];
                 const pad = cellPad(c.width);
-                this.font(Boolean(cell.bold), c.width < 55 ? 8 : 9, cell.color ?? INK.text);
-                cellLines[ci].forEach((text, li) => this.line(text, x + pad, this.y + 7 + li * lineH, c.width - pad * 2, c.align));
+                this.font(Boolean(cell.bold), cellFontSize(c.width), cell.color ?? INK.text);
+                cellLines[ci].forEach((text, li) => this.line(text, x + pad, this.y + 7 + li * CELL_LINE_H, c.width - pad * 2, c.align));
                 x += c.width;
             });
             doc.moveTo(PAGE.margin, this.y + rowH).lineTo(PAGE.margin + this.contentW, this.y + rowH).lineWidth(0.5).strokeColor(INK.line).stroke();

@@ -212,10 +212,11 @@ export function drawCorporateExcelHeader(
     // Row 3: Metadata info
     sheet.mergeCells(`A3:${lastColChar}3`);
     const metaCell = sheet.getCell('A3');
+    // The server clock is UTC, so the zone has to be named.
     const generatedAt = new Date().toLocaleDateString('id-ID', {
-        day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+        day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta'
     });
-    metaCell.value = `Periode: ${periodText}   |   Scope: ${scopeText}   |   Generated: ${generatedAt}`;
+    metaCell.value = `Periode: ${periodText}   |   Scope: ${scopeText}   |   Generated: ${generatedAt} WIB`;
     Object.assign(metaCell, { style: EXCEL_STYLES.subtitle });
     sheet.getRow(3).height = 18;
 

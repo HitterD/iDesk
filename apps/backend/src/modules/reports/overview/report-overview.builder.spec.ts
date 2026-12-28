@@ -83,6 +83,24 @@ describe('resolveOverviewPeriods', () => {
         expect(previous).toMatchObject({ startDate: '2026-09-24', endDate: '2026-10-07' });
     });
 
+    it('names a calendar quarter and compares it with the quarter before', () => {
+        const done = resolveOverviewPeriods('2026-07-01', '2026-09-30', asOf);
+        expect(done.period).toMatchObject({ label: 'Kuartal 3 2026 (Jul–Sep)', shortLabel: 'Kuartal 3' });
+        expect(done.previous).toMatchObject({ startDate: '2026-04-01', endDate: '2026-06-30', shortLabel: 'Kuartal 2' });
+        expect(resolveOverviewPeriods('2027-01-01', '2027-03-31', new Date('2027-04-02T03:00:00Z')).previous.startDate).toBe('2026-10-01');
+    });
+
+    it('compares a running quarter with the same month and day of the quarter before', () => {
+        const { period, previous } = resolveOverviewPeriods('2026-10-01', '2026-12-31', new Date('2026-12-28T03:00:00Z'));
+        expect(period.label).toBe('Kuartal 4 2026 (Okt–Des)');
+        expect(previous).toMatchObject({ startDate: '2026-07-01', endDate: '2026-09-28', shortLabel: 'Kuartal 3' });
+        // First month of the quarter: only the first month of the previous one.
+        expect(resolveOverviewPeriods('2026-10-01', '2026-12-31', new Date('2026-10-05T03:00:00Z')).previous)
+            .toMatchObject({ startDate: '2026-07-01', endDate: '2026-07-05' });
+        // Three months that are not a calendar quarter are a plain range.
+        expect(resolveOverviewPeriods('2026-11-01', '2027-01-31', asOf).period.label).toBe('1 Nov 2026 – 31 Jan 2027');
+    });
+
     it('refuses bad dates and ranges over a year', () => {
         expect(() => resolveOverviewPeriods('2026-12-31', '2026-12-01')).toThrow(BadRequestException);
         expect(() => resolveOverviewPeriods('2025-01-01', '2026-12-31')).toThrow(BadRequestException);

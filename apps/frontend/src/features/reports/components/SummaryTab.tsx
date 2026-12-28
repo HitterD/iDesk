@@ -120,7 +120,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ o, loading }) => {
                             <>
                                 <TicketList tickets={o.attention.breached} kind="overdue" empty="Tidak ada tiket yang melewati SLA." />
                                 {o.attention.breachedTotal > o.attention.breached.length && (
-                                    <p className="rep-foot">Menampilkan {o.attention.breached.length} yang paling lama lewat. Semuanya ada di Excel, sheet Melewati SLA.</p>
+                                    <p className="rep-foot">Menampilkan {o.attention.breached.length} yang paling lama lewat.</p>
                                 )}
                             </>
                         )}

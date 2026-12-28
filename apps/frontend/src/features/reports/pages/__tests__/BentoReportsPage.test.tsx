@@ -108,7 +108,7 @@ describe('BentoReportsPage', () => {
         await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\?month=\d+&year=\d{4}&siteId=s1$/), { responseType: 'blob' }));
     });
 
-    it('exports the technician PDF and the comprehensive Excel from Kinerja Teknisi', async () => {
+    it('exports the technician PDF and the technician Excel from Kinerja Teknisi', async () => {
         const user = userEvent.setup();
         renderAt('/reports?tab=agent');
         const row = await screen.findByRole('button', { name: /Andi Pratama/ });
@@ -122,8 +122,21 @@ describe('BentoReportsPage', () => {
         expect(preview).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/pdf\/agents\?/), expect.stringMatching(/^kinerja-teknisi_/), expect.any(String));
         await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
         await user.click(await screen.findByRole('menuitem', { name: 'Unduh Excel' }));
-        // The technician tab keeps the comprehensive workbook for the date range.
-        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/custom\?startDate=.*&endDate=/), { responseType: 'blob' }));
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/agents\?startDate=.*&endDate=.*siteId=s1/), { responseType: 'blob' }));
+    });
+
+    it('picks a quarter and downloads its summary workbook', async () => {
+        const user = userEvent.setup();
+        renderAt('/reports');
+        await screen.findByText('Tiket masuk');
+        await user.click(screen.getByRole('button', { name: /^Periode:/ }));
+        await user.click(await screen.findByRole('button', { name: 'Kuartal ini' }));
+        expect(screen.getByRole('button', { name: /^Periode: Kuartal [1-4] \d{4}/ })).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Ekspor laporan' }));
+        expect(await screen.findByText('Excel kuartalan')).toBeInTheDocument();
+        await user.click(screen.getByRole('menuitem', { name: 'Unduh Excel' }));
+        await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/reports\/export\/excel\/custom\?startDate=\d{4}-(01|04|07|10)-01&/), { responseType: 'blob' }));
     });
 
     it('does not fetch reports for restricted users without a site', async () => {

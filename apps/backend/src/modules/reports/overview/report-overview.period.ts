@@ -5,8 +5,8 @@ import type { OverviewPeriod } from './report-overview.types';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
-const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+export const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+export const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 /** Longest range a report may cover, in days. */
 export const MAX_OVERVIEW_DAYS = 366;
 
@@ -14,7 +14,7 @@ export type ResolvedPeriod = OverviewPeriod & { start: Date; end: Date };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const parts = (key: string) => key.split('-').map(Number) as [number, number, number];
-const lastDayOf = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+export const lastDayOf = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 const shiftKey = (key: string, days: number) =>
     new Date(new Date(`${key}T12:00:00Z`).getTime() + days * DAY_MS).toISOString().slice(0, 10);
 
@@ -24,10 +24,28 @@ function isWholeMonth(startKey: string, endKey: string): boolean {
     return ds === 1 && ys === ye && ms === me && de === lastDayOf(ye, me);
 }
 
+export const quarterOf = (month: number) => Math.ceil(month / 3);
+
+function isWholeQuarter(startKey: string, endKey: string): boolean {
+    const [ys, ms, ds] = parts(startKey);
+    const [ye, me, de] = parts(endKey);
+    return ds === 1 && (ms - 1) % 3 === 0 && ys === ye && me === ms + 2 && de === lastDayOf(ye, me);
+}
+
+/** What a date range is called: one calendar month, one calendar quarter (Q4 = Oct-Dec) or any other range. */
+export type PeriodKind = 'month' | 'quarter' | 'range';
+export function periodKind(startKey: string, endKey: string): PeriodKind {
+    if (isWholeMonth(startKey, endKey)) return 'month';
+    return isWholeQuarter(startKey, endKey) ? 'quarter' : 'range';
+}
+
 function rangeLabel(startKey: string, endKey: string): { label: string; shortLabel: string } {
     const [ys, ms, ds] = parts(startKey);
     const [ye, me, de] = parts(endKey);
     if (isWholeMonth(startKey, endKey)) return { label: `${MONTHS[ms - 1]} ${ys}`, shortLabel: MONTHS_SHORT[ms - 1] };
+    if (isWholeQuarter(startKey, endKey)) {
+        return { label: `Kuartal ${quarterOf(ms)} ${ys} (${MONTHS_SHORT[ms - 1]}–${MONTHS_SHORT[me - 1]})`, shortLabel: `Kuartal ${quarterOf(ms)}` };
+    }
     if (startKey === endKey) return { label: `${ds} ${MONTHS_SHORT[ms - 1]} ${ys}`, shortLabel: `${ds} ${MONTHS_SHORT[ms - 1]}` };
     if (ys === ye && ms === me) {
         return { label: `${ds}–${de} ${MONTHS_SHORT[ms - 1]} ${ys}`, shortLabel: `${ds}–${de} ${MONTHS_SHORT[ms - 1]}` };
@@ -43,9 +61,23 @@ function make(startKey: string, endKey: string): ResolvedPeriod {
     return { startDate: startKey, endDate: endKey, start: wibStartOfDate(startKey), end: wibEndOfDate(endKey), ...rangeLabel(startKey, endKey) };
 }
 
+/** The quarter before a whole quarter; while that quarter is running, only up to the same month and day of it. */
+function previousQuarter(startDate: string, endDate: string, asOf: Date): ResolvedPeriod {
+    const [y, m] = parts(startDate);
+    const py = m === 1 ? y - 1 : y;
+    const pm = m === 1 ? 10 : m - 3;
+    const startKey = `${py}-${pad(pm)}-01`;
+    const todayKey = localDateKey(asOf, 'Asia/Jakarta');
+    if (todayKey < startDate || todayKey >= endDate) return make(startKey, `${py}-${pad(pm + 2)}-${pad(lastDayOf(py, pm + 2))}`);
+    const [, todayMonth, todayDay] = parts(todayKey);
+    const month = pm + (todayMonth - m);
+    const previous = make(startKey, `${py}-${pad(month)}-${pad(Math.min(todayDay, lastDayOf(py, month)))}`);
+    return { ...previous, shortLabel: `Kuartal ${quarterOf(pm)}` };
+}
+
 /**
- * The report period and the one it is compared with. A whole calendar month compares with the
- * month before (only its first days while the month is still running); any other range compares
+ * The report period and the one it is compared with. A whole calendar month or quarter compares
+ * with the one before (only its first days while it is still running); any other range compares
  * with the same number of days just before it.
  */
 export function resolveOverviewPeriods(startDate: string, endDate: string, asOf: Date = new Date()): { period: ResolvedPeriod; previous: ResolvedPeriod } {
@@ -54,9 +86,11 @@ export function resolveOverviewPeriods(startDate: string, endDate: string, asOf:
     }
     if (endDate < startDate) throw new BadRequestException('endDate tidak boleh sebelum startDate');
     const days = Math.round((new Date(`${endDate}T12:00:00Z`).getTime() - new Date(`${startDate}T12:00:00Z`).getTime()) / DAY_MS) + 1;
+    if (Number.isNaN(days)) throw new BadRequestException('Tanggal laporan tidak valid');
     if (days > MAX_OVERVIEW_DAYS) throw new BadRequestException(`Rentang laporan maksimal ${MAX_OVERVIEW_DAYS} hari`);
 
     const period = make(startDate, endDate);
+    if (isWholeQuarter(startDate, endDate)) return { period, previous: previousQuarter(startDate, endDate, asOf) };
     if (isWholeMonth(startDate, endDate)) {
         const [y, m] = parts(startDate);
         const py = m === 1 ? y - 1 : y;

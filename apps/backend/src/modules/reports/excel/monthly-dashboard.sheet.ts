@@ -8,7 +8,10 @@ import {
     drawExecutiveInsightsSection,
     drawExecutiveKpiCards,
 } from '../utils/excel-styles.util';
-import { fmtHours, fmtPeriod, fmtPct, REPORT_COHORT } from '../generators/report-pdf-canvas';
+import { fmtPeriod, fmtPct, REPORT_COHORT } from '../generators/report-pdf-canvas';
+import { fmtWorkDuration } from '../overview/report-overview.format';
+import type { OverviewKpis, OverviewMonthRow } from '../overview/report-overview.types';
+import type { BusinessSchedule } from '../../sla-config/business-hours.calc';
 import { generateExecutiveInsights } from '../utils/executive-insights.util';
 import {
     PRIORITY_REPORT_ORDER,
@@ -19,62 +22,56 @@ import {
 } from '../utils/sla-report.util';
 
 export interface MonthlyDashboardSheetOptions {
-    monthName: string;
-    year: number;
+    title: string;
+    /** "Desember 2026", "Kuartal 4 2026 (Okt–Des)" or "1 Okt – 28 Des 2026". */
+    periodLabel: string;
     startDate: Date;
     endDate: Date;
     scopeLabel: string;
-    total: number;
-    resolved: number;
-    cancelled: number;
-    eligible: number;
-    open: number;
-    resRate: number | null;
-    avgHours: number | null;
+    kpis: Pick<OverviewKpis, 'created' | 'resolved' | 'cancelled' | 'eligible' | 'pending' | 'resolutionRate' | 'avgResolutionMinutes'>;
+    /** Empty for a single month: the table is then left out. */
+    monthly: readonly OverviewMonthRow[];
     byPriority: Record<string, number>;
     byCategory: Record<string, number>;
     byStatus: Record<string, number>;
     slaConfigs: readonly SlaConfigSummaryInput[];
     slaSummary: { rows: PrioritySlaSummaryRow[]; totals: PrioritySlaSummaryRow };
+    schedule: BusinessSchedule;
     workMinutesPerDay: number;
 }
 
 const COMPLIANCE_TARGET_PCT = 90;
 
 /**
- * Sheet 1 of the Monthly Excel export (`Executive Dashboard`), per Panel 5 mockup:
- * KPI cards, Executive Insights, Operational Summary, Target SLA per Priority, and Compliance per Priority.
+ * Sheet 1 of the summary workbook (`Executive Dashboard`), for a month, a quarter or any range:
+ * KPI cards, Executive Insights, Operational Summary, a table per month when the period is longer
+ * than one, Target SLA per Priority, and Compliance per Priority.
  */
 export function buildMonthlyDashboardSheet(workbook: ExcelJS.Workbook, opts: MonthlyDashboardSheetOptions): void {
     const sheet = workbook.addWorksheet('Executive Dashboard');
 
-    let curRow = drawCorporateExcelHeader(
-        sheet,
-        `LAPORAN EKSEKUTIF BULANAN (MONTHLY REPORT) — ${opts.monthName.toUpperCase()} ${opts.year}`,
-        `${opts.monthName} ${opts.year}`,
-        opts.scopeLabel,
-        'F',
-    );
+    const { kpis, periodLabel } = opts;
+    let curRow = drawCorporateExcelHeader(sheet, opts.title, periodLabel, opts.scopeLabel, 'F');
 
     curRow = drawExecutiveKpiCards(
         sheet,
         curRow,
         [
-            { label: 'Total Tiket Masuk', value: opts.total.toLocaleString('id-ID'), subtext: `${opts.monthName} ${opts.year}` },
-            { label: 'Tiket Terselesaikan', value: opts.resolved.toLocaleString('id-ID'), subtext: `${fmtPct(opts.resRate)} Resolution Rate · ${opts.cancelled} Dibatalkan` },
-            { label: 'Tiket Terbuka / Aktif', value: opts.open.toLocaleString('id-ID'), subtext: 'Dalam Antrean / Proses' },
+            { label: 'Total Tiket Masuk', value: kpis.created.toLocaleString('id-ID'), subtext: periodLabel },
+            { label: 'Tiket Terselesaikan', value: kpis.resolved.toLocaleString('id-ID'), subtext: `${fmtPct(kpis.resolutionRate)} Resolution Rate · ${kpis.cancelled} Dibatalkan` },
+            { label: 'Tiket Terbuka / Aktif', value: kpis.pending.toLocaleString('id-ID'), subtext: 'Dalam Antrean / Proses' },
         ],
         [['A', 'B'], ['C', 'D'], ['E', 'F']],
     );
 
     const insights = generateExecutiveInsights({
-        periodLabel: `${opts.monthName} ${opts.year}`,
-        totalTickets: opts.total,
-        resolvedTickets: opts.resolved,
-        openTickets: opts.open,
-        resolutionRate: opts.resRate,
+        periodLabel,
+        totalTickets: kpis.created,
+        resolvedTickets: kpis.resolved,
+        openTickets: kpis.pending,
+        resolutionRate: kpis.resolutionRate,
         slaComplianceRate: opts.slaSummary.totals.complianceRate,
-        avgResolutionTimeHours: opts.avgHours,
+        avgResolutionText: kpis.avgResolutionMinutes ? fmtWorkDuration(kpis.avgResolutionMinutes) : undefined,
         byPriority: opts.byPriority,
         byCategory: opts.byCategory,
         byStatus: opts.byStatus,
@@ -83,18 +80,33 @@ export function buildMonthlyDashboardSheet(workbook: ExcelJS.Workbook, opts: Mon
 
     curRow = drawSummaryMatrix(sheet, curRow, opts);
     curRow++;
+    if (opts.monthly.length > 0) curRow = drawMonthTable(sheet, curRow, opts.monthly, kpis) + 1;
     curRow = drawSlaTargetTable(sheet, curRow, opts.slaConfigs, opts.workMinutesPerDay);
     curRow++;
     drawSlaComplianceTable(sheet, curRow, opts.slaSummary);
 
+    // Column A fits "Tingkat Penyelesaian (Resolution Rate)", column B a quarter label.
     sheet.columns = [
-        { width: 28 },
-        { width: 18 },
+        { width: 38 },
+        { width: 24 },
         { width: 22 },
         { width: 22 },
         { width: 22 },
         { width: 22 },
     ];
+}
+
+const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}.${String(minutes % 60).padStart(2, '0')}`;
+
+/** "Senin-Jumat, 08.00-17.00", from the configured business hours. */
+function workHoursText(schedule: BusinessSchedule): string {
+    const days = [...schedule.workDays].sort((a, b) => a - b);
+    const consecutive = days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+    const dayText = consecutive && days.length > 1
+        ? `${WEEKDAYS[days[0]]}-${WEEKDAYS[days[days.length - 1]]}`
+        : days.map((d) => WEEKDAYS[d]).join(', ');
+    return `${dayText}, ${clock(schedule.startTime)}-${clock(schedule.endTime)}`;
 }
 
 function drawSummaryMatrix(sheet: ExcelJS.Worksheet, startRow: number, opts: MonthlyDashboardSheetOptions): number {
@@ -107,14 +119,14 @@ function drawSummaryMatrix(sheet: ExcelJS.Worksheet, startRow: number, opts: Mon
     curRow++;
 
     const summaryRows: Array<[string, string | number, string]> = [
-        ['Periode Laporan', `${opts.monthName} ${opts.year}`, `${fmtPeriod({ startDate: opts.startDate, endDate: opts.endDate })} · ${REPORT_COHORT}`],
-        ['Dibatalkan', opts.cancelled, 'Tidak masuk denominator penyelesaian & dikecualikan dari penilaian SLA'],
-        ['Tiket tidak dibatalkan', opts.eligible, 'Total dikurangi pembatalan'],
-        ['Total Tiket Terdaftar', opts.total, 'Jumlah seluruh tiket yang masuk pada periode ini'],
-        ['Tiket Berhasil Diselesaikan', opts.resolved, 'Tiket berstatus RESOLVED / CLOSED'],
-        ['Tiket Masih Aktif / Terbuka', opts.open, 'Tiket berstatus TODO, IN_PROGRESS, atau WAITING_VENDOR'],
-        ['Tingkat Penyelesaian (Resolution Rate)', fmtPct(opts.resRate), 'Persentase tiket terselesaikan dibanding tiket yang tidak dibatalkan'],
-        ['Rata-rata Durasi Resolusi', fmtHours(opts.avgHours), 'Rata-rata waktu dari tiket dibuat hingga selesai'],
+        ['Periode Laporan', opts.periodLabel, `${fmtPeriod({ startDate: opts.startDate, endDate: opts.endDate })} · ${REPORT_COHORT}`],
+        ['Dibatalkan', opts.kpis.cancelled, 'Tidak masuk denominator penyelesaian & dikecualikan dari penilaian SLA'],
+        ['Tiket tidak dibatalkan', opts.kpis.eligible, 'Total dikurangi pembatalan'],
+        ['Total Tiket Terdaftar', opts.kpis.created, 'Jumlah seluruh tiket yang masuk pada periode ini'],
+        ['Tiket Berhasil Diselesaikan', opts.kpis.resolved, 'Tiket berstatus RESOLVED / CLOSED'],
+        ['Tiket Masih Aktif / Terbuka', opts.kpis.pending, 'Tiket berstatus TODO, IN_PROGRESS, atau WAITING_VENDOR'],
+        ['Tingkat Penyelesaian (Resolution Rate)', fmtPct(opts.kpis.resolutionRate), 'Persentase tiket terselesaikan dibanding tiket yang tidak dibatalkan'],
+        ['Rata-rata Durasi Resolusi', fmtWorkDuration(opts.kpis.avgResolutionMinutes), `Rata-rata jam kerja dari tiket dibuat hingga selesai (${workHoursText(opts.schedule)})`],
     ];
 
     sheet.getRow(curRow).values = ['Parameter Metrik', 'Nilai Realisasi', 'Keterangan'];
@@ -138,6 +150,48 @@ function drawSummaryMatrix(sheet: ExcelJS.Worksheet, startRow: number, opts: Mon
                 sheet.getCell(`${c}${rNum}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.altRow } };
             }
         }
+        curRow++;
+    });
+
+    return curRow;
+}
+
+const MONTH_TABLE_HEADERS = ['Bulan', 'Tiket Masuk', 'Dibatalkan', 'Terselesaikan', 'Masih Aktif', 'Tingkat Penyelesaian'];
+const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+/** One row per month and the period total; returns the first row after the table. */
+function drawMonthTable(
+    sheet: ExcelJS.Worksheet,
+    startRow: number,
+    months: readonly OverviewMonthRow[],
+    kpis: MonthlyDashboardSheetOptions['kpis'],
+): number {
+    let curRow = startRow;
+    sheet.mergeCells(`A${curRow}:F${curRow}`);
+    const titleCell = sheet.getCell(`A${curRow}`);
+    titleCell.value = 'RINGKASAN PER BULAN (BERDASARKAN BULAN TIKET DIBUAT)';
+    Object.assign(titleCell, { style: EXCEL_STYLES.sectionHeader });
+    sheet.getRow(curRow).height = 22;
+    curRow++;
+
+    sheet.getRow(curRow).values = MONTH_TABLE_HEADERS;
+    sheet.getRow(curRow).height = 22;
+    COLUMN_LETTERS.forEach((c) => Object.assign(sheet.getCell(`${c}${curRow}`), { style: EXCEL_STYLES.header }));
+    curRow++;
+
+    const total = { label: 'Total', total: kpis.created, cancelled: kpis.cancelled, resolved: kpis.resolved, pending: kpis.pending, resolutionRate: kpis.resolutionRate };
+    [...months, total].forEach((row, idx) => {
+        const isTotal = idx === months.length;
+        sheet.getRow(curRow).values = [row.label, row.total, row.cancelled, row.resolved, row.pending, fmtPct(row.resolutionRate)];
+        COLUMN_LETTERS.forEach((c) => {
+            const cell = sheet.getCell(`${c}${curRow}`);
+            applyCellStyle(cell, c === 'A' ? (isTotal ? EXCEL_STYLES.metricLabel : EXCEL_STYLES.cell) : EXCEL_STYLES.cellCenter);
+            if (isTotal) cell.font = { ...cell.font, bold: true };
+            if (isTotal || idx % 2 === 0) {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isTotal ? EXCEL_COLORS.primaryLight : EXCEL_COLORS.altRow } };
+            }
+        });
+        sheet.getRow(curRow).height = 20;
         curRow++;
     });
 
