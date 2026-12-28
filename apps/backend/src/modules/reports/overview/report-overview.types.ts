@@ -40,6 +40,19 @@ export interface OverviewDay {
     pending: number;
 }
 
+/** One calendar month inside a period longer than a month, by the month its tickets were created in. */
+export interface OverviewMonthRow {
+    /** YYYY-MM in WIB. */
+    month: string;
+    /** "Oktober 2026", or "Desember 2026 (s.d. 28 Des)" when the period covers only part of it. */
+    label: string;
+    total: number;
+    cancelled: number;
+    resolved: number;
+    pending: number;
+    resolutionRate: number | null;
+}
+
 export interface OverviewBreakdownRow {
     key: string;
     label: string;
@@ -131,6 +144,10 @@ export interface ReportOverview {
     kpis: OverviewKpis;
     previous: OverviewKpis;
     daily: OverviewDay[];
+    /** Per month when the period spans more than one; empty otherwise. */
+    monthly: OverviewMonthRow[];
+    /** The same months, counting only the tickets the technician table counts. */
+    agentMonthly: OverviewMonthRow[];
     byStatus: OverviewBreakdownRow[];
     byPriority: OverviewBreakdownRow[];
     slaByPriority: OverviewPrioritySla[];

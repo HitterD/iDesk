@@ -111,6 +111,7 @@ export class PDFGeneratorService {
         canvas.header({
             title: 'Laporan Layanan TI',
             period: periodLine(overview),
+            wrapPeriod: true,
             scope: overview.scopeLabel,
             docNo: options.docNo || `REP-SUM-${overview.period.startDate.replace(/-/g, '')}`,
         });
@@ -125,6 +126,7 @@ export class PDFGeneratorService {
         canvas.header({
             title: 'Laporan Kinerja Teknisi',
             period: periodLine(overview),
+            wrapPeriod: true,
             scope: overview.scopeLabel,
             docNo: options.docNo || `REP-AGT-${overview.period.startDate.replace(/-/g, '')}`,
         });

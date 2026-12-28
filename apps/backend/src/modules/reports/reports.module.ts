@@ -6,6 +6,7 @@ import { Ticket } from '../ticketing/entities/ticket.entity';
 import { User } from '../users/entities/user.entity';
 import { AgentRating } from '../ticketing/entities/agent-rating.entity';
 import { ReportOverviewService } from './overview/report-overview.service';
+import { ReportWorkbookService } from './excel/report-workbook.service';
 
 // Report Generators
 import { AgentPerformanceReport } from './generators/agent-performance.report';
@@ -47,6 +48,7 @@ import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-r
     providers: [
         ReportsService,
         ReportOverviewService,
+        ReportWorkbookService,
         AgentPerformanceReport,
         TicketVolumeReport,
         PDFGeneratorService,

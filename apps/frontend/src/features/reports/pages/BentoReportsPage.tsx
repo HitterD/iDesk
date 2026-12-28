@@ -16,7 +16,7 @@ import { ExportMenu, PeriodPop, TeamPop } from '../components/ReportFilterBar';
 import { SummaryTab } from '../components/SummaryTab';
 import { AgentsTab } from '../components/AgentsTab';
 import { lockedTeamForRole, type ReportTeam } from '../reportTeams';
-import { scopeQuery, thisMonth, wholeMonth, type ReportPeriod } from '../overview/period';
+import { scopeQuery, summaryExcel, thisMonth, wholeMonth, type ReportPeriod } from '../overview/period';
 import type { ReportOverview } from '../overview/types';
 import '../reports.css';
 
@@ -94,13 +94,13 @@ export const BentoReportsPage: React.FC = () => {
         ? { path: 'agents', file: `kinerja-teknisi_${fileStem(period)}.pdf`, title: 'Laporan Kinerja Teknisi', name: 'kinerja teknisi' }
         : { path: 'summary', file: `ringkasan-layanan-ti_${fileStem(period)}.pdf`, title: 'Laporan Layanan TI', name: 'ringkasan' };
     const pdfUrl = `/reports/export/pdf/${pdf.path}?${query}`;
-    // Excel stays the workbooks the page had before: the monthly one for a whole month on Ringkasan,
-    // otherwise the comprehensive one for the date range.
-    const month = isAgents ? null : wholeMonth(period);
+    // Ringkasan gives the summary workbook of the period, Kinerja Teknisi its own workbook.
+    const month = wholeMonth(period);
     const scopeParams = scopeQuery(period, siteId, team).replace(/^startDate=[^&]*&endDate=[^&]*/, '');
-    const excel = month
-        ? { url: `/reports/export/excel?month=${month.month}&year=${month.year}${scopeParams}`, file: `monthly-report-${month.month}-${month.year}.xlsx`, name: 'bulanan' }
-        : { url: `/reports/export/excel/custom?${query}`, file: `comprehensive-report-${period.startDate}-to-${period.endDate}.xlsx`, name: 'lengkap' };
+    const summary = summaryExcel(period);
+    const excel = isAgents
+        ? { url: `/reports/export/excel/agents?${query}`, file: `kinerja-teknisi_${fileStem(period)}.xlsx`, name: 'kinerja teknisi' }
+        : { ...summary, url: month ? `/reports/export/excel?month=${month.month}&year=${month.year}${scopeParams}` : `/reports/export/excel/custom?${query}` };
 
     const tabs: SegmentedOption<ReportTab>[] = [
         { value: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },

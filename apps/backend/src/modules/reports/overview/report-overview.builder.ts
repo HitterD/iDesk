@@ -6,8 +6,9 @@ import { humanize } from '../generators/report-pdf-canvas';
 import { overviewStatusLabel } from './report-overview.format';
 import type {
     OverviewAgentPriority, OverviewAgentRow, OverviewAgentTotals, OverviewBreakdownRow, OverviewDay,
-    OverviewKpis, OverviewPeriod, OverviewPrioritySla, OverviewTicketRef, ReportOverview,
+    OverviewKpis, OverviewMonthRow, OverviewPeriod, OverviewPrioritySla, OverviewTicketRef, ReportOverview,
 } from './report-overview.types';
+import { MONTHS, MONTHS_SHORT, lastDayOf } from './report-overview.period';
 
 const TZ = 'Asia/Jakarta';
 const DAY_MS = 86_400_000;
@@ -206,13 +207,60 @@ function ticketRef(f: TicketFacts): OverviewTicketRef {
     };
 }
 
+/**
+ * Whether a ticket counts for the technician table: assigned and not cancelled. In a site report,
+ * IT Support tickets count only for that site's own agents; dev teams work across sites and always
+ * count (the same rule as the agent-performance report).
+ */
+export function countsForAgents(ticket: OverviewTicket, scope: BuildOverviewInput['scope']): boolean {
+    if (ticket.status === 'CANCELLED' || !ticket.assignedToId) return false;
+    if (!scope.siteId || (scope.team && scope.team !== 'OPS_SUPPORT')) return true;
+    return (DEV_HANDLING_TEAMS as readonly string[]).includes(ticket.handlingTeam ?? '') || ticket.assignedTo?.siteId === scope.siteId;
+}
+
+/** "Desember 2026 (s.d. 28 Des)" for a month the data covers only in part. */
+function monthLabel(month: string, fromKey: string, toKey: string): string {
+    const [y, m] = month.split('-').map(Number);
+    const short = MONTHS_SHORT[m - 1];
+    const from = Number(fromKey.slice(8));
+    const to = Number(toKey.slice(8));
+    const cutStart = from > 1;
+    const cutEnd = to < lastDayOf(y, m);
+    const note = cutStart && cutEnd ? ` (${from}–${to} ${short})` : cutStart ? ` (mulai ${from} ${short})` : cutEnd ? ` (s.d. ${to} ${short})` : '';
+    return `${MONTHS[m - 1]} ${y}${note}`;
+}
+
+/** One row per month of a period that spans more than one; months that have not started are left out. */
+function monthRows(facts: TicketFacts[], input: BuildOverviewInput): OverviewMonthRow[] {
+    const { startDate, endDate } = input.period;
+    if (startDate.slice(0, 7) === endDate.slice(0, 7)) return [];
+    const today = localDateKey(input.asOf, TZ);
+    const dataEnd = today < endDate ? today : endDate;
+    const byMonth = new Map<string, TicketFacts[]>();
+    for (const f of facts) {
+        const created = toDate(f.t.createdAt);
+        if (!created) continue;
+        const key = localDateKey(created, TZ).slice(0, 7);
+        byMonth.set(key, [...(byMonth.get(key) ?? []), f]);
+    }
+    const rows: OverviewMonthRow[] = [];
+    let [y, m] = startDate.split('-').map(Number);
+    for (let month = startDate.slice(0, 7); month <= dataEnd.slice(0, 7); month = `${y}-${String(m).padStart(2, '0')}`) {
+        const first = `${month}-01`;
+        const last = `${month}-${lastDayOf(y, m)}`;
+        const k = kpisOf(byMonth.get(month) ?? [], 1);
+        rows.push({
+            month,
+            label: monthLabel(month, first < startDate ? startDate : first, last > dataEnd ? dataEnd : last),
+            total: k.created, cancelled: k.cancelled, resolved: k.resolved, pending: k.pending, resolutionRate: k.resolutionRate,
+        });
+        [y, m] = m === 12 ? [y + 1, 1] : [y, m + 1];
+    }
+    return rows;
+}
+
 function agentRows(facts: TicketFacts[], ratings: readonly OverviewRating[], scope: BuildOverviewInput['scope']): { rows: OverviewAgentRow[]; totals: OverviewAgentTotals } {
-    // Same rule as the agent-performance report: in a site report, IT Support tickets count only for
-    // that site's own agents; dev teams work across sites and always count.
-    const keepVisiting = !scope.siteId || (scope.team && scope.team !== 'OPS_SUPPORT');
-    const devTeams = new Set<string>(DEV_HANDLING_TEAMS);
-    const assigned = facts.filter((f) => !f.cancelled && f.t.assignedToId
-        && (keepVisiting || devTeams.has(f.t.handlingTeam ?? '') || f.t.assignedTo?.siteId === scope.siteId));
+    const assigned = facts.filter((f) => countsForAgents(f.t, scope));
     const ratingByTicket = new Map<string, OverviewRating[]>();
     for (const r of ratings) ratingByTicket.set(r.ticketId, [...(ratingByTicket.get(r.ticketId) ?? []), r]);
 
@@ -346,6 +394,8 @@ export function buildReportOverview(input: BuildOverviewInput, options: { attent
         kpis,
         previous,
         daily: [...dayMap.values()],
+        monthly: monthRows(facts, input),
+        agentMonthly: monthRows(facts.filter((f) => countsForAgents(f.t, input.scope)), input),
         byStatus: breakdown(facts, (t) => t.status, overviewStatusLabel, { order: STATUS_ORDER }),
         byPriority: breakdown(facts, (t) => t.priority, priorityReportLabel, { order: [...PRIORITY_REPORT_ORDER] }),
         slaByPriority,

@@ -8,6 +8,12 @@ export function fmtWorkMinutes(minutes: number | null | undefined): string {
     return `${fmtDec(minutes / 60)} jam`;
 }
 
+/** A working duration spelled out for a workbook: "15,8 jam kerja". */
+export function fmtWorkDuration(minutes: number | null | undefined): string {
+    const text = fmtWorkMinutes(minutes);
+    return text === '—' ? text : `${text} kerja`;
+}
+
 export interface Delta { text: string; tone: Tone }
 
 /** "+12 vs Nov", "-5 vs Nov" or "sama dengan Nov". `better` says which direction is good news. */

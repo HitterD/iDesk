@@ -2,8 +2,8 @@ import {
     type BarRow, type Cell, type Column, type Kpi, INK, type ReportCanvas,
     REPORT_COHORT, fmtDateShort, fmtInt, fmtPct, priorityLabel, toneForRate,
 } from '../generators/report-pdf-canvas';
-import { countDelta, durationDelta, fmtWorkMinutes, rateDelta } from './report-overview.format';
-import type { OverviewBreakdownRow, OverviewDay, OverviewTicketRef, ReportOverview } from './report-overview.types';
+import { countDelta, durationDelta, fmtWorkMinutes, rateDelta, type Delta } from './report-overview.format';
+import type { OverviewBreakdownRow, OverviewDay, OverviewMonthRow, OverviewTicketRef, ReportOverview } from './report-overview.types';
 import { BREAKDOWN_LIMIT } from './report-overview.builder';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -26,6 +26,9 @@ export function periodLine(o: ReportOverview): string {
     return `${o.period.label}${until} · ${REPORT_COHORT}`;
 }
 
+/** A free range names both ends ("vs 4 Jul – 30 Sep"), too long for one line of a card. */
+const wrapped = (delta: Delta | undefined) => delta && { ...delta, wrap: true };
+
 /** The five KPI cards on page 1, each compared with the previous period. */
 export function overviewKpis(o: ReportOverview): Kpi[] {
     const k = o.kpis;
@@ -35,29 +38,29 @@ export function overviewKpis(o: ReportOverview): Kpi[] {
         {
             label: 'Tiket masuk', value: fmtInt(k.created),
             note: `${fmtInt(k.cancelled)} dibatalkan`,
-            delta: countDelta(k.created, p.created, label),
+            delta: wrapped(countDelta(k.created, p.created, label)),
         },
         {
             label: 'Selesai', value: fmtInt(k.resolved),
             note: `${fmtPct(k.resolutionRate)} selesai`, tone: toneForRate(k.resolutionRate),
-            delta: rateDelta(k.resolutionRate, p.resolutionRate, label),
+            delta: wrapped(rateDelta(k.resolutionRate, p.resolutionRate, label)),
         },
         {
             label: 'Masih berjalan', value: fmtInt(k.pending),
             note: k.waitingVendor > 0 ? `${fmtInt(k.waitingVendor)} tunggu vendor` : 'tanpa vendor',
             tone: k.pending > 0 ? 'warn' : 'good',
-            delta: countDelta(k.pending, p.pending, label, 'down'),
+            delta: wrapped(countDelta(k.pending, p.pending, label, 'down')),
         },
         {
             label: 'Kepatuhan SLA', value: fmtPct(k.slaRate),
             note: k.slaEvaluated ? `${fmtInt(k.slaBreached)} lewat SLA` : 'belum dinilai',
             tone: k.slaBreached > 0 ? toneForRate(k.slaRate) : 'good',
-            delta: rateDelta(k.slaRate, p.slaRate, label),
+            delta: wrapped(rateDelta(k.slaRate, p.slaRate, label)),
         },
         {
             label: 'Rata-rata selesai', value: fmtWorkMinutes(k.avgResolutionMinutes),
             note: `respon ${fmtWorkMinutes(k.avgResponseMinutes)}`,
-            delta: durationDelta(k.avgResolutionMinutes, p.avgResolutionMinutes, label),
+            delta: wrapped(durationDelta(k.avgResolutionMinutes, p.avgResolutionMinutes, label)),
         },
     ];
 }
@@ -147,10 +150,42 @@ export function agentTableRows(o: ReportOverview): Cell[][] {
     ];
 }
 
+/**
+ * One row per month and the period total, kept on one page. `withCancelled` adds the cancelled column
+ * (the summary report); the technician report counts no cancelled tickets and calls the first count "Tugas".
+ */
+function monthTable(canvas: ReportCanvas, months: OverviewMonthRow[], total: Omit<OverviewMonthRow, 'month' | 'label'>, withCancelled: boolean): void {
+    const columns: Column[] = [
+        { header: 'Bulan', width: 2.6 },
+        { header: withCancelled ? 'Tiket masuk' : 'Tugas', width: 1, align: 'right' },
+        ...(withCancelled ? [{ header: 'Dibatalkan', width: 1, align: 'right' as const }] : []),
+        { header: 'Selesai', width: 1, align: 'right' },
+        { header: 'Masih berjalan', width: 1, align: 'right' },
+        { header: '% Selesai', width: 1, align: 'right' },
+    ];
+    const rows = [...months, { ...total, month: '', label: 'Total' }].map((m, i): Cell[] => {
+        const bold = i === months.length;
+        return [
+            { text: m.label, bold },
+            { text: fmtInt(m.total), bold },
+            ...(withCancelled ? [{ text: fmtInt(m.cancelled), bold }] : []),
+            { text: fmtInt(m.resolved), bold },
+            { text: fmtInt(m.pending), bold },
+            rateCell(m.resolutionRate),
+        ];
+    });
+    canvas.section('Per bulan', 'Berdasarkan bulan tiket dibuat, dengan status saat laporan diambil.', canvas.tableHeight(columns, rows));
+    canvas.table(columns, rows);
+}
+
 /** Report for management: one page of headlines, then the detail behind them. */
 export function drawOverviewSummary(canvas: ReportCanvas, o: ReportOverview): void {
     canvas.kpis(overviewKpis(o));
     canvas.highlights(o.highlights);
+    const k = o.kpis;
+    if (o.monthly.length > 0) {
+        monthTable(canvas, o.monthly, { total: k.created, cancelled: k.cancelled, resolved: k.resolved, pending: k.pending, resolutionRate: k.resolutionRate }, true);
+    }
 
     const until = o.periodInProgress && o.daily.length ? ` Sampai ${fmtDateShort(new Date(`${o.daily[o.daily.length - 1].date}T12:00:00+07:00`))}.` : '';
     canvas.section(o.daily.length > 31 ? 'Tren mingguan' : 'Tren harian',
@@ -163,7 +198,8 @@ export function drawOverviewSummary(canvas: ReportCanvas, o: ReportOverview): vo
         { title: 'Prioritas', rows: barRows(o.byPriority, PRIORITY_COLORS) },
     ]);
 
-    canvas.pageBreak();
+    // The detail starts on a new page, unless the month table already pushed the breakdown onto it.
+    if (o.monthly.length === 0 || canvas.pageCount === 1) canvas.pageBreak();
     canvas.section('Kepatuhan SLA per prioritas', 'Durasi dalam jam kerja. Tiket dibatalkan dan tiket tanpa SLA tidak dinilai.', 90);
     const slaRows: Cell[][] = o.slaByPriority.map((p) => [
         { text: p.label, bold: true, color: PRIORITY_COLORS[p.priority] },
@@ -175,7 +211,6 @@ export function drawOverviewSummary(canvas: ReportCanvas, o: ReportOverview): vo
         rateCell(p.firstResponseRate),
         { text: fmtWorkMinutes(p.avgResolutionMinutes) },
     ]);
-    const k = o.kpis;
     slaRows.push([
         { text: 'Total', bold: true }, { text: fmtInt(k.created - k.cancelled), bold: true }, { text: fmtInt(k.slaEvaluated), bold: true },
         { text: fmtInt(k.slaMet), bold: true }, countCell(k.slaBreached, true), rateCell(k.slaRate), rateCell(k.firstResponseRate),
@@ -223,12 +258,15 @@ export function drawOverviewAgents(canvas: ReportCanvas, o: ReportOverview): voi
         { label: 'Teknisi', value: fmtInt(o.agents.length), note: `${fmtInt(t.assigned)} tiket ditugaskan` },
         { label: 'Selesai', value: fmtInt(t.resolved), note: `${fmtPct(t.resolutionRate)} penyelesaian`, tone: toneForRate(t.resolutionRate) },
         { label: 'Masih berjalan', value: fmtInt(t.pending), tone: t.pending > 0 ? 'warn' : 'good', note: t.pending > 0 ? 'perlu ditindaklanjuti' : 'tidak ada antrean' },
-        { label: 'Kepatuhan SLA', value: fmtPct(t.slaRate), note: `${fmtInt(t.slaBreached)} melewati SLA`, tone: t.slaBreached > 0 ? toneForRate(t.slaRate) : 'good', delta: rateDelta(t.slaRate, p.slaRate, o.previousPeriod.shortLabel) },
+        { label: 'Kepatuhan SLA', value: fmtPct(t.slaRate), note: `${fmtInt(t.slaBreached)} melewati SLA`, tone: t.slaBreached > 0 ? toneForRate(t.slaRate) : 'good', delta: wrapped(rateDelta(t.slaRate, p.slaRate, o.previousPeriod.shortLabel)) },
         { label: 'Respon awal tepat waktu', value: fmtPct(t.firstResponseRate), note: `rata-rata ${fmtWorkMinutes(t.avgResponseMinutes)}`, tone: toneForRate(t.firstResponseRate) },
     ]);
 
     canvas.section('Ringkasan per teknisi', `Diurutkan dari tiket selesai terbanyak. ${DURATION_NOTE}`, 90);
     canvas.table(agentTableColumns(), agentTableRows(o), 'Belum ada tiket yang ditugaskan pada periode ini.', 'Ringkasan per teknisi');
+    if (o.agentMonthly.length > 0 && o.agents.length > 0) {
+        monthTable(canvas, o.agentMonthly, { total: t.assigned, cancelled: 0, resolved: t.resolved, pending: t.pending, resolutionRate: t.resolutionRate }, false);
+    }
 
     if (o.agents.length > 0) {
         canvas.section('Beban kerja', 'Tiket selesai dan yang masih berjalan per teknisi.', 100);
@@ -239,22 +277,21 @@ export function drawOverviewAgents(canvas: ReportCanvas, o: ReportOverview): voi
     }
 
     if (o.agents.length > 0) {
-        canvas.section('Kepatuhan SLA per prioritas', 'Persentase memenuhi SLA, dengan jumlah memenuhi dari yang dinilai.', 90);
         const priorities = o.slaByPriority.filter((p) => p.total > 0);
         const slaText = (met: number, evaluated: number, rate: number | null): Cell =>
             evaluated === 0 ? muted('—') : { ...rateCell(rate), text: `${fmtPct(rate)} (${met}/${evaluated})` };
-        canvas.table(
-            [{ header: 'Teknisi', width: 2.6 }, ...priorities.map((p) => ({ header: p.label, width: 1.4, align: 'right' as const })), { header: 'Semua prioritas', width: 1.5, align: 'right' }],
-            o.agents.map((a) => [
-                { text: a.name },
-                ...priorities.map((p) => {
-                    const r = a.byPriority.find((b) => b.priority === p.priority);
-                    return r ? slaText(r.slaMet, r.slaEvaluated, r.slaRate) : muted('—');
-                }),
-                slaText(a.slaMet, a.slaEvaluated, a.slaRate),
-            ]),
-            undefined, 'Kepatuhan SLA per prioritas',
-        );
+        const columns: Column[] = [{ header: 'Teknisi', width: 2.6 }, ...priorities.map((p) => ({ header: p.label, width: 1.4, align: 'right' as const })), { header: 'Semua prioritas', width: 1.5, align: 'right' }];
+        const rows = o.agents.map((a): Cell[] => [
+            { text: a.name },
+            ...priorities.map((p) => {
+                const r = a.byPriority.find((b) => b.priority === p.priority);
+                return r ? slaText(r.slaMet, r.slaEvaluated, r.slaRate) : muted('—');
+            }),
+            slaText(a.slaMet, a.slaEvaluated, a.slaRate),
+        ]);
+        // The whole table starts on the page that can hold it, so it is not split.
+        canvas.section('Kepatuhan SLA per prioritas', 'Persentase memenuhi SLA, dengan jumlah memenuhi dari yang dinilai.', canvas.tableHeight(columns, rows));
+        canvas.table(columns, rows, undefined, 'Kepatuhan SLA per prioritas');
     }
 
     drawBreachedList(canvas, o);

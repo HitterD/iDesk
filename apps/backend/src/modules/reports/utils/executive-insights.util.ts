@@ -12,6 +12,8 @@ export interface ReportInsightInput {
     eligibleTickets?: number;
     resolutionRate?: number | null;
     avgResolutionTimeHours?: number | string | null;
+    /** A ready-made duration ("15,8 jam kerja"); used instead of the hours above. */
+    avgResolutionText?: string;
     avgResponseTimeMinutes?: number | string | null;
     slaComplianceRate?: number | null;
     breachedTickets?: number;
@@ -38,6 +40,7 @@ export function generateExecutiveInsights(data: ReportInsightInput): string[] {
 
     const slaRate = data.slaComplianceRate ?? null;
     const avgResHours = parseFloat(String(data.avgResolutionTimeHours || 0));
+    const avgResText = data.avgResolutionText ?? (avgResHours > 0 ? `${avgResHours.toFixed(1)} jam` : null);
 
     // 1. Overall Volume & Resolution Rate
     if (total === 0) {
@@ -68,12 +71,12 @@ export function generateExecutiveInsights(data: ReportInsightInput): string[] {
             slaInsight += '.';
         }
 
-        if (!isNaN(avgResHours) && avgResHours > 0) {
-            slaInsight += ` Rata-rata waktu penyelesaian tiket adalah ${avgResHours.toFixed(1)} jam.`;
+        if (avgResText) {
+            slaInsight += ` Rata-rata waktu penyelesaian tiket adalah ${avgResText}.`;
         }
         insights.push(slaInsight);
-    } else if (!isNaN(avgResHours) && avgResHours > 0) {
-        insights.push(`Rata-rata waktu penyelesaian tiket adalah ${avgResHours.toFixed(1)} jam per tiket.`);
+    } else if (avgResText) {
+        insights.push(`Rata-rata waktu penyelesaian tiket adalah ${avgResText} per tiket.`);
     }
 
     // 3. Category & Priority Distribution Highlights

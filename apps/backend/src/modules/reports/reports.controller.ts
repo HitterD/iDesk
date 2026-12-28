@@ -13,6 +13,8 @@ import { UserRole } from '../users/enums/user-role.enum';
 import { SIGNOFF_REPORT_TYPES, ReportSignoffService, SignoffReportType } from './services/report-signoff.service';
 import { parseSignoffParam } from './generators/report-signoff';
 import { ReportOverviewService } from './overview/report-overview.service';
+import { ReportWorkbookService } from './excel/report-workbook.service';
+import { lastDayOf } from './overview/report-overview.period';
 
 /**
  * Every endpoint accepts `team` and `siteId`. They are resolved against the
@@ -29,6 +31,7 @@ export class ReportsController {
         private readonly reportsService: ReportsService,
         private readonly signoffService: ReportSignoffService,
         private readonly overviewService: ReportOverviewService,
+        private readonly workbookService: ReportWorkbookService,
     ) { }
 
     /** One-off layout from the preview dialog wins; otherwise the saved default for this site (or undefined = built-in). */
@@ -51,6 +54,15 @@ export class ReportsController {
 
     private userIdOf(req: any): string | undefined {
         return req.user?.id || req.user?.userId;
+    }
+
+    /** The first and last day of a `month`/`year` query, as date keys. */
+    private monthDays(month: number, year: number): [string, string] {
+        if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 9999) {
+            throw new BadRequestException('month (1-12) dan year wajib diisi');
+        }
+        const prefix = `${year}-${String(month).padStart(2, '0')}`;
+        return [`${prefix}-01`, `${prefix}-${lastDayOf(year, month)}`];
     }
 
     // ==========================================
@@ -174,45 +186,56 @@ export class ReportsController {
     // ==========================================
 
     @Get('export/excel')
-    @ApiOperation({ summary: 'Download monthly report as Excel' })
-    @ApiQuery({ name: 'month', type: Number, example: 11 })
-    @ApiQuery({ name: 'year', type: Number, example: 2024 })
+    @ApiOperation({ summary: 'Download the summary workbook of one month' })
+    @ApiQuery({ name: 'month', type: Number, example: 12 })
+    @ApiQuery({ name: 'year', type: Number, example: 2026 })
     @ApiQuery({ name: 'siteId', type: String, required: false })
     @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
     async exportExcel(
         @Res() res: Response,
+        @Req() req: any,
         @Query('month') month: number,
         @Query('year') year: number,
-        @Req() req: any,
         @Query('siteId') siteId?: string,
         @Query('team') team?: string,
     ) {
         const scope = this.scopeFor(req, team, siteId);
-        return this.reportsService.generateExcelReport(res, Number(month), Number(year), this.userIdOf(req), scope);
+        const [startDate, endDate] = this.monthDays(Number(month), Number(year));
+        return this.workbookService.download(res, 'summary', startDate, endDate, scope, this.userIdOf(req));
     }
 
     @Get('export/excel/custom')
-    @ApiOperation({ summary: 'Download comprehensive Excel report for custom date range' })
-    @ApiQuery({ name: 'startDate', type: String, example: '2024-01-01' })
-    @ApiQuery({ name: 'endDate', type: String, example: '2024-01-31' })
+    @ApiOperation({ summary: 'Download the summary workbook of a date range (up to 366 days)' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-10-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
     @ApiQuery({ name: 'siteId', type: String, required: false })
     @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
     async exportCustomExcel(
         @Res() res: Response,
+        @Req() req: any,
         @Query('startDate') startDate: string,
         @Query('endDate') endDate: string,
-        @Req() req: any,
         @Query('siteId') siteId?: string,
         @Query('team') team?: string,
     ) {
-        const scope = this.scopeFor(req, team, siteId);
-        return this.reportsService.generateCustomRangeExcel(
-            res,
-            wibStartOfDate(startDate),
-            wibEndOfDate(endDate),
-            this.userIdOf(req),
-            scope,
-        );
+        return this.workbookService.download(res, 'summary', startDate, endDate, this.scopeFor(req, team, siteId), this.userIdOf(req));
+    }
+
+    @Get('export/excel/agents')
+    @ApiOperation({ summary: 'Download the technician performance workbook of a date range' })
+    @ApiQuery({ name: 'startDate', type: String, example: '2026-10-01' })
+    @ApiQuery({ name: 'endDate', type: String, example: '2026-12-31' })
+    @ApiQuery({ name: 'siteId', type: String, required: false })
+    @ApiQuery({ name: 'team', enum: REPORT_TEAMS, required: false })
+    async exportAgentsExcel(
+        @Res() res: Response,
+        @Req() req: any,
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+        @Query('siteId') siteId?: string,
+        @Query('team') team?: string,
+    ) {
+        return this.workbookService.download(res, 'agents', startDate, endDate, this.scopeFor(req, team, siteId), this.userIdOf(req));
     }
 
     // ==========================================

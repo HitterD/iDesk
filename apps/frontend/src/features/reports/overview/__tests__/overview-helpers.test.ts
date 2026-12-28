@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countDelta, durationDelta, fmtRate, fmtWorkMinutes, rateDelta, statusLabel } from '../format';
-import { lastMonth, monthPeriod, periodDays, periodLabel, presetOf, scopeQuery, thisMonth, wholeMonth } from '../period';
+import { lastMonth, lastQuarter, monthPeriod, periodDays, periodLabel, presetOf, scopeQuery, summaryExcel, thisMonth, thisQuarter, wholeMonth, wholeQuarter } from '../period';
 
 describe('report format helpers', () => {
     it('formats rates and working time the Indonesian way', () => {
@@ -40,6 +40,21 @@ describe('report periods', () => {
         expect(presetOf(thisMonth(now), now)).toBe('this-month');
         expect(presetOf(lastMonth(now), now)).toBe('last-month');
         expect(presetOf({ startDate: '2026-10-08', endDate: '2026-10-21' }, now)).toBeNull();
+    });
+
+    it('knows calendar quarters and names the workbook after the period', () => {
+        expect(thisQuarter(now)).toEqual({ startDate: '2026-10-01', endDate: '2026-12-31' });
+        expect(lastQuarter(now)).toEqual({ startDate: '2026-07-01', endDate: '2026-09-30' });
+        expect(lastQuarter(new Date(2027, 0, 10))).toEqual({ startDate: '2026-10-01', endDate: '2026-12-31' });
+        expect(wholeQuarter(thisQuarter(now))).toEqual({ quarter: 4, year: 2026 });
+        expect(wholeQuarter({ startDate: '2026-11-01', endDate: '2027-01-31' })).toBeNull();
+        expect(presetOf(thisQuarter(now), now)).toBe('this-quarter');
+        expect(presetOf(lastQuarter(now), now)).toBe('last-quarter');
+        expect(periodLabel(thisQuarter(now))).toBe('Kuartal 4 2026 (Okt–Des)');
+        expect(summaryExcel(monthPeriod(12, 2026))).toEqual({ file: 'monthly-report-12-2026.xlsx', name: 'bulanan' });
+        expect(summaryExcel(thisQuarter(now))).toEqual({ file: 'quarterly-report-q4-2026.xlsx', name: 'kuartalan' });
+        expect(summaryExcel({ startDate: '2026-10-01', endDate: '2026-12-28' }))
+            .toEqual({ file: 'period-report-2026-10-01-to-2026-12-28.xlsx', name: 'periode' });
     });
 
     it('labels and counts a range', () => {

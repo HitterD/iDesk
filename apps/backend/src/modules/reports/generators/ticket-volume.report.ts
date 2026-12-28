@@ -95,7 +95,7 @@ export class TicketVolumeReport {
         const totalCancelled = tickets.filter(t => String(t.status) === 'CANCELLED').length;
         const totalEligible = totalCreated - totalCancelled;
         const totalPending = tickets.filter(t => ['TODO', 'IN_PROGRESS', 'WAITING_VENDOR'].includes(t.status)).length;
-        const avgPerDay = daily.length > 0 ? Math.round(totalCreated / daily.length) : 0;
+        const avgPerDay = daily.length > 0 ? Math.round((totalCreated / daily.length) * 10) / 10 : 0;
 
         // Find peak day
         let peakDay = '';
