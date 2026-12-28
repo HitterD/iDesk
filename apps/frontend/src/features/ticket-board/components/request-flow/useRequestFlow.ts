@@ -23,6 +23,7 @@ export const flowCalls = {
     arrivals: (ticketId: string, body: unknown) => call('post', flowUrl(ticketId, 'arrivals'), body),
     installDone: (ticketId: string, body: unknown) => call('post', flowUrl(ticketId, 'install-done'), body),
     fulfill: (ticketId: string, body: unknown) => call('post', flowUrl(ticketId, 'fulfill'), body),
+    repairDocument: (ticketId: string, body: unknown) => call('post', flowUrl(ticketId, 'final-document/repair'), body),
     confirm: (ticketId: string, body: unknown) => call('post', flowUrl(ticketId, 'confirm'), body),
     documentNumber: (ticketId: string, value: string) => call('patch', flowUrl(ticketId, 'document-number'), { value }),
     // Scheduling keeps the hardware endpoints (keyed by the hardware request and the schedule).

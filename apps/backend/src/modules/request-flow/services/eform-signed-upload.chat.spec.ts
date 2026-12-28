@@ -101,6 +101,78 @@ function setup(ctx: FlowContext, latestUpload: Partial<EFormSignedUpload> | null
 
 const MID = '0b6d3c4e-1111-4222-8333-444455550001';
 
+describe('EformSignedUploadService: another form for a document that is already final', () => {
+    const chat = { messageId: MID, attachmentPath: '/uploads/tickets/t/form.pdf' };
+    const final = (over: Record<string, unknown> = {}, formData: Record<string, unknown> = {}) => {
+        const ctx = makeCtx({ status: EFormStatus.CONFIRMED });
+        Object.assign(ctx.eform!, { formData: { sampaiTanggal: '2099-01-31', fulfilledWithoutCredentials: false, ...formData }, ...over });
+        return ctx;
+    };
+
+    it('ICT: stored as the next version, with nothing told or moved yet and its own end date still to be read', async () => {
+        const { service, saved, manager, stepper, notifier } = setup(final(), { version: 1, status: 'VALIDATED', files: [] });
+        await expect(service.upload(ICT, TID, [], { repair: true, chat })).resolves.toMatchObject({ version: 2 });
+        expect(saved[0]).toMatchObject({ signedEndDate: null, status: 'DISCARDED', files: [expect.objectContaining({ forRepair: true })] });
+        expect(manager.update).not.toHaveBeenCalledWith(EFormRequest, expect.anything(), expect.anything());
+        expect(stepper.tellWithin).not.toHaveBeenCalled();
+        expect(notifier.tellIctOnUpload).not.toHaveBeenCalled();
+    });
+
+    it('a request moved from the old pages has no grant mark: its paper date is still asked for', async () => {
+        const { service, saved } = setup(final({}, { fulfilledWithoutCredentials: undefined }));
+        await service.upload(ICT, TID, [], { repair: true, chat });
+        expect(saved[0].signedEndDate).toBeNull();
+        expect(uploadEndOf(final({}, { fulfilledWithoutCredentials: undefined }).eform!, saved[0])).toBeNull();
+    });
+
+    it('nobody without the repair mark, and never the requester or another role', async () => {
+        await expect(setup(final()).service.upload(ICT, TID, [pdfFile()])).rejects.toThrow('sudah selesai');
+        await expect(setup(final()).service.upload(REQUESTER, TID, [pdfFile()])).rejects.toThrow('sudah selesai');
+        await expect(setup(final()).service.upload(REQUESTER, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+        await expect(setup(final()).service.upload({ ...ICT, role: UserRole.MANAGER }, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+        await expect(setup(final()).service.upload({ ...ICT, siteId: 'site-2' }, TID, [pdfFile()], { repair: true })).rejects.toThrow('Hanya tim IT');
+    });
+
+    it('not before the document is final, after the access ended, or for Synology NAS', async () => {
+        await expect(setup(makeCtx()).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('belum final');
+        await expect(setup(final({}, { sampaiTanggal: '2020-01-31' })).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('sudah berakhir');
+        await expect(setup(final({ formType: EFormType.SYNOLOGY_NAS })).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('hanya untuk E-Form dengan form ber-TTD');
+    });
+
+    it('a form a document was made from cannot be discarded, nor anything on a finished request', async () => {
+        const row = { id: UPID, version: 2, status: 'SUPERSEDED' as const, files: [] };
+        await expect(setup(final(), row).service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+        const again = setup(makeCtx({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_ICT }), row);
+        again.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: UPID } }] as never);
+        await expect(again.service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+    });
+});
+
+describe('EformSignedUploadService.getFile: a discarded form may be someone else\'s', () => {
+    const ctx = () => { const c = makeCtx({ status: EFormStatus.CONFIRMED }); Object.assign(c.flow, { managerId: 'mgr-1', gmId: 'gm-1' }); return c; };
+    const row = (status: EFormSignedUpload['status']) => ({
+        id: UPID, version: 1, status,
+        files: [{ id: FID, storedName: `${UPID}.pdf`, fileName: 'orang lain.pdf', mimeType: 'application/pdf', sizeBytes: 1, original: { id: MID, storedName: `${FID}.pdf`, sizeBytes: 1 } }],
+    });
+    const open = (viewer: { userId: string; role: UserRole; siteId: string }, status: EFormSignedUpload['status'], file = FID) => setup(ctx(), row(status)).service.getFile(viewer, TID, UPID, file);
+
+    it.each([
+        ['requester', { userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }],
+        ['approver', { userId: 'mgr-1', role: UserRole.USER, siteId: 'site-1' }],
+        ['GM', { userId: 'gm-1', role: UserRole.MANAGER, siteId: 'site-1' }],
+        ['manager of the site', { userId: 'x', role: UserRole.MANAGER, siteId: 'site-1' }],
+        ['approver who is ICT of another site', { userId: 'mgr-1', role: UserRole.AGENT, siteId: 'site-2' }],
+    ])('%s: opens the others, not a discarded one or its original', async (_who, viewer) => {
+        await expect(open(viewer, 'SUPERSEDED')).resolves.toMatchObject({ fileName: 'orang lain.pdf' });
+        await expect(open(viewer, 'DISCARDED')).rejects.toThrow('tidak ditemukan');
+        await expect(open(viewer, 'DISCARDED', MID)).rejects.toThrow('tidak ditemukan');
+    });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT])('%s of the site opens it', async (role) => {
+        await expect(open({ userId: 'it', role, siteId: 'site-1' }, 'DISCARDED')).resolves.toMatchObject({ fileName: 'orang lain.pdf' });
+    });
+});
+
 describe('EformSignedUploadService.upload from the chat', () => {
     it('ICT on behalf of the requester: uses the file sent in the chat as the next signed-form version', async () => {
         const { service, saved, manager, stepper } = setup(makeCtx(), null);

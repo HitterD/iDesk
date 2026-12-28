@@ -55,6 +55,22 @@ describe('RequestDocumentService: copies of a final document', () => {
         expect(files().some((bytes) => bytes.includes('Fiktif'))).toBe(false);
     });
 
+    it('a final from before copies were kept gets its PDF stored once, so it stays readable after a correction', async () => {
+        const { service, ctx, files } = await issued({ full: null });
+        const generatePdf = jest.fn(async () => Buffer.from('%PDF lama'));
+        Object.assign(service, { eformPdf: { generatePdf } });
+        const old = { id: 'r-5', version: 5, finalPdfName: null as string | null };
+        const manager = {
+            findOne: async (entity: unknown) => (entity === RequestDocumentRevision ? old : { id: 'ef-1' }),
+            getRepository: () => ({ findOne: async () => ({ id: 'ef-1' }) }),
+            update: jest.fn(async (_e: unknown, _w: unknown, change: { finalPdfName: string }) => { old.finalPdfName = change.finalPdfName; }),
+        };
+        await service.keepCurrent(ctx as never, manager as never);
+        await service.keepCurrent(ctx as never, manager as never);
+        expect(manager.update).toHaveBeenCalledTimes(1);
+        expect(files().some((bytes) => bytes.includes('%PDF lama'))).toBe(true);
+    });
+
     const cases: Array<[string, { userId: string; role: UserRole; siteId: string | null }, 'FULL' | 'MASKED']> = [
         ['requester', { userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }, 'FULL'],
         ['ADMIN of another site', { userId: 'x', role: UserRole.ADMIN, siteId: 'site-2' }, 'FULL'],

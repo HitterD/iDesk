@@ -29,6 +29,7 @@ const PHASE_TEXT: Record<EFormTicketPhase, (access: string, status: EFormStatus)
     REMINDED: (a) => `Pengingat persetujuan ${a} dikirim.`,
     FULFILLED: (a) => `Akses ${a} diberikan. Menunggu pemohon mencoba.`,
     CLOSED_WITHOUT_ACCESS: (a) => `Pengajuan ${a} ditutup tanpa pemberian akses.`,
+    DOCUMENT_REPAIRED: (a) => `Dokumen final ${a} diperbaiki ICT.`,
     CONFIRMED: (a) => `Pemohon mengonfirmasi ${a}. Tiket ditutup.`,
     ISSUE_REPORTED: (a) => `Pemohon melaporkan kendala pada ${a}. Kembali ke IT.`,
 };

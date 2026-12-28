@@ -170,6 +170,9 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             expect(await read()).toMatchObject({ flowPhaseLabel: 'Menunggu form ber-TTD baru', eformSignedFormStale: true, eformRevisionRequested: false });
             await upload(2, 'REVISION_REQUESTED');
             expect(await read()).toMatchObject({ flowPhaseLabel: 'Menunggu form ber-TTD', eformSignedFormStale: false, eformRevisionRequested: true });
+            // A discarded file says nothing about the request.
+            await upload(9, 'DISCARDED');
+            expect(await read()).toMatchObject({ eformRevisionRequested: true });
         });
     });
 

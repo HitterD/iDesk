@@ -1,4 +1,4 @@
-import type { EntityManager } from 'typeorm';
+import { Not, type EntityManager } from 'typeorm';
 import { EFormStatus, type EFormRequest } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 
@@ -13,7 +13,7 @@ export async function voidSignedFormWith(
     // An older request that is signed in the app may hold a paper form IT saved; there the approval itself starts again.
     const inApp = eform.approvalMode !== 'PAPER_UPLOAD';
     if (!inApp && eform.status !== EFormStatus.PENDING_ICT) return null;
-    const latest = await manager.findOne(EFormSignedUpload, { where: { eformRequestId: eform.id }, order: { version: 'DESC' } });
+    const latest = await manager.findOne(EFormSignedUpload, { where: { eformRequestId: eform.id, status: Not('DISCARDED') }, order: { version: 'DESC' } });
     if (!latest || (inApp && latest.status === 'STALE')) return null;
     const names = changedParts.map((part, i) => (i === 0 ? part : part.toLowerCase()));
     const parts = names.length > 1 ? `${names.slice(0, -1).join(', ')} dan ${names[names.length - 1]}` : names[0];

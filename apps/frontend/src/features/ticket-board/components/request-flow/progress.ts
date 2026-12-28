@@ -1,5 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
-import { isAdministrativeClosure, type FlowPhase, type RequestFlowView } from './flowTypes';
+import { isAdministrativeClosure, latestSignedForm, type FlowPhase, type RequestFlowView } from './flowTypes';
 
 export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
 export interface SubStage { k: string; label: string; who: string; state: SubState; /** Signers ("Atasan: Nama · Jabatan") listed under the step. */ people?: string[] }
@@ -48,7 +48,7 @@ function accessClosingStage(view: RequestFlowView): StageBlueprint {
 }
 
 function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
-    const latest = view.eform?.signedUploads?.[0];
+    const latest = latestSignedForm(view);
     const mustRedo = latest?.status === 'REVISION_REQUESTED' || latest?.status === 'STALE';
     const adminClosed = isAdministrativeClosure(view);
     const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';

@@ -1,6 +1,6 @@
 import { flowApprovalLabels } from './approvalLabels';
 import { givesNoCredentials } from './dialogs/accessData';
-import { closureLabel, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { closureLabel, isAdministrativeClosure, latestSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -55,6 +55,13 @@ function canCancel(view: RequestFlowView): boolean {
     return false;
 }
 
+const wibDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
+/** An access given before the request was withdrawn is not taken away by it; it runs until its own end. */
+function keptAccessText(end: string | null | undefined): string {
+    if (!end) return 'akses tetap aktif';
+    return end.slice(0, 10) < wibDay.format(new Date()) ? `akses sudah berakhir ${dayLabel(end)}` : `akses tetap aktif sampai ${dayLabel(end)}`;
+}
+
 /** The requester and ICT may open the stored credentials; the server decides per role and audits every read. */
 const showCredentials = (view: RequestFlowView): StepAction[] =>
     view.eform?.hasCredentials ? [{ act: 'showCred', label: 'Lihat kredensial', icon: 'key' }] : NO_ACTIONS;
@@ -95,13 +102,19 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
                 more: view.accessKept && (role === 'REQUESTER' || role === 'ICT') ? showCredentials(view) : NO_ACTIONS,
             });
         }
+        if (view.accessKept) {
+            return step({
+                tone: 'navy', icon: 'xC', title: `Permintaan dibatalkan, ${keptAccessText(view.eform?.endDate)}`, sub: 'Akses yang diberikan sebelumnya tidak ikut dibatalkan.',
+                second: (role === 'REQUESTER' || role === 'ICT') && view.eform?.hasCredentials ? P('showCred', 'Lihat kredensial', 'key', '') : undefined,
+            });
+        }
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
     }
 
     if (role === 'ICT') return forIt(view, step, P, slotsOffered, viewerId);
     if (role === 'REQUESTER') {
         if (phase === 'upload') {
-            const latest = view.eform?.signedUploads?.[0];
+            const latest = latestSignedForm(view);
             if (latest?.status === 'STALE') {
                 return step({
                     mine: true, icon: 'upload', title: 'Isian berubah, upload form ber-TTD yang baru',
@@ -207,8 +220,8 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 tone: 'navy',
                 icon: 'hourglass',
                 title: 'Menunggu form ber-TTD',
-                sub: view.eform?.signedUploads?.[0]?.status === 'STALE'
-                    ? `${view.eform.signedUploads[0].revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
+                sub: latestSignedForm(view)?.status === 'STALE'
+                    ? `${latestSignedForm(view)?.revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
                     : view.accessIssue ? `${ISSUE_LABEL}: ${view.accessIssue.note}` : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
                 second: P('fulfill', 'Berikan akses', 'key', ''),
                 more: [
@@ -302,7 +315,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 });
             }
             if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
-                const hasUploads = (view.eform?.signedUploads?.length ?? 0) > 0;
+                const hasUploads = Boolean(latestSignedForm(view));
                 return step({
                     mine: true,
                     icon: 'check',

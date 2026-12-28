@@ -31,7 +31,13 @@ export async function usableUploads(manager: EntityManager, eformRequestId: stri
 export async function requireUsableUpload(manager: EntityManager, eformRequestId: string, uploadId: string): Promise<EFormSignedUpload> {
     const upload = await manager.findOne(EFormSignedUpload, { where: { id: uploadId, eformRequestId } });
     if (!upload) throw new NotFoundException(FORM_REFUSED.notFound);
-    if (upload.status === 'DISCARDED') throw new ConflictException(FORM_REFUSED.discarded);
+    if (upload.status === 'DISCARDED') {
+        // Picked in "Perbaiki dokumen" and named here: about to be used. Any other discarded file stays out.
+        if (!upload.files?.some((f) => f.forRepair)) throw new ConflictException(FORM_REFUSED.discarded);
+        const later = await manager.find(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
+        if (later.some((u) => u.version > upload.version && ENDS_USE.includes(u.status))) throw new ConflictException(FORM_REFUSED.stale);
+        return upload;
+    }
     if (upload.status === 'REVISION_REQUESTED') throw new ConflictException(FORM_REFUSED.revision);
     if (!(await usableUploads(manager, eformRequestId)).some((u) => u.id === uploadId)) throw new ConflictException(FORM_REFUSED.stale);
     return upload;

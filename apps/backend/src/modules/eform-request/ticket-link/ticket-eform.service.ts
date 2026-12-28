@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { EFormRequest, EFormStatus, EFormType, type EFormApprovalMode } from '../entities/eform-request.entity';
 import { EFormSignedUpload } from '../entities/eform-signed-upload.entity';
 import { EFORM_PROPOSER_ROLES } from '../eform-roles.constants';
@@ -116,7 +116,8 @@ export class TicketEFormService {
         const paperIds = requests.filter((r) => r.approvalMode === 'PAPER_UPLOAD').map((r) => r.id);
         const uploads = paperIds.length && typeof this.repo.manager?.find === 'function'
             ? await this.repo.manager.find(EFormSignedUpload, {
-                where: { eformRequestId: In(paperIds) },
+                // The chat card never needs a discarded file, and only IT may know of one (it can be someone else's form).
+                where: { eformRequestId: In(paperIds), status: Not('DISCARDED') },
                 order: { version: 'DESC' },
             })
             : [];

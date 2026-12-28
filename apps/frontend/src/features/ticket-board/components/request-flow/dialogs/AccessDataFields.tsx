@@ -11,12 +11,16 @@ interface AccessDataFieldsProps {
     required?: boolean;
     /** A password was given before and may stay valid. A VPN always has this choice. */
     mayKeepPassword?: boolean;
+    /** The password already given: shown as dots with "Ganti" instead of an open field. */
+    givenPassword?: string;
 }
 
 /** IP Server, Username and Password. A VPN always has them; the other kinds can also be given without credentials. */
-export function AccessDataFields({ formType, value, onChange, required = false, mayKeepPassword = false }: AccessDataFieldsProps) {
+export function AccessDataFields({ formType, value, onChange, required = false, mayKeepPassword = false, givenPassword }: AccessDataFieldsProps) {
     const [shown, setShown] = useState(false);
+    const [replacing, setReplacing] = useState(false);
     const vpn = isVpn(formType);
+    const keepsGiven = Boolean(givenPassword) && !replacing && value.password === givenPassword;
     const set = (change: Partial<AccessData>) => onChange({ ...value, ...change });
 
     return (
@@ -38,12 +42,13 @@ export function AccessDataFields({ formType, value, onChange, required = false, 
                     </div>
                     <div className="req-dialog__field">
                         <span>Password</span>
-                        <div className="access-pw">
+                        <div className={`access-pw ${keepsGiven ? 'is-given' : ''}`}>
                             <input aria-label="Password" type={shown ? 'text' : 'password'} autoComplete="new-password" maxLength={255} disabled={value.passwordKept}
-                                value={value.password} onChange={(e) => set({ password: e.target.value })} />
+                                readOnly={keepsGiven} value={value.password} onChange={(e) => set({ password: e.target.value })} />
                             <button type="button" className="req-btn req-btn--ghost" disabled={value.passwordKept} aria-label={shown ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShown((v) => !v)}>
                                 {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                             </button>
+                            {keepsGiven && <button type="button" className="req-btn req-btn--sm" aria-label="Ganti password" onClick={() => { setReplacing(true); setShown(false); set({ password: '' }); }}>Ganti</button>}
                         </div>
                         {(vpn || mayKeepPassword) && (
                             <label className="access-check">

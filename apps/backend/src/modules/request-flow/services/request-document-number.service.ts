@@ -120,6 +120,6 @@ export class RequestDocumentNumberService {
     }
 
     private hasSignedForm(eformRequestId: string): Promise<boolean> {
-        return this.dataSource.manager.exists(EFormSignedUpload, { where: { eformRequestId } });
+        return this.dataSource.manager.exists(EFormSignedUpload, { where: { eformRequestId, status: Not('DISCARDED') } });
     }
 }

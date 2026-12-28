@@ -24,6 +24,7 @@ import { printOnScan, type OverlayProblem } from '../pdf/signed-form-overlay';
 import type { SignedFormPosition } from '../pdf/signed-form-position';
 import { loadSignedScan, type ScanFile } from '../pdf/signed-form-source';
 import { SIGNED_FORM_UPLOAD_PATH } from './eform-signed-upload.service';
+import { grantedDayOf } from './granted-day';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { prepareSigningSnapshot } from './signature-snapshot.helper';
@@ -62,6 +63,8 @@ export interface FinalDocumentInput {
     /** VPN only; every other form has no access data to print. */
     access: FinalAccess | null;
     grantedBy: string;
+    /** Day the access was given (YYYY-MM-DD); left out when it is given now. */
+    grantedOn?: string;
     /** End of the access (YYYY-MM-DD, '' = none). */
     accessEnd: string;
     /** What ICT read on the paper; only used when the date of that paper is unknown (see `uploadEndOf`). */
@@ -119,6 +122,8 @@ export class FinalDocumentService {
                 : null,
             grantedBy: actor.fullName, accessEnd: dto.accessExpiresAt === undefined ? currentEndOf(eform) : dto.accessExpiresAt ?? '', statedPaperEnd: dto.paperEndDate ?? undefined, signature: sig?.signatureData ?? null,
         };
+        // Final already: this is a preview of a correction ("Perbaiki dokumen").
+        if (eform.status === EFormStatus.CONFIRMED) input.grantedOn = await grantedDayOf(this.dataSource.manager, ctx);
         const source = await this.loadSource(ctx, input.source, this.dataSource.manager);
         return this.make(ctx, await this.prepare(ctx, input, source, ctx.flow.documentVersion + 1, this.dataSource.manager), input, 'FULL');
     }
@@ -175,7 +180,7 @@ export class FinalDocumentService {
         const problem = await printOnScan(doc, input.position!, {
             number: prepared.numberOnPaper ? undefined : prepared.request.documentNumber ?? undefined,
             access: access ? { server: access.server.trim(), username: access.username.trim(), password: passwordText(access, copy) } : undefined,
-            grantedOn: printedDate(today()),
+            grantedOn: printedDate(input.grantedOn ?? today()),
             grantedBy: await this.printableName(input.grantedBy),
             signaturePng: prepared.signature ?? undefined,
         });
@@ -212,7 +217,7 @@ export class FinalDocumentService {
             vpnServer: access?.server.trim(),
             username: access?.username.trim(),
             password: access ? passwordText(access, copy) : undefined,
-            accessCreatedAt: today(),
+            accessCreatedAt: input.grantedOn ?? today(),
             provisionedByName: await this.printableName(input.grantedBy),
         };
         const footer = { qrText: documentQrText(ctx.ticket.ticketNumber, prepared.version), version: prepared.version };

@@ -1,6 +1,9 @@
 import { EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { HandlingTeam, TicketStatus, TicketType } from '../../ticketing/entities/ticket.entity';
+import { UserRole } from '../../users/enums/user-role.enum';
+import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
+import { RequestFlowQueryService } from './request-flow-query.service';
 import { BACKFILL_SQL, backfillRequestFlows } from './request-flow-backfill';
 
 /** In-memory stand-in for the tables the backfill reads and writes, answering its raw SQL by identity. */
@@ -76,6 +79,37 @@ const eform = (over: Partial<any> = {}) => ({
     reason: 'Kerja dari rumah', requiresGm: false, status: EFormStatus.PENDING_MANAGER, sourceTicketId: null,
     createdAt: new Date(2026, 9, 7, 9), doneAt: new Date(2026, 9, 8, 9), sourceTicketExists: true,
     deptCode: 'ACC', deptName: 'Accounting', userSiteId: 'site-2', managerId: 'mgr-1', gmId: null, ...over,
+});
+
+describe('a finished e-form after the backfill, on its ticket page', () => {
+    async function pageOf(over: Partial<any>, later: any[] = []) {
+        const { db, manager } = fakeDb();
+        db.eform.push(eform({ status: EFormStatus.CONFIRMED, ...over }));
+        await backfillRequestFlows(manager);
+        const revisions = [...db.revisions, ...later].map((r) => ({ ...r, actorId: null, createdAt: new Date(0) }));
+        const row = { ...db.eform[0], formData: { dariTanggal: '2026-10-07', sampaiTanggal: '2099-01-31' } };
+        const ctx = { flow: { id: 'flow', documentVersion: revisions.length, route: 'MANAGER' }, ticket: { id: 't', siteId: 'site-2', status: TicketStatus.CLOSED }, kind: 'EFORM', requesterId: 'user-2', requesterName: 'X', eform: row, hardware: null, signed: { manager: true, gm: false } };
+        const em = { find: async (entity: unknown) => (entity === RequestDocumentRevision ? revisions : []), count: async () => 0 };
+        return new RequestFlowQueryService({ manager: em } as never, { load: async () => ctx } as never).view({ userId: 'it-1', role: UserRole.AGENT, siteId: 'site-2' }, 't');
+    }
+
+    it('its one version is the final document, so ICT can correct it (Q14)', async () => {
+        const view = await pageOf({});
+        expect(view.revisions).toEqual([expect.objectContaining({ version: 1, kind: 'FIN' })]);
+        expect(view.eform!.canRepairDocument).toBe(true);
+    });
+
+    it('after a correction the old one stays a final version that was replaced', async () => {
+        const view = await pageOf({}, [{ version: 2, kind: 'FIN', label: 'Dokumen diperbaiki — X' }]);
+        expect(view.revisions.map((r) => r.kind)).toEqual(['FIN', 'FIN']);
+    });
+
+    it('one that was still running then, or Synology NAS, keeps its first version as it is', async () => {
+        const later = [{ version: 2, kind: 'DIG', label: 'TTD IT — akses diberikan' }, { version: 3, kind: 'FIN', label: 'Final' }];
+        expect((await pageOf({}, later)).revisions[0].kind).toBe('GEN');
+        const nas = await pageOf({ formType: EFormType.SYNOLOGY_NAS });
+        expect([nas.revisions[0].kind, nas.eform!.canRepairDocument]).toEqual(['GEN', false]);
+    });
 });
 
 describe('backfillRequestFlows', () => {

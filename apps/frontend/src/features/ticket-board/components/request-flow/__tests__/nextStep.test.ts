@@ -296,6 +296,17 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         expect(as({ ...paperView('upload'), grantedBy: { name: 'Raka', at: '2026-12-01' } }, 'ICT').more.map((m) => m.label)).toContain('Tutup tanpa form baru');
     });
 
+    it('a request withdrawn after an access was given says that access still works, with its login one click away', () => {
+        const ended = (endDate: string | null, hasCredentials = true) => { const v = eform({ phase: 'rejected', accessKept: true }, 'VPN', endDate); return { ...v, eform: { ...v.eform!, hasCredentials } }; };
+        for (const role of ['REQUESTER', 'ICT'] as const) {
+            expect(as(ended('2099-12-31'), role)).toMatchObject({ title: 'Permintaan dibatalkan, akses tetap aktif sampai 31 Desember 2099', second: { act: 'showCred', label: 'Lihat kredensial' } });
+        }
+        expect(as(ended('2020-01-31'), 'REQUESTER').title).toBe('Permintaan dibatalkan, akses sudah berakhir 31 Januari 2020');
+        expect(as(ended(null), 'REQUESTER').title).toBe('Permintaan dibatalkan, akses tetap aktif');
+        expect(as(ended('2099-12-31'), 'APPROVER').second).toBeUndefined();
+        expect(as(ended('2099-12-31', false), 'ICT').second).toBeUndefined();
+    });
+
     it('ICT on unstarted CONFIRMED install gets resolveWithoutRequester in more menu', () => {
         const confirmed = as(view({ phase: 'install', hardware: hw(schedule({ chosen: 0, status: 'CONFIRMED', technicianId: 'tech-1' })) }), 'ICT');
         expect(confirmed.more.map((m) => m.act)).toContain('resolveWithoutRequester');
