@@ -5,9 +5,13 @@ export interface CapturedMail {
     raw: string;
 }
 
-/** Just enough SMTP on 127.0.0.1 to receive what nodemailer sends; recipients starting with "reject" get a 550. */
+/**
+ * Just enough SMTP on 127.0.0.1 to receive what nodemailer sends; recipients starting with "reject" get
+ * a 550, and every recipient gets a passing 451 while `busy`.
+ */
 export class LocalSmtp {
     readonly mails: CapturedMail[] = [];
+    busy = false;
     private readonly sockets = new Set<Socket>();
     private server: Server;
 
@@ -58,7 +62,8 @@ export class LocalSmtp {
                     socket.end();
                 } else if (command === 'RCPT') {
                     const address = /<(.*)>/.exec(line)?.[1] ?? '';
-                    if (address.startsWith('reject')) reply('550 5.1.1 User unknown');
+                    if (this.busy) reply('451 4.3.0 Try again later');
+                    else if (address.startsWith('reject')) reply('550 5.1.1 User unknown');
                     else {
                         to.push(address);
                         reply('250 ok');

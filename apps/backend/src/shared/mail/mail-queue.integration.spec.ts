@@ -7,7 +7,7 @@ import { MailerService } from '@nestjs-modules/mailer';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/adapters/handlebars.adapter';
 import { EMAIL_JOB_OPTIONS, MailDispatchService } from './mail-dispatch.service';
 import { MailTransportService } from './mail-transport.service';
-import { EmailProcessor } from './email.processor';
+import { EmailProcessor, MAX_FAILED_WITH_ATTACHMENTS } from './email.processor';
 import { LocalSmtp, mimeParts } from './testing/local-smtp';
 
 const maybeDescribe = process.env.TEST_REDIS_URL ? describe : describe.skip;
@@ -20,6 +20,7 @@ maybeDescribe('queued mail (integration, real Redis, local SMTP)', () => {
     const smtp = new LocalSmtp();
     let queue: Queue;
     let dispatch: MailDispatchService;
+    let processor: EmailProcessor;
 
     beforeAll(async () => {
         const port = await smtp.start();
@@ -35,7 +36,7 @@ maybeDescribe('queued mail (integration, real Redis, local SMTP)', () => {
         const config = { enabled: true, host: '127.0.0.1', port, secure: false, authRequired: false, username: '', password: '', fromAddress: 'idesk@example.test' };
         const transport = new MailTransportService(mailer, { getConfig: async () => config } as any);
         queue = new Bull(`emails-test-${randomUUID()}`, process.env.TEST_REDIS_URL!);
-        const processor = new EmailProcessor(transport);
+        processor = new EmailProcessor(transport);
         queue.process('send-email', (job) => processor.handleSendEmail(job));
         dispatch = new MailDispatchService(transport, queue);
     });
@@ -127,6 +128,35 @@ maybeDescribe('queued mail (integration, real Redis, local SMTP)', () => {
         expect(await queue.getDelayedCount()).toBe(0);
         expect(smtp.mails).toHaveLength(0);
     });
+
+    it('keeps only the newest failed jobs that still carry a file', async () => {
+        await queue.clean(0, 'failed');
+        const rejected = { to: 'reject@example.test', subject: 'Laporan', text: 'x' };
+        const withFile = { ...rejected, attachments: [{ filename: 'a.bin', content: Buffer.from('a') }] };
+        const failed = async (count: number) => {
+            const deadline = Date.now() + 20_000;
+            while ((await queue.getFailedCount()) < count) {
+                if (Date.now() > deadline) throw new Error('jobs did not fail');
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+        };
+
+        await dispatch.send(rejected);
+        await failed(1);
+        for (let i = 0; i < MAX_FAILED_WITH_ATTACHMENTS + 3; i++) await dispatch.send({ ...withFile, subject: `Laporan ${i}` });
+        await failed(MAX_FAILED_WITH_ATTACHMENTS + 4);
+        const [newest] = await queue.getFailed(0, 0);
+
+        await processor.onFailed(newest, new Error('550'));
+
+        const left = await queue.getFailed(0, -1);
+        const subjects = left.filter((job) => job.data.attachments).map((job) => job.data.subject);
+        expect(subjects).toHaveLength(MAX_FAILED_WITH_ATTACHMENTS);
+        expect(subjects).not.toContain('Laporan 0');
+        expect(subjects).toContain(`Laporan ${MAX_FAILED_WITH_ATTACHMENTS + 2}`);
+        // A mail without a file is not touched.
+        expect(left).toHaveLength(MAX_FAILED_WITH_ATTACHMENTS + 1);
+    }, 60_000);
 
     it('keeps the bytes of a Buffer attached to a template mail', async () => {
         const buffer = await reportWorkbook();
