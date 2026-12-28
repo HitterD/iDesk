@@ -21,7 +21,7 @@ export interface SignedUploadFileMeta {
 export interface SignedUploadVersion {
     id: string;
     version: number;
-    /** STALE: the answers changed after this version was signed; `revisionReason` says which. DISCARDED: ICT took back a wrong file. */
+    /** STALE: the answers changed after this version was signed; `revisionReason` says which. DISCARDED: a file that is not used; the server sends it to ICT only. */
     status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE' | 'DISCARDED';
     revisionReason: string | null;
     uploadedById: string;
@@ -117,6 +117,9 @@ export interface RequestFlowView {
         fields: Record<string, string>; answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };
 }
+
+/** The newest signed form that says something about the request; a discarded file (only IT gets those) does not. */
+export const latestSignedForm = (view: Pick<RequestFlowView, 'eform'>): SignedUploadVersion | undefined => view.eform?.signedUploads?.find((u) => u.status !== 'DISCARDED');
 
 /** A requester can ask for another install time at most this many times. */
 export const RESCHEDULE_LIMIT = 3;

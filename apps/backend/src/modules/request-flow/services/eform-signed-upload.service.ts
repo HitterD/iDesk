@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, extname, join } from 'path';
 import { isUUID } from 'class-validator';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
@@ -281,6 +281,7 @@ export class EformSignedUploadService {
                         sizeBytes: f.size,
                         ...(chat ? { chat } : {}),
                         ...(sentBeforeEdit ? { sentBeforeEdit } : {}),
+                        ...(repair ? { forRepair: true } : {}),
                     };
                 });
 
@@ -288,8 +289,8 @@ export class EformSignedUploadService {
                     eformRequestId: ctx.eform.id,
                     version,
                     uploadedById: actor.userId,
-                    // Picked for a correction it waits for nobody: a closed tab must not leave it looking like a form to be checked.
-                    status: repair ? 'SUPERSEDED' : 'PENDING_REVIEW',
+                    // Not used until the corrected document is saved with it, so a closed screen or tab leaves nothing behind.
+                    status: repair ? 'DISCARDED' : 'PENDING_REVIEW',
                     files: fileMeta,
                     signedEndDate: sentBeforeEdit ? null : endOfNewPaper(ctx.eform),
                 }));
@@ -353,15 +354,14 @@ export class EformSignedUploadService {
 
     /**
      * IT takes back a wrong file it stored on an older request that is signed in the app (there is no revision to ask
-     * for), or while correcting a final document. It would otherwise be taken for the form in use; the file stays as history.
+     * for). It would otherwise be taken for the form in use; the file stays as history, for IT only.
      */
     async discard(actor: FlowActor, ticketId: string, uploadId: string): Promise<{ discarded: true }> {
         const eformId = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             if (!this.isSiteIct(actor, ctx.ticket.siteId)) throw new ForbiddenException(MESSAGES.discardDenied);
             if (!ctx.eform) throw new ConflictException(MESSAGES.discardWrongState);
-            const approving = isSignedInApp(ctx.eform) && !signedFormRefusal(ctx.eform, { isRequester: false, isIct: true });
-            if (!approving && repairRefusal(ctx.eform, true, localDateKey(new Date(), DEFAULT_TIMEZONE))) throw new ConflictException(MESSAGES.discardWrongState);
+            if (!isSignedInApp(ctx.eform) || signedFormRefusal(ctx.eform, { isRequester: false, isIct: true })) throw new ConflictException(MESSAGES.discardWrongState);
             const upload = await manager.findOne(EFormSignedUpload, { where: { id: uploadId, eformRequestId: ctx.eform.id } });
             if (!upload) throw new NotFoundException(MESSAGES.fileNotFound);
             // A voided version stays the mark that older ones no longer count; one a final document was made from stays its source.
@@ -393,7 +393,7 @@ export class EformSignedUploadService {
             if (ctx.eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.reviseWrongState);
 
             const latest = await manager.findOne(EFormSignedUpload, {
-                where: { eformRequestId: ctx.eform.id },
+                where: { eformRequestId: ctx.eform.id, status: Not('DISCARDED') },
                 order: { version: 'DESC' },
             });
             if (!latest) throw new ConflictException(MESSAGES.reviseWrongState);
@@ -446,6 +446,8 @@ export class EformSignedUploadService {
         const upload = await this.dataSource.manager.findOne(EFormSignedUpload, {
             where: { id: uploadId, eformRequestId: ctx.eform.id },
         });
+        // Possibly someone else's form: for anyone but IT of the site it does not exist.
+        if (upload?.status === 'DISCARDED' && !this.isSiteIct(viewer, ctx.ticket.siteId)) throw new NotFoundException(MESSAGES.fileNotFound);
         const meta = upload?.files.find((f) => f.id === fileId);
         const asOriginal = meta ? null : upload?.files.find((f) => f.original?.id === fileId) ?? null;
         const storedName = meta?.storedName ?? asOriginal?.original?.storedName;
@@ -465,7 +467,7 @@ export class EformSignedUploadService {
      * take it (photo, scan, digitally signed PDF) is left alone. Returns null when nothing was uploaded yet.
      */
     async renumberLatest(eformRequestId: string, oldNo: string, newNo: string, actorId: string): Promise<SignedFormRenumber | null> {
-        const latest = await this.dataSource.manager.findOne(EFormSignedUpload, { where: { eformRequestId }, order: { version: 'DESC' } });
+        const latest = await this.dataSource.manager.findOne(EFormSignedUpload, { where: { eformRequestId, status: Not('DISCARDED') }, order: { version: 'DESC' } });
         // A stale version has to be signed again anyway, on a form that already carries the new number.
         if (!latest || latest.status === 'STALE') return null;
         const outcome = await Promise.all(latest.files.map((f) => this.renumberFile(f, oldNo, newNo)));
@@ -529,7 +531,7 @@ export class EformSignedUploadService {
         if (refusal) throw new ConflictException(REPAIR_REFUSED[refusal]);
     }
 
-    private isSiteIct(actor: FlowActor, siteId: string | null | undefined): boolean {
+    private isSiteIct(actor: Pick<FlowActor, 'role' | 'siteId'>, siteId: string | null | undefined): boolean {
         if (!REQUEST_PROCESSOR_ROLES.includes(actor.role)) return false;
         const scope = resolveSiteScope(actor);
         return scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === siteId);

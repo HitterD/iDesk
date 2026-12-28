@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Not } from 'typeorm';
 import { EFormRequestService } from '../eform-request.service';
 import { EFormStatus, EFormType } from '../entities/eform-request.entity';
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
@@ -18,6 +19,14 @@ describe('TicketEFormService', () => {
     let link: { record: jest.Mock };
     let notifications: { create: jest.Mock };
     let rows: Record<string, any>;
+
+    it('the chat card never carries a discarded form, for anyone', async () => {
+        rows[EFORM_ID] = { id: EFORM_ID, sourceTicketId: TICKET.id, approvalMode: 'PAPER_UPLOAD', requesterId: REQUESTER.id, status: EFormStatus.CONFIRMED, formType: EFormType.VPN, formData: {}, createdAt: new Date() };
+        const find = jest.fn(async (_entity: unknown, _options: { where: { status: unknown } }) => []);
+        repo.manager = { find };
+        for (const viewer of [REQUESTER, AGENT]) await service.listForTicket(viewer.id, TICKET.id);
+        expect(find.mock.calls.map(([, options]) => options.where.status)).toEqual([Not('DISCARDED'), Not('DISCARDED')]);
+    });
 
     beforeEach(() => {
         rows = {};

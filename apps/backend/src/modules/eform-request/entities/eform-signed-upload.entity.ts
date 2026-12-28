@@ -12,7 +12,8 @@ import { EFormRequest } from './eform-request.entity';
 
 /**
  * STALE: the answers changed after this version was signed (`revisionReason` says which), so it no longer counts.
- * DISCARDED: IT stored the wrong file on an older request; the versions before it still count.
+ * DISCARDED: not used (IT stored the wrong file, or picked it for a correction that is not saved); the versions before it
+ * still count. It may be someone else's form, so only IT may see or open it.
  */
 export type SignedUploadStatus = 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE' | 'DISCARDED';
 
@@ -36,6 +37,8 @@ export interface SignedUploadFileMeta {
   chat?: { path: string; senderName: string };
   /** Sent in the chat before the answers were last edited: the date in the answers may not be the one on this paper. */
   sentBeforeEdit?: boolean;
+  /** Picked in "Perbaiki dokumen": DISCARDED until the corrected document is saved with it. */
+  forRepair?: boolean;
 }
 
 /**

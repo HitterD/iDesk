@@ -112,7 +112,7 @@ describe('EformSignedUploadService: another form for a document that is already 
     it('ICT: stored as the next version, with nothing told or moved yet and its own end date still to be read', async () => {
         const { service, saved, manager, stepper, notifier } = setup(final(), { version: 1, status: 'VALIDATED', files: [] });
         await expect(service.upload(ICT, TID, [], { repair: true, chat })).resolves.toMatchObject({ version: 2 });
-        expect(saved[0]).toMatchObject({ signedEndDate: null, status: 'SUPERSEDED' });
+        expect(saved[0]).toMatchObject({ signedEndDate: null, status: 'DISCARDED', files: [expect.objectContaining({ forRepair: true })] });
         expect(manager.update).not.toHaveBeenCalledWith(EFormRequest, expect.anything(), expect.anything());
         expect(stepper.tellWithin).not.toHaveBeenCalled();
         expect(notifier.tellIctOnUpload).not.toHaveBeenCalled();
@@ -139,13 +139,37 @@ describe('EformSignedUploadService: another form for a document that is already 
         await expect(setup(final({ formType: EFormType.SYNOLOGY_NAS })).service.upload(ICT, TID, [pdfFile()], { repair: true })).rejects.toThrow('hanya untuk E-Form dengan form ber-TTD');
     });
 
-    it('a form picked by mistake can be taken back, but not one a document was made from', async () => {
-        const w = setup(final(), { id: UPID, version: 2, status: 'PENDING_REVIEW', files: [] });
-        w.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: 'other' } }] as never);
-        await expect(w.service.discard(ICT, TID, UPID)).resolves.toEqual({ discarded: true });
-        await expect(w.service.discard(REQUESTER, TID, UPID)).rejects.toThrow('Hanya tim ICT');
-        w.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: UPID } }] as never);
-        await expect(w.service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+    it('a form a document was made from cannot be discarded, nor anything on a finished request', async () => {
+        const row = { id: UPID, version: 2, status: 'SUPERSEDED' as const, files: [] };
+        await expect(setup(final(), row).service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+        const again = setup(makeCtx({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_ICT }), row);
+        again.manager.find.mockResolvedValue([{ signedFormSource: { uploadId: UPID } }] as never);
+        await expect(again.service.discard(ICT, TID, UPID)).rejects.toThrow('tidak bisa dibuang');
+    });
+});
+
+describe('EformSignedUploadService.getFile: a discarded form may be someone else\'s', () => {
+    const ctx = () => { const c = makeCtx({ status: EFormStatus.CONFIRMED }); Object.assign(c.flow, { managerId: 'mgr-1', gmId: 'gm-1' }); return c; };
+    const row = (status: EFormSignedUpload['status']) => ({
+        id: UPID, version: 1, status,
+        files: [{ id: FID, storedName: `${UPID}.pdf`, fileName: 'orang lain.pdf', mimeType: 'application/pdf', sizeBytes: 1, original: { id: MID, storedName: `${FID}.pdf`, sizeBytes: 1 } }],
+    });
+    const open = (viewer: { userId: string; role: UserRole; siteId: string }, status: EFormSignedUpload['status'], file = FID) => setup(ctx(), row(status)).service.getFile(viewer, TID, UPID, file);
+
+    it.each([
+        ['requester', { userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }],
+        ['approver', { userId: 'mgr-1', role: UserRole.USER, siteId: 'site-1' }],
+        ['GM', { userId: 'gm-1', role: UserRole.MANAGER, siteId: 'site-1' }],
+        ['manager of the site', { userId: 'x', role: UserRole.MANAGER, siteId: 'site-1' }],
+        ['approver who is ICT of another site', { userId: 'mgr-1', role: UserRole.AGENT, siteId: 'site-2' }],
+    ])('%s: opens the others, not a discarded one or its original', async (_who, viewer) => {
+        await expect(open(viewer, 'SUPERSEDED')).resolves.toMatchObject({ fileName: 'orang lain.pdf' });
+        await expect(open(viewer, 'DISCARDED')).rejects.toThrow('tidak ditemukan');
+        await expect(open(viewer, 'DISCARDED', MID)).rejects.toThrow('tidak ditemukan');
+    });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT])('%s of the site opens it', async (role) => {
+        await expect(open({ userId: 'it', role, siteId: 'site-1' }, 'DISCARDED')).resolves.toMatchObject({ fileName: 'orang lain.pdf' });
     });
 });
 

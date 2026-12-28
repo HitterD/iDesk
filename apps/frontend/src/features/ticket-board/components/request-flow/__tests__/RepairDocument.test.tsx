@@ -119,13 +119,14 @@ describe('"Perbaiki dokumen" from the Dokumen tab', () => {
         expect(posted().some((url) => url.includes('discard'))).toBe(false);
     });
 
-    it('a form brought in and then not saved is taken back', async () => {
+    it('a form brought in and then not saved changes nothing; it stays in the list while the screen is open', async () => {
         const dialog = await start();
         fireEvent.change(dialog.getByLabelText('File dari komputer'), { target: { files: [new File(['x'], 'pengganti.pdf')] } });
         await waitFor(() => expect(posted()).toContain('signed-form?repair=true'));
         await waitFor(() => expect(dialog.getByText(/^Upload Rina Contoh/)).toBeInTheDocument());
+        fireEvent.click(dialog.getAllByRole('button', { name: 'Ganti' })[0]);
+        expect(dialog.getByRole('radio', { name: /pengganti\.pdf/ })).toBeChecked();
         fireEvent.click(dialog.getByRole('button', { name: 'Batal' }));
-        await waitFor(() => expect(posted()).toContain('signed-form/u2/discard'));
-        expect(posted()).not.toContain('final-document/repair');
+        expect(posted().some((url) => url.includes('discard') || url.includes('repair') && !url.includes('signed-form'))).toBe(false);
     });
 });

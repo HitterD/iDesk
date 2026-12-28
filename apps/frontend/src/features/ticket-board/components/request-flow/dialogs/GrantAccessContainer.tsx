@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -37,11 +37,14 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
     const messages = useTicketMessages(ticketId);
     const queryClient = useQueryClient();
     const action = useRequestFlowAction(ticketId);
-    const sources = useMemo(() => formSources(view, messages.data as ChatFormSourceMessage[] | undefined, requesterId), [view, messages.data, requesterId]);
+    /** Forms brought in from "Perbaiki dokumen": the server keeps them as not used until the corrected document is saved. */
+    const [broughtIn, setBroughtIn] = useState<StoredSource[]>([]);
+    const sources = useMemo(() => {
+        const listed = formSources(view, messages.data as ChatFormSourceMessage[] | undefined, requesterId);
+        return [...broughtIn, ...listed.filter((s) => !broughtIn.some((b) => b.key === s.key))];
+    }, [view, messages.data, requesterId, broughtIn]);
     const [previous, setPrevious] = useState<Partial<AccessData> | null>(null);
     const [replaced] = useState(() => (repair ? replacedVersion(view) : undefined));
-    /** Forms brought in from this screen: nothing on a finished ticket changes until the corrected document is saved. */
-    const broughtIn = useRef<string[]>([]);
 
     // Correcting an access that does not work starts from what was given, and the password is typed again. Correcting the
     // document keeps the password unless ICT changes it: it comes from the same audited read as "Lihat kredensial".
@@ -67,23 +70,15 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
             body.append('attachmentPath', from.candidate.path);
         } else return from;
         const saved = (await action.mutateAsync({ method: 'post', url: `/request-flow/${ticketId}/signed-form${repair ? '?repair=true' : ''}`, body })) as SignedUploadVersion;
-        broughtIn.current.push(saved.id);
-        return uploadSource(saved, user?.fullName ?? 'ICT');
-    };
-
-    /** Takes back the forms picked here that the final document does not use; one that fails only stays as history. */
-    const takeBack = async (used?: unknown) => {
-        const unused = broughtIn.current.filter((id) => id !== used);
-        broughtIn.current = [];
-        if (!repair || unused.length === 0) return;
-        await Promise.allSettled(unused.map((id) => api.post(`/request-flow/${ticketId}/signed-form/${id}/discard`, {}, { skipToast: true })));
-        void queryClient.invalidateQueries({ queryKey: ['request-flow', ticketId] });
+        const source = uploadSource(saved, user?.fullName ?? 'ICT');
+        if (repair) setBroughtIn((all) => [source, ...all]);
+        return source;
     };
 
     return (
         <GrantAccessDialog
             view={view} ticketId={ticketId} ticketNumber={ticketNumber} signerName={user?.fullName ?? ''} sources={sources} previousAccess={previous} repair={replaced}
-            onStore={store} onClose={() => { void takeBack(); onClose(); }}
+            onStore={store} onClose={onClose}
             onDiscard={!repair && view.eform?.approvalMode === 'IN_APP' ? async (uploadId) => {
                 await action.mutateAsync({ method: 'post', url: `/request-flow/${ticketId}/signed-form/${uploadId}/discard` });
                 // The list has to be without it before the dialog picks the next form.
@@ -93,7 +88,6 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
                 if (repair) {
                     const { version } = (await action.mutateAsync(flowCalls.repairDocument(ticketId, body))) as { version: number };
                     toast.success(`Dokumen v${version} tersimpan`);
-                    void takeBack(body.uploadId);
                 } else {
                     await action.mutateAsync(flowCalls.fulfill(ticketId, body));
                     toast.success('Akses diberikan, tiket Resolved');

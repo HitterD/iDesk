@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { EFormCredential } from '../../eform-request/entities/eform-credential.entity';
+import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { HardwareAsset } from '../../hardware-request/domain/entities/hardware-asset.entity';
 import { InstallationSchedule } from '../../hardware-request/domain/entities/installation-schedule.entity';
@@ -37,10 +38,11 @@ function context(kind: 'HARDWARE' | 'EFORM', over: Partial<FlowContext> = {}, fl
     };
 }
 
-function setup(ctx: FlowContext, rows: { schedules?: unknown[]; credentials?: number } = {}) {
+function setup(ctx: FlowContext, rows: { schedules?: unknown[]; credentials?: number; uploads?: unknown[] } = {}) {
     const find = jest.fn(async (entity: unknown) => {
         if (entity === RequestDocumentRevision) return [{ version: 1, kind: 'GEN', label: 'Dibuat', actorId: 'req-1', createdAt: new Date('2026-11-22T01:00:00Z') }];
         if (entity === User) return [{ id: 'req-1', fullName: 'Leony' }, { id: 'tech-1', fullName: 'Teknisi A' }, { id: 'mgr-1', fullName: 'Pak Mgr', jobTitle: 'Kepala Akun' }, { id: 'gm-1', fullName: 'Bu GM', jobTitle: 'GM Akun' }];
+        if (entity === EFormSignedUpload) return rows.uploads ?? [];
         if (entity === InstallationSchedule) return rows.schedules ?? [];
         if (entity === HardwareAsset) return [{ barcode: 'AST-1', itemId: 'it-1', signature: SIGNATURE }];
         return [];
@@ -245,6 +247,24 @@ describe('RequestFlowQueryService.view', () => {
             fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, answers: { department: '', division: '', jobTitle: '', nasSelections: [], screenshots: [], selectedNasServers: [] }, hasCredentials: true, requiresGm: true,
         });
         expect(view.phase).toBe('appr_mgr');
+    });
+
+    describe('a discarded signed form may be someone else\'s', () => {
+        const uploads = [
+            { id: 'u2', version: 2, status: 'DISCARDED', uploadedById: 'it-9', createdAt: new Date(0), files: [{ id: 'f2', fileName: 'orang lain.pdf' }] },
+            { id: 'u1', version: 1, status: 'VALIDATED', uploadedById: 'req-1', createdAt: new Date(0), files: [{ id: 'f1', fileName: 'form.pdf' }] },
+        ];
+        const seen = async (userId: string, role: UserRole, siteId = 'site-1') =>
+            (await setup(context('EFORM', {}, { route: 'MANAGER_GM', gmId: 'gm-1' }), { uploads }).service.view({ userId, role, siteId }, TID)).eform!.signedUploads.map((u) => u.id);
+
+        it.each([
+            ['requester', 'req-1', UserRole.USER, 'site-1'], ['approver', 'mgr-1', UserRole.USER, 'site-1'], ['GM', 'gm-1', UserRole.MANAGER, 'site-1'],
+            ['manager of the site', 'x', UserRole.MANAGER, 'site-1'], ['approver who is ICT of another site', 'mgr-1', UserRole.AGENT, 'site-2'],
+        ])('%s is not told about it', async (_who, userId, role, siteId) => { expect(await seen(userId, role, siteId)).toEqual(['u1']); });
+
+        it.each([UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT])('%s of the site sees it', async (role) => {
+            expect(await seen('it-1', role)).toEqual(['u2', 'u1']);
+        });
     });
 
     it('reports a permanent e-form access as endDate null', async () => {

@@ -133,6 +133,15 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
         expect(w.built[0].grantedOn).toBe(localDateKey(GRANTED_AT, DEFAULT_TIMEZONE));
     });
 
+    it('a form picked for the correction is used although it counts as discarded until then; one ICT took back is not', async () => {
+        const picked = (files: Row[], extra: Row[] = []) => world({ uploads: [{ id: V1, version: 1, status: 'VALIDATED', signedEndDate: END, files: [] }, { id: V2, version: 2, status: 'DISCARDED', signedEndDate: null, files }, ...extra] });
+        const w = picked([{ forRepair: true }]);
+        await w.service.repair(ICT, TID, dto({ uploadId: V2, paperEndDate: END }));
+        expect(w.uploads.map((u) => u.status)).toEqual(['SUPERSEDED', 'VALIDATED']);
+        await expect(picked([{}]).service.repair(ICT, TID, dto({ uploadId: V2, paperEndDate: END }))).rejects.toThrow('sudah dibuang');
+        await expect(picked([{ forRepair: true }], [{ id: 'v3', version: 3, status: 'STALE', files: [] }]).service.repair(ICT, TID, dto({ uploadId: V2, paperEndDate: END }))).rejects.toThrow('tidak berlaku lagi');
+    });
+
     it('another form: that one becomes the form in use, the earlier one is history', async () => {
         const w = world();
         await w.service.repair(ICT, TID, dto({ uploadId: V2, paperEndDate: END }));

@@ -400,10 +400,12 @@ export class RequestFlowQueryService {
             if (typeof value === 'string' ? value.trim() : typeof value === 'number' || typeof value === 'boolean') fields[key] = String(value);
         }
         const credentials = await this.dataSource.manager.count(EFormCredential, { where: { eformRequestId: eform.id } });
-        const uploads = await this.dataSource.manager.find(EFormSignedUpload, {
+        const allUploads = await this.dataSource.manager.find(EFormSignedUpload, {
             where: { eformRequestId: eform.id },
             order: { version: 'DESC' },
         });
+        // A discarded file may be someone else's form: only IT of the site gets to know about it.
+        const uploads = role === 'ICT' ? allUploads : allUploads.filter((u) => u.status !== 'DISCARDED');
         const uploadPeople = await this.names(uploads.flatMap((u) => [u.uploadedById, u.reviewedById]));
         return {
             formType: eform.formType,

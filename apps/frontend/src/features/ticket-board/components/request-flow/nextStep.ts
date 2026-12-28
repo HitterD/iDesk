@@ -1,6 +1,6 @@
 import { flowApprovalLabels } from './approvalLabels';
 import { givesNoCredentials } from './dialogs/accessData';
-import { closureLabel, isAdministrativeClosure, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { closureLabel, isAdministrativeClosure, latestSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -114,7 +114,7 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
     if (role === 'ICT') return forIt(view, step, P, slotsOffered, viewerId);
     if (role === 'REQUESTER') {
         if (phase === 'upload') {
-            const latest = view.eform?.signedUploads?.[0];
+            const latest = latestSignedForm(view);
             if (latest?.status === 'STALE') {
                 return step({
                     mine: true, icon: 'upload', title: 'Isian berubah, upload form ber-TTD yang baru',
@@ -220,8 +220,8 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 tone: 'navy',
                 icon: 'hourglass',
                 title: 'Menunggu form ber-TTD',
-                sub: view.eform?.signedUploads?.[0]?.status === 'STALE'
-                    ? `${view.eform.signedUploads[0].revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
+                sub: latestSignedForm(view)?.status === 'STALE'
+                    ? `${latestSignedForm(view)?.revisionReason ?? 'Isian diubah'}, jadi form yang lama tidak berlaku. Pemohon perlu mengupload form yang baru.`
                     : view.accessIssue ? `${ISSUE_LABEL}: ${view.accessIssue.note}` : 'Pemohon belum mengunggah form yang sudah ditandatangani.',
                 second: P('fulfill', 'Berikan akses', 'key', ''),
                 more: [
@@ -315,7 +315,7 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 });
             }
             if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
-                const hasUploads = (view.eform?.signedUploads?.length ?? 0) > 0;
+                const hasUploads = Boolean(latestSignedForm(view));
                 return step({
                     mine: true,
                     icon: 'check',
