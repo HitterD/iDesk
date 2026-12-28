@@ -113,7 +113,8 @@ export class RequestFulfillFlowService {
             this.checkExpiry(eform, dto.accessExpiresAt);
             const paper = await paperOf(manager, ctx, dto);
             if (!paper && eform.approvalMode === 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.noForm);
-            if (named && eform.formType === EFormType.EMAIL) await this.assertMailbox(manager, eform.id, dto);
+            // Whether the caller named the form or the newest one is taken: the rule is the same.
+            if (paper && eform.formType === EFormType.EMAIL) await this.assertMailbox(manager, eform.id, dto);
             const paperEnd = paper ? await this.signedEnd(manager, eform, paper, dto) : signedEndOf(eform);
 
             const keptCredentials = await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
