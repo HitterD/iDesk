@@ -19,6 +19,7 @@ import {
 } from '../ticket-detail/ActivityEvent';
 import { currentStep, flowSteps, isStopped, staffTodo, statusSentence, type EFormStatus, type EFormTicketPhase, type TicketEFormRequest } from './eformFlow';
 import { SimpleEFormCard } from './SimpleEFormCard';
+import { CLOSED_KEEPING_ACCESS_LABEL } from '../request-flow/flowTypes';
 import { useCancelEFormProposal } from './useTicketEForm';
 import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import '../ticket-hardware/ticket-hardware.css';
@@ -94,7 +95,9 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
     const isWithoutRequester = event.phase === 'FULFILLED' && Boolean(event.withoutRequester);
     const notes = event.notes ?? reason ?? '';
     const meta = isWithoutRequester ? { icon: CheckCircle2, text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`, tone: 'ok' as const } : (known ?? FALLBACK_PHASE);
-    const text = isWithoutRequester ? meta.text : phaseLineText(event.phase, known?.text, content);
+    // The message itself says which closing it was: an access given earlier is not "not given".
+    const keptAccess = event.phase === 'CLOSED_WITHOUT_ACCESS' && Boolean(content?.startsWith(CLOSED_KEEPING_ACCESS_LABEL));
+    const text = isWithoutRequester ? meta.text : keptAccess ? 'ditutup tanpa form ber-TTD baru' : phaseLineText(event.phase, known?.text, content);
     const moveText = ticketMove
         ? (event.phase === 'CLOSED_WITHOUT_ACCESS' && ticketMove === 'closed' ? 'Tiket ditutup' : TICKET_MOVE_TEXT[ticketMove])
         : null;

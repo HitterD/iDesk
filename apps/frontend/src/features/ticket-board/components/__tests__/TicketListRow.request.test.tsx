@@ -159,7 +159,7 @@ describe('TicketListRow request tickets', () => {
         expect(onUpdateStatus).not.toHaveBeenCalled();
     });
 
-    it('request ticket waiting on a signature: picking Resolved ticks the requester\'s file', async () => {
+    it('request ticket waiting on a signature: picking Resolved lists the requester\'s file and stores nothing by itself', async () => {
         vi.clearAllMocks();
         const user = userEvent.setup();
         vi.stubGlobal('fetch', vi.fn(async () => new Response('%PDF')));
@@ -169,6 +169,7 @@ describe('TicketListRow request tickets', () => {
                 : {
                     kind: 'EFORM', phase: 'appr_gm', phaseLabel: 'Menunggu GM', route: 'MANAGER_GM', managerId: null, gmId: null,
                     hardwareSource: null, returnedReason: null, rescheduleCount: 0, documentVersion: 1, revisions: [], viewerRoleInFlow: 'ICT',
+                    eform: { formType: 'VPN', approvalMode: 'IN_APP', documentNumber: 'F/1', startDate: '2027-01-01', endDate: '2027-12-31', fields: {}, hasCredentials: false, requiresGm: true, signedUploads: [] },
                 },
         }));
         render(
@@ -183,7 +184,9 @@ describe('TicketListRow request tickets', () => {
         await user.click(statusTriggers[statusTriggers.length - 1]);
         await user.click(screen.getByRole('option', { name: 'Resolved' }));
 
-        expect(await screen.findByRole('radio', { name: /ttd\.pdf/, checked: true })).toBeInTheDocument();
+        expect(await screen.findByRole('radio', { name: /ttd\.pdf/, checked: false })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Berikan akses' })).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
         vi.unstubAllGlobals();
     });
 

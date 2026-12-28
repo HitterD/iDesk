@@ -11,6 +11,7 @@ import { HardwareRequestActivity } from '../../hardware-request/domain/entities/
 import { ActivityAction } from '../../hardware-request/domain/enums/activity-action.enum';
 import { RequestStatus } from '../../hardware-request/domain/enums/request-status.enum';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
+import { NUMBER_LABEL } from '../domain/grant-revision';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentService } from './request-document.service';
 import { EformSignedUploadService, type SignedFormRenumber } from './eform-signed-upload.service';
@@ -88,7 +89,7 @@ export class RequestDocumentNumberService {
             }
 
             // The number is printed on the document: a new number is a new version, so an old paper never matches it.
-            await this.documents.bump(ctx.flow.id, 'DIG', `Nomor dokumen diubah — ${value}`, actor.userId, manager);
+            await this.documents.bump(ctx.flow.id, 'DIG', `${NUMBER_LABEL} — ${value}`, actor.userId, manager);
             if (ctx.hardware) {
                 await manager.save(HardwareRequestActivity, manager.create(HardwareRequestActivity, {
                     requestId: id, actorId: actor.userId, action: ActivityAction.UPDATED,

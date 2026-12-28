@@ -265,19 +265,36 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         expect(withRev.sub).toContain('Kurang TTD GM');
     });
 
-    it('ICT can close without access in upload phase, but keeps Form valid and Minta revisi after upload', () => {
+    it('ICT gives access from the upload phase on; closing without access is in the menu, Minta revisi after the upload', () => {
         const uploadIt = as(paperView('upload'), 'ICT');
-        expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'resolveWithoutRequester', label: 'Tutup tanpa pemberian akses' } });
+        expect(uploadIt).toMatchObject({ mine: false, title: 'Menunggu form ber-TTD', second: { act: 'fulfill', label: 'Berikan akses' } });
+        expect(uploadIt.more).toContainEqual(expect.objectContaining({ act: 'resolveWithoutRequester', label: 'Tutup tanpa pemberian akses' }));
+        expect(uploadIt.more).toContainEqual(expect.objectContaining({ act: 'uploadSigned' }));
         expect(as(paperView('fulfill'), 'ICT')).toMatchObject({
             mine: true,
-            primary: { act: 'fulfill', label: 'Form valid' },
+            primary: { act: 'fulfill', label: 'Berikan akses' },
         });
         expect(as(paperView('fulfill'), 'ICT').second).toBeUndefined();
         expect(as(paperView('fulfill', 'Kurang TTD GM'), 'ICT')).toMatchObject({
             mine: true,
-            primary: { act: 'fulfill', label: 'Form valid' },
+            primary: { act: 'fulfill', label: 'Berikan akses' },
             second: { act: 'reviseSigned', label: 'Minta revisi' },
         });
+    });
+
+    it('e-form waiting on a signature: ICT can give access right away, the reminder moves to the menu', () => {
+        const n = as(eform({ phase: 'appr_gm' }), 'ICT');
+        expect(n).toMatchObject({ mine: false, second: { act: 'fulfill', label: 'Berikan akses' } });
+        expect(n.more.map((m) => m.act)).toContain('remind');
+    });
+
+    it('an access given earlier is never called "not given" when the request is closed without a new form', () => {
+        const base = paperView('rejected');
+        const closed = { ...base, administrativeClosureReason: 'Form baru tidak dikirim', eform: { ...base.eform!, hasCredentials: true } };
+        expect(as({ ...closed, accessKept: true }, 'REQUESTER')).toMatchObject({ title: 'Ditutup tanpa form ber-TTD baru', more: [{ act: 'showCred' }] });
+        expect(as({ ...closed, accessKept: true }, 'REQUESTER').sub).not.toMatch(/Tidak ada akses/);
+        expect(as(closed, 'REQUESTER')).toMatchObject({ title: 'Ditutup tanpa pemberian akses', more: [] });
+        expect(as({ ...paperView('upload'), grantedBy: { name: 'Raka', at: '2026-12-01' } }, 'ICT').more.map((m) => m.label)).toContain('Tutup tanpa form baru');
     });
 
     it('ICT on unstarted CONFIRMED install gets resolveWithoutRequester in more menu', () => {

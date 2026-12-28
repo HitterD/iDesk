@@ -15,6 +15,7 @@ import { CredentialDialog, type Credentials } from './dialogs/CredentialDialog';
 import { DocNumberDialog } from './dialogs/DocNumberDialog';
 import { EditItemsDialog } from './dialogs/EditItemsDialog';
 import { FulfillDialog } from './dialogs/FulfillDialog';
+import { GrantAccessContainer } from './dialogs/GrantAccessContainer';
 import { InstallDoneDialog } from './dialogs/InstallDoneDialog';
 import { IssueDialog } from './dialogs/IssueDialog';
 import { ProcurementDialog } from './dialogs/ProcurementDialog';
@@ -26,7 +27,7 @@ import { UploadSignedFormContainer } from './dialogs/UploadSignedFormContainer';
 
 export type RequestPanelDialog =
     | 'editDetails' | 'reviewDetails'
-    | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'issue'
+    | 'review' | 'approve' | 'procure' | 'arrived' | 'schedule' | 'pickSlot' | 'installDone' | 'directHandover' | 'fulfill' | 'grant' | 'issue'
     | 'uploadSigned' | 'reviseSigned' | 'signedResolve'
     | 'editItems' | 'reviewItems' | 'docNumber' | 'credentials' | 'rejectIT' | 'cancelReq' | null;
 
@@ -106,6 +107,9 @@ export function RequestFlowDialogs({
                 <InstallDoneDialog open directHandover onClose={close} signerName={user?.fullName ?? ''}
                     items={readyItems}
                     onSubmit={(payload) => send(flowCalls.installDone(ticketId, payload))} />
+            )}
+            {dialog === 'grant' && (
+                <GrantAccessContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={close} onDone={() => { refresh(); close(); }} />
             )}
             {dialog === 'fulfill' && (
                 <FulfillDialog

@@ -19,8 +19,8 @@ export interface SignedUploadFileMeta {
 export interface SignedUploadVersion {
     id: string;
     version: number;
-    /** STALE: the answers changed after this version was signed; `revisionReason` says which. */
-    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE';
+    /** STALE: the answers changed after this version was signed; `revisionReason` says which. DISCARDED: ICT took back a wrong file. */
+    status: 'PENDING_REVIEW' | 'REVISION_REQUESTED' | 'VALIDATED' | 'SUPERSEDED' | 'STALE' | 'DISCARDED';
     revisionReason: string | null;
     uploadedById: string;
     uploadedByName?: string | null;
@@ -69,6 +69,8 @@ export interface RequestFlowView {
     phase: FlowPhase;
     phaseLabel: string;
     administrativeClosureReason?: string;
+    /** Closed without a new signed form, but the access given earlier still stands. */
+    accessKept?: boolean;
     phaseSince?: string | null;
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;
@@ -108,6 +110,10 @@ export interface RequestFlowView {
 export const RESCHEDULE_LIMIT = 3;
 
 export const CLOSED_WITHOUT_ACCESS_LABEL = 'Ditutup tanpa pemberian akses';
+export const CLOSED_KEEPING_ACCESS_LABEL = 'Ditutup tanpa form ber-TTD baru';
+
+/** How an administrative closure reads: an access given earlier is never called "not given". */
+export const closureLabel = (closed?: { accessKept?: boolean } | null): string => (closed?.accessKept ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL);
 
 export function isAdministrativeClosure(
     view?: Partial<Pick<RequestFlowView, 'kind' | 'phase' | 'phaseLabel' | 'administrativeClosureReason'>> | null,

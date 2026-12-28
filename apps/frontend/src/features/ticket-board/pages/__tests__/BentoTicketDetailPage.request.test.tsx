@@ -296,14 +296,14 @@ describe('BentoTicketDetailPage request ticket', () => {
         expect(vi.mocked(api.patch)).not.toHaveBeenCalled();
     });
 
-    it('E-Form in appr_gm phase: header Resolved opens "Selesaikan dengan form ber-TTD" and never PATCHes the status', async () => {
+    it('E-Form in appr_gm phase: header Resolved opens "Berikan akses" and never PATCHes the status', async () => {
         const user = userEvent.setup();
         vi.mocked(api.post).mockResolvedValue({ data: {} });
         vi.mocked(api.patch).mockResolvedValue({ data: {} });
         vi.mocked(api.get).mockImplementation((url: string) => {
             if (url === `/tickets/${initialTicket.id}`) return Promise.resolve({ data: { ...REQUEST_TICKET, status: 'IN_PROGRESS', isNonSla: true, requestKind: 'EFORM', flowPhase: 'appr_gm' } });
             if (url === `/request-flow/${initialTicket.id}`) {
-                return Promise.resolve({ data: { ...FLOW, kind: 'EFORM', phase: 'appr_gm', phaseLabel: 'Menunggu GM', route: 'MANAGER_GM' } });
+                return Promise.resolve({ data: { ...FLOW, kind: 'EFORM', phase: 'appr_gm', phaseLabel: 'Menunggu GM', route: 'MANAGER_GM', hardware: undefined, eform: { formType: 'VPN', approvalMode: 'IN_APP', documentNumber: 'F/1', startDate: '2027-01-01', endDate: '2027-12-31', fields: {}, hasCredentials: false, requiresGm: true, signedUploads: [] } } });
             }
             if (url === '/ticket-attributes') return Promise.resolve({ data: { categories: [], priorities: [], devices: [], software: [] } });
             if (url === '/sla-config') return Promise.resolve({ data: [] });
@@ -318,7 +318,7 @@ describe('BentoTicketDetailPage request ticket', () => {
         await user.click(screen.getByRole('button', { name: 'Status: In Progress' }));
         await user.click(screen.getByRole('option', { name: 'Resolved' }));
 
-        expect(await screen.findByRole('dialog', { name: 'Selesaikan dengan form ber-TTD' })).toBeInTheDocument();
+        expect(await screen.findByRole('dialog', { name: 'Berikan akses' })).toBeInTheDocument();
         expect(vi.mocked(api.patch)).not.toHaveBeenCalled();
     });
 

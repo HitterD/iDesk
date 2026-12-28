@@ -70,13 +70,15 @@ describe('RequestFlowQueryService.view', () => {
             expect(view).not.toHaveProperty('resolved');
         });
 
-        it('shows the reported issue only while IT has to fix it, and never as an answer of the form', async () => {
+        it('shows the reported issue until IT fixed it, also while a new form is awaited, and never as an answer of the form', async () => {
             const accessIssue = { note: 'Password salah', byName: 'Leony', at: '2026-12-23T08:38:00.000Z' };
             const open = await setup(at(EFormStatus.PENDING_ICT, { status: 'IN_PROGRESS' }, { accessIssue })).service.view(viewer('req-1'), TID);
             expect(open).toMatchObject({ phase: 'fulfill', accessIssue });
             expect(open.eform!.fields).not.toHaveProperty('accessIssue');
             const later = await setup(at(EFormStatus.AWAITING_SIGNED_UPLOAD, { status: 'IN_PROGRESS' }, { accessIssue })).service.view(viewer('req-1'), TID);
-            expect(later).not.toHaveProperty('accessIssue');
+            expect(later).toMatchObject({ phase: 'upload', accessIssue });
+            const ended = await setup(at(EFormStatus.CANCELLED, { status: 'CLOSED' }, { accessIssue })).service.view(viewer('req-1'), TID);
+            expect(ended).not.toHaveProperty('accessIssue');
         });
 
         it('a hardware request that is resolved keeps its own wording', async () => {

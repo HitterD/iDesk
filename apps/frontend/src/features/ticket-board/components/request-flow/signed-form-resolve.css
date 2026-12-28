@@ -1,16 +1,6 @@
-/* "Selesaikan dengan form ber-TTD" (SignedFormResolveDialog). */
+/* "Simpan form ber-TTD" for hardware (SignedFormResolveDialog); the spinner and radio are shared with "Berikan akses". */
 .ticket-action-dialog.sfr-dialog { width: min(920px, calc(100vw - 24px)); }
 .sfr-head { display: grid; gap: 10px; }
-.sfr-steps { display: flex; gap: 6px; list-style: none; margin: 2px 0 0; padding: 0; font-size: 12.5px; font-weight: 650; color: hsl(var(--muted-foreground)); }
-.sfr-steps li { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 4px; border-radius: 999px; background: hsl(var(--muted)); transition: background .25s, color .25s; }
-.sfr-steps li > span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: hsl(var(--card)); font-size: 11px; transition: background .25s, color .25s, transform .3s cubic-bezier(.34, 1.56, .64, 1); }
-.sfr-steps li > span svg { width: 12px; height: 12px; }
-.sfr-steps li.is-cur { background: hsl(var(--req-navy-bg)); color: hsl(var(--req-navy)); }
-.sfr-steps li.is-cur > span { background: hsl(var(--req-navy)); color: #fff; }
-.sfr-steps li.is-done { color: hsl(142 64% 30%); }
-.sfr-steps li.is-done > span { background: hsl(142 64% 36%); color: #fff; transform: scale(1.08); }
-.dark .sfr-steps li.is-cur { background: hsl(222 40% 22%); color: hsl(222 90% 82%); }
-.dark .sfr-steps li.is-done { color: hsl(142 60% 70%); }
 
 .sfr-body { animation: sfr-in .28s cubic-bezier(.2, .8, .2, 1); }
 @keyframes sfr-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
@@ -87,23 +77,6 @@
 .sfr-reason { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease, opacity .3s; opacity: 0; }
 .sfr-reason.is-open { grid-template-rows: 1fr; opacity: 1; }
 .sfr-reason > div { overflow: hidden; }
-.sfr-chosen { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: hsl(142 60% 95%); border: 1px solid hsl(142 50% 82%); }
-.sfr-chosen__ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: hsl(142 64% 36%); color: #fff; }
-.sfr-chosen__ic svg { width: 18px; height: 18px; }
-.sfr-chosen > span:nth-child(2) { display: grid; min-width: 0; font-size: 13px; }
-.sfr-chosen > span:nth-child(2) span { font-size: 11.5px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dark .sfr-chosen { background: hsl(142 30% 13%); border-color: hsl(142 30% 25%); }
-
-.sfr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.sfr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 11px; border-radius: 999px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, transform .12s; }
-.sfr-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-.sfr-chip svg { width: 14px; height: 14px; flex: none; }
-.sfr-chip:active { transform: scale(.97); }
-.sfr-chip.is-on { border-color: hsl(var(--req-navy)); background: hsl(var(--req-navy-bg)); color: hsl(var(--req-navy)); }
-.dark .sfr-chip.is-on { background: hsl(222 40% 20%); color: hsl(222 90% 82%); }
-
-.sfr-audit { padding: 10px 12px; border-radius: 12px; background: hsl(var(--muted)); font-size: 12.5px; }
-.sfr-audit ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; color: hsl(var(--muted-foreground)); }
 
 .sfr-foot { align-items: center; flex-wrap: wrap; }
 .sfr-foot__err { flex-basis: 100%; margin: 0; }

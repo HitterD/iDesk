@@ -4,12 +4,6 @@ import { SignedFormResolveDialog } from '../SignedFormResolveDialog';
 import { collectChatFormCandidates } from '../../signedFormSources';
 
 vi.mock('@/lib/pdf/PdfCanvasViewer', () => ({ PdfCanvasViewer: ({ label }: { label: string }) => <div data-testid="pdf">{label}</div> }));
-vi.mock('@/components/ui/SignaturePicker', () => ({
-    SignaturePicker: ({ onChange }: { onChange: (s: unknown) => void }) => (
-        <button type="button" onClick={() => onChange({ useSavedSignature: true, signatureData: 'x', signatureSource: 'saved', saveForNext: false })}>Pakai TTD</button>
-    ),
-    toSignaturePayload: () => ({ useSavedSignature: true, signatureSource: 'saved' }),
-}));
 
 afterEach(cleanup);
 
@@ -24,11 +18,13 @@ const approvals = [
     { role: 'GM' as const, label: 'GM', name: 'Maria', signed: false },
 ];
 
+const saveButton = () => screen.getByRole('button', { name: /Simpan form ber-TTD/ }) as HTMLButtonElement;
+
 function setup(qr: string | null) {
     const onSubmit = vi.fn(async () => undefined);
     const candidates = collectChatFormCandidates(messages, 'req');
     render(
-        <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} formType="VPN" endDate="2027-12-31" approvals={approvals}
+        <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} approvals={approvals}
             candidates={candidates} viewerName="Raka"
             loadCandidate={async (c) => new File(['%PDF'], c.name, { type: 'application/pdf' })} readQr={async () => qr} onSubmit={onSubmit} />,
     );
@@ -49,36 +45,19 @@ describe('SignedFormResolveDialog', () => {
         expect(await screen.findByText(/QR cocok: T-1 v3/)).toBeTruthy();
         expect(screen.getByRole('radio', { name: /ttd\.pdf/ }).getAttribute('aria-checked')).toBe('true');
         expect(screen.getByText(/Dicatat TTD kertas, diimpor oleh Raka/)).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: /Lanjut/ }));
-        expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
-        expect(screen.getByRole('button', { name: /Simpan & Resolved/ })).toBeDisabled();
-        fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
-        fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dewi.vpn' } });
-        fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
-        fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Akses VPN diaktifkan di FortiGate' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Pakai TTD' }));
-        fireEvent.click(screen.getByRole('button', { name: /Simpan & Resolved/ }));
+        fireEvent.click(saveButton());
         await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-        const payload = (onSubmit.mock.calls[0] as unknown[])[0] as { source: { from: string; candidate: { path: string } }; reason?: string; fulfill: Record<string, unknown> };
+        const payload = (onSubmit.mock.calls[0] as unknown[])[0] as { source: { from: string; candidate: { path: string } }; reason?: string };
         expect(payload.source.candidate.path).toBe('/uploads/b.pdf');
         expect(payload.reason).toBeUndefined();
-        expect(payload.fulfill).toMatchObject({ mode: 'CREDENTIALS', server: '203.0.113.24', username: 'dewi.vpn', passwordKept: true, complete: true, accessExpiresAt: '2027-12-31' });
     });
 
     it('never blocks on the QR: an older or unreadable QR is shown, with an optional note', async () => {
         const { onSubmit } = setup('T-1/v2');
         expect(await screen.findByText(/QR menunjuk dokumen v2, terbaru v3/)).toBeTruthy();
-        expect((screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement).disabled).toBe(false);
+        expect(saveButton().disabled).toBe(false);
         fireEvent.change(screen.getByLabelText('Catatan impor'), { target: { value: 'GM tanda tangan di form v2' } });
-        fireEvent.click(screen.getByRole('button', { name: /Lanjut/ }));
-        expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
-        expect(screen.getByRole('button', { name: /Simpan & Resolved/ })).toBeDisabled();
-        fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
-        fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dewi.vpn' } });
-        fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
-        fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Akses VPN diaktifkan di FortiGate' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Pakai TTD' }));
-        fireEvent.click(screen.getByRole('button', { name: /Simpan & Resolved/ }));
+        fireEvent.click(saveButton());
         await waitFor(() => expect(onSubmit).toHaveBeenCalled());
         expect((onSubmit.mock.calls[0] as unknown[])[0]).toMatchObject({ qr: 'T-1/v2', reason: 'GM tanda tangan di form v2' });
     });
@@ -86,24 +65,24 @@ describe('SignedFormResolveDialog', () => {
     it('lets an Agent go on when no QR is found', async () => {
         setup(null);
         expect(await screen.findByText(/QR tidak terbaca/)).toBeTruthy();
-        expect((screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement).disabled).toBe(false);
+        expect(saveButton().disabled).toBe(false);
     });
 });
 
 describe('preselection when the chat loads after the dialog is open', () => {
     const dialog = (list: ReturnType<typeof collectChatFormCandidates>) => (
-        <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} formType="VPN" approvals={approvals}
+        <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} approvals={approvals}
             candidates={list} viewerName="Raka"
             loadCandidate={async (c) => new File(['%PDF'], c.name, { type: 'application/pdf' })} readQr={async () => 'T-1/v3'} onSubmit={async () => undefined} />
     );
     const checked = (name: RegExp) => screen.getByRole('radio', { name }).getAttribute('aria-checked');
 
-    it('ticks the requester\'s newest file once the messages arrive, so "Lanjut" turns on', async () => {
+    it('ticks the requester\'s newest file once the messages arrive, so the save button turns on', async () => {
         const { rerender } = render(dialog([]));
         rerender(dialog(collectChatFormCandidates(messages, 'req')));
         expect(await screen.findByText(/QR cocok/)).toBeTruthy();
         expect(checked(/ttd\.pdf/)).toBe('true');
-        expect((screen.getByRole('button', { name: /Lanjut/ }) as HTMLButtonElement).disabled).toBe(false);
+        expect(saveButton().disabled).toBe(false);
     });
 
     it('keeps the file ICT picked when a newer one from the requester arrives', async () => {
@@ -116,33 +95,16 @@ describe('preselection when the chat loads after the dialog is open', () => {
     });
 });
 
-describe('paper-sign + fulfill bodies', () => {
-    it('sends the chat file by message and path, all steps, and names the access document in the note', async () => {
-        const { paperSignForm, fulfillBody } = await import('../SignedFormResolveContainer');
+describe('paper-sign body', () => {
+    it('sends the chat file by message and path, all steps', async () => {
+        const { paperSignForm } = await import('../SignedFormResolveContainer');
         const candidate = collectChatFormCandidates(messages, 'req')[1];
-        const payload = { source: { from: 'chat' as const, candidate }, qr: 'T-1/v3', fulfill: { mode: 'NO_CREDENTIALS', note: 'Akses aktif' } };
+        const payload = { source: { from: 'chat' as const, candidate }, qr: 'T-1/v3' };
         const form = paperSignForm(payload);
         expect(form.get('messageId')).toBe('b');
         expect(form.get('attachmentPath')).toBe('/uploads/b.pdf');
         expect(form.get('allSteps')).toBe('true');
         expect(form.get('file')).toBeNull();
-        expect(fulfillBody(payload, 'c.pdf')).toEqual({ mode: 'NO_CREDENTIALS', note: 'Akses aktif\nDokumen akses: c.pdf (dikirim di chat)', complete: true });
-    });
-});
-
-describe('hardware approvals', () => {
-    it('ends at the form: no access step, the one button saves the signed form', async () => {
-        const onSubmit = vi.fn(async () => undefined);
-        render(
-            <SignedFormResolveDialog open onClose={() => undefined} ticketNumber="T-1" version={3} formType="" approvals={approvals}
-                candidates={collectChatFormCandidates(messages, 'req')} viewerName="Raka" withAccessStep={false}
-                loadCandidate={async (c) => new File(['%PDF'], c.name, { type: 'application/pdf' })} readQr={async () => 'T-1/v3'} onSubmit={onSubmit} />,
-        );
-        await screen.findByText(/QR cocok/);
-        expect(screen.queryByRole('button', { name: /Lanjut/ })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: /Simpan form ber-TTD/ }));
-        await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-        expect((onSubmit.mock.calls[0] as unknown[])[0]).toMatchObject({ fulfill: {} });
     });
 });
 

@@ -33,6 +33,8 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
 // Dev request logging stays off under vitest: a test that leaves a request unmocked can make these
 // logs fire after its file has finished, which vitest reports as an unhandled teardown error.
 const logRequests = import.meta.env.DEV && import.meta.env.MODE !== 'test';
+/** Bodies that carry a password never reach the console, not even in development. */
+const CARRIES_PASSWORD = /\/auth\/|\/fulfill$|\/final-document\//;
 
 axiosRetry(api, {
     retries: 3,
@@ -73,7 +75,7 @@ api.interceptors.request.use(
         if (logRequests) {
             console.group(`${config.method?.toUpperCase()} ${config.url} [${requestId}]`);
             if (config.params) console.log('Params:', config.params);
-            if (config.data && !(config.data instanceof FormData) && !config.url?.includes('/auth/')) console.log('Data:', config.data);
+            if (config.data && !(config.data instanceof FormData) && !CARRIES_PASSWORD.test(config.url ?? '')) console.log('Data:', config.data);
             console.groupEnd();
         }
 

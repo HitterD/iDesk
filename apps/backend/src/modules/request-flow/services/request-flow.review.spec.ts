@@ -48,7 +48,8 @@ function setup(ctx: FlowContext) {
         create: jest.fn((_e: unknown, v: unknown) => v),
         update: jest.fn(async () => undefined),
         delete: jest.fn(async () => undefined),
-        findOne: jest.fn(async () => null),
+        findOne: jest.fn(async (): Promise<unknown> => null),
+        find: jest.fn(async (): Promise<unknown[]> => []),
     };
     const dataSource = {
         transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)),
@@ -443,6 +444,23 @@ describe('RequestFlowReviewService.cancel', () => {
         const { service, manager } = setup(context({ phase: 'review' }, 'EFORM'));
         await service.cancel(REQ, TID);
         expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, expect.objectContaining({ status: EFormStatus.CANCELLED }));
+    });
+
+    it('an access given earlier stays watched after its request is cancelled, on the date that was given', async () => {
+        const base = context({ phase: 'other' }, 'EFORM');
+        const formData = { alasan: 'WFH', sampaiTanggal: '2027-12-31', givenEndDate: '2027-06-30' };
+        const cancel = async (labels: string[], credential: unknown = null) => {
+            const made = setup({ ...base, eform: { ...base.eform!, status: EFormStatus.AWAITING_SIGNED_UPLOAD, formData } as never });
+            made.manager.find.mockResolvedValue(labels.map((label) => ({ label })));
+            made.manager.findOne.mockResolvedValue(credential);
+            await made.service.cancel(IT, TID);
+            expect(made.manager.delete).not.toHaveBeenCalled();
+            return (made.manager.update.mock.calls as any[]).find(([entity]) => entity === EFormRequest)[2];
+        };
+        const granted = ['Dibuat dari pengajuan', 'Form valid & akses diberikan — Bagas'];
+        expect((await cancel(granted)).formData).toEqual({ ...formData, accessKeptOnClosure: true });
+        expect((await cancel(granted, { accessExpiresAt: new Date('2027-05-31T00:00:00+07:00') })).formData).toMatchObject({ accessKeptOnClosure: true, givenEndDate: '2027-05-31' });
+        expect(await cancel(['Dibuat dari pengajuan'])).not.toHaveProperty('formData');
     });
 
     it('the requester cannot withdraw once IT is processing it; IT still can before the install', async () => {

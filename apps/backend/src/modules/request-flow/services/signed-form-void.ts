@@ -10,15 +10,17 @@ import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upl
 export async function voidSignedFormWith(
     manager: EntityManager, eform: Pick<EFormRequest, 'id' | 'status' | 'approvalMode'>, actorId: string, changedParts: readonly string[],
 ): Promise<number | null> {
-    if (eform.approvalMode !== 'PAPER_UPLOAD' || eform.status !== EFormStatus.PENDING_ICT) return null;
+    // An older request that is signed in the app may hold a paper form IT saved; there the approval itself starts again.
+    const inApp = eform.approvalMode !== 'PAPER_UPLOAD';
+    if (!inApp && eform.status !== EFormStatus.PENDING_ICT) return null;
     const latest = await manager.findOne(EFormSignedUpload, { where: { eformRequestId: eform.id }, order: { version: 'DESC' } });
-    if (!latest) return null;
+    if (!latest || (inApp && latest.status === 'STALE')) return null;
     const names = changedParts.map((part, i) => (i === 0 ? part : part.toLowerCase()));
     const parts = names.length > 1 ? `${names.slice(0, -1).join(', ')} dan ${names[names.length - 1]}` : names[0];
     await manager.update(EFormSignedUpload, { id: latest.id }, {
         status: 'STALE', revisionReason: `${parts} diubah`, reviewedById: actorId, reviewedAt: new Date(),
     });
-    return latest.version;
+    return inApp ? null : latest.version;
 }
 
 /** The chat line of that edit; empty when no signed form was voided. */

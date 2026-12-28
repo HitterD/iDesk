@@ -297,3 +297,37 @@ describe('EformSignedUploadService.revise & getFile', () => {
             .rejects.toBeInstanceOf(NotFoundException);
     });
 });
+
+describe('EformSignedUploadService: older requests signed in the app', () => {
+    const inApp = (status = EFormStatus.PENDING_GM, formType = EFormType.VPN) => makeCtx({ approvalMode: 'IN_APP', status, formType });
+    const change = (env: ReturnType<typeof setup>) => (env.manager.update.mock.calls as unknown as Array<[unknown, unknown, Record<string, unknown>]>);
+
+    it('ICT stores a paper form without touching the running approval; the requester and Synology NAS cannot', async () => {
+        const env = setup(inApp());
+        await env.service.upload(ICT, TID, [pdfFile()]);
+        expect(env.saved[0]).toMatchObject({ version: 1, status: 'PENDING_REVIEW' });
+        expect(change(env).some(([entity]) => entity === EFormRequest)).toBe(false);
+        expect(env.notifier.tellIctOnUpload).not.toHaveBeenCalled();
+        await expect(setup(inApp()).service.upload(REQUESTER, TID, [pdfFile()])).rejects.toBeInstanceOf(ConflictException);
+        await expect(setup(inApp(EFormStatus.PENDING_ICT, EFormType.SYNOLOGY_NAS)).service.upload(ICT, TID, [pdfFile()])).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('ICT takes a wrong file back: it is marked, not deleted', async () => {
+        const env = setup(inApp(), { id: UPID, version: 1, status: 'PENDING_REVIEW' });
+        await env.service.discard(ICT, TID, UPID);
+        expect(change(env)).toEqual([[EFormSignedUpload, { id: UPID }, expect.objectContaining({ status: 'DISCARDED', reviewedById: 'it-1' })]]);
+        expect(env.audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ newValue: { ticketId: TID, uploadId: UPID } }));
+    });
+
+    it('is refused to anyone else, on the normal paper flow, and for a version that is evidence', async () => {
+        const pending = { id: UPID, version: 1, status: 'PENDING_REVIEW' as const };
+        for (const actor of [REQUESTER, { ...ICT, role: UserRole.MANAGER }, { ...ICT, siteId: 'site-2' }]) {
+            await expect(setup(inApp(), pending).service.discard(actor, TID, UPID)).rejects.toBeInstanceOf(ForbiddenException);
+        }
+        await expect(setup(makeCtx({ status: EFormStatus.PENDING_ICT }), pending).service.discard(ICT, TID, UPID)).rejects.toBeInstanceOf(ConflictException);
+        for (const status of ['VALIDATED', 'STALE'] as const) {
+            await expect(setup(inApp(), { ...pending, status }).service.discard(ICT, TID, UPID)).rejects.toBeInstanceOf(ConflictException);
+        }
+        await expect(setup(inApp(), null).service.discard(ICT, TID, UPID)).rejects.toBeInstanceOf(NotFoundException);
+    });
+});

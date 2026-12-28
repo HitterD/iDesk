@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/stores/useAuth';
 import { TicketActionDialog } from '../ticket-detail/TicketActionDialog';
 import { FulfillDialog } from './dialogs/FulfillDialog';
+import { GrantAccessContainer } from './dialogs/GrantAccessContainer';
 import { InstallDoneDialog } from './dialogs/InstallDoneDialog';
-import { canResolveFromFlow, hasOfferedSlots, isApprovalPhase, isWithoutRequesterFlow, requestNextStepMessage } from './requestFinalStep';
-import { SignedFormResolveContainer } from './dialogs/SignedFormResolveContainer';
+import { canResolveFromFlow, grantsWithForm, hasOfferedSlots, isWithoutRequesterFlow, requestNextStepMessage } from './requestFinalStep';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from './useRequestFlow';
 
 interface RequestFinalStepModalProps {
@@ -16,12 +16,16 @@ interface RequestFinalStepModalProps {
     requesterId?: string;
 }
 
-/** Opens the request-flow final step (`InstallDoneDialog` or `FulfillDialog`) from list or kanban. */
+/** Opens the request-flow final step (`GrantAccessDialog`, `InstallDoneDialog` or `FulfillDialog`) from list or kanban. */
 export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', requesterId }: RequestFinalStepModalProps) {
     const { user } = useAuth();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
     const action = useRequestFlowAction(ticketId);
     const notified = useRef(false);
+    // Storing a form or saving moves the request to its next phase and the flow is read again: the screen that was opened
+    // stays until ICT is done with it, instead of turning into another dialog halfway (or closing itself with a notice).
+    const [granting, setGranting] = useState(false);
+    useEffect(() => { if (grantsWithForm(view)) setGranting(true); }, [view]);
 
     useEffect(() => {
         if (notified.current) return;
@@ -31,12 +35,12 @@ export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', re
             onClose();
             return;
         }
-        if (view && !canResolveFromFlow(view.phase, view.kind)) {
+        if (view && !granting && !canResolveFromFlow(view.phase, view.kind)) {
             notified.current = true;
             toast.info(requestNextStepMessage(view.phase, { slotsOffered: hasOfferedSlots(view) }));
             onClose();
         }
-    }, [isError, view, onClose]);
+    }, [isError, view, onClose, granting]);
 
     if (isLoading) {
         return (
@@ -48,14 +52,10 @@ export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', re
         );
     }
 
-    if (!view || !canResolveFromFlow(view.phase, view.kind)) return null;
-
-    if (isApprovalPhase(view.phase)) {
-        return (
-            <SignedFormResolveContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId}
-                onClose={onClose} refresh={() => undefined} />
-        );
+    if (view && (granting || grantsWithForm(view))) {
+        return <GrantAccessContainer view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={onClose} onDone={onClose} />;
     }
+    if (!view || !canResolveFromFlow(view.phase, view.kind)) return null;
 
     const withoutRequester = isWithoutRequesterFlow(view);
 
@@ -84,18 +84,14 @@ export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', re
     return (
         <FulfillDialog
             open
-            complete={!withoutRequester}
-            withoutRequester={withoutRequester}
+            complete
             onClose={onClose}
             signerName={user?.fullName ?? ''}
             formType={view.eform?.formType ?? ''}
             endDate={view.eform?.endDate}
             approvalMode={view.eform?.approvalMode}
             issue={view.accessIssue}
-            onSubmit={(payload) => action.mutateAsync(flowCalls.fulfill(ticketId, {
-                ...payload,
-                ...(withoutRequester ? { withoutRequester: true } : { complete: true }),
-            }))}
+            onSubmit={(payload) => action.mutateAsync(flowCalls.fulfill(ticketId, { ...payload, complete: true }))}
         />
     );
 }

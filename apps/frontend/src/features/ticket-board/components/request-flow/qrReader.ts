@@ -25,7 +25,9 @@ export async function readQrFromFile(file: File, deps: QrDeps): Promise<string |
 /** The browser implementation: zxing for the code, pdf.js to draw a PDF page first. Loaded only when a scan is chosen. */
 export async function browserQrDeps(): Promise<QrDeps> {
     const { BrowserQRCodeReader } = await import('@zxing/browser');
-    const reader = new BrowserQRCodeReader();
+    const { DecodeHintType } = await import('@zxing/library');
+    // A whole scanned page around a small, slightly turned code: worth the slower search.
+    const reader = new BrowserQRCodeReader(new Map([[DecodeHintType.TRY_HARDER, true]]));
     return {
         decodeImage: async (file) => {
             const url = URL.createObjectURL(file);

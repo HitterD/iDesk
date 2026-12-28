@@ -3,6 +3,7 @@ import { EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { ApprovalRoute } from '../domain/approval-route';
+import { ACCESS_KEPT_KEY } from '../domain/access-issue';
 import { phaseLabelOf, isSlaPausedPhase, phaseOf, phaseSinceOf, type FlowPhase, type PhaseTimestamps } from '../domain/flow-phase';
 import type { RequestKind } from '../domain/request-kind';
 
@@ -21,6 +22,8 @@ export interface FlowListFields {
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean;
+    /** The answers changed after the form was signed: the requester has to upload a new one. */
+    eformSignedFormStale?: boolean;
     administrativeClosureReason?: string | null;
 }
 
@@ -31,6 +34,9 @@ export interface FlowListRow {
     formType?: string | null;
     status: string;
     administrativeClosureReason?: string | null;
+    /** Closed without a new signed form while an access given earlier still stands. */
+    accessKept?: boolean;
+    signedFormStale?: boolean;
     route: ApprovalRoute | null;
     returnedReason: string | null;
     managerId: string | null;
@@ -52,6 +58,7 @@ const NO_FLOW: FlowListFields = {
     requestKind: null, flowPhase: null, flowPhaseLabel: null,
     flowPhaseSince: null, installScheduledAt: null, flowPaused: false, needsMyAction: false,
 };
+const STALE_FORM_LABEL = 'Menunggu form ber-TTD baru';
 /** Phases where the next move is IT's. */
 const IT_PHASES: readonly FlowPhase[] = ['review', 'procure', 'delivery', 'schedule', 'install', 'fulfill'];
 
@@ -89,7 +96,9 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = n
     return {
         requestKind: row.kind,
         flowPhase,
-        flowPhaseLabel: phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }, Boolean(administrativeClosureReason)),
+        flowPhaseLabel: flowPhase === 'upload' && row.signedFormStale
+            ? STALE_FORM_LABEL
+            : phaseLabelOf(flowPhase, { kind: row.kind, formType: row.formType }, Boolean(administrativeClosureReason), Boolean(row.accessKept)),
         ...(administrativeClosureReason ? { administrativeClosureReason } : {}),
         flowPhaseSince: row.phaseTimestamps ? phaseSinceOf(flowPhase, row.phaseTimestamps) : null,
         installScheduledAt: toIsoOrNull(row.installScheduledAt),
@@ -112,10 +121,12 @@ const FLOW_LIST_SQL = `
         CASE WHEN f."kind" = 'EFORM' AND e."status"::text = 'CANCELLED'
             THEN NULLIF(BTRIM(e."formData"->>'administrativeClosureReason'), '')
         END AS "administrativeClosureReason",
+        COALESCE(e."formData"->>'${ACCESS_KEPT_KEY}', '') = 'true' AS "accessKept",
         e."formType"::text AS "formType",
         e."approvalMode"::text AS "eformApprovalMode",
         e."documentNumber"::text AS "eformDocumentNumber",
         EXISTS (SELECT 1 FROM eform_signed_uploads u WHERE u."eformRequestId" = e."id" AND u."status" = 'REVISION_REQUESTED' AND u."version" = (SELECT MAX(u2."version") FROM eform_signed_uploads u2 WHERE u2."eformRequestId" = e."id")) AS "eformRevisionRequested",
+        COALESCE((SELECT u."status" = 'STALE' FROM eform_signed_uploads u WHERE u."eformRequestId" = e."id" ORDER BY u."version" DESC LIMIT 1), false) AS "signedFormStale",
         COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
         h."submittedAt" AS "hwSubmittedAt", h."approvedAt" AS "hwApprovedAt", h."procuredAt" AS "hwProcuredAt",
         h.install_marked_done_at AS "hwInstallDoneAt", h."completedAt" AS "hwCompletedAt", h."updatedAt" AS "hwUpdatedAt",
@@ -190,6 +201,8 @@ export async function loadFlowListFields(
         const base = listFieldsOf({
             ticketId: r.ticketId, kind: r.kind, formType: r.formType, status: r.status,
             administrativeClosureReason: r.administrativeClosureReason ?? null,
+            accessKept: Boolean(r.accessKept),
+            signedFormStale: Boolean(r.signedFormStale),
             route: r.route, returnedReason: r.returnedReason,
             managerId: r.managerId, gmId: r.gmId, requesterId: r.requesterId,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
@@ -206,6 +219,7 @@ export async function loadFlowListFields(
             eformFormType: r.formType ?? null,
             eformDocumentNumber: r.eformDocumentNumber ?? null,
             eformRevisionRequested: Boolean(r.eformRevisionRequested),
+            eformSignedFormStale: Boolean(r.signedFormStale),
         } : base);
     }
     return result;

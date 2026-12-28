@@ -5,9 +5,9 @@ import {
 } from 'class-validator';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { HARDWARE_TICKET_LIMITS, PNG_DATA_URL } from './create-hardware-ticket.dto';
+import { DAY_MESSAGE as DATE_MESSAGE, SignedFormChoiceDto } from './signed-form-choice.dto';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_MESSAGE = 'Tanggal berakhir harus berformat YYYY-MM-DD';
 const PAST_DATE_MESSAGE = 'Tanggal berakhir tidak boleh sebelum hari ini';
 
 @ValidatorConstraint({ name: 'notPastWibDate', async: false })
@@ -33,8 +33,9 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 /**
  * IT gives the requested access: either with a username and password (stored encrypted) or without credentials (an
  * account the requester already has; the note says what was done). VPN always takes credentials. The signature is IT's, as on the paper form.
+ * With a signed form (`uploadId` or `scanVersion`) the final document is made from it and the request is done.
  */
-export class FulfillDto {
+export class FulfillDto extends SignedFormChoiceDto {
     @IsIn(FULFILL_MODES)
     mode: FulfillMode;
 
@@ -59,8 +60,9 @@ export class FulfillDto {
     @IsOptional() @IsString() @MaxLength(FULFILL_FIELD_MAX) @Transform(trim)
     accountName?: string;
 
-    /** Expiry date (YYYY-MM-DD) saved to EFormCredential.accessExpiresAt and formData.sampaiTanggal. */
+    /** Expiry date (YYYY-MM-DD, '' = no end date) saved to EFormCredential.accessExpiresAt and formData.sampaiTanggal. */
     @IsOptional()
+    @ValidateIf((o: FulfillDto) => o.accessExpiresAt !== '')
     @Matches(ISO_DAY, { message: DATE_MESSAGE })
     @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
     @Validate(NotPastWibDateConstraint)

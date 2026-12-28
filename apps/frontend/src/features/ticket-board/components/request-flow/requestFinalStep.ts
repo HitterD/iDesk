@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import type { FlowPhase, RequestFlowView } from './flowTypes';
+import { storedSources } from './formSources';
 
 export const REQUEST_FLOW_FINAL_STEP_CODE = 'REQUEST_FLOW_FINAL_STEP_REQUIRED';
 const HTTP_CONFLICT = 409;
@@ -38,10 +39,23 @@ export function canResolveFromFlow(phase?: string | null, kind?: string | null):
     return phase === 'upload' || phase === 'schedule' || phase === 'install' || phase === 'fulfill' || (isApprovalPhase(phase) && kind !== 'HARDWARE');
 }
 
-/** Whether resolving uses the exception: administrative E-Form closure or Hardware handover with requester confirmation. */
+const NO_PAPER_KIND = 'SYNOLOGY_NAS';
+
+/**
+ * Whether this e-form is finished with "Berikan akses" (its signed form becomes the final document). Not Synology NAS,
+ * and not an older request that was signed entirely in the app: those have no paper form.
+ */
+export function grantsWithForm(view?: Pick<RequestFlowView, 'kind' | 'phase' | 'eform' | 'revisions'> | null): boolean {
+    if (view?.kind !== 'EFORM' || !view.eform || view.eform.formType === NO_PAPER_KIND) return false;
+    if (isApprovalPhase(view.phase)) return true;
+    if (view.phase !== 'upload' && view.phase !== 'fulfill') return false;
+    return view.eform.approvalMode === 'PAPER_UPLOAD' || storedSources(view).length > 0;
+}
+
+/** Whether resolving uses the exception: a Hardware handover without the requester's answer. */
 export function isWithoutRequesterFlow(view?: Pick<RequestFlowView, 'phase' | 'hardware'> | null): boolean {
     if (!view) return false;
-    if (view.phase === 'upload' || view.phase === 'schedule') return true;
+    if (view.phase === 'schedule') return true;
     return view.phase === 'install' && view.hardware?.schedule?.status === 'CONFIRMED';
 }
 
@@ -69,8 +83,7 @@ export function headerResolveTooltip(
     phase: FlowPhase,
     opts?: { slotsOffered?: boolean; scheduleStatus?: string | null; kind?: string | null },
 ): string {
-    if (phase === 'upload') return 'Tutup tanpa pemberian akses';
-    if (isApprovalPhase(phase) && opts?.kind !== 'HARDWARE') return 'Selesaikan dengan form ber-TTD (dari chat atau hasil scan)';
+    if (phase === 'upload' || (isApprovalPhase(phase) && opts?.kind !== 'HARDWARE')) return 'Berikan akses dengan form ber-TTD';
     if (phase === 'schedule' || (phase === 'install' && opts?.scheduleStatus === 'CONFIRMED')) {
         return 'Selesaikan tanpa respons pemohon';
     }

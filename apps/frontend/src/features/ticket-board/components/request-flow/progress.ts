@@ -42,6 +42,7 @@ function accessClosingStage(view: RequestFlowView): StageBlueprint {
         const at = view.resolved.autoCloseAt;
         return { name: 'Selesai', subs: [{ k: RESOLVED_STEP, label: 'Resolved', who: at ? `Tertutup otomatis ${stamp.format(new Date(at))}` : 'Akses aktif' }] };
     }
+    if (view.phase === 'rejected' && view.accessKept) return { name: 'Selesai', subs: [{ k: 'done', label: 'Akses sebelumnya tidak berubah', who: 'Permintaan tidak dilanjutkan' }] };
     if (view.phase === 'rejected') return { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Permintaan tidak dilanjutkan' }] };
     return { name: 'Selesai', subs: [{ k: 'done', label: 'Akses aktif', who: 'Tiket ditutup' }] };
 }
@@ -65,8 +66,10 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
             }],
         },
         ...(adminClosed ? [
-            { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: 'Penutupan administratif tanpa pemberian akses', who: 'Tim IT' }] },
-            { name: 'Selesai', subs: [{ k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Tidak ada kredensial atau konfirmasi pemohon' }] },
+            { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: view.accessKept ? 'Akses sudah pernah diberikan' : 'Penutupan administratif tanpa pemberian akses', who: view.accessKept && view.grantedBy ? nameAndTime(view.grantedBy) : 'Tim IT' }] },
+            { name: 'Selesai', subs: [view.accessKept
+                ? { k: 'done', label: 'Akses sebelumnya tidak berubah', who: 'Ditutup tanpa form ber-TTD baru' }
+                : { k: 'done', label: 'Tidak ada akses yang diberikan', who: 'Tidak ada kredensial atau konfirmasi pemohon' }] },
         ] : [grantStage(view), accessClosingStage(view)]),
     ];
 }

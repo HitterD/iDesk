@@ -35,6 +35,8 @@ export interface MyTicketItem {
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean | null;
+    /** The answers changed after the form was signed: a new one is needed. */
+    eformSignedFormStale?: boolean | null;
     createdAt: string;
     updatedAt: string;
     hasUnreadChat?: boolean;
@@ -156,13 +158,14 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem; onUploadForm?: (ticke
     const timeDisplay = formatUpdatedAtRelative(ticket.updatedAt);
     const number = ticket.ticketNumber || ticket.id.slice(0, SHORT_ID_LENGTH);
     const waitingTtd = ticket.flowPhase === 'upload';
+    const mustUploadAgain = Boolean(ticket.eformRevisionRequested || ticket.eformSignedFormStale);
 
     const statusPill = (
         <span className="flex flex-col items-start gap-1">
             {waitingTtd ? (
-                <TicketPill tone={ticket.eformRevisionRequested ? 'red' : 'amber'}>
+                <TicketPill tone={mustUploadAgain ? 'red' : 'amber'}>
                     <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
-                    {ticket.eformRevisionRequested ? 'Revisi diminta' : 'Menunggu TTD'}
+                    {ticket.eformRevisionRequested ? 'Revisi diminta' : ticket.eformSignedFormStale ? 'Form perlu diulang' : 'Menunggu TTD'}
                 </TicketPill>
             ) : (
                 <TicketPill tone={statusTone}>
@@ -217,7 +220,7 @@ export const MyTicketRow: React.FC<{ ticket: MyTicketItem; onUploadForm?: (ticke
             }}
         >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{ticket.eformRevisionRequested ? 'Upload ulang' : 'Upload form'}</span>
+            <span>{mustUploadAgain ? 'Upload ulang' : 'Upload form'}</span>
         </button>
     ) : null;
 
