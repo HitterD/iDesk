@@ -289,7 +289,7 @@ Semua endpoint tiket mengembalikan bentuk yang sama:
 
 | Endpoint | Keterangan |
 |---|---|
-| `GET /tickets/{ticketNumber}` | Satu tiket |
+| `GET /tickets/{ticketNumber}` | Satu tiket. `ticketId` (UUID) juga diterima; tetap hanya tiket yang dibuat aplikasi ini. |
 | `GET /tickets?externalRef=EBBK-BBK_2600064552` | Cari dari ID Anda sendiri |
 | `GET /tickets?nik=00061001&state=open` | Tiket milik NIK itu yang dibuat aplikasi ini, terbaru dulu, maksimal 100. Untuk riwayat lengkap gunakan `state=all`. |
 

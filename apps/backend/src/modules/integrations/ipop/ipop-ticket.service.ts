@@ -181,9 +181,10 @@ export class IpopTicketService {
         }
     }
 
-    async getByNumber(ticketNumber: string, scope: PartnerScope = IPOP_SCOPE): Promise<IpopTicketView> {
-        const ticket = await this.ticketRepo.findOne({ where: { ticketNumber }, relations: VIEW_RELATIONS });
-        if (!ticket || !isVisibleTo(scope, ticket)) throw new NotFoundException(`No ticket ${ticketNumber} visible to this app`);
+    /** `ref` = ticket number or iDesk ticket id. */
+    async getByNumber(ref: string, scope: PartnerScope = IPOP_SCOPE): Promise<IpopTicketView> {
+        const ticket = await this.ticketRepo.findOne({ where: whereRef(ref), relations: VIEW_RELATIONS });
+        if (!ticket || !isVisibleTo(scope, ticket)) throw new NotFoundException(`No ticket ${ref} visible to this app`);
         return this.toView(ticket, scope);
     }
 
@@ -220,9 +221,7 @@ export class IpopTicketService {
      * assigned agent may reply this way; anyone else gets 403.
      */
     async reply(ref: string, dto: IpopReplyDto, scope: PartnerScope = IPOP_SCOPE): Promise<{ id: string; createdAt: string }> {
-        // Agents have no iPop copy of the ticket, so iPop may only know its iDesk id.
-        const where = UUID.test(ref) ? { id: ref } : { ticketNumber: ref };
-        const ticket = await this.ticketRepo.findOne({ where, relations: [...VIEW_RELATIONS, 'participants'] });
+        const ticket = await this.ticketRepo.findOne({ where: whereRef(ref), relations: [...VIEW_RELATIONS, 'participants'] });
         if (!ticket || !isVisibleTo(scope, ticket)) throw new NotFoundException(`No ticket ${ref} visible to this app`);
         const user = await this.activeUserByNik(dto.nik);
         const allowed = isTicketRequesterSide(user.id, ticket) || ticket.assignedToId === user.id;
@@ -379,6 +378,8 @@ export class IpopTicketService {
 const VIEW_RELATIONS = ['assignedTo', 'user', 'createdBy'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MESSAGES = 200;
+/** Agents have no iPop copy of a ticket, so iPop may only know its iDesk id. */
+const whereRef = (ref: string) => (UUID.test(ref) ? { id: ref } : { ticketNumber: ref });
 /** iDesk books installation slots in WIB (UTC+7, no DST). */
 const WIB_OFFSET_MS = 7 * 3_600_000;
 const DEFAULT_VISIT_MS = 3_600_000;
