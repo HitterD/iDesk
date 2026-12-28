@@ -4,6 +4,7 @@ import { Job } from 'bull';
 import { MailTransportService } from './mail-transport.service';
 import { buildAppUrl } from './app-url.util';
 import { isPermanentMailError } from './mail-error.util';
+import { hasLegacyBufferAttachment } from './queued-mail';
 
 export interface EmailJobData {
     to: string | string[];
@@ -53,14 +54,21 @@ export class EmailProcessor {
 
     @Process('send-email')
     async handleSendEmail(job: Job<EmailJobData>) {
-        const { to, subject, template, context, attachments, cc, bcc, replyTo } = job.data;
+        const { to, subject } = job.data;
         
         this.logger.debug(`Processing email job ${job.id} to ${Array.isArray(to) ? to.join(', ') : to}`);
 
-        const result = await this.mailTransport.send({ to, subject, template, context, attachments, cc, bcc, replyTo });
+        if (hasLegacyBufferAttachment(job.data)) {
+            await job.discard();
+            throw new Error('Not sent: queued before attachments were stored as base64. Send the report again from Reports.');
+        }
+
+        // The whole message as dispatched: picking fields here once dropped `text` and `html`.
+        const result = await this.mailTransport.send(job.data);
         if (result.skipped) {
             this.logger.warn(`Email skipped (disabled/unconfigured): ${result.error}`);
-            return { success: true, skipped: true, to, subject };
+            await this.releaseAttachments(job);
+            return { success: true, skipped: true, reason: result.error, to, subject };
         }
         if (!result.success) {
             this.logger.error(`Failed to send email: ${result.error}`);
@@ -69,7 +77,21 @@ export class EmailProcessor {
             throw new Error(result.error);
         }
         this.logger.log(`Email sent successfully to ${Array.isArray(to) ? to.join(', ') : to}`);
+        await this.releaseAttachments(job);
         return { success: true, to, subject };
+    }
+
+    /**
+     * A finished job stays in Redis for a while; drop the file bytes it no longer needs. Never throws:
+     * failing the job here would send the mail a second time.
+     */
+    private async releaseAttachments(job: Job<EmailJobData>): Promise<void> {
+        if (!job.data.attachments?.length) return;
+        try {
+            await job.update({ ...job.data, attachments: undefined });
+        } catch (error: any) {
+            this.logger.warn(`Could not drop the attachments of email job ${job.id}: ${error.message}`);
+        }
     }
 
     @Process('send-bulk-email')

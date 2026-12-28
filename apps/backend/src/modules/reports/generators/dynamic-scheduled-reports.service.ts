@@ -6,7 +6,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import * as ExcelJS from 'exceljs';
 
-import { MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
+import { MailDelivery, MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 
@@ -62,6 +62,15 @@ export function effectiveTeam(config: Pick<ScheduledReportConfig, 'targetTeam' |
   if (config.targetAgentCategory === TargetAgentCategory.REGULAR) return HandlingTeam.OPS_SUPPORT;
   if (config.targetAgentCategory === TargetAgentCategory.ORACLE) return HandlingTeam.ORACLE_DEV;
   return undefined;
+}
+
+/** How long a run waits for the queue before writing its history; under the 30 s request timeout of "Kirim sekarang". */
+export const DELIVERY_WAIT_MS = 20_000;
+
+/** History text for a recipient whose mail has not gone out. */
+function notDeliveredReason({ pending, error }: MailDelivery): string {
+  if (!pending) return `send_failed: ${error}`;
+  return `queued: belum terkirim, masih di antrean email${error ? ` (percobaan pertama gagal: ${error})` : ''}`;
 }
 
 /** The word the Ringkasan subject carries for each schedule. */
@@ -283,35 +292,31 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       if (validRecipients.length === 0) {
         this.logger.warn(`No valid recipients for config ${config.id}`);
       } else {
+        const addressed: User[] = [];
         for (const user of validRecipients) {
-          if (!user.email) {
-            skipped.push({ userId: user.id, reason: 'no_email' });
-            continue;
-          }
-          try {
-            await this.mailDispatch.send({
-              to: user.email,
-              subject,
-              text: body,
-              attachments: [
-                {
-                  filename,
-                  content: buffer,
-                },
-              ],
-            });
-            emailsSent++;
-          } catch (mailErr) {
-            skipped.push({ userId: user.id, reason: `send_failed: ${mailErr}` });
-          }
+          if (user.email) addressed.push(user);
+          else skipped.push({ userId: user.id, reason: 'no_email' });
+        }
+        try {
+          const deliveries = await this.mailDispatch.deliver(
+            addressed.map((user) => ({ to: user.email, subject, text: body, attachments: [{ filename, content: buffer }] })),
+            DELIVERY_WAIT_MS,
+          );
+          deliveries.forEach((delivery, i) => {
+            if (delivery.delivered) emailsSent++;
+            else skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
+          });
+        } catch (mailErr) {
+          for (const user of addressed) skipped.push({ userId: user.id, reason: `send_failed: ${mailErr}` });
         }
       }
 
       // Determine status
       let status: ExecutionStatus = ExecutionStatus.SUCCESS;
+      // PARTIAL reads "Sebagian terkirim" on screen, so it needs at least one delivered mail.
       if (emailsSent === 0 && recipientsCount > 0) {
-        status = ExecutionStatus.PARTIAL;
-      } else if (emailsSent > 0 && emailsSent < recipientsCount) {
+        status = ExecutionStatus.FAILED;
+      } else if (emailsSent < recipientsCount) {
         status = ExecutionStatus.PARTIAL;
       }
 

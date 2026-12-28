@@ -104,7 +104,7 @@ describe('DynamicScheduledReportsService execution', () => {
     reportsService = { scopeLabel: jest.fn().mockResolvedValue('Sepanjang (SPJ) — Semua tim') } as any;
 
     mailDispatch = {
-      send: jest.fn().mockResolvedValue(undefined),
+      deliver: jest.fn(async (messages: unknown[]) => messages.map(() => ({ delivered: true }))),
     } as any;
 
     userRepo = {
@@ -123,6 +123,10 @@ describe('DynamicScheduledReportsService execution', () => {
       userRepo as any,
     );
   });
+
+  /** Every message handed to dispatch, in recipient order. */
+  const mailed = () => mailDispatch.deliver.mock.calls.flatMap(([messages]) => messages);
+  const mailedTo = () => mailed().map((m) => m.to);
 
   it('calls generators with siteId and sends to valid same-site agent recipients', async () => {
     const cfg = makeConfig({
@@ -145,9 +149,7 @@ describe('DynamicScheduledReportsService execution', () => {
     );
 
     // Mail sent to both
-    expect(mailDispatch.send).toHaveBeenCalledTimes(2);
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'u1@ex.com' }));
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'u2@ex.com' }));
+    expect(mailedTo()).toEqual(['u1@ex.com', 'u2@ex.com']);
 
     // Execution logged as SUCCESS
     expect(executionRepo.save).toHaveBeenCalledWith(
@@ -170,8 +172,7 @@ describe('DynamicScheduledReportsService execution', () => {
     await service.runReport('cfg-1');
 
     // Only u1 should receive
-    expect(mailDispatch.send).toHaveBeenCalledTimes(1);
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'u1@ex.com' }));
+    expect(mailedTo()).toEqual(['u1@ex.com']);
 
     // recipientsCount reflects the raw list size; emailsSent reflects actual sends
     expect(executionRepo.save).toHaveBeenCalledWith(
@@ -203,8 +204,7 @@ describe('DynamicScheduledReportsService execution', () => {
     );
 
     // Only regular should receive
-    expect(mailDispatch.send).toHaveBeenCalledTimes(1);
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'reg@ex.com' }));
+    expect(mailedTo()).toEqual(['reg@ex.com']);
   });
 
   it('scopes every report to targetTeam and sends to that team only (dev agents from any site)', async () => {
@@ -226,8 +226,7 @@ describe('DynamicScheduledReportsService execution', () => {
       expect.any(Object),
       expect.objectContaining({ siteId: SITE_SPJ, team: 'WEB_DEV' }),
     );
-    expect(mailDispatch.send).toHaveBeenCalledTimes(1);
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'web@ex.com' }));
+    expect(mailedTo()).toEqual(['web@ex.com']);
   });
 
   it.each([
@@ -243,9 +242,9 @@ describe('DynamicScheduledReportsService execution', () => {
     jest.useRealTimers();
 
     expect(workbookService[method]).toHaveBeenCalledWith('2026-10-07', '2026-10-07', { siteId: SITE_SPJ, team: undefined });
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mailed()).toEqual([expect.objectContaining({
       attachments: [{ filename, content: Buffer.from(filename) }],
-    }));
+    })]);
   });
 
   it('builds one file for all recipients, whatever their team', async () => {
@@ -255,7 +254,7 @@ describe('DynamicScheduledReportsService execution', () => {
     await service.runReport('cfg-1');
 
     expect(workbookService.buildSummary).toHaveBeenCalledTimes(1);
-    expect(mailDispatch.send).toHaveBeenCalledTimes(2);
+    expect(mailed()).toHaveLength(2);
   });
 
   it.each([
@@ -268,9 +267,38 @@ describe('DynamicScheduledReportsService execution', () => {
 
     await service.runReport('cfg-1');
 
-    expect(mailDispatch.send).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mailed()).toEqual([expect.objectContaining({
       subject: expect.stringMatching(new RegExp(`^Laporan Ringkasan ${cadence} Semua Tim - `)),
-    }));
+    })]);
+  });
+
+  it('counts only delivered mail, and says why the others are not', async () => {
+    configRepo.findOne.mockResolvedValue(makeConfig({ recipientUserIds: ['a', 'b', 'c'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('a'), makeUser('b'), makeUser('c')]);
+    mailDispatch.deliver.mockResolvedValueOnce([
+      { delivered: true },
+      { delivered: false, pending: true, error: 'connect ECONNREFUSED' },
+      { delivered: false, error: '550 User unknown' },
+    ]);
+
+    await service.runReport('cfg-1');
+
+    const [[execution]] = executionRepo.save.mock.calls as any;
+    expect(execution).toMatchObject({ status: ExecutionStatus.PARTIAL, recipientsCount: 3, emailsSent: 1 });
+    expect(JSON.parse(execution.errorMessage).skipped).toEqual([
+      { userId: 'b', reason: 'queued: belum terkirim, masih di antrean email (percobaan pertama gagal: connect ECONNREFUSED)' },
+      { userId: 'c', reason: 'send_failed: 550 User unknown' },
+    ]);
+  });
+
+  it('does not claim "sebagian terkirim" when nothing went out', async () => {
+    configRepo.findOne.mockResolvedValue(makeConfig({ recipientUserIds: ['a'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('a')]);
+    mailDispatch.deliver.mockResolvedValueOnce([{ delivered: false, pending: true }]);
+
+    await service.runReport('cfg-1');
+
+    expect(executionRepo.save).toHaveBeenCalledWith(expect.objectContaining({ status: ExecutionStatus.FAILED, emailsSent: 0 }));
   });
 
   it('always logs an execution even on failure', async () => {

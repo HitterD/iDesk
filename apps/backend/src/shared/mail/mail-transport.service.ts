@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { MailerService, ISendMailOptions } from '@nestjs-modules/mailer';
+import { escapeExpression } from 'handlebars';
 import { MailConfigService } from './mail-config.service';
 import { MailConfig } from './mail-config.types';
 import { describeSenderDomainMismatch } from './sender-domain.util';
@@ -85,6 +86,7 @@ export class MailTransportService implements OnModuleInit {
             const from = options.from ?? config.fromAddress;
             const info = await this.mailerService.sendMail({
                 ...options,
+                ...this.htmlForPlainText(options),
                 from,
                 // nodemailer derives the SMTP `MAIL FROM` from the From header.
                 // Relays that only accept the authenticated mailbox as envelope
@@ -112,6 +114,15 @@ export class MailTransportService implements OnModuleInit {
             this.logger.error(`Failed to send email to ${this.describeRecipient(options)}: ${detail}`);
             return { success: false, error: detail };
         }
+    }
+
+    /**
+     * The mailer's template adapter runs on every message without `html` and crashes when there is no
+     * template to compile, so a plain-text message gets an HTML body made from its text.
+     */
+    private htmlForPlainText({ template, html, text }: ISendMailOptions): { html?: string } {
+        if (template || html) return {};
+        return { html: `<div style="white-space:pre-wrap">${escapeExpression(String(text ?? ''))}</div>` };
     }
 
     /**
