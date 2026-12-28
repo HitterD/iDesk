@@ -41,6 +41,7 @@ import {
     signedFormFileFilter,
 } from '../services/eform-signed-upload.service';
 import { ACCESS_GROUPS, type AccessGroup } from '../domain/access-groups';
+import { signerPolicyOf, type SignerPolicy } from '../domain/signer-policy';
 import { RequestFlowLegacyService, type LegacyKind } from '../services/request-flow-legacy.service';
 import { DevicesAccessService } from '../services/devices-access.service';
 import { RequestFlowQueryService, type RequestFlowView } from '../services/request-flow-query.service';
@@ -125,6 +126,20 @@ export class RequestFlowController {
     @ApiOperation({ summary: 'Employees of my own site I may name as signer on an E-Form (never other sites, never me)' })
     approverOptions(@Request() req: { user: AuthenticatedUser }, @Query('q') q?: string) {
         return this.approverDirectory.search(req.user.userId, q?.slice(0, 80));
+    }
+
+    @Get('eform/signer-policy')
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Which signers my own E-Form has to name, from my level as the server knows it' })
+    signerPolicy(@Request() req: { user: AuthenticatedUser }) {
+        return this.flows.signerPolicy(req.user);
+    }
+
+    @Get('eform/signer-policy/preview')
+    @Roles(UserRole.ADMIN)
+    @ApiOperation({ summary: 'What "Otomatis" means for an account with this job title, for the Edit User screen' })
+    signerPolicyPreview(@Query('jobTitle') jobTitle?: string, @Query('hasNik') hasNik?: string): { policy: SignerPolicy } {
+        return { policy: signerPolicyOf({ employeeId: hasNik === 'true' ? 'NIK' : null, jobTitle: String(jobTitle ?? '').slice(0, 255) }) };
     }
 
     @Post('eform/preview-pdf')

@@ -1,3 +1,4 @@
+import { approversOfFlow, type ApproverSnapshots } from './eform-approver-pdf';
 import { Logger } from '@nestjs/common';
 import { EFormPdfService } from './eform-pdf.service';
 import { EFormRequest, EFormStatus, EFormType } from './entities';
@@ -253,6 +254,20 @@ describe('EFormPdfService', () => {
       expect(text).toContain('Nama: Budi Santoso');
       expect(text).toContain('Jabatan: Kepala Departemen QC');
       expect(text).toContain('Nama: Sari Dewi');
+    });
+
+    it('a signer left out has no column; without any there is no approver block, and ICT\'s section stays', async () => {
+      const request = { id: 'r-out', formType: EFormType.VPN, status: EFormStatus.AWAITING_SIGNED_UPLOAD, requesterName: 'Ria', formData: { dariTanggal: '2026-12-01', alasan: 'x' }, signatures: [], createdAt: new Date('2026-12-01T08:00:00Z') };
+      const textOf = async (approvers: ApproverSnapshots) =>
+        ((await pdfParse(await service.generatePdf(request as unknown as EFormRequest, undefined, undefined, approvers))).text as string).replace(/\s+/g, ' ');
+      const gmOnly = await textOf(approversOfFlow({ signerPolicy: 'GM_ONLY', gmName: 'Sari Dewi', gmJobTitle: 'GM' }));
+      expect(gmOnly).toContain('Nama: Sari Dewi');
+      expect(gmOnly).not.toContain('Atasan');
+      const none = await textOf(approversOfFlow({ signerPolicy: 'OPTIONAL' }));
+      expect(none).not.toMatch(/Atasan|\.{10}/);
+      expect(none).toContain('DIISI OLEH ICT');
+      // A request from before the rule keeps both columns to fill in by hand.
+      expect(await textOf(approversOfFlow({}))).toContain('Atasan Nama: ......');
     });
 
     it('prints the signing date for a digital signature and a short note for a paper one', async () => {

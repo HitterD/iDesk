@@ -243,7 +243,7 @@ describe('RequestFlowQueryService.view', () => {
         expect(view.hardware).toBeUndefined();
         expect(view.eform).toEqual({
             formType: 'VPN', documentNumber: 'F/ICT/04/0120', startDate: '2026-11-23', endDate: '2027-01-01',
-            approvalMode: 'IN_APP', canChangeSignedForm: false, canRepairDocument: false, signedUploads: [],
+            approvalMode: 'IN_APP', needsSignedForm: false, canChangeSignedForm: false, canRepairDocument: false, signedUploads: [],
             fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, answers: { department: '', division: '', jobTitle: '', nasSelections: [], screenshots: [], selectedNasServers: [] }, hasCredentials: true, requiresGm: true,
         });
         expect(view.phase).toBe('appr_mgr');
@@ -342,6 +342,19 @@ describe('RequestFlowQueryService.view', () => {
         const view = await setup(ctx, { schedules: [] }).service.view(viewer('it-1', UserRole.AGENT), TID);
         expect(view.phase).toBe('confirm');
         expect(view.hardware?.directHandover).toBe(true);
+    });
+
+    it('says whether a signed form is needed, and lists only the signers that were named', async () => {
+        const base = context('EFORM');
+        const view = async (flow: object) => setup(context('EFORM', {
+            flow: { ...base.flow, managerId: null, gmId: null, managerName: null, gmName: null, ...flow } as never,
+            eform: { ...base.eform!, approvalMode: 'PAPER_UPLOAD', status: EFormStatus.PENDING_ICT, gmApproverId: null, currentApproverId: null } as never,
+        })).service.view(viewer('it-1', UserRole.AGENT), TID);
+        const none = await view({ signerPolicy: 'OPTIONAL', route: 'NONE' });
+        expect([none.phase, none.eform?.needsSignedForm, none.approvals]).toEqual(['fulfill', false, []]);
+        const gm = await view({ signerPolicy: 'GM_ONLY', route: 'MANAGER_GM', gmName: 'Sari' });
+        expect([gm.eform?.needsSignedForm, gm.approvals.map((a) => a.role)]).toEqual([true, ['GM']]);
+        expect((await view({ signerPolicy: null, route: 'MANAGER_GM' })).eform?.needsSignedForm).toBe(true);
     });
 
     it('distinguishes E-Form administrative closure from ordinary rejection in phaseLabel and reason', async () => {

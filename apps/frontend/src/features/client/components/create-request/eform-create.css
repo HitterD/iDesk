@@ -90,9 +90,9 @@
 .up-fi { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: hsl(var(--muted)); flex: none; }
 
 /* Approver picker (Persetujuan Tanda Tangan) */
-.apk { display: grid; gap: 6px; min-width: 0; }
-.apk__label { font-size: 12px; font-weight: 600; color: var(--text-secondary, #475569); }
-.apk__rule { display: flex; align-items: center; gap: 5px; margin-top: -2px; font-size: 11.5px; color: hsl(var(--muted-foreground)); }
+.apk { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.apk__label { display: flex; align-items: center; gap: 6px; height: 20px; font-size: 12px; font-weight: 600; color: var(--text-secondary, #475569); }
+.apk__rule { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: hsl(var(--muted-foreground)); }
 .apk__rule svg { width: 13px; height: 13px; flex: none; }
 .apk__search { position: relative; }
 .apk input { width: 100%; min-width: 0; }

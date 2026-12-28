@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, User, Mail, Building, Shield, Phone, Briefcase, Save, ToggleLeft, ToggleRight, MapPin, Key, Sparkles, CheckCircle, Hash } from 'lucide-react';
+import { X, User, Mail, Building, Shield, Phone, Briefcase, Save, ToggleLeft, ToggleRight, MapPin, Key, Sparkles, CheckCircle, Hash, PenLine } from 'lucide-react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { toast } from 'sonner';
@@ -16,6 +16,28 @@ const getAvatarColor = (name: string) => {
     return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 };
 
+/** Who has to sign this person's own e-forms (backend `users/eform-signer-mode.ts`). */
+type EformSignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
+type EformSignerMode = 'AUTO' | EformSignerPolicy;
+const EFORM_SIGNER_MODES: Array<{ value: EformSignerMode; label: string }> = [
+    { value: 'AUTO', label: 'Otomatis' },
+    { value: 'STANDARD', label: 'Atasan dan GM wajib' },
+    { value: 'GM_ONLY', label: 'Cukup GM' },
+    { value: 'OPTIONAL', label: 'Opsional' },
+];
+/** What applies to the account right now, so the admin does not have to guess what "Otomatis" comes down to. */
+function signerResult(mode: EformSignerMode, auto: EformSignerPolicy | undefined, hasNik: boolean): { result: string; why: string } {
+    if (mode === 'STANDARD') return { result: 'Atasan dan GM wajib', why: 'Berlaku untuk semua E-Form selain Synology NAS.' };
+    if (mode === 'GM_ONLY') return { result: 'Form VPN: GM wajib, atasan opsional', why: 'E-Form lain tetap wajib atasan dan GM.' };
+    if (mode === 'OPTIONAL') return { result: 'Atasan dan GM opsional', why: 'Berlaku untuk semua E-Form selain Synology NAS.' };
+    if (!auto) return { result: 'Otomatis', why: 'Mengikuti Job Title.' };
+    if (auto === 'OPTIONAL') return { result: 'Otomatis: Atasan dan GM opsional', why: 'Job Title dikenali sebagai GM ke atas.' };
+    if (auto === 'GM_ONLY') return { result: 'Otomatis: form VPN wajib GM, atasan opsional', why: 'Job Title dikenali sebagai Manager. E-Form lain tetap wajib atasan dan GM.' };
+    return { result: 'Otomatis: Atasan dan GM wajib', why: hasNik ? 'Job Title tidak dikenali sebagai Manager atau GM ke atas.' : 'Tanpa Employee ID, Job Title tidak dipakai karena bisa diubah sendiri oleh user.' };
+}
+
+const TITLE_PAUSE_MS = 300;
+
 interface EditUserDialogProps {
     isOpen: boolean;
     onClose: () => void;
@@ -29,6 +51,7 @@ interface EditUserDialogProps {
         siteId?: string;
         employeeId?: string;
         jobTitle?: string;
+        eformSignerMode?: EformSignerMode;
         phoneNumber?: string;
         isActive?: boolean;
         appliedPresetId?: string | null;
@@ -82,10 +105,25 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
         siteId: '',
         employeeId: '',
         jobTitle: '',
+        eformSignerMode: 'AUTO' as EformSignerMode,
         phoneNumber: '',
         isActive: true,
     });
     const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+    // The server knows which titles count, also for a title that is being typed and not saved yet.
+    const hasNik = Boolean(formData.employeeId.trim());
+    const [title, setTitle] = useState('');
+    useEffect(() => {
+        const timer = window.setTimeout(() => setTitle(formData.jobTitle.trim()), TITLE_PAUSE_MS);
+        return () => window.clearTimeout(timer);
+    }, [formData.jobTitle]);
+    const { data: autoSigners } = useQuery<{ policy: EformSignerPolicy }>({
+        queryKey: ['eform-signer-preview', title, hasNik],
+        queryFn: async () => (await api.get('/request-flow/eform/signer-policy/preview', { params: { jobTitle: title, hasNik } })).data,
+        enabled: isOpen,
+        staleTime: 5 * 60 * 1000,
+    });
+    const signers = signerResult(formData.eformSignerMode, autoSigners?.policy, hasNik);
 
     // Fetch sites from API (dynamic, not hardcoded)
     const { data: sitesData = [] } = useQuery<{ id: string; code: string; name: string }[]>({
@@ -163,6 +201,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
                 siteId: user.site?.id || user.siteId || '',
                 employeeId: user.employeeId || '',
                 jobTitle: user.jobTitle || '',
+                eformSignerMode: user.eformSignerMode ?? 'AUTO',
                 phoneNumber: user.phoneNumber || '',
                 isActive: user.isActive !== false,
             });
@@ -396,6 +435,26 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
                                 placeholder="e.g. EMP001"
                             />
                         </div>
+                    </div>
+
+                    {/* E-Form signers */}
+                    <div className="space-y-2">
+                        <label htmlFor="edit-user-eform-signers" className="text-sm font-medium text-slate-700 dark:text-slate-300">TTD E-Form</label>
+                        <div className="relative">
+                            <PenLine className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                            <select
+                                id="edit-user-eform-signers"
+                                aria-describedby="edit-user-eform-signers-help"
+                                value={formData.eformSignerMode}
+                                onChange={(e) => setFormData({ ...formData, eformSignerMode: e.target.value as EformSignerMode })}
+                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary/50 outline-none transition-colors duration-150 appearance-none"
+                            >
+                                {EFORM_SIGNER_MODES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                        </div>
+                        <p id="edit-user-eform-signers-help" className="text-xs text-slate-500 dark:text-slate-400">
+                            <b className="font-semibold text-slate-700 dark:text-slate-200">{signers.result}.</b> {signers.why}
+                        </p>
                     </div>
 
                     {/* Active Status Toggle */}

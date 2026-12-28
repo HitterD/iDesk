@@ -384,3 +384,12 @@ describe('nextStep: a resolved e-form and what can follow', () => {
         expect(as(upload('STALE'), 'ICT').sub).toContain('Periode akses diubah');
     });
 });
+
+describe('nextStep: nobody had to sign', () => {
+    it('ICT can give the access at once, without a word about a signed form', () => {
+        const base = eform({ phase: 'fulfill' });
+        const n = as({ ...base, eform: { ...base.eform!, approvalMode: 'PAPER_UPLOAD', needsSignedForm: false, signedUploads: [] } }, 'ICT');
+        expect(n).toMatchObject({ mine: true, title: 'Permintaan siap diproses', primary: { act: 'fulfill' } });
+        expect(n.second).toBeUndefined();
+    });
+});

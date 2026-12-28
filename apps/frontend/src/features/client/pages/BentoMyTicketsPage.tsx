@@ -522,7 +522,6 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                 <UploadSignedFormDialog
                     open
                     onClose={() => setUploadTarget(null)}
-                    formType={uploadTarget.eformFormType ?? 'VPN'}
                     isReupload={Boolean(uploadTarget.eformRevisionRequested || uploadTarget.eformSignedFormStale)}
                     onSubmit={async (files) => {
                         const fd = new FormData();

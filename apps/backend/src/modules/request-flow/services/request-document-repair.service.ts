@@ -13,6 +13,7 @@ import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
 import { REPAIR_LABEL, REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { needsNoSignedForm } from '../domain/signer-policy';
 import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { REPAIR_REASON_MIN, type RepairDocumentDto } from '../dto/repair-document.dto';
 import { acceptPaper, assertAccessEnd, credentialEnd, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
@@ -67,7 +68,7 @@ export class RequestDocumentRepairService {
         const reason = dto.reason?.trim() ?? '';
         if (reason.length < REPAIR_REASON_MIN) throw new BadRequestException(MESSAGES.reasonShort);
         if (mentionsPassword(reason, dto.password)) throw new BadRequestException(MESSAGES.reasonHasPassword);
-        const paper = pickOf(dto);
+        const paper = dto.systemForm ? null : pickOf(dto);
         if (!dto.signatureData && !dto.useSavedSignature) throw new BadRequestException(MESSAGES.signatureRequired);
         const sig = await prepareSigningSnapshot(this.userSignatures, {
             userId: actor.userId, signatureData: dto.signatureData, useSavedSignature: dto.useSavedSignature, signatureSource: dto.signatureSource, saveForNext: dto.saveForNext,
@@ -81,6 +82,7 @@ export class RequestDocumentRepairService {
             const refusal = repairRefusal(eform, true, localDateKey(new Date(), DEFAULT_TIMEZONE));
             if (refusal) throw new ConflictException(REPAIR_REFUSED[refusal]);
             if (ctx.flow.documentVersion !== dto.replacesVersion) throw new ConflictException(MESSAGES.changedMeanwhile);
+            if (!paper && !needsNoSignedForm(ctx.flow)) throw new ConflictException(MESSAGES.noForm);
             this.checkAccess(eform, dto);
             const paperEnd = await signedEndFor(manager, eform, paper, dto);
 
@@ -92,7 +94,7 @@ export class RequestDocumentRepairService {
             const hasCredentials = await this.correctCredentials(manager, eform, actor, dto, after, grantedOn);
             await replaceIctSignature(manager, eform.id, actor, sig.signatureData);
             await acceptPaper(manager, eform, paper, paperEnd, actor);
-            const signedEnd = 'uploadId' in paper ? signedEndOf(eform) : paperEnd;
+            const signedEnd = paper && 'uploadId' in paper ? signedEndOf(eform) : paperEnd;
             await manager.update(EFormRequest, { id: eform.id }, {
                 formData: {
                     ...(eform.formData ?? {}),
@@ -124,7 +126,7 @@ export class RequestDocumentRepairService {
             description: `Corrected the final E-Form document (v${version})`,
             oldValue: { version: ctx.flow.documentVersion, accessExpiresAt: before },
             newValue: {
-                ticketId, version, reason, accessExpiresAt: after, signedForm: paper, layout: dto.layout ?? 'AUTO', passwordKept: Boolean(dto.passwordKept),
+                ticketId, version, reason, accessExpiresAt: after, signedForm: paper ?? 'SYSTEM', layout: dto.layout ?? 'AUTO', passwordKept: Boolean(dto.passwordKept),
                 ...(dto.paperEndDate !== undefined ? { paperEndDate: dto.paperEndDate } : {}),
                 signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext),
             },

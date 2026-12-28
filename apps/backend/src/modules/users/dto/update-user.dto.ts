@@ -1,7 +1,8 @@
-import { IsString, IsOptional, IsEnum, IsUUID, IsEmail, IsBoolean } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsUUID, IsEmail, IsBoolean, IsIn } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '../enums/user-role.enum';
+import { EFORM_SIGNER_MODES, type EFormSignerMode } from '../eform-signer-mode';
 
 export class UpdateUserDto {
     @ApiPropertyOptional({ description: 'Email address' })
@@ -28,6 +29,11 @@ export class UpdateUserDto {
     @IsString()
     @IsOptional()
     jobTitle?: string;
+
+    @ApiPropertyOptional({ description: 'Signers required on this user\'s own e-forms', enum: EFORM_SIGNER_MODES })
+    @IsIn(EFORM_SIGNER_MODES)
+    @IsOptional()
+    eformSignerMode?: EFormSignerMode;
 
     @ApiPropertyOptional({ description: 'Phone number' })
     @IsString()

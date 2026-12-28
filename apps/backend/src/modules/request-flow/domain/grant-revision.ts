@@ -1,5 +1,7 @@
 /** Labels of the document revision written when IT gives an access; the wording is what older tickets already carry. */
 export const PAPER_GRANT_LABEL = 'Form valid & akses diberikan';
+/** Nobody had to sign: the access was given on the system form alone. */
+export const SYSTEM_GRANT_LABEL = 'Akses diberikan';
 export const APP_GRANT_LABEL = 'TTD IT — akses diberikan';
 
 /** Label of the revision written when someone changes the answers; a scan signed before it no longer matches them. */
@@ -15,4 +17,4 @@ export const BACKFILL_LABEL = 'Dibuat dari data lama';
 export const wasFinalWhenMoved = (revisions: readonly { version: number; label: string }[]): boolean =>
     revisions.some((r) => r.version === 1 && r.label === BACKFILL_LABEL) && !revisions.some((r) => isGrantRevision(r.label));
 
-export const isGrantRevision = (label: string): boolean => label.startsWith(PAPER_GRANT_LABEL) || label.startsWith(APP_GRANT_LABEL);
+export const isGrantRevision = (label: string): boolean => [PAPER_GRANT_LABEL, SYSTEM_GRANT_LABEL, APP_GRANT_LABEL].some((grant) => label.startsWith(grant));

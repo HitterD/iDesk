@@ -7,7 +7,7 @@ import { getApiErrorMessage } from '@/features/client/components/resolution/reso
 import { AccessCard } from './AccessCard';
 import { canEditRequest } from './approvalLabels';
 import { DocumentMini, DocumentPane } from './DocumentPane';
-import type { RequestFlowView } from './flowTypes';
+import { needsNoSignedForm, type RequestFlowView } from './flowTypes';
 import { canEditItems } from './nextStep';
 import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
@@ -206,7 +206,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     onViewScan={setScanVersion}
                     showActions={!isFinal} onRetry={preview.retry}
                     finals={isFinal ? { shown: oldVersion, onShow: setOldVersion } : undefined}
-                    actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' ? 'Form untuk dicetak' : undefined}
+                    actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(view) ? 'Form untuk dicetak' : undefined}
                     form={(isFinal || hasPaperForm) && (
                         <>
                             {isFinal

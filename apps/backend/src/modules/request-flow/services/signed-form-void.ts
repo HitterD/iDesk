@@ -24,5 +24,5 @@ export async function voidSignedFormWith(
 }
 
 /** The chat line of that edit; empty when no signed form was voided. */
-export const signedFormVoidNote = (version: number | null): string =>
-    version === null ? '' : `Form ber-TTD v${version} tidak berlaku lagi. Pemohon perlu mencetak dan mengupload form yang baru.`;
+export const signedFormVoidNote = (version: number | null, optional = false): string =>
+    version === null ? '' : `Form ber-TTD v${version} tidak berlaku lagi.${optional ? '' : ' Pemohon perlu mencetak dan mengupload form yang baru.'}`;

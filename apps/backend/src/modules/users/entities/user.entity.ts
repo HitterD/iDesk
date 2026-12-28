@@ -15,6 +15,7 @@ import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { Department } from './department.entity';
 import { UserRole } from '../enums/user-role.enum';
 import { DeactivationReason } from '../account-status';
+import type { EFormSignerMode } from '../eform-signer-mode';
 import { Site } from '../../sites/entities/site.entity';
 import { PermissionPreset } from '../../permissions/entities/permission-preset.entity';
 
@@ -60,6 +61,10 @@ export class User {
 
     @Column({ type: 'varchar', nullable: true })
     jobTitle: string;
+
+    /** Which signers this person's own e-forms need; only an admin sets it (see request-flow/domain/signer-policy.ts). */
+    @Column({ type: 'varchar', length: 16, default: 'AUTO' })
+    eformSignerMode: EFormSignerMode;
 
     @Column({ type: 'varchar', nullable: true })
     phoneNumber: string;

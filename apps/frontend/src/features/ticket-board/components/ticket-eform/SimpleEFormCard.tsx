@@ -9,7 +9,7 @@ import { useAuth } from '@/stores/useAuth';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
 import { getTypeConfig } from '@/features/request-center/components/eform/eform-vocabulary';
 import { formatMessageTime, toDisplayName } from '../ticket-detail/messageThread';
-import type { SignedUploadFileMeta } from '../request-flow/flowTypes';
+import { needsNoSignedForm, type SignedUploadFileMeta } from '../request-flow/flowTypes';
 import { flowCalls, useRequestFlow, useRequestFlowAction } from '../request-flow/useRequestFlow';
 import { DocNumberDialog } from '../request-flow/dialogs/DocNumberDialog';
 import { FulfillDialog } from '../request-flow/dialogs/FulfillDialog';
@@ -18,7 +18,7 @@ import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedForm
 import { signedFormInUse, useSignedFormChat } from '../request-flow/signedForm';
 import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import { isStopped, type TicketEFormRequest } from './eformFlow';
-import { EFORM_STAGES, cardBadge, renumberToast, type CardBadge, type RenumberOutcome } from './eformCardState';
+import { EFORM_STAGES, EFORM_STAGES_UNSIGNED, cardBadge, renumberToast, type CardBadge, type RenumberOutcome } from './eformCardState';
 import { LatestSignedVersion, NoSignedForm, VersionHistory } from './SignedFormParts';
 import { SignedFormViewerDialog } from './SignedFormViewerDialog';
 import { downloadSignedFile } from './signedFormFiles';
@@ -37,10 +37,10 @@ interface SimpleEFormCardProps {
 
 type Dialog = 'upload' | 'revise' | 'valid' | 'number' | null;
 
-function Stepper({ badge, status }: { badge: CardBadge; status: TicketEFormRequest['status'] }) {
+function Stepper({ badge, status, stages }: { badge: CardBadge; status: TicketEFormRequest['status']; stages: readonly string[] }) {
     return (
         <ol className={cn('thw-steps', isStopped(status) && 'is-stopped')} aria-label="Progres E-Form">
-            {EFORM_STAGES.map((label, idx) => {
+            {stages.map((label, idx) => {
                 const state = status === 'CONFIRMED' || idx < badge.step ? 'done' : idx === badge.step ? 'current' : 'todo';
                 return (
                     <li key={label} className={`is-${state}`} aria-current={state === 'current' ? 'step' : undefined}>
@@ -95,7 +95,9 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
     const staleReason = latest?.status === 'STALE' ? latest.revisionReason : null;
     const type = getTypeConfig(request.formType ?? event.formType);
-    const badge = cardBadge(request, uploads, isRequester, Boolean(flowView?.accessIssue));
+    const unsigned = needsNoSignedForm(flowView);
+    const stages: readonly string[] = unsigned ? EFORM_STAGES_UNSIGNED : EFORM_STAGES;
+    const badge = cardBadge(request, uploads, isRequester, Boolean(flowView?.accessIssue), unsigned);
     const number = request.documentNumber ?? event.code;
     const canEditNumber = !isRequester && !isStopped(request.status) && request.status !== 'CONFIRMED' && Boolean(request.documentNumber);
 
@@ -127,7 +129,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
                 <div className="cc-mini__t">
                     <b>E-Form {type.label} · {number}</b>
-                    <small>{badge.step >= 0 && request.status !== 'CONFIRMED' ? `Tahap ${badge.step + 1}/${EFORM_STAGES.length}, ` : ''}{badge.text}</small>
+                    <small>{badge.step >= 0 && request.status !== 'CONFIRMED' ? `Tahap ${badge.step + 1}/${stages.length}, ` : ''}{badge.text}</small>
                 </div>
                 <button type="button" className="req-btn req-btn--sm" onClick={() => (form ? setOpenForm(true) : page.openDocument())}>
                     {request.status === 'CONFIRMED' ? 'Dokumen final' : 'Lihat form'}
@@ -138,13 +140,13 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
     }
 
     if (isNarrow && !cardExpanded) {
-        const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, EFORM_STAGES.length) : EFORM_STAGES.length;
+        const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, stages.length) : stages.length;
         return (
             <article className="thw-card cc-mini" aria-label={`E-Form ${number}`}>
                 <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
                 <div className="cc-mini__t">
                     <b>E-Form {type.label} · {number}</b>
-                    <small>{badge.step >= 0 ? `Tahap ${stageNum}/${EFORM_STAGES.length} · ` : ''}{badge.text}</small>
+                    <small>{badge.step >= 0 ? `Tahap ${stageNum}/${stages.length} · ` : ''}{badge.text}</small>
                 </div>
                 <button type="button" className="req-btn req-btn--sm" onClick={() => setCardExpanded(true)}>
                     Lihat detail<ChevronDown aria-hidden="true" />
@@ -179,7 +181,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
 
             <TicketPill tone={badge.tone} className="thw-card-state">{badge.text}</TicketPill>
 
-            <Stepper badge={badge} status={request.status} />
+            <Stepper badge={badge} status={request.status} stages={stages} />
 
             {request.status === 'CANCELLED' && request.administrativeClosureReason?.trim() && (
                 <p className="thw-card-note" role="note">Alasan penutupan: {request.administrativeClosureReason.trim()}</p>
@@ -194,7 +196,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
 
             {latest
                 ? <LatestSignedVersion ticketId={ticketId} upload={latest} onView={(uploadId, fileId) => setViewing({ uploadId, fileId })} onDownload={(id, f) => void download(id, f)} />
-                : !isStopped(request.status) && <NoSignedForm isRequester={isRequester} actionsAbove={Boolean(flowView)} />}
+                : !unsigned && !isStopped(request.status) && <NoSignedForm isRequester={isRequester} actionsAbove={Boolean(flowView)} />}
             <VersionHistory versions={uploads.slice(1)} onView={(uploadId) => setViewing({ uploadId })} onDownload={(id, f) => void download(id, f)} />
 
             <footer className="thw-card-foot">
@@ -220,7 +222,6 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 <UploadSignedFormDialog
                     open
                     onClose={() => setDlg(null)}
-                    formType={request.formType}
                     isReupload={uploads.length > 0}
                     onSubmit={async (files) => {
                         const fd = new FormData();

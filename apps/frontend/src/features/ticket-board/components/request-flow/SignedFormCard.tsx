@@ -2,7 +2,7 @@ import { useRef, useState, type RefObject } from 'react';
 import { AlertTriangle, ChevronRight, Download, FileCheck, FileText, Image as ImageIcon, Loader2, Printer, RefreshCw, Trash2, Upload, Wrench } from 'lucide-react';
 import { SignedFormViewerDialog } from '../ticket-eform/SignedFormViewerDialog';
 import { versionState } from '../ticket-eform/eformCardState';
-import type { FlowRevision, RequestFlowView, SignedUploadVersion } from './flowTypes';
+import { needsNoSignedForm, type FlowRevision, type RequestFlowView, type SignedUploadVersion } from './flowTypes';
 import { formOrigin, signedFormName, storedSources, whenText } from './formSources';
 import { SIGNED_FORM_ACCEPT, signedFormInUse, useSignedFormUpload } from './signedForm';
 import './signed-form-resolve.css';
@@ -41,13 +41,14 @@ export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
     const redo = Boolean(latest && NEEDS_NEW.includes(latest.status));
     const shown = redo ? latest : signedFormInUse(view);
     const inUse = Boolean(shown) && !redo;
-    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. Cetak dan upload form yang baru.` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
+    const optional = needsNoSignedForm(view);
+    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. ${optional ? 'Form ini tidak dipakai lagi, form baru tidak wajib.' : 'Cetak dan upload form yang baru.'}` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
     return (
         <section className="req-card sf" aria-label="Form ber-TTD" data-inspector-section="doc">
             <h3>
                 <FileCheck aria-hidden="true" />Form ber-TTD
                 {!sending && inUse && <span className="sf-pill">Dipakai</span>}
-                {!sending && redo && <span className="sf-pill is-warn">Upload ulang</span>}
+                {!sending && redo && <span className="sf-pill is-warn">{optional ? 'Tidak berlaku' : 'Upload ulang'}</span>}
             </h3>
             {redo && !sending && <p className="sf-note" role="status"><AlertTriangle aria-hidden="true" /><span>{why}</span></p>}
             {sending ? (
@@ -56,12 +57,12 @@ export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
                     <span className="sf-t"><b title={sending.name}>{sending.name}</b>{sending.percent === null ? <small>Mengambil dari chat</small> : <progress className="sf-bar" max={100} value={sending.percent} aria-label="Upload" />}</span>
                 </div>
             ) : shown ? <FormRow upload={shown} off={redo} onOpen={() => setViewing(true)} />
-                : <div className="sf-empty"><span className="sf-ic"><Upload aria-hidden="true" /></span><b>Belum ada form</b></div>}
+                : <div className="sf-empty"><span className="sf-ic"><Upload aria-hidden="true" /></span><b>{optional ? 'Tidak wajib untuk permintaan ini' : 'Belum ada form'}</b></div>}
             {error && !sending && <p className="req-dialog__error" role="alert">{error}</p>}
             {view.eform?.canChangeSignedForm && !sending && (
                 <div className="sf-acts">
                     {!inUse && <button type="button" className="req-btn req-btn--sm" onClick={onPrint}><Printer aria-hidden="true" />Cetak form</button>}
-                    <button type="button" className={`req-btn req-btn--sm ${inUse ? '' : 'req-btn--primary req-btn--efb'}`} onClick={() => input.current?.click()}>
+                    <button type="button" className={`req-btn req-btn--sm ${inUse || optional ? '' : 'req-btn--primary req-btn--efb'}`} onClick={() => input.current?.click()}>
                         {inUse && !error ? <RefreshCw aria-hidden="true" /> : <Upload aria-hidden="true" />}{error ? 'Coba lagi' : inUse ? 'Ganti' : 'Upload'}
                     </button>
                     {inUse && view.eform.approvalMode === 'IN_APP' && (

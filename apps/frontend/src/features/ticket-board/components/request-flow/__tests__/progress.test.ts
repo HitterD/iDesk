@@ -33,6 +33,16 @@ describe('stageInfo', () => {
         expect(mgr.find((s) => s.k === 'appr_mgr')!.state).toBe('cur');
     });
 
+    it('no signer named: no step for a signed form, nothing waits on one', () => {
+        const eform = { formType: 'VPN', approvalMode: 'PAPER_UPLOAD' as const, needsSignedForm: false, documentNumber: 'F', startDate: '', endDate: null, fields: {}, hasCredentials: false, requiresGm: false };
+        const { stages, curIdx } = stageInfo(v({ kind: 'EFORM', phase: 'fulfill', route: 'NONE', hardware: undefined, eform }));
+        expect(stages.map((s) => s.name)).toEqual(['Pengajuan', 'Pemberian akses', 'Selesai']);
+        expect(curIdx).toBe(1);
+        expect(JSON.stringify(stages)).not.toContain('ber-TTD');
+        const signed = stageInfo(v({ kind: 'EFORM', phase: 'upload', hardware: undefined, eform: { ...eform, needsSignedForm: true }, approvals: [{ role: 'GM', label: 'GM', name: 'Sari', signed: false, signedAt: null }] }));
+        expect(signed.stages[1].subs[0].people).toEqual(['GM: Sari']);
+    });
+
     it('an e-form has an access stage instead of the hardware stages', () => {
         const eform = { formType: 'VPN', documentNumber: 'F', startDate: '', endDate: null, fields: {}, hasCredentials: false, requiresGm: false };
         const { stages } = stageInfo(v({ kind: 'EFORM', phase: 'fulfill', hardware: undefined, eform }));

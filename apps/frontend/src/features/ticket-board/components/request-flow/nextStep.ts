@@ -1,6 +1,6 @@
 import { flowApprovalLabels } from './approvalLabels';
 import { givesNoCredentials } from './dialogs/accessData';
-import { closureLabel, isAdministrativeClosure, latestSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { closureLabel, isAdministrativeClosure, latestSignedForm, needsNoSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -87,7 +87,7 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
         });
     }
     if (phase === 'done') {
-        return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', ''), more: role === 'ICT' ? showCredentials(view) : NO_ACTIONS });
+        return step({ tone: 'navy', icon: 'checkC', title: 'Tiket selesai', sub: needsNoSignedForm(view) ? 'Dokumen final tersimpan di tiket.' : 'Semua tanda tangan tersimpan di dokumen final.', second: P('tabDoc', 'Lihat dokumen final', 'fileCheck', ''), more: role === 'ICT' ? showCredentials(view) : NO_ACTIONS });
     }
     if (phase === 'rejected') {
         if (isAdministrativeClosure(view)) {
@@ -315,12 +315,14 @@ function forIt(view: RequestFlowView, step: Make, P: Action, slotsOffered: boole
                 });
             }
             if (view.eform?.approvalMode === 'PAPER_UPLOAD') {
-                const hasUploads = Boolean(latestSignedForm(view));
+                const latest = latestSignedForm(view);
+                const optional = needsNoSignedForm(view);
+                const hasUploads = Boolean(latest) && !(optional && latest?.status !== 'PENDING_REVIEW');
                 return step({
                     mine: true,
                     icon: 'check',
-                    title: 'Form ber-TTD sudah masuk',
-                    sub: '',
+                    title: optional && !hasUploads ? 'Permintaan siap diproses' : 'Form ber-TTD sudah masuk',
+                    sub: optional && !hasUploads ? 'Permintaan ini tidak memerlukan TTD.' : '',
                     primary: P('fulfill', 'Berikan akses', 'key', 'green'),
                     ...(hasUploads ? { second: P('reviseSigned', 'Minta revisi', 'undo', '') } : {}),
                 });

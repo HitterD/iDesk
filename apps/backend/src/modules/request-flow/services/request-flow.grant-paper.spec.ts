@@ -269,3 +269,49 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
         expect(w.built[0].position).toBeUndefined();
     });
 });
+
+describe('a request on which nobody had to sign (GM and above)', () => {
+    const FREE = { signerPolicy: 'OPTIONAL', managerId: null, gmId: null };
+    const system = (over: Partial<FulfillDto> = {}) => vpn({ uploadId: undefined, systemForm: true, ...over });
+
+    it('is granted on the system form: final, Resolved, and no word about a signed form', async () => {
+        const w = world({ flow: FREE, route: 'NONE', uploads: [] });
+        await expect(w.service.fulfill(ICT, TID, system())).resolves.toMatchObject({ status: EFormStatus.CONFIRMED });
+        expect(w.built).toEqual([expect.objectContaining({ source: null, accessEnd: END })]);
+        expect((w.documents.bump.mock.calls[0] as unknown[])[2]).toBe('Akses diberikan — RINA CONTOH');
+        expect(w.stepper.tellWithin.mock.calls[0][2]).toMatchObject({ target: TicketStatus.RESOLVED, text: 'Akses diberikan oleh RINA CONTOH' });
+    });
+
+    it('needs ICT\'s signature and an end date no later than asked', async () => {
+        const w = world({ flow: FREE, uploads: [], eform: { formData: { dariTanggal: '2090-01-01', sampaiTanggal: '2090-06-30' } } });
+        await expect(w.service.fulfill(ICT, TID, system({ signatureData: undefined, accessExpiresAt: '2090-06-30' }))).rejects.toThrow('Tanda tangan wajib diisi');
+        await expect(w.service.fulfill(ICT, TID, system({ accessExpiresAt: '2090-07-01' }))).rejects.toThrow('melebihi yang diminta pemohon (30-06-2090)');
+        expect(w.manager.update).not.toHaveBeenCalled();
+    });
+
+    it('other forms need no note, and e-mail still needs its first login', async () => {
+        const body = { mode: 'NO_CREDENTIALS', systemForm: true, accessExpiresAt: END, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto;
+        await expect(world({ flow: FREE, uploads: [], eform: { formType: EFormType.WEBSITE } }).service.fulfill(ICT, TID, body)).resolves.toMatchObject({ status: EFormStatus.CONFIRMED });
+        await expect(world({ flow: FREE, uploads: [], eform: { formType: EFormType.EMAIL } }).service.fulfill(ICT, TID, body)).rejects.toThrow();
+    });
+
+    it('uses the form the requester uploaded anyway, unless ICT picks the system form', async () => {
+        const w = world({ flow: FREE });
+        await w.service.fulfill(ICT, TID, vpn({ uploadId: undefined }));
+        expect(w.built[0].source).toEqual({ uploadId: V1 });
+        const chosen = world({ flow: FREE });
+        await chosen.service.fulfill(ICT, TID, system());
+        expect(chosen.built[0].source).toBeNull();
+    });
+
+    it.each([
+        ['a standard request', { signerPolicy: 'STANDARD', managerId: 'mgr-1', gmId: 'gm-1' }],
+        ['the GM alone', { signerPolicy: 'GM_ONLY', managerId: null, gmId: 'gm-1' }],
+        ['a request from before the rule', { signerPolicy: null, managerId: null, gmId: null }],
+    ])('%s is never finished with the system form', async (_who, flow) => {
+        const w = world({ flow });
+        await expect(w.service.fulfill(ICT, TID, system())).rejects.toThrow('Belum ada form ber-TTD');
+        await expect(world({ flow, uploads: [] }).service.fulfill(ICT, TID, vpn({ uploadId: undefined }))).rejects.toThrow('Belum ada form ber-TTD');
+        expect(w.manager.update).not.toHaveBeenCalled();
+    });
+});

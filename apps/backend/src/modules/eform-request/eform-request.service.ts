@@ -23,7 +23,6 @@ import {
   ICT_ROLES,
   CREDENTIAL_READER_ROLES,
   DIRECT_TO_ICT_FORM_TYPES,
-  needsGmByDefault,
 } from './eform-roles.constants';
 
 /** These legacy routes take no date, so an old VPN request without a valid period can only be filed again. */
@@ -130,8 +129,8 @@ export class EFormRequestService {
       networkPurpose: dto.networkPurpose,
       termsAccepted: dto.termsAccepted,
       currentApproverId: directToIct ? null : dto.managerId,
-      // VPN needs the GM by default; picking a GM turns the step on for any other type. ICT may change both later.
-      requiresGm: !directToIct && (needsGmByDefault(dto.formType) || Boolean(gmApproverId)),
+      // Every signed form needs the GM. Left out here, ICT adds the paper signature; the request never skips the step.
+      requiresGm: !directToIct,
       gmApproverId,
       siteId: requesterSiteId,
       submittedAt: new Date(),
@@ -183,7 +182,7 @@ export class EFormRequestService {
     manager: EntityManager,
     userId: string,
     userFullName: string,
-    dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP' },
+    dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP'; requiresGm?: boolean; /** No signer was named: nothing to upload, so ICT can start. */ withoutSignedForm?: boolean },
     sourceTicketId: string,
     gmApproverId: string | null = null,
   ): Promise<EFormRequest> {
@@ -193,7 +192,7 @@ export class EFormRequestService {
     const isPaperUpload = approvalMode === 'PAPER_UPLOAD';
     const request = manager.create(EFormRequest, {
       formType: dto.formType,
-      status: isPaperUpload ? EFormStatus.AWAITING_SIGNED_UPLOAD : EFormStatus.PENDING_REVIEW,
+      status: !isPaperUpload ? EFormStatus.PENDING_REVIEW : dto.withoutSignedForm ? EFormStatus.PENDING_ICT : EFormStatus.AWAITING_SIGNED_UPLOAD,
       approvalMode,
       requesterId: userId,
       requesterName,
@@ -204,7 +203,7 @@ export class EFormRequestService {
       networkPurpose: dto.networkPurpose,
       termsAccepted: dto.termsAccepted,
       currentApproverId: null,
-      requiresGm: dto.formType !== EFormType.SYNOLOGY_NAS,
+      requiresGm: dto.requiresGm ?? dto.formType !== EFormType.SYNOLOGY_NAS,
       gmApproverId,
       siteId: await this.handlingSites.handlingSiteId(requester?.siteId ?? null),
       sourceTicketId,

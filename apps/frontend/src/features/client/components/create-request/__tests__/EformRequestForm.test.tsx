@@ -83,6 +83,43 @@ describe('EformRequestForm', () => {
         })));
     });
 
+    describe('signers by level', () => {
+        const fillRest = () => {
+            fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+            click('+1 bln');
+            fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Uji sintetis' } });
+            acceptTerms();
+        };
+
+        it('an excepted account needs only the GM on a VPN', async () => {
+            const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+            render(<EformRequestForm {...baseProps} signerPolicy="GM_ONLY" onSubmit={onSubmit} onCancel={vi.fn()} />);
+            fillRest();
+            expect(screen.getByRole('combobox', { name: 'Atasan' })).toHaveAccessibleDescription(/^Opsional/);
+            expect(screen.getByText(/Cukup pilih GM/)).toBeInTheDocument();
+            expect(screen.getByRole('status')).toHaveTextContent('Pilih gm');
+            await pickApprover('GM', 'Sari Dewi');
+            click('Kirim permintaan');
+            await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+            expect(onSubmit.mock.calls[0][0]).toMatchObject({ gm: { userId: 'p-gm' } });
+            expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('manager');
+            click('Website');
+            expect(screen.getByText(/Pilih dua penandatangan/)).toBeInTheDocument();
+        });
+
+        it('a GM can send without any signer, and the section counts as complete', async () => {
+            const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+            render(<EformRequestForm {...baseProps} signerPolicy="OPTIONAL" onSubmit={onSubmit} onCancel={vi.fn()} />);
+            fillRest();
+            expect(screen.getAllByText('Opsional')).toHaveLength(2);
+            expect(screen.getByRole('heading', { name: 'Persetujuan Tanda Tangan (lengkap)' })).toBeInTheDocument();
+            expect(screen.getByText('Form ber-TTD (tidak wajib)')).toBeInTheDocument();
+            click('Kirim permintaan');
+            await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+            for (const slot of ['manager', 'gm']) expect(onSubmit.mock.calls[0][0]).not.toHaveProperty(slot);
+        });
+    });
+
     it('the guide waits for a kind, then follows the chosen kind', () => {
         localStorage.clear();
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);

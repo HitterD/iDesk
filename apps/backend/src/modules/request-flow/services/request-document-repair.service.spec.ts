@@ -26,7 +26,7 @@ const GRANTED_AT = new Date(Date.now() - 20 * 86_400_000);
 type Row = Record<string, unknown>;
 
 /** A finished request in memory, so the order of the checks and writes is the real one. */
-function world(over: { eform?: Row; ticketStatus?: TicketStatus; credential?: Row | null; uploads?: Row[]; revisions?: Row[] } = {}) {
+function world(over: { eform?: Row; flow?: Row; ticketStatus?: TicketStatus; credential?: Row | null; uploads?: Row[]; revisions?: Row[] } = {}) {
     const eform: Row = {
         id: 'ef-1', formType: EFormType.VPN, status: EFormStatus.CONFIRMED, approvalMode: 'PAPER_UPLOAD', siteId: 'site-1', createdAt: new Date(), resolvedAt: GRANTED_AT,
         formData: { alasan: 'WFH', dariTanggal: START, sampaiTanggal: END, signedEndDate: END, fulfilledWithoutCredentials: false }, ...over.eform,
@@ -54,7 +54,7 @@ function world(over: { eform?: Row; ticketStatus?: TicketStatus; credential?: Ro
         }),
     };
     const context = () => ({
-        flow: { id: 'flow-1', documentVersion: 6 }, kind: 'EFORM', ticket: { id: TID, ticketNumber: '221226-TST-0001', siteId: 'site-1', status: over.ticketStatus ?? TicketStatus.CLOSED },
+        flow: { id: 'flow-1', documentVersion: 6, ...over.flow }, kind: 'EFORM', ticket: { id: TID, ticketNumber: '221226-TST-0001', siteId: 'site-1', status: over.ticketStatus ?? TicketStatus.CLOSED },
         requesterId: 'req-1', requesterName: 'BUDI CONTOH', eform: { ...eform }, hardware: null,
     });
     const built: FinalDocumentInput[] = [];
@@ -266,6 +266,20 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
             await expect(mail().service.repair(ICT, TID, dto({ ...login, username: undefined }))).rejects.toThrow('Username dan password wajib');
             await expect(mail().service.repair(ICT, TID, dto({ username: 'a' }))).rejects.toThrow('IP Server hanya untuk VPN');
         });
+    });
+
+    it('without a signed form only when nobody had to sign', async () => {
+        const system = dto({ uploadId: undefined, systemForm: true } as never);
+        const free = world({ flow: { signerPolicy: 'OPTIONAL' } });
+        await expect(free.service.repair(ICT, TID, system)).resolves.toEqual({ version: 7 });
+        expect(free.built[0]).toMatchObject({ source: null, accessEnd: END });
+        // The form used before is no longer the one the document is made from.
+        expect(free.uploads.map((u) => u.status)).toEqual(['SUPERSEDED', 'SUPERSEDED']);
+        for (const flow of [{ signerPolicy: 'STANDARD', managerName: 'A', gmName: 'B' }, { signerPolicy: 'GM_ONLY', gmName: 'B' }, {}]) {
+            const w = world({ flow });
+            await expect(w.service.repair(ICT, TID, system)).rejects.toThrow('Pilih form ber-TTD dulu');
+            expect(w.calls).toEqual([]);
+        }
     });
 
     it('ICT\'s signature on the form is the one of who corrected it', async () => {

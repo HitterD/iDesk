@@ -18,6 +18,7 @@ import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './sign
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { periodError } from '../domain/eform-period';
 import { RequestKind, ticketTypeOf } from '../domain/request-kind';
+import { requiredSigners, routeOfSigners, SIGNER_PROFILE_FIELDS, signerPolicyOf, type SignerPolicy } from '../domain/signer-policy';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
 import { CreateHardwareTicketDto, HardwareTicketItemDto } from '../dto/create-hardware-ticket.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
@@ -47,9 +48,6 @@ const EFORM_CATEGORY_SUFFIX: Record<EFormType, string> = {
     [EFormType.EMAIL]: 'Email',
     [EFormType.SYNOLOGY_NAS]: 'Synology NAS',
 };
-
-/** The route decided at submission: two signers for every type but Synology NAS, which goes straight to IT. */
-const effectiveRoute = (formType: EFormType): 'NONE' | 'MANAGER_GM' => (formType === EFormType.SYNOLOGY_NAS ? 'NONE' : 'MANAGER_GM');
 
 const MESSAGES = {
     managerSelf: 'Atasan tidak boleh pemohon sendiri',
@@ -112,6 +110,11 @@ export class RequestFlowService {
         return { ticketId: ticket.id, ticketNumber: ticket.ticketNumber };
     }
 
+    /** Which signers the form has to ask this requester for; `createEform` applies the same rule again. */
+    async signerPolicy(actor: Pick<AuthenticatedUser, 'userId'>): Promise<{ policy: SignerPolicy }> {
+        return { policy: signerPolicyOf(await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', ...SIGNER_PROFILE_FIELDS] })) };
+    }
+
     async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto, request?: Request): Promise<CreatedRequestTicket> {
         if (!dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
         const invalidPeriod = periodError(dto.formType, dto.startDate, dto.endDate);
@@ -119,11 +122,13 @@ export class RequestFlowService {
 
         const isLegacyFlow = dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS;
         const approvalMode = isLegacyFlow ? 'IN_APP' as const : 'PAPER_UPLOAD' as const;
-        // Every type but Synology NAS names two signers up front: registered users of the requester's site or typed by hand.
+        // Every type but Synology NAS names its signers up front: registered users of the requester's site or typed by hand.
         const needsSigners = dto.formType !== EFormType.SYNOLOGY_NAS;
-        const requesterRow = needsSigners ? await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', 'fullName', 'siteId'] }) : null;
+        const requesterRow = needsSigners ? await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', 'fullName', 'siteId', ...SIGNER_PROFILE_FIELDS] }) : null;
+        // Approval in the app always runs both steps; the form no longer offers it.
+        const policy: SignerPolicy = isLegacyFlow ? 'STANDARD' : signerPolicyOf(requesterRow);
         const approvers = needsSigners
-            ? await resolveApprovers(this.userRepo, { id: actor.userId, fullName: requesterRow?.fullName ?? actor.fullName, siteId: requesterRow?.siteId ?? actor.siteId ?? null }, dto.formType, { manager: dto.manager, gm: dto.gm })
+            ? await resolveApprovers(this.userRepo, { id: actor.userId, fullName: requesterRow?.fullName ?? actor.fullName, siteId: requesterRow?.siteId ?? actor.siteId ?? null }, dto.formType, { manager: dto.manager, gm: dto.gm }, requiredSigners(policy, dto.formType))
             : null;
         if (!needsSigners && isLegacyFlow) await this.assertProposedManager(actor.userId, dto.managerId);
 
@@ -157,22 +162,24 @@ export class RequestFlowService {
                 actor.fullName,
                 {
                     ...reqPayload,
-                    managerId: approvers?.manager.userId ?? (needsSigners ? undefined : dto.managerId),
+                    managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
                     signatureData: sig?.signatureData,
                     approvalMode,
+                    ...(approvers ? { requiresGm: Boolean(approvers.gm), withoutSignedForm: !approvers.manager && !approvers.gm } : {}),
                     formData,
                 },
                 saved.id,
-                approvers?.gm.userId ?? null,
+                approvers?.gm?.userId ?? null,
             );
             await this.openFlow(manager, saved, requester, {
                 kind: 'EFORM',
                 eformRequestId: eform.id,
                 formType: dto.formType,
                 approvalMode,
-                managerId: approvers?.manager.userId ?? (needsSigners ? undefined : dto.managerId),
+                managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
                 approvers,
-                route: effectiveRoute(dto.formType),
+                route: approvers ? routeOfSigners(approvers) : 'NONE',
+                signerPolicy: approvers ? policy : null,
                 signatureSource: sig?.source,
                 savedForNext: sig?.shouldSaveForNext,
             });
@@ -209,6 +216,7 @@ export class RequestFlowService {
             route?: 'NONE' | 'MANAGER' | 'MANAGER_GM' | null;
             managerId?: string;
             approvers?: ResolvedApprovers | null;
+            signerPolicy?: SignerPolicy | null;
             signatureSource?: TicketSignatureSource;
             savedForNext?: boolean;
         },
@@ -220,14 +228,15 @@ export class RequestFlowService {
             eformRequestId: flow.eformRequestId ?? null,
             route: flow.route ?? null,
             managerId: flow.managerId ?? null,
-            gmId: flow.approvers?.gm.userId ?? null,
-            managerName: flow.approvers?.manager.name ?? null,
-            managerJobTitle: flow.approvers?.manager.jobTitle ?? null,
-            gmName: flow.approvers?.gm.name ?? null,
-            gmJobTitle: flow.approvers?.gm.jobTitle ?? null,
+            gmId: flow.approvers?.gm?.userId ?? null,
+            signerPolicy: flow.signerPolicy ?? null,
+            managerName: flow.approvers?.manager?.name ?? null,
+            managerJobTitle: flow.approvers?.manager?.jobTitle ?? null,
+            gmName: flow.approvers?.gm?.name ?? null,
+            gmJobTitle: flow.approvers?.gm?.jobTitle ?? null,
         }));
         const revLabel = flow.approvalMode === 'PAPER_UPLOAD'
-            ? (flow.signatureSource ? 'Dibuat dari pengajuan · TTD pemohon ditempel' : 'Dibuat dari pengajuan · menunggu TTD basah')
+            ? flow.route === 'NONE' ? 'Dibuat dari pengajuan · tanpa penandatangan' : (flow.signatureSource ? 'Dibuat dari pengajuan · TTD pemohon ditempel' : 'Dibuat dari pengajuan · menunggu TTD basah')
             : FIRST_REVISION.label;
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
             flowId: saved.id, version: FIRST_REVISION.version, kind: FIRST_REVISION.kind, label: revLabel, actorId: requester.id,

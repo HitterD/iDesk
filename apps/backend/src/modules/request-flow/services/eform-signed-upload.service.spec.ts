@@ -128,7 +128,21 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         expect((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3]).toEqual({
             manager: { name: 'Alphin Santoso', jobTitle: 'Section Head QC' },
             gm: { name: 'Yohanes', jobTitle: 'OPERATIONAL SUPPORT' },
+            omitted: [],
         });
+    });
+
+    it('a signer not picked yet keeps an empty column, one this requester does not need has none', async () => {
+        const omitted = async (account: object, formType = EFormType.VPN) => {
+            const { service, eformPdf, userRepo } = setup(makeCtx());
+            (userRepo.findOne as jest.Mock).mockResolvedValue({ fullName: 'Leony', siteId: 'site-1', ...account });
+            await service.previewDraftPdf(REQUESTER as any, { formType, startDate: '2026-12-01', formData: {} } as any);
+            return ((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3] as { omitted: string[] }).omitted;
+        };
+        expect(await omitted({ jobTitle: 'Staff', employeeId: '1' })).toEqual([]);
+        expect(await omitted({ eformSignerMode: 'GM_ONLY' })).toEqual(['MANAGER']);
+        expect(await omitted({ eformSignerMode: 'GM_ONLY' }, EFormType.WEBSITE)).toEqual([]);
+        expect(await omitted({ jobTitle: 'GENERAL MANAGER', employeeId: '1' })).toEqual(['MANAGER', 'GM']);
     });
 
     it('keeps IN_APP mode for SYNOLOGY_NAS or useAppApproval=true', async () => {
@@ -272,6 +286,14 @@ describe('EformSignedUploadService.revise & getFile', () => {
         });
         expect(notifier.tellRequester).toHaveBeenCalledWith(expect.anything(), 'Revisi form ber-TTD diminta', expect.stringContaining('Tanda tangan atasan belum terlihat jelas'));
         expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.EFORM_SIGNED_REVISION }));
+    });
+
+    it('nobody had to sign: the refused form does not stop the request, it stays with ICT', async () => {
+        const ctx = makeCtx({ status: EFormStatus.PENDING_ICT });
+        Object.assign(ctx.flow, { signerPolicy: 'OPTIONAL', route: 'NONE' });
+        const { service, manager } = setup(ctx, { id: UPID, version: 1, status: 'PENDING_REVIEW' });
+        await service.revise(ICT, TID, 'Scan terpotong');
+        expect(manager.update).toHaveBeenCalledWith(EFormRequest, { id: 'ef-1' }, { status: EFormStatus.PENDING_ICT, signedUploadReminderSentAt: null });
     });
 
     it('rejects short reason or non-ICT user', async () => {

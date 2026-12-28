@@ -1,5 +1,5 @@
 import { flowApprovalLabels } from './approvalLabels';
-import { isAdministrativeClosure, latestSignedForm, type FlowPhase, type RequestFlowView } from './flowTypes';
+import { isAdministrativeClosure, latestSignedForm, needsNoSignedForm, type FlowPhase, type RequestFlowView } from './flowTypes';
 
 export type SubState = 'done' | 'cur' | 'future' | 'skip' | 'no';
 export interface SubStage { k: string; label: string; who: string; state: SubState; /** Signers ("Atasan: Nama · Jabatan") listed under the step. */ people?: string[] }
@@ -32,7 +32,7 @@ function grantStage(view: RequestFlowView): StageBlueprint {
         name: 'Pemberian akses',
         subs: [issue
             ? { k: 'fulfill', label: 'Pemohon melaporkan akses belum berfungsi', who: nameAndTime({ name: issue.byName, at: issue.at }) }
-            : { k: 'fulfill', label: 'ICT memeriksa form dan memberi akses', who: grantedBy ? nameAndTime(grantedBy) : 'Tim IT' }],
+            : { k: 'fulfill', label: needsNoSignedForm(view) ? 'ICT memeriksa permintaan dan memberi akses' : 'ICT memeriksa form dan memberi akses', who: grantedBy ? nameAndTime(grantedBy) : 'Tim IT' }],
     };
 }
 
@@ -54,7 +54,7 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
     const passedUpload = view.phase !== 'upload' && view.phase !== 'rejected';
     return [
         { name: 'Pengajuan', subs: [{ k: '_', label: 'Form dibuat dari isian', who: 'Pemohon', forceDone: true }] },
-        {
+        ...(needsNoSignedForm(view) ? [] : [{
             name: 'Form ber-TTD',
             subs: [{
                 k: 'upload',
@@ -64,7 +64,7 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
                 who: 'Pemohon',
                 people: signerLines(view),
             }],
-        },
+        }]),
         ...(adminClosed ? [
             { name: 'Pemberian akses', subs: [{ k: 'fulfill', label: view.accessKept ? 'Akses sudah pernah diberikan' : 'Penutupan administratif tanpa pemberian akses', who: view.accessKept && view.grantedBy ? nameAndTime(view.grantedBy) : 'Tim IT' }] },
             { name: 'Selesai', subs: [view.accessKept

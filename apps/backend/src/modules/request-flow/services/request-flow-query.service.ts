@@ -23,6 +23,7 @@ import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { isAssetTracked, mayHaveNoAssetCode } from '../domain/asset-tracking';
+import { needsNoSignedForm } from '../domain/signer-policy';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -116,6 +117,8 @@ export interface RequestFlowView {
         answers: { department: string; division: string; jobTitle: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
+        /** False when nobody had to sign: no form to wait for, and the final document is the system form. */
+        needsSignedForm: boolean;
         /** The viewer may bring in or replace the signed form now (from the computer or the chat). */
         canChangeSignedForm: boolean;
         /** The viewer may correct the final document now ("Perbaiki dokumen"). */
@@ -425,6 +428,7 @@ export class RequestFlowQueryService {
             },
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
+            needsSignedForm: eform.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(ctx.flow),
             canChangeSignedForm: !signedFormRefusal(eform, { isRequester: viewer.userId === ctx.requesterId, isIct: role === 'ICT' }),
             canRepairDocument: !repairRefusal(eform, role === 'ICT', localDateKey(this.now(), DEFAULT_TIMEZONE)),
             signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName)),

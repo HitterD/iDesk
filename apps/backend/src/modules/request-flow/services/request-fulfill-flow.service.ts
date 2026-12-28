@@ -15,10 +15,11 @@ import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles
 import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
 import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
+import { needsNoSignedForm } from '../domain/signer-policy';
 import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../domain/flow-phase';
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager } from 'typeorm';
-import { APP_GRANT_LABEL, PAPER_GRANT_LABEL } from '../domain/grant-revision';
+import { APP_GRANT_LABEL, PAPER_GRANT_LABEL, SYSTEM_GRANT_LABEL } from '../domain/grant-revision';
 import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService, type FinalDocumentInput } from './final-document.service';
 import { keptAccessMarks } from './kept-access';
@@ -89,7 +90,7 @@ export class RequestFulfillFlowService {
             })
             : null;
 
-        const { ctx, publish, finished, paper } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, publish, finished, paper, system } = await this.dataSource.transaction(async (manager) => {
             const loaded = await this.reader.load(ticketId, manager, true);
             assertSiteAccess(actor, loaded.ticket.siteId);
             if (!loaded.eform) throw new ConflictException(MESSAGES.notEform);
@@ -103,36 +104,40 @@ export class RequestFulfillFlowService {
             const dataError = accessDataError(eform.formType, dto, eform.formData?.sampaiTanggal);
             if (dataError) throw new BadRequestException(dataError);
             assertAccessEnd(eform, dto.accessExpiresAt);
-            const paper = await paperOf(manager, ctx, dto);
-            if (!paper && eform.approvalMode === 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.noForm);
+            const paper = dto.systemForm ? null : await paperOf(manager, ctx, dto);
+            // Nobody had to sign and no form came in: the document is the filled system form.
+            const system = !paper && needsNoSignedForm(ctx.flow);
+            if (!paper && !system && (dto.systemForm || eform.approvalMode === 'PAPER_UPLOAD')) throw new ConflictException(MESSAGES.noForm);
+            if (system && !sig) throw new BadRequestException(MESSAGES.signatureRequired);
+            const makesFinal = Boolean(paper) || system;
             // Whether the caller named the form or the newest one is taken: the rule is the same.
-            if (paper && eform.formType === EFormType.EMAIL) await this.assertMailbox(manager, eform.id, dto);
-            const paperEnd = paper ? await signedEndFor(manager, eform, paper, dto) : signedEndOf(eform);
+            if (makesFinal && eform.formType === EFormType.EMAIL) await this.assertMailbox(manager, eform.id, dto);
+            const paperEnd = makesFinal ? await signedEndFor(manager, eform, paper, dto) : signedEndOf(eform);
 
             const keptCredentials = await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
-            if (paper) await acceptPaper(manager, eform, paper, paperEnd!, actor);
+            if (makesFinal) await acceptPaper(manager, eform, paper, paperEnd!, actor);
             await manager.update(EFormRequest, { id: eform.id }, {
-                status: paper ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION,
+                status: makesFinal ? EFormStatus.CONFIRMED : EFormStatus.AWAITING_CONFIRMATION,
                 currentApproverId: null,
-                ...(paper ? { resolvedAt: new Date() } : {}),
+                ...(makesFinal ? { resolvedAt: new Date() } : {}),
                 formData: this.fulfilledFormData(eform.formData, dto, keptCredentials, paper && 'uploadId' in paper ? signedEndOf(eform) : paperEnd) as never,
             });
             const signature = sig ? { signatureSource: sig.source, savedForNext: sig.shouldSaveForNext } : {};
             const resolutionNote = dto.note?.trim() ? { resolutionNote: dto.note.trim() } : {};
-            if (paper) {
+            if (makesFinal) {
                 const input = this.finalInput(eform, paper, actor, dto, sig?.signatureData ?? null);
-                await this.documents.bump(ctx.flow.id, 'FIN', `${PAPER_GRANT_LABEL} — ${actor.fullName}`, actor.userId, manager,
+                await this.documents.bump(ctx.flow.id, 'FIN', `${system ? SYSTEM_GRANT_LABEL : PAPER_GRANT_LABEL} — ${actor.fullName}`, actor.userId, manager,
                     (fresh, version, m) => this.finals.build(fresh, version, input, m));
                 // RESOLVED, not CLOSED: until the ticket closes by itself the requester can report the access does not work.
                 const publish = await this.stepper.tellWithin(manager, ctx, {
                     actorId: actor.userId,
                     phase: 'FULFILLED',
                     target: TicketStatus.RESOLVED,
-                    text: `Form valid & akses diberikan oleh ${actor.fullName}${signed.length ? `. TTD ${signed.join(' dan ')} dicatat dari form ber-TTD` : ''}`,
+                    text: `${system ? 'Akses' : 'Form valid & akses'} diberikan oleh ${actor.fullName}${signed.length ? `. TTD ${signed.join(' dan ')} dicatat dari form ber-TTD` : ''}`,
                     ...resolutionNote,
                     ...signature,
                 });
-                return { ctx, publish, finished: true, paper };
+                return { ctx, publish, finished: true, paper, system };
             }
             await this.documents.bump(ctx.flow.id, 'DIG', APP_GRANT_LABEL, actor.userId, manager);
             const finished = dto.complete ? await finishWithoutConfirmation(manager, { hardware: this.hardware!, documents: this.documents }, ctx, actor) : null;
@@ -144,7 +149,7 @@ export class RequestFulfillFlowService {
                 ...resolutionNote,
                 ...signature,
             });
-            return { ctx, publish, finished: Boolean(finished), paper: null };
+            return { ctx, publish, finished: Boolean(finished), paper: null, system: false };
         });
 
         const savedForNext = sig
@@ -170,6 +175,7 @@ export class RequestFulfillFlowService {
                 accessExpiresAt: dto.accessExpiresAt ?? null,
                 confirmationSkipped: finished,
                 ...(paper ? { signedForm: paper, layout: dto.layout ?? 'AUTO' } : {}),
+                ...(system ? { systemForm: true } : {}),
                 ...(dto.paperEndDate !== undefined ? { paperEndDate: dto.paperEndDate } : {}),
                 ...(sig ? { signatureSource: sig.source, savedForNext: Boolean(sig.shouldSaveForNext && savedForNext) } : {}),
             },
@@ -207,7 +213,7 @@ export class RequestFulfillFlowService {
         if (!stored?.encryptedPassword) throw new BadRequestException(ACCESS_DATA_ERROR.emailNeedsCredentials);
     }
 
-    private finalInput(eform: EFormRequest, source: SignedFormPick, actor: FlowActor, dto: FulfillDto, signature: string | null): FinalDocumentInput {
+    private finalInput(eform: EFormRequest, source: SignedFormPick | null, actor: FlowActor, dto: FulfillDto, signature: string | null): FinalDocumentInput {
         return {
             source, signature,
             layout: dto.layout ?? 'AUTO', position: dto.position, paperQr: dto.paperQr,
@@ -301,7 +307,7 @@ export class RequestFulfillFlowService {
     private checkInput(dto: FulfillDto): void {
         if (mentionsPassword(dto.note, dto.password)) throw new BadRequestException(MESSAGES.noteHasPassword);
         // With a signed form the document itself says what was given; without one the note has to.
-        const hasForm = dto.uploadId !== undefined || dto.scanVersion !== undefined;
+        const hasForm = dto.uploadId !== undefined || dto.scanVersion !== undefined || Boolean(dto.systemForm);
         if (((dto.mode === 'NO_CREDENTIALS' && !hasForm) || dto.withoutRequester) && (dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
             throw new BadRequestException(MESSAGES.noteRequired);
         }

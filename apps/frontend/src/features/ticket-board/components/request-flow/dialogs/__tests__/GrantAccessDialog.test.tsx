@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
 import type { RequestFlowView } from '../../flowTypes';
-import type { FormSource, StoredSource } from '../../formSources';
+import { formSources, type FormSource, type StoredSource } from '../../formSources';
 import { GrantAccessDialog } from '../GrantAccessDialog';
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
@@ -59,6 +59,24 @@ describe('GrantAccessDialog', () => {
         expect(screen.getByRole('radio', { name: 'Di atas scan' })).toBeChecked();
         await act(async () => { fireEvent.click(save()); });
         expect(onSubmit).toHaveBeenCalledWith({ ...seen, mode: 'CREDENTIALS' });
+    });
+
+    it('nobody had to sign: the system form is ready without picking anything', async () => {
+        const free = view({ revisions: [] }, { needsSignedForm: false, signedUploads: [] });
+        const sources = formSources(free, []);
+        expect(sources.map((s) => s.kind)).toEqual(['system']);
+        expect(formSources(view({ revisions: [] }, { needsSignedForm: true, signedUploads: [] }), [])).toEqual([]);
+        answer = () => ({ form: 'SYSTEM' });
+        const { onSubmit } = open({ view: free, sources });
+        fill();
+        await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
+        expect(screen.queryByRole('radio', { name: 'Di atas scan' })).toBeNull();
+        expect(screen.queryByText(/QR tidak terbaca/)).toBeNull();
+        await act(async () => { fireEvent.click(save()); });
+        const [body] = onSubmit.mock.calls[0];
+        expect(body).toMatchObject({ mode: 'CREDENTIALS', systemForm: true, accessExpiresAt: '2027-12-31', useSavedSignature: true });
+        expect(body).not.toHaveProperty('uploadId');
+        expect(api.get).not.toHaveBeenCalled();
     });
 
     it('cannot be saved while the preview is not of what is filled in now', async () => {

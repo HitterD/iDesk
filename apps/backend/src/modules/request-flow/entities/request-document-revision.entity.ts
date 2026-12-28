@@ -4,8 +4,8 @@ import {
 import { RequestFlow } from './request-flow.entity';
 
 export type RequestDocumentRevisionKind = 'GEN' | 'DIG' | 'IMP' | 'FIN';
-/** OVERLAY: printed on the signed scan itself. TWO_PAGE: the filled system form, then the scan. */
-export type FinalDocumentForm = 'OVERLAY' | 'TWO_PAGE';
+/** OVERLAY: printed on the signed scan itself. TWO_PAGE: the filled system form, then the scan. SYSTEM: that form alone, when nobody had to sign. */
+export type FinalDocumentForm = 'OVERLAY' | 'TWO_PAGE' | 'SYSTEM';
 
 /** Which signed form a final document was made from, as it was at that moment. */
 export interface SignedFormSourceInfo {

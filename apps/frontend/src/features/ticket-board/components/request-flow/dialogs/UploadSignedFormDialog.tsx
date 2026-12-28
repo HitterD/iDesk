@@ -5,7 +5,6 @@ import { EformSignedUploadBox } from '@/features/client/components/create-reques
 interface UploadSignedFormDialogProps {
     open: boolean;
     onClose: () => void;
-    formType?: string;
     isReupload?: boolean;
     onSubmit: (files: File[]) => Promise<unknown>;
 }
@@ -14,12 +13,10 @@ interface UploadSignedFormDialogProps {
 export function UploadSignedFormDialog({
     open,
     onClose,
-    formType = 'VPN',
     isReupload = false,
     onSubmit,
 }: UploadSignedFormDialogProps) {
     const [files, setFiles] = useState<File[]>([]);
-    const approverHint = formType === 'VPN' ? 'atasan dan GM' : 'atasan langsung dan atasan tidak langsung';
 
     return (
         <FlowDialog
@@ -36,7 +33,7 @@ export function UploadSignedFormDialog({
                 onChange={setFiles}
             />
             <p className="req-dialog__hint">
-                Pastikan tanda tangan {approverHint} serta tanggalnya terbaca. ICT akan memeriksa lalu memberi akses.
+                Pastikan semua tanda tangan di form serta tanggalnya terbaca. ICT akan memeriksa lalu memberi akses.
             </p>
         </FlowDialog>
     );
