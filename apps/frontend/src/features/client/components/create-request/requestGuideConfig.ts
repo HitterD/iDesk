@@ -30,7 +30,7 @@ function paperGuide(kind: EformKind, label: string, sig: string, summarySig: str
         label,
         steps: [
             { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
-            { icon: Download, label: 'Unduh PDF terisi', who: 'Pemohon' },
+            { icon: Download, label: 'Cetak form', who: 'Pemohon' },
             { icon: FileSignature, label: `TTD ${sig}`, who: 'Di form kertas' },
             { icon: Upload, label: 'Upload form ber-TTD', who: 'Pemohon, boleh menyusul' },
             { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
@@ -38,10 +38,7 @@ function paperGuide(kind: EformKind, label: string, sig: string, summarySig: str
         terms: [
             duration(kind),
             `Form ber-TTD: PDF, JPG atau PNG · maksimal ${SIGNED_FORM_MAX_FILES} file, masing-masing ${MB} MB.`,
-            'Upload boleh menyusul: kirim permintaan sekarang, unggah belakangan di halaman tiket atau E-Form saya. IT baru memproses setelah form diunggah.',
             'Isian berubah setelah upload? Form harus ditandatangani dan diupload ulang.',
-            'Jika bukti form ber-TTD tidak diunggah, ICT dapat menutup permintaan secara administratif tanpa pemberian akses, kredensial, atau konfirmasi pemohon.',
-            `Pastikan tanda tangan ${sig} dan tanggalnya terbaca; form yang tidak jelas akan diminta revisi.`,
             TERM_USE,
             ...extra,
         ],

@@ -15,6 +15,7 @@ import { DocNumberDialog } from '../request-flow/dialogs/DocNumberDialog';
 import { FulfillDialog } from '../request-flow/dialogs/FulfillDialog';
 import { ReviseSignedFormDialog } from '../request-flow/dialogs/ReviseSignedFormDialog';
 import { UploadSignedFormDialog } from '../request-flow/dialogs/UploadSignedFormDialog';
+import { signedFormInUse, useSignedFormChat } from '../request-flow/signedForm';
 import { useIsNarrowInspector } from '../../hooks/useTicketViewport';
 import { isStopped, type TicketEFormRequest } from './eformFlow';
 import { EFORM_STAGES, cardBadge, renumberToast, type CardBadge, type RenumberOutcome } from './eformCardState';
@@ -79,10 +80,12 @@ function FallbackActions({ request, isRequester, hasUploads, revision, open }: F
 export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, event, actorName, createdAt, request, isRequester }) => {
     const { user } = useAuth();
     const queryClient = useQueryClient();
-    const { data: flowView } = useRequestFlow(ticketId, true);
+    const { data: flowView, isError: noFlow } = useRequestFlow(ticketId, true);
+    const page = useSignedFormChat();
     const flowAction = useRequestFlowAction(ticketId);
     const isNarrow = useIsNarrowInspector();
     const [cardExpanded, setCardExpanded] = useState(false);
+    const [openForm, setOpenForm] = useState(false);
     const [dlg, setDlg] = useState<Dialog>(null);
     /** The signed-form version (and file) open in the viewer. */
     const [viewing, setViewing] = useState<{ uploadId: string; fileId?: string } | null>(null);
@@ -115,6 +118,24 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
         }
     };
     const viewingUpload = viewing ? uploads.find((u) => u.id === viewing.uploadId) ?? null : null;
+
+    // On the ticket page the signed form has its own card and tab: the chat only says where the request stands.
+    if (page && !noFlow) {
+        const form = request.status === 'CONFIRMED' ? null : signedFormInUse(flowView);
+        return (
+            <article className="thw-card cc-mini" aria-label={`E-Form ${number}`}>
+                <span className="thw-card-ico is-eform"><KeyRound aria-hidden="true" /></span>
+                <div className="cc-mini__t">
+                    <b>E-Form {type.label} · {number}</b>
+                    <small>{badge.step >= 0 && request.status !== 'CONFIRMED' ? `Tahap ${badge.step + 1}/${EFORM_STAGES.length}, ` : ''}{badge.text}</small>
+                </div>
+                <button type="button" className="req-btn req-btn--sm" onClick={() => (form ? setOpenForm(true) : page.openDocument())}>
+                    {request.status === 'CONFIRMED' ? 'Dokumen final' : 'Lihat form'}
+                </button>
+                {form && openForm && <SignedFormViewerDialog ticketId={ticketId} uploadId={form.id} files={form.files} title="Form ber-TTD" onClose={() => setOpenForm(false)} />}
+            </article>
+        );
+    }
 
     if (isNarrow && !cardExpanded) {
         const stageNum = badge.step >= 0 ? Math.min(badge.step + 1, EFORM_STAGES.length) : EFORM_STAGES.length;

@@ -212,6 +212,15 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
             expect(fixed.eform.formData).not.toHaveProperty('accessIssue');
         });
 
+        it('needs them too when the request does not name the form and the newest one is taken', async () => {
+            const w = mailbox();
+            const bare = { mode: 'NO_CREDENTIALS', note: 'Akses sudah aktif di sistem', accessExpiresAt: '' } as FulfillDto;
+            await expect(w.service.fulfill(ICT, TID, bare)).rejects.toThrow('Username dan Password awal email wajib diisi');
+            expect(w.manager.update).not.toHaveBeenCalled();
+            expect(w.eform.status).toBe(EFormStatus.PENDING_ICT);
+            await expect(w.service.fulfill(ICT, TID, mail({ uploadId: undefined }))).resolves.toMatchObject({ status: EFormStatus.CONFIRMED });
+        });
+
         it('a correction with a new password replaces the old one', async () => {
             const w = mailbox({ credentials: true });
             await w.service.fulfill(ICT, TID, mail());

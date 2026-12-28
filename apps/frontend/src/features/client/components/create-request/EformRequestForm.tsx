@@ -230,14 +230,12 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
             )}
 
             {!edit && !isLegacyFlow && (
-                <>
-                    <Section id="preview" n={needsApprovers(form.kind) ? 7 : 6} title="Form terisi (pratinjau)">
+                <Section id="upload" n={needsApprovers(form.kind) ? 7 : 6} title="Form ber-TTD (boleh menyusul)" done={signedFiles.length > 0}>
+                    <div className="sf-create">
                         <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
-                    </Section>
-                    <Section id="upload" n={needsApprovers(form.kind) ? 8 : 7} title="Form ber-TTD (boleh menyusul)" done={signedFiles.length > 0}>
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
-                    </Section>
-                </>
+                    </div>
+                </Section>
             )}
 
             {isLegacyFlow && (
@@ -266,7 +264,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                     <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
                     <button type="button" className={`req-btn req-btn--primary req-btn--efb${blocker ? '' : ' is-ready'}`} disabled={busy || Boolean(blocker)} onClick={() => void submit()}>
                         {busy && <Loader2 className="req-spin" aria-hidden="true" />}
-                        {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : (!isLegacyFlow && signedFiles.length === 0 ? 'Kirim tanpa upload (menyusul)' : 'Kirim permintaan')}
+                        {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Kirim permintaan'}
                     </button>
                 </div>
             </div>

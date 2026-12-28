@@ -30,6 +30,7 @@ import {
 } from '@/lib/ticketMessageCache';
 import { ClientTicketHeader } from '../components/ClientTicketHeader';
 import { RequestFlowPanel } from '../../ticket-board/components/request-flow/RequestFlowPanel';
+import { SignedFormChat } from '../../ticket-board/components/request-flow/UseAsSignedForm';
 import { useRequestFlow } from '../../ticket-board/components/request-flow/useRequestFlow';
 import { ClientTicketInspector } from '../components/ClientTicketInspector';
 import { DetailTabs, countChatMessages, pinsOf, type DetailTab } from '../../ticket-board/components/ticket-detail/DetailTabs';
@@ -283,26 +284,28 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                     {/* Tab Content */}
                     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
                         {mainTab === 'chat' ? (
-                            <TicketChat
-                                ref={chatRef}
-                                ticket={ticket}
-                                isConnected={isConnected}
-                                onSendMessage={handleSendMessage}
-                                onImageClick={mediaViewer.open}
-                                typingUsers={typingUsers}
-                                onTypingStart={() => sendTypingStart({ fullName: user?.fullName || 'User' })}
-                                onTypingStop={sendTypingStop}
-                                showCannedResponses={false}
-                                topSlot={statusBarInsideChat ? statusBarEl : undefined}
-                                floatingSlot={statusBarInsideChat ? (
-                                    <RequestFlowPanel
-                                        slot="float"
-                                        {...requestPanelProps}
-                                        onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
-                                    />
-                                ) : undefined}
-                                onScrollCompactChange={setIsHeaderCompact}
-                            />
+                            <SignedFormChat ticketId={requestFlow?.kind === 'EFORM' ? ticket.id : null} onOpenDocument={requestPanelProps.onOpenDocument}>
+                                <TicketChat
+                                    ref={chatRef}
+                                    ticket={ticket}
+                                    isConnected={isConnected}
+                                    onSendMessage={handleSendMessage}
+                                    onImageClick={mediaViewer.open}
+                                    typingUsers={typingUsers}
+                                    onTypingStart={() => sendTypingStart({ fullName: user?.fullName || 'User' })}
+                                    onTypingStop={sendTypingStop}
+                                    showCannedResponses={false}
+                                    topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                    floatingSlot={statusBarInsideChat ? (
+                                        <RequestFlowPanel
+                                            slot="float"
+                                            {...requestPanelProps}
+                                            onJumpToBar={() => chatRef.current?.jumpToStatusBar()}
+                                        />
+                                    ) : undefined}
+                                    onScrollCompactChange={setIsHeaderCompact}
+                                />
+                            </SignedFormChat>
                         ) : mainTab === 'document' && isRequestTicket ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4">
                                 <RequestFlowPanel slot="document" {...requestPanelProps} />
