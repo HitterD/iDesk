@@ -19,6 +19,7 @@ const ICT: FlowActor = { userId: 'it-1', role: UserRole.AGENT, siteId: 'site-1',
 const END = localDateKey(new Date(Date.now() + 200 * 86_400_000), DEFAULT_TIMEZONE);
 
 type Row = Record<string, unknown>;
+const STORED = { encryptedUsername: 'encLama', encryptedPassword: 'encLama', passwordIv: 'pi', passwordAuthTag: 'pt' };
 
 /** "Berikan akses" with a signed form: a small in-memory request, so the order of writes and checks is the real one. */
 function world(over: { eform?: Row; flow?: Row; uploads?: Row[]; revisions?: Row[]; route?: string; credentials?: boolean } = {}) {
@@ -31,7 +32,7 @@ function world(over: { eform?: Row; flow?: Row; uploads?: Row[]; revisions?: Row
         create: jest.fn((_e: unknown, v: unknown) => v), save: jest.fn(async (_e: unknown, v: unknown) => v), delete: jest.fn(async () => undefined),
         exists: jest.fn(async (entity: unknown) => entity === EFormCredential && Boolean(over.credentials)),
         find: jest.fn(async (entity: unknown) => (entity === EFormSignedUpload ? [...uploads].sort((a, b) => Number(b.version) - Number(a.version)) : entity === RequestDocumentRevision ? revisions : [])),
-        findOne: jest.fn(async (entity: unknown, opts: { where: { id?: string } }) => (entity === EFormSignedUpload ? uploads.find((u) => u.id === opts.where.id) ?? null : { id: opts.where.id, fullName: opts.where.id === 'gm-1' ? 'BIMO' : 'WULAN' })),
+        findOne: jest.fn(async (entity: unknown, opts: { where: { id?: string } }) => (entity === EFormSignedUpload ? uploads.find((u) => u.id === opts.where.id) ?? null : entity === EFormCredential ? (over.credentials ? STORED : null) : { id: opts.where.id, fullName: opts.where.id === 'gm-1' ? 'BIMO' : 'WULAN' })),
         update: jest.fn(async (entity: unknown, where: { id?: unknown }, change: Row) => {
             if (entity === EFormRequest) Object.assign(eform, change);
             if (entity === EFormSignedUpload && typeof where.id === 'string') Object.assign(uploads.find((u) => u.id === where.id)!, change);
@@ -136,15 +137,15 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
     });
 
     it('other types need no note and no access data', async () => {
-        const w = world({ eform: { formType: EFormType.EMAIL } });
+        const w = world({ eform: { formType: EFormType.WEBSITE } });
         await expect(w.service.fulfill(ICT, TID, { mode: 'NO_CREDENTIALS', uploadId: V1, accessExpiresAt: END, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto)).resolves.toMatchObject({ mode: 'NO_CREDENTIALS' });
         expect(w.built[0].access).toBeNull();
     });
 
-    it('fixing an access that is not a VPN keeps the credentials it had, with the new end date', async () => {
+    it('fixing an access without access data on the screen keeps the credentials it had, with the new end date', async () => {
         const shorter = localDateKey(new Date(Date.now() + 100 * 86_400_000), DEFAULT_TIMEZONE);
         const give = async (credentials: boolean) => {
-            const w = world({ credentials, eform: { formType: EFormType.EMAIL } });
+            const w = world({ credentials, eform: { formType: EFormType.NETWORK } });
             await w.service.fulfill(ICT, TID, { mode: 'NO_CREDENTIALS', uploadId: V1, accessExpiresAt: shorter, signatureData: 'data:image/png;base64,AAAA' } as FulfillDto);
             return w;
         };
@@ -169,6 +170,54 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
         const old = () => world({ eform: { formData: { dariTanggal: start, sampaiTanggal: '2099-12-31' } } });
         await expect(old().service.fulfill(ICT, TID, vpn({ accessExpiresAt: undefined }))).rejects.toThrow('Maksimal 12 bulan');
         await expect(old().service.fulfill(ICT, TID, vpn({ accessExpiresAt: '2099-12-31' }))).rejects.toThrow('Maksimal 12 bulan');
+    });
+
+    describe('an e-mail account (Q22)', () => {
+        const mail = (over: Partial<FulfillDto> = {}) => ({ mode: 'CREDENTIALS', username: 'budi.contoh', password: SECRET, uploadId: V1, accessExpiresAt: '', signatureData: 'data:image/png;base64,AAAA', ...over }) as FulfillDto;
+        const mailbox = (over: Parameters<typeof world>[0] = {}) => world({ ...over, eform: { formType: EFormType.EMAIL, formData: { sampaiTanggal: '' }, ...over.eform } });
+        const stored = (w: ReturnType<typeof world>) => w.manager.save.mock.calls.find(([entity]) => entity === EFormCredential)?.[1] as Row | undefined;
+
+        it('stores the username and first password encrypted, and hands neither to the document', async () => {
+            const w = mailbox();
+            await expect(w.service.fulfill(ICT, TID, mail())).resolves.toEqual({ status: EFormStatus.CONFIRMED, mode: 'CREDENTIALS' });
+            expect(stored(w)).toMatchObject({ encryptedUsername: 'enc11', encryptedPassword: `enc${SECRET.length}`, passwordKept: false, vpnServer: '' });
+            expect(w.built[0].access).toBeNull();
+            expect(JSON.stringify(w.built)).not.toMatch(/Fiktif#27|budi\.contoh/);
+        });
+
+        it('the password stays out of the audit, the chat, the document label, the notice and the answers', async () => {
+            const w = mailbox();
+            await w.service.fulfill(ICT, TID, mail());
+            const told = [w.audit.logAsync, w.stepper.tellWithin, w.documents.bump, w.notifier.tellRequester].flatMap((fn) => (fn.mock.calls as unknown[][]).map((args) => args.filter((arg) => typeof arg !== 'function')));
+            expect(JSON.stringify([told, w.eform, stored(w)])).not.toContain(SECRET);
+        });
+
+        it('refuses a note with the password in it: the note is shown in the chat', async () => {
+            const w = mailbox();
+            const err = await w.service.fulfill(ICT, TID, mail({ note: `Login pakai ${SECRET} ya` })).catch((e: Error) => e) as Error;
+            expect(err.message).toContain('tidak boleh memuat password');
+            expect(err.message).not.toContain(SECRET);
+            expect(w.manager.update).not.toHaveBeenCalled();
+        });
+
+        it('needs both, unless a correction keeps the stored password', async () => {
+            const refused = 'Username dan Password awal email wajib diisi';
+            await expect(mailbox().service.fulfill(ICT, TID, mail({ mode: 'NO_CREDENTIALS', username: undefined, password: undefined }))).rejects.toThrow(refused);
+            await expect(mailbox().service.fulfill(ICT, TID, mail({ password: undefined, passwordKept: true }))).rejects.toThrow(refused);
+            await expect(mailbox().service.fulfill(ICT, TID, mail({ username: ' ' }))).rejects.toThrow('wajib diisi');
+
+            const fixed = mailbox({ credentials: true, eform: { formType: EFormType.EMAIL, formData: { sampaiTanggal: '', accessIssue: { note: 'Tidak bisa login', byName: 'Budi', at: 'x' } } } });
+            await fixed.service.fulfill(ICT, TID, mail({ username: 'budi.baru', password: undefined, passwordKept: true }));
+            expect(stored(fixed)).toMatchObject({ encryptedUsername: 'enc9', encryptedPassword: 'encLama', passwordIv: 'pi', passwordAuthTag: 'pt', passwordKept: true });
+            expect(fixed.eform.formData).not.toHaveProperty('accessIssue');
+        });
+
+        it('a correction with a new password replaces the old one', async () => {
+            const w = mailbox({ credentials: true });
+            await w.service.fulfill(ICT, TID, mail());
+            expect(w.manager.delete).toHaveBeenCalledWith(EFormCredential, { eformRequestId: 'ef-1' });
+            expect(stored(w)).toMatchObject({ encryptedPassword: `enc${SECRET.length}`, passwordKept: false });
+        });
     });
 
     it('needs ICT\'s signature', async () => {

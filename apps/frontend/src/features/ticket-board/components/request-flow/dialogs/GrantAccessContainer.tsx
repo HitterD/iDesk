@@ -8,6 +8,7 @@ import type { RequestFlowView, SignedUploadVersion } from '../flowTypes';
 import { formSources, uploadSource, type FormSource, type StoredSource } from '../formSources';
 import type { ChatFormSourceMessage } from '../signedFormSources';
 import { flowCalls, useRequestFlowAction } from '../useRequestFlow';
+import { asksCredentials } from './accessData';
 import { GrantAccessDialog } from './GrantAccessDialog';
 
 interface Props {
@@ -31,7 +32,7 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
     const [previous, setPrevious] = useState<{ server: string; username: string } | null>(null);
 
     // Correcting an access that does not work starts from what was given. The password is typed again, never shown here.
-    const fixes = Boolean(view.accessIssue && view.eform?.formType === 'VPN' && view.eform.hasCredentials);
+    const fixes = Boolean(view.accessIssue && view.eform?.hasCredentials && asksCredentials(view.eform.formType));
     useEffect(() => {
         if (!fixes) return undefined;
         let open = true;

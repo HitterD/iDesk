@@ -3,17 +3,25 @@ import { Eye, EyeOff } from 'lucide-react';
 import { isVpn, PASSWORD_KEPT_LABEL, type AccessData } from './accessData';
 import './access-data.css';
 
-interface AccessDataFieldsProps { formType: string; value: AccessData; onChange: (value: AccessData) => void }
+interface AccessDataFieldsProps {
+    formType: string;
+    value: AccessData;
+    onChange: (value: AccessData) => void;
+    /** The credentials are always asked for: no choice to give the access without them. */
+    required?: boolean;
+    /** A password was given before and may stay valid. A VPN always has this choice. */
+    mayKeepPassword?: boolean;
+}
 
 /** IP Server, Username and Password. A VPN always has them; the other kinds can also be given without credentials. */
-export function AccessDataFields({ formType, value, onChange }: AccessDataFieldsProps) {
+export function AccessDataFields({ formType, value, onChange, required = false, mayKeepPassword = false }: AccessDataFieldsProps) {
     const [shown, setShown] = useState(false);
     const vpn = isVpn(formType);
     const set = (change: Partial<AccessData>) => onChange({ ...value, ...change });
 
     return (
         <>
-            {!vpn && (
+            {!vpn && !required && (
                 <div role="radiogroup" aria-label="Cara memberi akses" className="req-dialog__seg">
                     {([['CREDENTIALS', 'Dengan kredensial'], ['NO_CREDENTIALS', 'Tanpa kredensial']] as const).map(([mode, text]) => (
                         <button key={mode} type="button" role="radio" aria-checked={value.mode === mode} className={value.mode === mode ? 'is-on' : ''} onClick={() => set({ mode })}>{text}</button>
@@ -37,7 +45,7 @@ export function AccessDataFields({ formType, value, onChange }: AccessDataFields
                                 {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                             </button>
                         </div>
-                        {vpn && (
+                        {(vpn || mayKeepPassword) && (
                             <label className="access-check">
                                 <input type="checkbox" checked={value.passwordKept} onChange={(e) => { setShown(false); set({ passwordKept: e.target.checked, password: '' }); }} />{PASSWORD_KEPT_LABEL}
                             </label>

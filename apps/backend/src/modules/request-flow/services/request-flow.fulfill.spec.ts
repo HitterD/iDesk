@@ -305,7 +305,7 @@ describe('RequestFulfillFlowService.fulfill: VPN access data', () => {
 
     it('refuses a new password together with "Password lama tetap berlaku", and the choice outside VPN', async () => {
         await refused({ passwordKept: true }, 'Kosongkan password bila password lama tetap berlaku');
-        await refused({ passwordKept: true, password: undefined }, '"Password lama tetap berlaku" hanya untuk akses VPN', context({ formType: EFormType.EMAIL }));
+        await refused({ passwordKept: true, password: undefined }, '"Password lama tetap berlaku" hanya untuk akses VPN dan Email', context({ formType: EFormType.FLASHDISK }));
     });
 
     it('other types keep their rules: no IP Server needed, and "Tanpa kredensial" still works', async () => {
@@ -351,6 +351,16 @@ describe('RequestFulfillFlowService.credentials', () => {
         await expect(service.credentials({ ...IT, userId: 'mgr-1', role }, TID)).rejects.toBeInstanceOf(ForbiddenException);
         expect(credentials.decrypt).not.toHaveBeenCalled();
         expect(audit.log).not.toHaveBeenCalled();
+    });
+
+    it('e-mail credentials follow the same rule: the requester and ICT of the site, nobody else', async () => {
+        const email = () => context({ formType: EFormType.EMAIL, status: EFormStatus.CONFIRMED });
+        for (const actor of [REQUESTER, IT, { ...IT, role: UserRole.AGENT }]) await expect(setup(email(), ROW).service.credentials(actor, TID)).resolves.toMatchObject({ username: 'leony.r', password: 'S3cret!x' });
+        for (const actor of [{ ...IT, userId: 'mgr-1', role: UserRole.MANAGER }, { ...REQUESTER, userId: 'gm-1' }, { ...IT, siteId: 'site-2' }]) {
+            const { service, credentials } = setup(email(), ROW);
+            await expect(service.credentials(actor, TID)).rejects.toBeInstanceOf(ForbiddenException);
+            expect(credentials.decrypt).not.toHaveBeenCalled();
+        }
     });
 
     it('says the old password stays valid when none was stored', async () => {

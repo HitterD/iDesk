@@ -8,6 +8,8 @@ export const PASSWORD_KEPT_LABEL = 'Password lama tetap berlaku';
 const NO_CREDENTIAL_KINDS = ['SYNOLOGY_NAS', 'WEBSITE'];
 
 export const isVpn = (formType: string): boolean => formType === 'VPN';
+/** Kinds whose username and password ICT fills in on "Berikan akses"; only a VPN's are printed on the document (Q22). */
+export const asksCredentials = (formType: string): boolean => isVpn(formType) || formType === 'EMAIL';
 export const givesNoCredentials = (formType: string): boolean => NO_CREDENTIAL_KINDS.includes(formType);
 
 export const emptyAccessData = (formType: string): AccessData => ({

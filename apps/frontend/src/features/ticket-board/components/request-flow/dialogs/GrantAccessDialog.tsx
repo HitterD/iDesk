@@ -8,7 +8,7 @@ import type { RequestFlowView } from '../flowTypes';
 import { isStored, paperWarning, type FormSource, type StoredSource } from '../formSources';
 import { useFinalPreview, useSignedFormReading } from '../useFinalPreview';
 import { AccessDataFields } from './AccessDataFields';
-import { accessMissing, accessPayload, emptyAccessData, isVpn, type AccessData } from './accessData';
+import { accessMissing, accessPayload, asksCredentials, emptyAccessData, isVpn, type AccessData } from './accessData';
 import { FormPicker, Note, PreviewPane } from './GrantAccessParts';
 import '../signed-form-resolve.css';
 import './grant-access.css';
@@ -41,6 +41,7 @@ interface GrantAccessDialogProps {
 export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, onStore, onDiscard, onSubmit, onClose }: GrantAccessDialogProps) {
     const formType = view.eform?.formType ?? '';
     const vpn = isVpn(formType);
+    const asksAccess = asksCredentials(formType);
     const issue = view.accessIssue;
     const title = issue ? 'Perbaiki akses' : 'Berikan akses';
     const saved = useSavedSignature();
@@ -85,6 +86,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     } : null), [chosen, reading, twoPages, paperEnd, ends]);
     // A VPN always has an end date: without one there is no document to show.
     const needsEnd = vpn && !ends;
+    // An e-mail account's username and password are not on the document, so they are not sent for its preview either.
     const { saveForNext: _next, ...previewSignature } = signed ?? {};
     const { state, shown, retry } = useFinalPreview(ticketId, document && !needsEnd ? {
         ...document, ...previewSignature,
@@ -99,7 +101,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
 
     const refusal = state.status === 'error' ? state.message : null;
     const missing = !chosen ? 'Pilih form ber-TTD'
-        : (vpn ? accessMissing(formType, access, '', ends) : null)
+        : (asksAccess ? accessMissing(formType, access, '', ends) : null)
         ?? (paperEnd && !paperEnd.none && !paperEnd.date ? 'Isi tanggal berakhir yang tertulis di form' : null)
         ?? (signed ? null : 'Bubuhkan tanda tangan, lalu tekan "Simpan & kunci"')
         ?? refusal;
@@ -130,7 +132,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         setBusy(true);
         setError(null);
         try {
-            await onSubmit({ ...(vpn ? accessPayload(access) : { mode: 'NO_CREDENTIALS' }), ...document, ...signed, ...(note?.trim() ? { note: note.trim() } : {}) });
+            await onSubmit({ ...(asksAccess ? accessPayload(access) : { mode: 'NO_CREDENTIALS' }), ...document, ...signed, ...(note?.trim() ? { note: note.trim() } : {}) });
         } catch (err) {
             setError(getApiErrorMessage(err, 'Gagal menyimpan. Coba lagi.'));
             setBusy(false);
@@ -164,7 +166,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                             {recordsSignatures && <small className="ga-sub">TTD {open.map((a) => `${a.label} (${a.name})`).join(' dan ')} dicatat dari form ini.</small>}
                             {warning && <small className="ga-sub" role="status">{warning}</small>}
                         </FormPicker>
-                        {vpn && <AccessDataFields formType={formType} value={access} onChange={setAccess} />}
+                        {asksAccess && <AccessDataFields formType={formType} value={access} onChange={setAccess} required mayKeepPassword={Boolean(issue && view.eform?.hasCredentials)} />}
                         <label className="req-dialog__field">
                             <span>Akses berakhir</span>
                             <input type="date" aria-label="Akses berakhir" value={ends} onChange={(e) => setEnds(e.target.value)} />

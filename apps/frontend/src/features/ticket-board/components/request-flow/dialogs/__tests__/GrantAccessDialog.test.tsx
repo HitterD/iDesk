@@ -159,6 +159,35 @@ describe('GrantAccessDialog', () => {
         expect(onSubmit.mock.calls[0][0]).toMatchObject({ mode: 'NO_CREDENTIALS', accessExpiresAt: '' });
     });
 
+    it('an e-mail account: username and first password are required and saved, but never sent for the document', async () => {
+        const { onSubmit } = open({ view: view({}, { formType: 'EMAIL', endDate: null }) });
+        expect(screen.queryByLabelText('IP Server')).toBeNull();
+        expect(screen.queryByRole('radio', { name: 'Tanpa kredensial' })).toBeNull();
+        expect(screen.queryByLabelText('Password lama tetap berlaku')).toBeNull();
+        expect(screen.getByText('Isi Username')).toBeTruthy();
+        type('Username', 'budi.contoh');
+        expect(screen.getByText('Isi Password')).toBeTruthy();
+        type('Password', 'Fiktif#27');
+        await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
+        expect(JSON.stringify(previews())).not.toMatch(/budi\.contoh|Fiktif/);
+        await act(async () => { fireEvent.click(save()); });
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ mode: 'CREDENTIALS', username: 'budi.contoh', password: 'Fiktif#27', accessExpiresAt: '' });
+    });
+
+    it('correcting an e-mail account: the username is there, the password is new or the earlier one stays', async () => {
+        const { onSubmit } = open({
+            view: view({ accessIssue: { note: 'Tidak bisa login', byName: 'Budi', at: '2026-12-23T00:00:00Z' } }, { formType: 'EMAIL', hasCredentials: true }),
+            previousAccess: { server: '', username: 'budi.contoh' },
+        });
+        expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe('budi.contoh');
+        expect(screen.getByText('Isi Password')).toBeTruthy();
+        fireEvent.click(screen.getByLabelText('Password lama tetap berlaku'));
+        await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
+        await act(async () => { fireEvent.click(save()); });
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ mode: 'CREDENTIALS', username: 'budi.contoh', passwordKept: true });
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('password');
+    });
+
     it('correcting an access starts from the earlier server and username, never from the password', async () => {
         open({ view: view({ accessIssue: { note: 'Password salah', byName: 'Budi', at: '2026-12-23T00:00:00Z' } }), previousAccess: { server: '203.0.113.24', username: 'budi.vpn' } });
         expect(screen.getByText('Budi: Password salah')).toBeTruthy();

@@ -13,7 +13,7 @@ import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { accessDataError } from '../domain/access-data';
+import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
 import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { periodError, vpnPeriodError } from '../domain/eform-period';
@@ -43,6 +43,7 @@ const MESSAGES = {
     notWaitingUpload: 'Pengajuan ini tidak sedang menunggu unggah form ber-TTD dari pemohon',
     administrativeOnly: 'Penutupan administratif hanya menerima alasan, tanpa data pemberian akses atau tanda tangan',
     signatureRequired: 'Tanda tangan wajib diisi',
+    noteHasPassword: 'Catatan tidak boleh memuat password, karena catatan tampil di chat tiket. Pemohon membukanya lewat "Lihat kredensial".',
     noForm: 'Belum ada form ber-TTD yang bisa dipakai. Pilih atau upload form ber-TTD dulu.',
     credentialsRequired: 'Username dan password wajib diisi',
     noteRequired: `Catatan wajib diisi (minimal ${FULFILL_NOTE_MIN} karakter)`,
@@ -51,6 +52,8 @@ const MESSAGES = {
 } as const;
 
 const ICT_SIGNER_ROLE = 'ICT';
+/** Shorter ones could be part of an ordinary word. */
+const PASSWORD_CHECK_MIN = 4;
 const ISSUE_CORRECTION = 'Akses belum berfungsi';
 
 /** How `eform_credentials.accessExpiresAt` holds a day: midnight WIB. */
@@ -110,6 +113,7 @@ export class RequestFulfillFlowService {
             this.checkExpiry(eform, dto.accessExpiresAt);
             const paper = await paperOf(manager, ctx, dto);
             if (!paper && eform.approvalMode === 'PAPER_UPLOAD') throw new ConflictException(MESSAGES.noForm);
+            if (named && eform.formType === EFormType.EMAIL) await this.assertMailbox(manager, eform.id, dto);
             const paperEnd = paper ? await this.signedEnd(manager, eform, paper, dto) : signedEndOf(eform);
 
             const keptCredentials = await this.replaceAccess(manager, eform, actor, dto, sig?.signatureData ?? null);
@@ -195,7 +199,7 @@ export class RequestFulfillFlowService {
 
     /**
      * Stores what IT gives now. After an issue it replaces the earlier access, except a password that stays valid. The
-     * screen asks access data only for a VPN: any other access keeps the credentials it had (returns true), with the new end.
+     * screen asks no access data for the other kinds: such an access keeps the credentials it had (returns true), with the new end.
      */
     private async replaceAccess(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, signatureData: string | null): Promise<boolean> {
         const keeps = dto.mode === 'NO_CREDENTIALS' && eform.formType !== EFormType.VPN
@@ -210,6 +214,16 @@ export class RequestFulfillFlowService {
             eformRequestId: eform.id, signerId: actor.userId, signerName: actor.fullName, signatureData, how: 'digital', signerRole: ICT_SIGNER_ROLE,
         }));
         return keeps;
+    }
+
+    /**
+     * "Berikan akses" for an e-mail account always leaves a username and first password to open (Q22). Only a correction
+     * may keep the stored ones: without any there would be nothing for the requester to log in with.
+     */
+    private async assertMailbox(manager: EntityManager, eformRequestId: string, dto: FulfillDto): Promise<void> {
+        if (dto.mode === 'CREDENTIALS' && !dto.passwordKept) return;
+        const stored = await manager.findOne(EFormCredential, { where: { eformRequestId } });
+        if (!stored?.encryptedPassword) throw new BadRequestException(ACCESS_DATA_ERROR.emailNeedsCredentials);
     }
 
     /** The upload the document is made from is the valid one, and keeps the end date that was on it. */
@@ -313,6 +327,7 @@ export class RequestFulfillFlowService {
     }
 
     private checkInput(dto: FulfillDto): void {
+        if ((dto.password?.length ?? 0) >= PASSWORD_CHECK_MIN && dto.note?.includes(dto.password!)) throw new BadRequestException(MESSAGES.noteHasPassword);
         // With a signed form the document itself says what was given; without one the note has to.
         const hasForm = dto.uploadId !== undefined || dto.scanVersion !== undefined;
         if (((dto.mode === 'NO_CREDENTIALS' && !hasForm) || dto.withoutRequester) && (dto.note?.trim().length ?? 0) < FULFILL_NOTE_MIN) {
