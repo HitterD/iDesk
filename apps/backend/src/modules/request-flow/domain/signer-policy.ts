@@ -15,37 +15,46 @@ export type SignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
 export interface SignerProfile { employeeId?: string | null; jobTitle?: string | null; eformSignerMode?: EFormSignerMode | null }
 export const SIGNER_PROFILE_FIELDS = ['employeeId', 'jobTitle', 'eformSignerMode'] as const;
 
+/** The job itself, at the start of the title or (also as "SUPPLY CHAIN GENERAL MANAGER") at the end. */
 const GM_AND_ABOVE: readonly RegExp[] = [
     /^(?:SENIOR |SR )?(?:GENERAL MANAGER|GM)\b/,
     /\bGENERAL MANAGER$/,
-    /^(?:PRESIDENT |PRESIDEN |MANAGING |EXECUTIVE )?(?:DIRECTOR|DIREKTUR)\b/,
-    /^(?:PRESIDENT |PRESIDEN )?(?:COMMISSIONER|KOMISARIS)\b/,
-    /^(?:BOD|BOARD OF DIRECTORS?)\b/,
-    /^CHIEF (?:EXECUTIVE|OPERATING|FINANCIAL|FINANCE|TECHNOLOGY|INFORMATION|COMMERCIAL|MARKETING) OFFICER\b/,
-    /^(?:CEO|COO|CFO|CTO|CIO|CMO)$/,
+    /^(?:PRESIDENT |PRESIDEN |MANAGING |EXECUTIVE )?(?:DIRECTOR|DIREKTUR)\b(?: UTAMA\b)?/,
+    /^(?:PRESIDENT |PRESIDEN )?(?:COMMISSIONER|KOMISARIS)\b(?: UTAMA\b)?/,
+    /^(?:BOD|BOARD OF DIRECTORS?|CEO|COO|CFO|CTO|CIO|CMO)$/,
+    /^CHIEF (?:EXECUTIVE|OPERATING|FINANCIAL|FINANCE|TECHNOLOGY|INFORMATION|COMMERCIAL|MARKETING) OFFICER$/,
 ];
-/** The job itself, at the start or the end: "MANAGER PRODUKSI", "FINANCIAL MANAGER". "MANAGEMENT" is a department. */
-const MANAGER = /^(?:SENIOR |SR )?MANAGER\b|\bMANAGER$/;
-/** Beside "manager" these leave open which level is meant (also "MANAJER UMUM": a GM, or the manager of Umum). */
-const NOT_ONE_LEVEL = /\bMANAGER UMUM\b|\b(?:GM|DIRECTOR|DIREKTUR|DIREKSI|BOD|PROJECT|PROYEK|ACCOUNT|COMMUNITY|SHIFT|DUTY)\b/;
-/** Any of these makes it another job (an assistant, a deputy, a secretary, staff) or one we are not sure of. */
-const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
-    'ASSISTANT', 'ASISTEN', 'ASSOCIATE', 'ASSIST', 'ASSIS', 'ASST', 'ASS', 'AST', 'ASMEN', 'DEPUTY', 'DEP', 'VICE', 'WAKIL', 'WK', 'SUB', 'ACTING', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'CALON', 'CANDIDATE',
-    'TRAINEE', 'INTERN', 'MAGANG', 'JUNIOR', 'JR', 'EX', 'MANTAN', 'FORMER', 'SECRETARY', 'SEKRETARIS', 'SECRETARIAT', 'SEKRETARIAT', 'STAFF', 'STAF', 'ADMIN', 'ADMINISTRATION', 'ADMINISTRATOR',
-    'OFFICE', 'SUPPORT', 'DRIVER', 'SUPIR', 'SOPIR', 'COORDINATOR', 'KOORDINATOR', 'SUPERVISOR', 'SPV', 'LEADER', 'FOREMAN', 'OPERATOR', 'TEKNISI', 'TECHNICIAN', 'ENGINEER', 'CLERK', 'ANALYST',
-    'SPECIALIST', 'KEPALA', 'HEAD', 'TO',
-].join('|')})\\b`);
+const MANAGER: readonly RegExp[] = [/^(?:SENIOR |SR )?MANAGER\b/, /\b(?:SENIOR |SR )?MANAGER$/];
+
+/**
+ * The only words that may stand beside the job: a department, a field or a place. A list of forbidden words would never
+ * be complete ("BOD HELPER" and "MANAGER TESTING" are real titles here), so an unknown word means: not sure. Left out
+ * on purpose because they leave the level open: PROJECT, ACCOUNT, SHIFT, SECURITY, UMUM.
+ */
+const FIELD_WORDS: ReadonlySet<string> = new Set([
+    'OF', 'AND', 'DAN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
+    'JAKARTA', 'KARAWANG', 'SEMARANG', 'SUKODONO', 'SEPANJANG', 'SURABAYA',
+    'FINANCE', 'FINANCIAL', 'KEUANGAN', 'ACCOUNTING', 'AKUNTANSI', 'TAX', 'PAJAK', 'COSTING', 'TREASURY', 'AUDIT', 'LEGAL', 'DAFT',
+    'HUMAN', 'CAPITAL', 'RESOURCE', 'RESOURCES', 'HC', 'HR', 'HRD', 'HCBP', 'COMPENSATION', 'BENEFIT', 'DEVELOPMENT', 'SERVICES', 'HSE', 'GENERAL', 'AFFAIRS', 'GA',
+    'ICT', 'IT', 'INFORMATION', 'SYSTEM', 'SYSTEMS', 'TECHNOLOGY', 'NETWORK', 'INFRASTRUCTURE',
+    'MARKETING', 'PEMASARAN', 'BRAND', 'PRODUCT', 'DIGITAL', 'DESIGN', 'COMMERCIAL', 'COMMERCE', 'SALES', 'PENJUALAN', 'MODERN', 'TRADE', 'EXPORT', 'EKSPOR', 'DISTRIBUTION', 'DISTRIBUSI',
+    'OPERATION', 'OPERATIONS', 'OPERATIONAL', 'OPERASIONAL', 'OPERASI', 'EXCELLENCE', 'PRODUCTION', 'PRODUKSI', 'MAINTENANCE', 'UTILITY', 'ENGINEERING', 'TEKNIK', 'MANUFACTURING', 'FACTORY',
+    'QUALITY', 'CONTROL', 'ASSURANCE', 'QA', 'QC', 'WAREHOUSE', 'GUDANG', 'LOGISTIC', 'LOGISTICS', 'LOGISTIK', 'PPIC', 'SUPPLY', 'CHAIN', 'PLANNING',
+    'PROCUREMENT', 'PURCHASING', 'PEMBELIAN', 'COMMODITY', 'INDIRECT', 'RAW', 'MATERIAL', 'RESEARCH', 'R', 'D', 'BUSINESS', 'BISNIS', 'STRATEGIC', 'STRATEGY',
+]);
 
 export type TitleLevel = 'GM_AND_ABOVE' | 'MANAGER' | 'OTHER';
+
+/** Whether the title is this job with nothing but known fields beside it. */
+const names = (title: string, job: readonly RegExp[]): boolean => job.some((known) => known.test(title)
+    && title.replace(known, ' ').split(' ').every((word) => word === '' || /^\d+$/.test(word) || FIELD_WORDS.has(word)));
 
 /** The level a job title clearly names. Any doubt is OTHER, which needs both signers: the admin can set the account by hand. */
 export function titleLevel(jobTitle: string | null | undefined): TitleLevel {
     const title = (jobTitle ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\bMANAJER\b/g, 'MANAGER').trim();
-    if (NOT_THE_JOB_ITSELF.test(title)) return 'OTHER';
-    const otherManagers = (title.replace('GENERAL MANAGER', '').match(/\bMANAGER\b/g) ?? []).length;
-    if (GM_AND_ABOVE.some((known) => known.test(title))) return otherManagers === 0 ? 'GM_AND_ABOVE' : 'OTHER';
-    if (title.includes('GENERAL MANAGER') || NOT_ONE_LEVEL.test(title)) return 'OTHER';
-    return otherManagers === 1 && MANAGER.test(title) ? 'MANAGER' : 'OTHER';
+    if (names(title, GM_AND_ABOVE)) return 'GM_AND_ABOVE';
+    // "GENERAL MANAGER" beside something unknown is not simply a manager either.
+    return !title.includes('GENERAL MANAGER') && names(title, MANAGER) ? 'MANAGER' : 'OTHER';
 }
 
 const POLICY_OF_LEVEL: Record<TitleLevel, SignerPolicy> = { GM_AND_ABOVE: 'OPTIONAL', MANAGER: 'GM_ONLY', OTHER: 'STANDARD' };

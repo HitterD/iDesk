@@ -21,6 +21,9 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         'SECRETARY TO MANAGER', 'Manager Secretary', 'Sekretaris Manager', 'Staff Manager', 'Admin Manager', 'Project Manager', 'Shift Manager', 'Manajer Umum',
         'Assistant General Manager', 'Asst. General Manager', 'Deputy General Manager', 'Deputy GM', 'Vice General Manager', 'Wakil Direktur', 'Vice President Director', 'PJS General Manager', 'Plt. Direktur',
         'Sekretaris Direktur', 'GM Secretary', 'Assistant to General Manager', 'Staff General Manager', 'BOD Secretary', 'GM Office', 'Driver Direktur', 'Director Assistant',
+        // Titles from HRIS and their like: helpers and staff around the job.
+        'BOD HELPER', 'MANAGER TESTING', 'GM HELPER', 'GENERAL MANAGER HELPER', 'HELPER GENERAL MANAGER', 'DIRECTOR AIDE', 'DIRECTOR SECURITY', 'BOD PROTOCOL', 'MANAGER HELPER', 'HELPER MANAGER', 'Manager Assistent',
+        'BOD Operation', 'CEO Office', 'Direktur Ajudan', 'Director Test', 'Manager Xyz', 'Pengemudi Manager', 'Quality Control Staff Manager',
         'General Manager / Manager', 'Manager Direksi', 'GMP Officer', 'Art Director', 'Direktorat Keuangan',
     ])('%s keeps the default: both signers', (title) => expect(titleLevel(title)).toBe('OTHER'));
 
