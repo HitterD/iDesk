@@ -10,16 +10,11 @@ import { HardwareRequestActivity } from '../src/modules/hardware-request/domain/
 import { HardwareRequestComment } from '../src/modules/hardware-request/domain/entities/hardware-request-comment.entity';
 import { HardwareRequestItem } from '../src/modules/hardware-request/domain/entities/hardware-request-item.entity';
 import { InstallationSchedule } from '../src/modules/hardware-request/domain/entities/installation-schedule.entity';
-import { InstallationScheduleItem } from '../src/modules/hardware-request/domain/entities/installation-schedule-item.entity';
-import { DeliveryTrackingService } from '../src/modules/hardware-request/services/delivery-tracking.service';
-import { HardwareActivityService } from '../src/modules/hardware-request/services/hardware-activity.service';
 import { HardwareAssetService } from '../src/modules/hardware-request/services/hardware-asset.service';
 import { HardwareCatalogService } from '../src/modules/hardware-request/services/hardware-catalog.service';
 import { HardwareCommentService } from '../src/modules/hardware-request/services/hardware-comment.service';
 import { HardwareRequestCommandService } from '../src/modules/hardware-request/services/hardware-request-command.service';
 import { HardwareRequestQueryService } from '../src/modules/hardware-request/services/hardware-request-query.service';
-import { InstallationScheduleService } from '../src/modules/hardware-request/services/installation-schedule.service';
-import { MutualSchedulingService } from '../src/modules/hardware-request/services/mutual-scheduling.service';
 import { ProcurementDecisionService } from '../src/modules/hardware-request/services/procurement-decision.service';
 import { RequestNumberService } from '../src/modules/hardware-request/services/request-number.service';
 import { SiteHandlingModule } from '../src/modules/sites/handling-site.module';
@@ -42,14 +37,13 @@ export async function createHardwareTestApp() {
             TypeOrmModule.forRoot(database.options),
             TypeOrmModule.forFeature([
                 HardwareCatalog, HardwareRequest, HardwareRequestItem, HardwareRequestActivity,
-                HardwareRequestComment, InstallationSchedule, InstallationScheduleItem, HardwareAsset,
+                HardwareRequestComment, InstallationSchedule, HardwareAsset,
             ]),
             SiteHandlingModule,
         ],
         providers: [
             HardwareCatalogService, RequestNumberService, HardwareRequestCommandService, HardwareRequestQueryService,
-            HardwareCommentService, HardwareActivityService, InstallationScheduleService, HardwareAssetService,
-            ProcurementDecisionService, DeliveryTrackingService, MutualSchedulingService,
+            HardwareCommentService, HardwareAssetService, ProcurementDecisionService,
         ],
     }).compile();
     await app.init();
