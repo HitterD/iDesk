@@ -167,6 +167,16 @@ describe('Edit E-Form setelah diajukan', () => {
             expect(manager.update).not.toHaveBeenCalledWith(EFormSignedUpload, expect.anything(), expect.anything());
         });
 
+        it('tanpa penandatangan: form lama gugur tetapi permintaan tetap di ICT dan pemohon tidak diminta upload', async () => {
+            const w = paper();
+            Object.assign(w.ctx.flow, { signerPolicy: 'OPTIONAL', managerId: null, gmId: null, route: 'NONE' });
+            await w.service.editEform({ userId: 'it-1', fullName: 'Nadia', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site' }, ID, { ...same, endDate: '2027-07-01' } as never);
+            expect(w.manager.update).toHaveBeenCalledWith(EFormSignedUpload, expect.anything(), expect.objectContaining({ status: 'STALE' }));
+            expect(w.manager.update).not.toHaveBeenCalledWith(EFormRequest, expect.anything(), expect.objectContaining({ status: EFormStatus.AWAITING_SIGNED_UPLOAD }));
+            expect(w.notifier.tellRequester).not.toHaveBeenCalled();
+            expect((w.stepper.tellWithin as jest.Mock).mock.calls[0][2].text).not.toContain('mengupload form yang baru');
+        });
+
         it('pemohon diberi tahu hanya bila yang mengubah ICT', async () => {
             const byIct = paper();
             await byIct.service.editEform({ userId: 'it-1', fullName: 'Nadia', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site' }, ID, { ...same, endDate: '2027-07-01' } as never);

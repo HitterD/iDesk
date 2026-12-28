@@ -15,7 +15,8 @@ import { vpnPeriodError } from '../domain/eform-period';
 import { hasSecret, passwordText, type FinalAccess } from '../domain/final-access-text';
 import { paperShowsNumber } from '../domain/paper-number';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED, signedEndOf, uploadEndOf } from '../domain/signed-period';
+import { askedEndOf, currentEndOf, isLongerThanSigned, PERIOD_REFUSED, signedEndOf, uploadEndOf } from '../domain/signed-period';
+import { needsNoSignedForm } from '../domain/signer-policy';
 import type { PreviewFinalDocumentDto } from '../dto/preview-final-document.dto';
 import type { FinalDocumentLayout } from '../dto/signed-form-choice.dto';
 import { RequestDocumentRevision, type FinalDocumentForm, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
@@ -55,7 +56,8 @@ const unprintable = (field: string): string => `${field} memuat karakter yang ti
 export type TwoPageReason = OverlayProblem | 'CHOSEN' | 'NO_POSITION' | 'DIGITALLY_SIGNED' | 'PERIOD_DIFFERS' | 'PAPER_END_UNKNOWN' | 'SIGNED_LATER';
 
 export interface FinalDocumentInput {
-    source: SignedFormPick;
+    /** Null: nobody had to sign, the document is the filled system form (refused for any other request). */
+    source: SignedFormPick | null;
     layout: FinalDocumentLayout;
     position?: SignedFormPosition;
     /** What the QR on the paper reads; decides whether the number has to be printed over the old one. */
@@ -80,12 +82,14 @@ export interface FinalCopies {
     shared: Buffer;
     form: FinalDocumentForm;
     twoPageReason: TwoPageReason | null;
-    source: SignedFormSourceInfo;
+    source: SignedFormSourceInfo | null;
     correctionReason: string | null;
 }
 
 interface Made { buffer: Buffer; form: FinalDocumentForm; twoPageReason: TwoPageReason | null }
-interface Prepared { request: EFormRequest; scan: Buffer; digitallySigned: boolean; signature: Buffer | null; version: number; paperEnd: string | null; numberOnPaper: boolean; receivedAt: string }
+/** What every form of the document is filled from. */
+interface Filled { request: EFormRequest; signature: Buffer | null; version: number }
+interface Prepared extends Filled { scan: Buffer; digitallySigned: boolean; paperEnd: string | null; numberOnPaper: boolean; receivedAt: string }
 interface Source { scan: ScanFile[]; info: SignedFormSourceInfo; /** End date on that paper; null = unknown. */ paperEnd: string | null }
 
 /**
@@ -116,7 +120,7 @@ export class FinalDocumentService {
             })
             : null;
         const input: FinalDocumentInput = {
-            source: pickOf(dto), layout: dto.layout ?? 'AUTO', position: dto.position, paperQr: dto.paperQr,
+            source: dto.systemForm ? null : pickOf(dto), layout: dto.layout ?? 'AUTO', position: dto.position, paperQr: dto.paperQr,
             access: eform.formType === EFormType.VPN
                 ? { server: dto.server ?? '', username: dto.username ?? '', password: dto.password ?? '', passwordKept: Boolean(dto.passwordKept) }
                 : null,
@@ -124,6 +128,7 @@ export class FinalDocumentService {
         };
         // Final already: this is a preview of a correction ("Perbaiki dokumen").
         if (eform.status === EFormStatus.CONFIRMED) input.grantedOn = await grantedDayOf(this.dataSource.manager, ctx);
+        if (!input.source) return this.systemForm(ctx, await this.prepareSystem(ctx, input, ctx.flow.documentVersion + 1, this.dataSource.manager), input, 'FULL');
         const source = await this.loadSource(ctx, input.source, this.dataSource.manager);
         return this.make(ctx, await this.prepare(ctx, input, source, ctx.flow.documentVersion + 1, this.dataSource.manager), input, 'FULL');
     }
@@ -137,6 +142,13 @@ export class FinalDocumentService {
         const { access } = input;
         if (eform.formType === EFormType.VPN && !(access?.server.trim() && access.username.trim() && (access.password || access.passwordKept))) {
             throw new BadRequestException(MESSAGES.incomplete);
+        }
+        if (!input.source) {
+            const filled = await this.prepareSystem(ctx, input, version, manager);
+            const { buffer, form } = await this.systemForm(ctx, filled, input, 'FULL');
+            const about = { form, twoPageReason: null, source: null, correctionReason: input.correctionReason ?? null };
+            if (!hasSecret(access)) return { full: null, shared: buffer, ...about };
+            return { full: buffer, shared: (await this.systemForm(ctx, filled, input, 'MASKED')).buffer, ...about };
         }
         const source = await this.loadSource(ctx, input.source, manager);
         if ((source.paperEnd ?? input.statedPaperEnd ?? null) === null) throw new BadRequestException(PERIOD_REFUSED.unknown);
@@ -159,7 +171,23 @@ export class FinalDocumentService {
         // The date stored for that paper always wins; ICT's reading only fills in when there is none.
         const paperEnd = source.paperEnd ?? input.statedPaperEnd ?? null;
         if (paperEnd !== null && isLongerThanSigned(input.accessEnd, paperEnd)) throw new BadRequestException(PERIOD_REFUSED.longer(paperEnd));
-        // After the signed-date rule, which has the more precise message. The preview refuses it too: VPN is never permanent.
+        // After the signed-date rule, which has the more precise message.
+        const filled = await this.fill(ctx, input, version, manager);
+        const { doc, digitallySigned } = await loadSignedScan(source.scan);
+        const numberOnPaper = paperShowsNumber(input.paperQr, ctx.ticket.ticketNumber, await numberChangedIn(manager, ctx.flow.id));
+        return { ...filled, scan: Buffer.from(await doc.save()), digitallySigned, paperEnd, numberOnPaper, receivedAt: source.info.receivedAt };
+    }
+
+    /** Only when nobody had to sign: a request with signers is never finished without their signed form. */
+    private async prepareSystem(ctx: FlowContext, input: FinalDocumentInput, version: number, manager: EntityManager): Promise<Filled> {
+        if (!needsNoSignedForm(ctx.flow)) throw new ConflictException(MESSAGES.noSource);
+        const asked = askedEndOf(ctx.eform!);
+        if (isLongerThanSigned(input.accessEnd, asked)) throw new BadRequestException(PERIOD_REFUSED.longerThanAsked(asked));
+        return this.fill(ctx, input, version, manager);
+    }
+
+    /** The checks every document passes, and the request as it is printed. The preview refuses the same: VPN is never permanent. */
+    private async fill(ctx: FlowContext, input: FinalDocumentInput, version: number, manager: EntityManager): Promise<Filled> {
         const invalidPeriod = ctx.eform!.formType === EFormType.VPN ? vpnPeriodError(ctx.eform!, input.accessEnd) : null;
         if (invalidPeriod) throw new BadRequestException(invalidPeriod);
         await this.assertPrintable(input.access);
@@ -167,9 +195,7 @@ export class FinalDocumentService {
             where: { id: ctx.eform!.id }, relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
         });
         if (!request) throw new NotFoundException('Pengajuan akses tidak ditemukan');
-        const { doc, digitallySigned } = await loadSignedScan(source.scan);
-        const numberOnPaper = paperShowsNumber(input.paperQr, ctx.ticket.ticketNumber, await numberChangedIn(manager, ctx.flow.id));
-        return { request, scan: Buffer.from(await doc.save()), digitallySigned, signature: await signaturePng(input.signature), version, paperEnd, numberOnPaper, receivedAt: source.info.receivedAt };
+        return { request, signature: await signaturePng(input.signature), version };
     }
 
     private async make(ctx: FlowContext, prepared: Prepared, input: FinalDocumentInput, copy: DocumentCopy): Promise<Made> {
@@ -200,9 +226,26 @@ export class FinalDocumentService {
         return input.position ? null : 'NO_POSITION';
     }
 
+    /** The system form alone, filled. */
+    private async systemForm(ctx: FlowContext, prepared: Filled, input: FinalDocumentInput, copy: DocumentCopy): Promise<Made> {
+        return { buffer: await (await this.formRenderer(ctx, prepared, input, copy))(), form: 'SYSTEM', twoPageReason: null };
+    }
+
     /** Page 1: the system form, filled. Then the signed form exactly as received. */
     private async twoPages(ctx: FlowContext, prepared: Prepared, input: FinalDocumentInput, copy: DocumentCopy): Promise<Buffer> {
         const scan = await PDFDocument.load(prepared.scan, { updateMetadata: false });
+        const render = await this.formRenderer(ctx, prepared, input, copy);
+        const load = async (ref: SignedScanRef) => PDFDocument.load(await render(ref), { updateMetadata: false });
+        const pages = scan.getPageCount();
+        let doc = await load({ page: 2, pages });
+        // A long form takes more than one page itself: then the scan starts later, and the form has to say so.
+        if (doc.getPageCount() > 1) doc = await load({ page: doc.getPageCount() + 1, pages });
+        (await doc.copyPages(scan, scan.getPageIndices())).forEach((page) => doc.addPage(page));
+        return Buffer.from(await doc.save());
+    }
+
+    /** Renders the system form with ICT's data; `ref` says where the signed scan follows in the same file. */
+    private async formRenderer(ctx: FlowContext, prepared: Filled, input: FinalDocumentInput, copy: DocumentCopy): Promise<(ref?: SignedScanRef) => Promise<Buffer>> {
         const { access } = input;
         const { request } = prepared;
         const filled = Object.assign(Object.create(Object.getPrototypeOf(request)), request, {
@@ -221,15 +264,7 @@ export class FinalDocumentService {
             provisionedByName: await this.printableName(input.grantedBy),
         };
         const footer = { qrText: documentQrText(ctx.ticket.ticketNumber, prepared.version), version: prepared.version };
-        const render = async (ref: SignedScanRef) => PDFDocument.load(
-            await this.eformPdf.generatePdf(filled, credential, footer, approversOfFlow(ctx.flow), ref), { updateMetadata: false },
-        );
-        const pages = scan.getPageCount();
-        let doc = await render({ page: 2, pages });
-        // A long form takes more than one page itself: then the scan starts later, and the form has to say so.
-        if (doc.getPageCount() > 1) doc = await render({ page: doc.getPageCount() + 1, pages });
-        (await doc.copyPages(scan, scan.getPageIndices())).forEach((page) => doc.addPage(page));
-        return Buffer.from(await doc.save());
+        return (ref) => this.eformPdf.generatePdf(filled, credential, footer, approversOfFlow(ctx.flow), ref);
     }
 
     private async loadSource(ctx: FlowContext, pick: SignedFormPick, manager: EntityManager): Promise<Source> {

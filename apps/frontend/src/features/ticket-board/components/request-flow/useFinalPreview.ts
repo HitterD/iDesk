@@ -26,13 +26,15 @@ const fetchBytes = async (url: string, params?: Record<string, unknown>): Promis
     return { data: response.data as ArrayBuffer, mimeType: (headerOf(response.headers, 'content-type') ?? '').split(';')[0] };
 };
 
+const NOTHING_TO_READ: SignedFormReading = { qr: null };
+
 /** Reads the chosen form once per form: where its cells are and what its QR says. Null while it is being read. */
 export function useSignedFormReading(ticketId: string, source: StoredSource | null, withAccess: boolean): { reading: SignedFormReading | null; failed: boolean; retry: () => void } {
     const [state, setState] = useState<{ key: string; reading: SignedFormReading | null; failed: boolean } | null>(null);
     const [attempt, setAttempt] = useState(0);
     const key = source ? `${source.key}:${attempt}` : null;
     useEffect(() => {
-        if (!source || !key) return undefined;
+        if (!source || !key || source.kind === 'system') return undefined;
         let current = true;
         (async () => {
             try {
@@ -49,11 +51,12 @@ export function useSignedFormReading(ticketId: string, source: StoredSource | nu
         // The key names the form; the source object is rebuilt on every refetch.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, ticketId, withAccess]);
+    if (source?.kind === 'system') return { reading: NOTHING_TO_READ, failed: false, retry: () => undefined };
     const mine = state && state.key === key ? state : null;
     return { reading: mine?.reading ?? null, failed: Boolean(mine?.failed), retry: () => setAttempt((n) => n + 1) };
 }
 
-export interface FinalPreview { data: ArrayBuffer; form: 'OVERLAY' | 'TWO_PAGE'; reason: TwoPageReason | null }
+export interface FinalPreview { data: ArrayBuffer; form: 'OVERLAY' | 'TWO_PAGE' | 'SYSTEM'; reason: TwoPageReason | null }
 type PreviewState = { status: 'idle' | 'loading' } | { status: 'ready'; preview: FinalPreview } | { status: 'error'; message: string | null };
 
 const TYPING_PAUSE_MS = 600;
@@ -85,9 +88,10 @@ export function useFinalPreview(ticketId: string, body: Record<string, unknown> 
             first.current = false;
             try {
                 const response = await api.post(`/request-flow/${ticketId}/final-document/preview`, JSON.parse(key), { responseType: 'arraybuffer', signal: abort.signal, skipToast: true });
+                const form = headerOf(response.headers, 'x-document-form');
                 const preview: FinalPreview = {
                     data: response.data as ArrayBuffer,
-                    form: headerOf(response.headers, 'x-document-form') === 'OVERLAY' ? 'OVERLAY' : 'TWO_PAGE',
+                    form: form === 'OVERLAY' || form === 'SYSTEM' ? form : 'TWO_PAGE',
                     reason: (headerOf(response.headers, 'x-two-page-reason') as TwoPageReason | undefined) ?? null,
                 };
                 if (abort.signal.aborted) return;

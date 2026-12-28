@@ -1,4 +1,4 @@
-import type { RequestFlowView, SignedUploadVersion } from './flowTypes';
+import { needsNoSignedForm, type RequestFlowView, type SignedUploadVersion } from './flowTypes';
 import { collectChatFormCandidates, type ChatFormCandidate, type ChatFormSourceMessage } from './signedFormSources';
 
 const when = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -9,7 +9,9 @@ const ENDS_USE: readonly SignedUploadVersion['status'][] = ['STALE', 'REVISION_R
 
 interface SourceBase { key: string; name: string; meta: string; image: boolean }
 /** A form already on the ticket: the only kind a final document can be made from. */
-export type StoredSource = SourceBase & ({ kind: 'upload'; uploadId: string; files: { id: string; mimeType: string }[] } | { kind: 'scan'; version: number });
+export type StoredSource = SourceBase & ({ kind: 'upload'; uploadId: string; files: { id: string; mimeType: string }[] } | { kind: 'scan'; version: number } | { kind: 'system' });
+/** Not a form at all: the final document is the filled system form. Only offered when nobody had to sign. */
+export const SYSTEM_FORM: StoredSource = { kind: 'system', key: 'system', name: 'Form sistem', meta: 'Terisi lengkap, tanpa form ber-TTD', image: false };
 export type FormSource = StoredSource | (SourceBase & { kind: 'chat'; candidate: ChatFormCandidate });
 
 export const isStored = (source: FormSource | null | undefined): source is StoredSource => Boolean(source) && source!.kind !== 'chat';
@@ -50,7 +52,7 @@ export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>
     return place < 0 ? [...forms, imported] : [...forms.slice(0, place), imported, ...forms.slice(place)];
 }
 
-/** Everything ICT can pick: the stored forms, then the chat's files that were not brought in yet, the requester's first. */
+/** Everything ICT can pick: the stored forms (or the system form when nobody had to sign), then the chat's files that were not brought in yet, the requester's first. */
 export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, messages: ChatFormSourceMessage[] | undefined, requesterId?: string): FormSource[] {
     // A file ICT took back can be picked again.
     const files = (view.eform?.signedUploads ?? []).filter((u) => u.status !== 'DISCARDED').flatMap((u) => u.files);
@@ -64,7 +66,7 @@ export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, 
             kind: 'chat', key: candidate.path, candidate, name: candidate.name, image: candidate.kind === 'image',
             meta: `Chat ${candidate.senderName}, ${whenText(candidate.createdAt)}`,
         }));
-    return [...storedSources(view), ...chat];
+    return [...storedSources(view), ...(needsNoSignedForm(view) ? [SYSTEM_FORM] : []), ...chat];
 }
 
 /** What the QR on the paper says about whose form it is; null when there is nothing to warn about. */

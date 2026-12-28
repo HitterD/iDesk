@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Route } from 'lucide-react';
 import './request-guide.css';
-import { REQUEST_GUIDES, type GuideKind } from './requestGuideConfig';
+import type { SignerPolicy } from './eformRules';
+import { guideFor, type GuideKind } from './requestGuideConfig';
 
 const storageKey = (userId: string) => `req-guide-open:${userId}`;
 
@@ -13,11 +14,11 @@ function writeOpen(userId: string, open: boolean): void {
     try { localStorage.setItem(storageKey(userId), String(open)); } catch { /* storage unavailable: keep in memory only */ }
 }
 
-interface RequestGuidePanelProps { kind: GuideKind; userId: string }
+interface RequestGuidePanelProps { kind: GuideKind; userId: string; signerPolicy?: SignerPolicy }
 
 /** "Alur & ketentuan": the steps and rules of one request kind, collapsible to a one-line summary. */
-export function RequestGuidePanel({ kind, userId }: RequestGuidePanelProps) {
-    const guide = REQUEST_GUIDES[kind];
+export function RequestGuidePanel({ kind, userId, signerPolicy }: RequestGuidePanelProps) {
+    const guide = guideFor(kind, signerPolicy);
     const [open, setOpen] = useState(() => readOpen(userId));
     const toggle = () => setOpen((current) => { writeOpen(userId, !current); return !current; });
     const tone = kind === 'HARDWARE' ? 'hw' : 'ef';

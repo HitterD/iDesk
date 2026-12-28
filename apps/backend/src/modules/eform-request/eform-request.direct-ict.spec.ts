@@ -167,13 +167,9 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
       expect(approvalRepo.save).toHaveBeenCalled();
     });
 
-    it.each([
-      [EFormType.VPN, true],
-      [EFormType.WEBSITE, false],
-      [EFormType.EMAIL, false],
-    ])('turns the GM step on by default for %s: %s', async (formType, requiresGm) => {
+    it.each([EFormType.VPN, EFormType.WEBSITE, EFormType.EMAIL])('%s sent here without a GM still waits for one', async (formType) => {
       await service.createRequest('u-requester', 'Requester', { ...(formType === EFormType.VPN ? vpnDto : baseDto), formType, managerId: 'u-manager' } as any);
-      expect(eformRepo.save.mock.calls[0][0]).toMatchObject({ requiresGm, gmApproverId: null });
+      expect(eformRepo.save.mock.calls[0][0]).toMatchObject({ requiresGm: true, gmApproverId: null });
     });
 
     it('turns the GM step on for any type when the requester picks a GM', async () => {

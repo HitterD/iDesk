@@ -6,8 +6,13 @@ export const EFORM_STAGES = ['Pengajuan', 'Form ber-TTD', 'Pemberian akses', 'Se
 
 export interface CardBadge { text: string; tone: TicketPillTone; step: number }
 
-/** The card's status pill and the stepper position (-1 when the request stopped). */
-export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean, issueReported = false): CardBadge {
+/** The steps of a request on which nobody had to sign. */
+export const EFORM_STAGES_UNSIGNED = ['Pengajuan', 'Pemberian akses', 'Selesai'] as const;
+
+/** The card's status pill and the stepper position (-1 when the request stopped). `unsigned`: nobody had to sign. */
+export function cardBadge(req: TicketEFormRequest, uploads: SignedUploadVersion[], isRequester: boolean, issueReported = false, unsigned = false): CardBadge {
+    if (unsigned && req.status === 'PENDING_ICT') return issueReported ? { text: 'Akses belum berfungsi', tone: 'red', step: 1 } : { text: isRequester ? 'Menunggu ICT' : 'Menunggu pemberian akses', tone: 'amber', step: 1 };
+    if (unsigned && req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 2 };
     if (req.status === 'CONFIRMED') return { text: 'Akses aktif', tone: 'green', step: 3 };
     if (req.status === 'AWAITING_CONFIRMATION') return { text: 'Menunggu konfirmasi pemohon', tone: 'amber', step: 3 };
     if (req.status === 'CANCELLED') return { text: req.administrativeClosureReason?.trim() ? closureLabel(req) : 'Dibatalkan', tone: 'neutral', step: -1 };

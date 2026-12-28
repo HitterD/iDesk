@@ -28,6 +28,7 @@ import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { activeTicketWhere, computeLiveWorkloads } from '../workload/live-workload.util';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { auditedUser, signerModeChange } from './user-audit.util';
 import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
 import {
     buildUserSearchClause,
@@ -689,7 +690,7 @@ export class UserCrudService implements OnModuleInit {
             throw new NotFoundException('User not found');
         }
 
-        const oldValue = { email: user.email, fullName: user.fullName, role: user.role, isActive: user.isActive };
+        const oldValue = auditedUser(user);
 
         // If email is being changed, check for duplicates
         const isEmailChange = updateData.email && updateData.email !== user.email;
@@ -721,6 +722,7 @@ export class UserCrudService implements OnModuleInit {
             await this.revokeSessions([userId]);
         }
 
+        const newValue = auditedUser(updatedUser);
         // Audit log for user update
         this.auditService.logAsync({
             userId: adminId || 'system',
@@ -728,10 +730,10 @@ export class UserCrudService implements OnModuleInit {
             entityType: 'user',
             entityId: userId,
             oldValue,
-            newValue: { email: updatedUser.email, fullName: updatedUser.fullName, role: updatedUser.role, isActive: updatedUser.isActive },
-            description: isRoleChange
+            newValue,
+            description: (isRoleChange
                 ? `Role changed for ${user.fullName}: ${user.role} → ${updatedUser.role}`
-                : `User ${user.fullName} updated`,
+                : `User ${user.fullName} updated`) + signerModeChange(oldValue, newValue),
         });
 
         return updatedUser;

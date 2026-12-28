@@ -1,5 +1,5 @@
 import { CalendarDays, CircleCheck, Download, FileSignature, Package, PenLine, ShieldCheck, Truck, Upload, type LucideIcon } from 'lucide-react';
-import { MAX12_KINDS, PERMANENT_KINDS, periodPresets, type EformKind } from './eformRules';
+import { MAX12_KINDS, PERMANENT_KINDS, periodPresets, requiredSigners, type EformKind, type SignerPolicy } from './eformRules';
 import { SIGNED_FORM_MAX_BYTES, SIGNED_FORM_MAX_FILES } from './EformSignedUploadBox';
 
 export type GuideKind = EformKind | 'HARDWARE';
@@ -88,3 +88,29 @@ export const REQUEST_GUIDES: Record<GuideKind, RequestGuide> = {
         summary: '6 langkah · persetujuan sesuai rute · pemohon wajib pilih jadwal',
     },
 };
+
+const STANDARD_VPN_TTD = `TTD ${SIG_VPN}`;
+/** The same guide with the signers this requester has to name (see `SignerPolicy`). */
+export function guideFor(kind: GuideKind, policy: SignerPolicy = 'STANDARD'): RequestGuide {
+    const guide = REQUEST_GUIDES[kind];
+    if (kind === 'HARDWARE' || kind === 'SYNOLOGY_NAS') return guide;
+    const required = requiredSigners(policy, kind);
+    if (required.manager && required.gm) return guide;
+    if (required.gm) {
+        return {
+            ...guide,
+            steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD ? { ...step, label: 'TTD pemohon & GM', who: 'Di form kertas, atasan opsional' } : step)),
+            summary: guide.summary.replace(SUMMARY_SIG_VPN, 'GM'),
+        };
+    }
+    return {
+        ...guide,
+        steps: [
+            { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
+            { icon: FileSignature, label: 'TTD opsional', who: 'Bila memilih penandatangan: cetak, TTD, upload' },
+            { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
+        ],
+        terms: ['Tanpa penandatangan, permintaan langsung ke ICT.', ...guide.terms.filter((term) => !term.startsWith('Isian berubah'))],
+        summary: '3 langkah · TTD opsional',
+    };
+}

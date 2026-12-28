@@ -4,7 +4,7 @@ import { EformRequestForm } from '@/features/client/components/create-request/Ef
 import { HardwareRequestForm } from '@/features/client/components/create-request/HardwareRequestForm';
 import { useAuth } from '@/stores/useAuth';
 import { TicketActionDialog } from '../../ticket-detail/TicketActionDialog';
-import type { RequestFlowView } from '../flowTypes';
+import { needsNoSignedForm, type RequestFlowView } from '../flowTypes';
 import { basketFromItems, type CatalogEntry } from '../picker/basket';
 import { FlowDialog } from './FlowDialog';
 import { initialAnswers, willVoidSignedForm } from './signedAnswers';
@@ -50,8 +50,8 @@ export function RequestEditDialog({ view, ticketId, ticketNumber, ticketTitle, c
         </TicketActionDialog>
         {payload && <FlowDialog open onClose={() => setPayload(null)} title="Simpan perubahan?" submitLabel="Simpan perubahan" canSubmit={reason.trim().length >= 5}
             onSubmit={async () => { await save(); onClose(); }} closeOnSuccess={false}>
-            {voidsSignedForm && <div className="req-warn"><TriangleAlert className="req-warn__lead" aria-hidden="true" /><div><b>Form ber-TTD harus diupload ulang</b>
-                <p>Form yang sudah diupload tidak cocok lagi dengan isian baru.</p></div></div>}
+            {voidsSignedForm && <div className="req-warn"><TriangleAlert className="req-warn__lead" aria-hidden="true" /><div><b>{needsNoSignedForm(view) ? 'Form ber-TTD tidak dipakai lagi' : 'Form ber-TTD harus diupload ulang'}</b>
+                <p>Form yang sudah diupload tidak cocok lagi dengan isian baru.{needsNoSignedForm(view) ? ' Form baru tidak wajib.' : ''}</p></div></div>}
             {signed && <div className="req-warn"><TriangleAlert aria-hidden="true" /><div><b>Tanda tangan atasan akan diulang</b>
                 <p>Persetujuan kembali ke langkah pertama. Tanda tangan lama tidak berlaku lagi.</p></div></div>}
             <div className="req-compare"><span>Dokumen v{view.documentVersion}</span><span aria-hidden="true">→</span><b>Dokumen v{view.documentVersion + 1}</b></div>

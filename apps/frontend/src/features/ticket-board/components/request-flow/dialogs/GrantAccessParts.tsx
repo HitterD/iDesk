@@ -82,7 +82,8 @@ interface PreviewPaneProps {
     failed: boolean;
     onRetry: () => void;
     twoPages: boolean;
-    onLayout: (twoPages: boolean) => void;
+    /** Left out for the system form: there is no scan to print on. */
+    onLayout?: (twoPages: boolean) => void;
 }
 
 /** The document exactly as the server will lock it, with the choice between "on the scan" and two pages. */
@@ -106,10 +107,10 @@ export function PreviewPane({ shown, loading, message, failed, onRetry, twoPages
     return (
         <section className="ga-prev" aria-label="Hasil akhir">
             <div className="ga-bar">
-                <div className="sp-seg" role="radiogroup" aria-label="Bentuk dokumen">
+                {onLayout ? <div className="sp-seg" role="radiogroup" aria-label="Bentuk dokumen">
                     <button type="button" role="radio" aria-checked={!showsTwo} className={showsTwo ? '' : 'is-on'} disabled={forced} onClick={() => onLayout(false)}>Di atas scan</button>
                     <button type="button" role="radio" aria-checked={showsTwo} className={showsTwo ? 'is-on' : ''} onClick={() => onLayout(true)}>2 halaman</button>
-                </div>
+                </div> : <span className="ga-sub">Form sistem</span>}
                 <button type="button" className="req-btn req-btn--sm" aria-pressed={zoomed} onClick={() => setZoomed(!zoomed)}>
                     {zoomed ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{zoomed ? 'Perkecil' : 'Perbesar'}
                 </button>

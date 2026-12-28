@@ -91,6 +91,17 @@ describe('approverProblem', () => {
         expect(approverProblem({ ...base, gm: { name: ' leony ', jobTitle: 'Staf QC', manual: true } }, 'Leony', 'u-me')).toBe('GM tidak boleh diri sendiri');
         expect(approverProblem({ ...base, gm: BOSS }, 'Leony', 'u-me')).toBe('Atasan dan gm harus orang yang berbeda');
     });
+    it('asks only for the signers the requester level needs, but checks every one that is named', () => {
+        const empty = { kind: 'VPN' as const, manager: emptyApprover(), gm: emptyApprover() };
+        expect(approverProblem({ ...empty, gm: GM }, 'Leony', 'u-me', 'GM_ONLY')).toBe('');
+        expect(approverProblem({ ...empty, manager: BOSS }, 'Leony', 'u-me', 'GM_ONLY')).toMatch(/^Pilih gm/);
+        expect(approverProblem({ ...empty, kind: 'WEBSITE', gm: GM }, 'Leony', 'u-me', 'GM_ONLY')).toMatch(/^Pilih atasan langsung/);
+        expect(approverProblem(empty, 'Leony', 'u-me', 'OPTIONAL')).toBe('');
+        expect(approverProblem({ ...empty, manager: { name: 'Pak Hendra', jobTitle: '', manual: true } }, 'Leony', 'u-me', 'OPTIONAL')).toBe('Atasan: jabatan minimal 2 huruf');
+        expect(approverProblem({ ...empty, gm: GM }, 'Leony', 'u-gm', 'OPTIONAL')).toBe('GM tidak boleh diri sendiri');
+        expect(efMissing(form({ to: '2027-01-01', manager: emptyApprover(), gm: emptyApprover() }), false, 'Leony', 'u-me', 'OPTIONAL')).toBe('');
+        expect(toEformPayload(form({ manager: emptyApprover() }), 'Leony')).not.toHaveProperty('manager');
+    });
     it('Synology NAS needs no signers', () => {
         expect(approverProblem({ kind: 'SYNOLOGY_NAS', manager: emptyApprover(), gm: emptyApprover() }, 'Leony')).toBe('');
     });

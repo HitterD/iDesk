@@ -11,6 +11,7 @@ import { givenEndOf, signedPeriodMarks } from '../domain/signed-period';
 import { ACCESS_ISSUE_KEY, GIVEN_END_KEY, openAccessIssue } from '../domain/access-issue';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { needsNoSignedForm } from '../domain/signer-policy';
 import type { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { resetApprovalsWith, signedSteps, type ApprovalReset } from './request-approval-reset';
 import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
@@ -121,7 +122,8 @@ export class RequestDetailsEditService {
             // The paper in use stays the one signed for its own end date, whatever date IT gave since.
             const paperStays = changedParts.length === 0 && signedSteps(ctx).length === 0;
             await manager.update(EFormRequest, { id: eform.id }, {
-                ...(voidedForm === null ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
+                // Nobody had to sign: the uploaded form no longer counts, but ICT can go on without a new one.
+                ...(voidedForm === null || needsNoSignedForm(ctx.flow) ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
                 formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}), ...(givenEnd === null ? {} : { [GIVEN_END_KEY]: givenEnd }) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
@@ -147,7 +149,7 @@ export class RequestDetailsEditService {
             const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper);
             const label = `${EDIT_LABEL} ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
             const version = await this.documents.bump(ctx.flow.id, 'GEN', label, actor.userId, manager);
-            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm)].filter(Boolean).join('\n');
+            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm, needsNoSignedForm(ctx.flow))].filter(Boolean).join('\n');
             const publish = await this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'REVIEWED', text, reason });
             return { ctx, version, reset, changes, voidedForm, publish };
         });
@@ -167,7 +169,7 @@ export class RequestDetailsEditService {
         ctx.flow.documentVersion = version;
         await outcome.publish();
         await notifyAfterEdit(this.notifier, ctx, actor, reason, reset);
-        if (voidedForm !== null && actor.userId !== ctx.requesterId) {
+        if (voidedForm !== null && !needsNoSignedForm(ctx.flow) && actor.userId !== ctx.requesterId) {
             await this.notifier.tellRequester(ctx, 'Upload ulang form ber-TTD', `${ctx.ticket.ticketNumber}: ${actor.fullName} mengubah isian. Cetak dan upload form yang baru. ${reason}`);
         }
         this.audit.logAsync({

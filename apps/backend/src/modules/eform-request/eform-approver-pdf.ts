@@ -1,20 +1,28 @@
 import { Logger } from '@nestjs/common';
 import { approverLabels } from '../request-flow/domain/approver-labels';
+import type { ApprovalStep } from '../request-flow/domain/approval-phase';
+import { omittedSigners, type NamedSigners } from '../request-flow/domain/signer-policy';
 import { EFormType, type EFormRequest } from './entities/eform-request.entity';
 
 const logger = new Logger('EformApproverPdf');
 
 /** Name + job title of one signer as picked on the form (registered user or typed by hand). */
 export interface ApproverSnapshot { name?: string | null; jobTitle?: string | null }
-export interface ApproverSnapshots { manager?: ApproverSnapshot | null; gm?: ApproverSnapshot | null }
+export interface ApproverSnapshots {
+    manager?: ApproverSnapshot | null;
+    gm?: ApproverSnapshot | null;
+    /** Signers left out on purpose: no column at all, instead of an empty one to fill in by hand. */
+    omitted?: readonly ApprovalStep[];
+}
 
 /** The signers picked on the form (stored on the request flow), as printed under the signature lines. */
 export function approversOfFlow(
-    flow: { managerName?: string | null; managerJobTitle?: string | null; gmName?: string | null; gmJobTitle?: string | null },
+    flow: NamedSigners & { managerJobTitle?: string | null; gmJobTitle?: string | null },
 ): ApproverSnapshots {
     return {
         manager: { name: flow.managerName, jobTitle: flow.managerJobTitle },
         gm: { name: flow.gmName, jobTitle: flow.gmJobTitle },
+        omitted: omittedSigners(flow),
     };
 }
 
@@ -37,9 +45,9 @@ function formatDate(value: Date | string | null): string {
     return Number.isNaN(d.getTime()) ? DOTS : `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
 }
 
-/** Synology NAS goes straight to IT: no approver block anywhere. Every other form has exactly two signers. */
-export function needsApproverBlock(formType: EFormType): boolean {
-    return formType !== EFormType.SYNOLOGY_NAS;
+/** Synology NAS goes straight to IT: no approver block anywhere. Every other form has it, unless both signers were left out. */
+export function needsApproverBlock(formType: EFormType, picked?: ApproverSnapshots): boolean {
+    return formType !== EFormType.SYNOLOGY_NAS && (picked?.omitted?.length ?? 0) < 2;
 }
 
 function signerOf(request: EFormRequest, step: 'MANAGER' | 'GM', title: string, picked?: ApproverSnapshot | null, scanPage?: number): Signer {
@@ -84,15 +92,19 @@ function drawSigner(doc: PDFKit.PDFDocument, signer: Signer, left: number, y: nu
 /**
  * The one approver block of every F-ICT-04: two columns without an outer box (VPN: Atasan | GM; others: Atasan
  * langsung | Atasan tidak langsung), clean space above a dashed line for a wet signature, then Nama / Jabatan / Tanggal.
- * Returns the y below the block.
+ * A signer left out gets no column; the other one then stands in the middle. Returns the y below the block.
  */
 export function drawApproverBlock(
     doc: PDFKit.PDFDocument, request: EFormRequest, picked: ApproverSnapshots | undefined, x: number, y: number, width: number,
     scanPage?: number,
 ): number {
     const { step } = approverLabels({ kind: 'EFORM', formType: request.formType });
-    const signers = [signerOf(request, 'MANAGER', step.MANAGER, picked?.manager, scanPage), signerOf(request, 'GM', step.GM, picked?.gm, scanPage)];
+    const signers = [
+        { slot: 'MANAGER' as const, signer: signerOf(request, 'MANAGER', step.MANAGER, picked?.manager, scanPage) },
+        { slot: 'GM' as const, signer: signerOf(request, 'GM', step.GM, picked?.gm, scanPage) },
+    ].filter(({ slot }) => !picked?.omitted?.includes(slot));
     const colW = width / 2;
-    signers.forEach((signer, index) => drawSigner(doc, signer, x + colW * index + PAD_X, y, colW - PAD_X * 2, request.id));
+    const left = x + (width - colW * signers.length) / 2;
+    signers.forEach(({ signer }, index) => drawSigner(doc, signer, left + colW * index + PAD_X, y, colW - PAD_X * 2, request.id));
     return y + APPROVER_BLOCK_HEIGHT;
 }

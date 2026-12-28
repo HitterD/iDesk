@@ -7,6 +7,7 @@ import { HardwareRequest } from '../../hardware-request/domain/entities/hardware
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import type { ApprovalRoute } from '../domain/approval-route';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
+import type { SignerPolicy } from '../domain/signer-policy';
 
 @Entity('request_flows')
 @Index('IDX_request_flows_ticketId', ['ticketId'], { unique: true })
@@ -37,6 +38,8 @@ export class RequestFlow {
     @Column({ type: 'varchar', length: 120, nullable: true }) managerJobTitle: string | null;
     @Column({ type: 'varchar', length: 120, nullable: true }) gmName: string | null;
     @Column({ type: 'varchar', length: 120, nullable: true }) gmJobTitle: string | null;
+    /** E-form signers that were required when it was filed; with it, an empty signer is one left out on purpose. */
+    @Column({ type: 'varchar', length: 16, nullable: true }) signerPolicy: SignerPolicy | null;
     @Column({ type: 'varchar', length: 16, nullable: true }) hardwareSource: HardwareSource | null;
     @Column({ type: 'uuid', nullable: true }) reviewedById: string | null;
     @Column({ type: 'timestamptz', nullable: true }) reviewedAt: Date | null;

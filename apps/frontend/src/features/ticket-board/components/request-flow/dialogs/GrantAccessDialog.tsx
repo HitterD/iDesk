@@ -83,7 +83,8 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
         ? SAVED_SIGNATURE
         : signature && (signature.useSavedSignature || signature.signatureData) ? toSignaturePayload(signature) : null;
 
-    const document = useMemo(() => (chosen && reading ? {
+    const system = chosen?.kind === 'system';
+    const document = useMemo(() => (chosen?.kind === 'system' ? { systemForm: true, accessExpiresAt: ends } : chosen && reading ? {
         ...(chosen.kind === 'upload' ? { uploadId: chosen.uploadId } : { scanVersion: chosen.version }),
         layout: twoPages ? 'TWO_PAGE' : 'AUTO',
         ...(reading.position ? { position: reading.position } : {}),
@@ -154,7 +155,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
 
     const open = (view.approvals ?? []).filter((a) => !a.signed);
     const recordsSignatures = view.eform?.approvalMode === 'IN_APP' && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') && open.length > 0;
-    const warning = chosen && reading ? paperWarning(reading.qr, ticketNumber, formType) : null;
+    const warning = chosen && !system && reading ? paperWarning(reading.qr, ticketNumber, formType) : null;
     const lastFinal = [...view.revisions].sort((a, b) => b.version - a.version).find((r) => r.kind === 'FIN');
     const replaces = repair ? repair.version : issue ? lastFinal?.version : undefined;
     const next = (repair?.version ?? view.documentVersion) + 1;
@@ -206,7 +207,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                             : <label className="req-dialog__field"><span>Catatan untuk pemohon</span><textarea aria-label="Catatan untuk pemohon" rows={2} maxLength={NOTE_MAX} autoFocus value={note} onChange={(e) => setNote(e.target.value)} /></label>}
                     </fieldset>
                     <PreviewPane shown={shown} loading={state.status === 'loading' || (Boolean(chosen) && !reading && !unreadable)} message={message}
-                        failed={unreadable || (state.status === 'error' && !state.message)} onRetry={unreadable ? readAgain : retry} twoPages={twoPages} onLayout={setTwoPages} />
+                        failed={unreadable || (state.status === 'error' && !state.message)} onRetry={unreadable ? readAgain : retry} twoPages={twoPages} onLayout={system ? undefined : setTwoPages} />
                 </div>
                 <div className="req-dialog__foot ga-foot">
                     {error ? <p role="alert" className="req-dialog__error">{error}</p> : <p className="ga-why" role="status">{missing ?? (repair ? 'Pemohon diberi tahu. Status tiket tetap.' : 'Pemohon diberi tahu dan tiket menjadi Resolved.')}</p>}

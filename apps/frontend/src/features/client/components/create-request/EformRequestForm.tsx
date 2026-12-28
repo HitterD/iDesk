@@ -13,7 +13,7 @@ import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, toEformPayload, toPreviewPdfPayload, type EformForm, type EformKind } from './eformRules';
+import { approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, requiredSigners, toEformPayload, toPreviewPdfPayload, withoutSigners, type EformForm, type EformKind, type RequiredSigners, type SignerPolicy } from './eformRules';
 
 const ATTENTION_MS = 1400;
 const reducedMotion = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -30,6 +30,12 @@ function Section({ id, n, title, done, attn, children }: { id: string; n: number
 
 /** The first signer must hold at least this rank; shown as a hint, not checked. */
 const FIRST_SIGNER_RULE = 'Minimal Assistant Manager atau Manager';
+const SIGNER_HOWTO = 'Jabatan terisi otomatis dan bisa diubah bila berbeda; bila nama tidak ada di daftar, isi manual.';
+function signerIntro({ manager, gm }: RequiredSigners): string {
+    if (manager && gm) return `Pilih dua penandatangan form. ${SIGNER_HOWTO}`;
+    if (gm) return `Cukup pilih GM. Atasan opsional dan boleh dikosongkan. ${SIGNER_HOWTO}`;
+    return `Penandatangan opsional. Kosongkan bila tidak perlu, permintaan langsung ke ICT. ${SIGNER_HOWTO}`;
+}
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
     { group: 'Konektivitas & perangkat', kinds: [{ kind: 'VPN', label: 'VPN' }, { kind: 'WEBSITE', label: 'Website' }, { kind: 'NETWORK', label: 'Network' }, { kind: 'FLASHDISK', label: 'Flashdisk' }] },
@@ -49,6 +55,8 @@ interface EformRequestFormProps {
     userName: string;
     userDepartment: string;
     userJobTitle?: string;
+    /** Which signers this requester has to name, as the server decided. */
+    signerPolicy?: SignerPolicy;
     /** Today as YYYY-MM-DD (WIB): the default start. */
     today: string;
     /** Set when renewing an access: the form starts from the old one, the new period starts where the old one ends. */
@@ -59,7 +67,7 @@ interface EformRequestFormProps {
 }
 
 /** The E-Form request form: wet-signature flow for every kind but Synology NAS, which signs in the app. The old app-approval switch is hidden. */
-export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
+export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', signerPolicy = 'STANDARD', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
     const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
     const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
     // Read before useRequestDraft's first render: a restored draft means a kind was already picked, whichever kind it is.
@@ -89,9 +97,12 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
         patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId, manager: form.manager, gm: form.gm });
     };
     // The button stays locked while anything is missing; the reason is printed next to it, with a way to jump there.
-    const first = efFirstMissing(form, Boolean(edit), userName, userId);
+    const first = efFirstMissing(form, Boolean(edit), userName, userId, signerPolicy);
     const blocker = first?.problem ?? '';
-    const problems = new Map(efSectionProblems(form, Boolean(edit), userName, userId));
+    const problems = new Map(efSectionProblems(form, Boolean(edit), userName, userId, signerPolicy));
+    const required = requiredSigners(signerPolicy, form.kind);
+    /** Nobody signs, so there is no form to print and bring back. */
+    const noSigners = !required.manager && !required.gm && withoutSigners(form);
     const sectionDone = {
         kind: kindChosen,
         detail: kindChosen && !problems.get('detail'),
@@ -158,7 +169,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                     </div>
                 )}
                 {!edit && (kindChosen
-                    ? <RequestGuidePanel kind={form.kind} userId={userId} />
+                    ? <RequestGuidePanel kind={form.kind} userId={userId} signerPolicy={signerPolicy} />
                     : <p className="gd-wait"><Info aria-hidden="true" />Pilih jenis akses untuk melihat alur dan ketentuannya.</p>)}
             </Section>
 
@@ -185,10 +196,10 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
 
             {!edit && needsApprovers(form.kind) && (
                 <Section id="approvers" n={5} title="Persetujuan Tanda Tangan" done={sectionDone.approvers} attn={attn === 'approvers'}>
-                    <small>Pilih dua penandatangan form. Jabatan terisi otomatis dan bisa diubah bila berbeda; bila nama tidak ada di daftar, isi manual.</small>
+                    <small>{signerIntro(required)}</small>
                     <div className="apk-grid">
-                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} hint={FIRST_SIGNER_RULE} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
-                        <ApproverPicker label={approverSlotLabels(form.kind)[1]} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
+                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
+                        <ApproverPicker label={approverSlotLabels(form.kind)[1]} optional={!required.gm} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
                     </div>
                 </Section>
             )}
@@ -208,7 +219,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                     ) : (
                         <div className="opt-sig">
                             <div className="opt-sig__head"><b>Tanda tangan saya di form</b><span className="opt-tag">OPSIONAL</span></div>
-                            <small>TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.</small>
+                            <small>{noSigners ? 'Tidak wajib. Tempelkan bila TTD Anda perlu tampil di dokumen final.' : 'TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.'}</small>
                             <label className="opt-sig__c">
                                 <input
                                     type="checkbox"
@@ -230,7 +241,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
             )}
 
             {!edit && !isLegacyFlow && (
-                <Section id="upload" n={needsApprovers(form.kind) ? 7 : 6} title="Form ber-TTD (boleh menyusul)" done={signedFiles.length > 0}>
+                <Section id="upload" n={needsApprovers(form.kind) ? 7 : 6} title={noSigners ? 'Form ber-TTD (tidak wajib)' : 'Form ber-TTD (boleh menyusul)'} done={signedFiles.length > 0}>
                     <div className="sf-create">
                         <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />

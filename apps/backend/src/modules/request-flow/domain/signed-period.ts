@@ -14,6 +14,8 @@ const GRANTED_KEY = 'fulfilledWithoutCredentials';
 export const PERIOD_REFUSED = {
     longer: (paperEnd: string): string =>
         `Tanggal berakhir melebihi form ber-TTD (${paperEnd.split('-').reverse().join('-')}). Untuk masa akses lebih panjang, pemohon perlu membuat form baru dengan TTD baru.`,
+    longerThanAsked: (asked: string): string =>
+        `Tanggal berakhir melebihi yang diminta pemohon (${asked.split('-').reverse().join('-')}). Ubah dulu isian permintaannya.`,
     unknown: 'Tanggal berakhir di form ber-TTD belum diketahui. Isi tanggal yang tertulis di form.',
 } as const;
 
@@ -56,6 +58,12 @@ export const endOfNewPaper = (eform: WithFormData): string | null =>
 /** Owner decision Q21: ICT may shorten the signed period, never extend it. No end date is the longest of all. */
 export const isLongerThanSigned = (accessEnd: string, paperEnd: string): boolean =>
     paperEnd !== '' && (accessEnd === '' || accessEnd > paperEnd);
+
+/**
+ * Without a signed form the limit is the period the requester asked for (kept like a signed date, so a grant that
+ * shortens it does not move the limit).
+ */
+export const askedEndOf = (eform: WithFormData): string => signedEndOf(eform) ?? currentEndOf(eform);
 
 /** What an edit keeps while the signed paper stays valid: the signed date, or the mark that it is unknown. */
 export function signedPeriodMarks(eform: WithFormData): Record<string, unknown> {

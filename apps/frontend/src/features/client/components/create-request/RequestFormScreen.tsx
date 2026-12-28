@@ -10,6 +10,7 @@ import type { CatalogEntry } from '@/features/ticket-board/components/request-fl
 import type { RequestTicketType } from '../create-ticket/createTicketConfig';
 import { EformRequestForm } from './EformRequestForm';
 import { HardwareRequestForm } from './HardwareRequestForm';
+import type { SignerPolicy } from './eformRules';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import type { RenewSource } from './eformPrefill';
 
@@ -40,6 +41,14 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
         queryFn: async () => { try { return (await api.get('/users/me')).data; } catch { return null; } },
         staleTime: 60_000,
     });
+    // Until it is known (or when it cannot be read) both signers are asked for, like the server's default.
+    const signers = useQuery<{ policy: SignerPolicy }>({
+        queryKey: ['request-form', 'signer-policy', user?.id],
+        enabled: type === 'eform' && Boolean(user),
+        queryFn: async () => (await api.get('/request-flow/eform/signer-policy')).data,
+        staleTime: 60_000,
+    });
+    const signerPolicy = signers.data?.policy ?? 'STANDARD';
     const department = profile.data?.department?.name ?? '';
     const jobTitle = profile.data?.jobTitle ?? '';
 
@@ -91,14 +100,14 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                 {newEform && <span className="ct-eform-create__icon"><KeyRound aria-hidden="true" /></span>}
                 <div className="min-w-0">
                     <h1>{newEform ? 'Permintaan akses · E-Form' : copy.title} <RequestTypeTag kind={copy.kind} size={newEform ? 'sm' : 'lg'} /></h1>
-                    <p>{newEform ? 'Isi, cetak form terisi, mintakan tanda tangan, lalu unggah.' : copy.sub}</p>
+                    <p>{!newEform ? copy.sub : signerPolicy === 'OPTIONAL' ? 'Isi lalu kirim. Tanda tangan atasan opsional.' : 'Isi, cetak form terisi, mintakan tanda tangan, lalu unggah.'}</p>
                 </div>
             </header>
             {type === 'hardware' && <RequestGuidePanel kind="HARDWARE" userId={user.id} />}
             {waiting ? <p aria-busy="true">Memuat…</p> : type === 'hardware' ? (
                 <HardwareRequestForm userId={user.id} userName={user.fullName} userDepartment={department} catalog={catalog.data ?? []} onSubmit={create} onCancel={onBack} />
             ) : (
-                <EformRequestForm userId={user.id} userName={user.fullName} userDepartment={department} userJobTitle={jobTitle} today={wibToday()} renew={renew.data ?? undefined} onSubmit={create} onCancel={onBack} />
+                <EformRequestForm userId={user.id} userName={user.fullName} userDepartment={department} userJobTitle={jobTitle} signerPolicy={signerPolicy} today={wibToday()} renew={renew.data ?? undefined} onSubmit={create} onCancel={onBack} />
             )}
         </div>
     );

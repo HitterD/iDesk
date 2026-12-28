@@ -463,7 +463,7 @@ export class EFormPdfService {
         // 5. APPROVERS (one format for every endpoint and approval mode)
         // ==========================================
         let approvalLineY = sigLineY + 12;
-        if (needsApproverBlock(eformRequest.formType)) {
+        if (needsApproverBlock(eformRequest.formType, approvers)) {
           const approvalY = ensureSpace(sigLineY + 12, APPROVER_BLOCK_HEIGHT);
           approvalLineY = drawApproverBlock(doc, eformRequest, approvers, startX, approvalY, pageWidth, scan?.page);
         }

@@ -274,6 +274,65 @@ describe('RequestFlowService.createEform', () => {
         expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
     });
 
+    describe('signers follow the requester level', () => {
+        const as = async (profile: object, over: object) => {
+            const w = setup();
+            w.userRepo.findOne.mockImplementation(async ({ where }: any) => (where.id === 'u-1' ? { ...PEOPLE['u-1'], ...profile } : PEOPLE[where.id] ?? null));
+            const result = await w.service.createEform(actor, eformBody({ signatureData: undefined, ...over })).then(() => null, (err: Error) => err);
+            return { ...w, result };
+        };
+        const NIK_GM = { employeeId: '10001', jobTitle: 'GENERAL MANAGER' };
+        const NONE = { manager: undefined, gm: undefined };
+
+        it.each([
+            ['staff', { employeeId: '1', jobTitle: 'Staff' }, NONE],
+            ['assistant manager without Atasan', { employeeId: '1', jobTitle: 'Assistant Manager' }, { manager: undefined }],
+            ['staff who types a GM title on the form', { employeeId: '1', jobTitle: 'Staff' }, { ...NONE, requesterJobTitle: 'General Manager' }],
+            ['manager without GM', { employeeId: '1', jobTitle: 'Financial Manager' }, { gm: undefined }],
+            ['manager without Atasan on another form', { employeeId: '1', jobTitle: 'Financial Manager' }, { formType: EFormType.WEBSITE, manager: undefined }],
+            ['account without NIK that calls itself manager', { employeeId: '', jobTitle: 'Manager' }, { manager: undefined }],
+            ['GM the admin set to both signers', { ...NIK_GM, eformSignerMode: 'STANDARD' }, NONE],
+            ['account without NIK that calls itself GM in its profile', { employeeId: null, jobTitle: 'General Manager' }, NONE],
+            ['deputy GM', { employeeId: '1', jobTitle: 'Deputy General Manager' }, NONE],
+            ['excepted account without GM', { eformSignerMode: 'GM_ONLY' }, { gm: undefined }],
+            ['excepted account on another form', { eformSignerMode: 'GM_ONLY' }, { formType: EFormType.WEBSITE, manager: undefined }],
+            ['GM asking for the hidden app approval', NIK_GM, { ...NONE, useAppApproval: true, signatureData: SIGNATURE }],
+        ])('refuses a %s that leaves a required signer out', async (_who, profile, over) => {
+            const { result, ticketCreate } = await as(profile, over);
+            expect(result).toBeInstanceOf(BadRequestException);
+            expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['a manager', { employeeId: '1', jobTitle: 'FINANCIAL MANAGER' }],
+            ['an account set by the admin', { eformSignerMode: 'GM_ONLY' }],
+        ])('%s files a VPN with the GM only', async (_who, profile) => {
+            const { result, saved, eform } = await as(profile, { manager: undefined });
+            expect(result).toBeNull();
+            expect(saved.flows[0]).toMatchObject({ signerPolicy: 'GM_ONLY', route: 'MANAGER_GM', managerId: null, managerName: null, gmId: GM_ID, gmName: 'Sari Dewi' });
+            expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: true, withoutSignedForm: false });
+        });
+
+        it.each([EFormType.VPN, EFormType.WEBSITE, EFormType.NETWORK, EFormType.FLASHDISK, EFormType.EMAIL])('a GM files %s without any signer', async (formType) => {
+            const { result, saved, eform } = await as(NIK_GM, { ...NONE, formType });
+            expect(result).toBeNull();
+            expect(saved.flows[0]).toMatchObject({ signerPolicy: 'OPTIONAL', route: 'NONE', managerId: null, gmId: null, managerName: null, gmName: null });
+            expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: false, withoutSignedForm: true });
+        });
+
+        it('a GM who names one signer keeps the print, sign and upload way', async () => {
+            const { saved, eform } = await as(NIK_GM, { gm: undefined });
+            expect(saved.flows[0]).toMatchObject({ route: 'MANAGER', managerName: 'Budi Santoso', gmName: null });
+            expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: false, withoutSignedForm: false });
+        });
+
+        it('tells the form the same rule', async () => {
+            const { service, userRepo } = setup();
+            userRepo.findOne.mockResolvedValue({ id: 'u-1', ...NIK_GM });
+            await expect(service.signerPolicy(actor)).resolves.toEqual({ policy: 'OPTIONAL' });
+        });
+    });
+
     it('rejects VPN longer than 366 days', async () => {
         const { service, ticketCreate } = setup();
         await expect(service.createEform(actor, eformBody({ startDate: '2026-12-01', endDate: '2027-12-03' })))

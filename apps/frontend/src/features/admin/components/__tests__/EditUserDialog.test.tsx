@@ -1,0 +1,46 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import api from '@/lib/api';
+import { EditUserDialog } from '../EditUserDialog';
+
+vi.mock('@/lib/api', () => ({ default: { get: vi.fn(async () => ({ data: [] })), patch: vi.fn(async () => ({ data: {} })) } }));
+const LEVELS: Record<string, string> = { 'GENERAL MANAGER': 'OPTIONAL', 'FINANCIAL MANAGER': 'GM_ONLY' };
+/** The server's answer: only a clear title on an account with a NIK counts. */
+const answer = async (url: string, options?: { params?: { jobTitle: string; hasNik: boolean } }) => ({
+    data: url.includes('signer-policy') ? { policy: (options?.params?.hasNik && LEVELS[options.params.jobTitle]) || 'STANDARD' } : [],
+});
+beforeEach(() => { vi.mocked(api.get).mockImplementation(answer as never); });
+vi.mock('@/hooks/usePermissions', () => ({ usePermissionPresets: () => ({ data: [] }) }));
+afterEach(cleanup);
+
+const USER = { id: 'u-1', fullName: 'CONTOH PENGGUNA', email: 'contoh@x.test', role: 'USER' as const };
+const open = (user: Parameters<typeof EditUserDialog>[0]['user']) =>
+    render(<QueryClientProvider client={new QueryClient()}><EditUserDialog isOpen onClose={vi.fn()} user={user} /></QueryClientProvider>);
+
+it('an admin sets which signers the e-forms of this account need', async () => {
+    open(USER);
+    const field = screen.getByLabelText('TTD E-Form');
+    expect(field).toHaveValue('AUTO');
+    expect(Array.from((field as HTMLSelectElement).options).map((o) => o.text)).toEqual(['Otomatis', 'Atasan dan GM wajib', 'Cukup GM', 'Opsional']);
+    fireEvent.change(field, { target: { value: 'GM_ONLY' } });
+    expect(field).toHaveAccessibleDescription(/Form VPN: GM wajib, atasan opsional/);
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/users/u-1', expect.objectContaining({ eformSignerMode: 'GM_ONLY' })));
+});
+
+it('shows the choice that is stored', () => {
+    open({ ...USER, eformSignerMode: 'OPTIONAL' });
+    expect(screen.getByLabelText('TTD E-Form')).toHaveValue('OPTIONAL');
+});
+
+it('says what "Otomatis" comes down to, also while the job title is being changed', async () => {
+    open({ ...USER, employeeId: '1', jobTitle: 'FINANCIAL MANAGEMENT' });
+    expect(await screen.findByText('Otomatis: Atasan dan GM wajib.')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('e.g. Support Agent'), { target: { value: 'FINANCIAL MANAGER' } });
+    expect(await screen.findByText('Otomatis: form VPN wajib GM, atasan opsional.')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('e.g. Support Agent'), { target: { value: 'GENERAL MANAGER' } });
+    expect(await screen.findByText('Otomatis: Atasan dan GM opsional.')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('e.g. EMP001'), { target: { value: '' } });
+    expect(await screen.findByText(/Tanpa Employee ID/)).toBeInTheDocument();
+});

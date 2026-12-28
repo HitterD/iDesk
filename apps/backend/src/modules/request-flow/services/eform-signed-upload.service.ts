@@ -29,6 +29,7 @@ import { periodError } from '../domain/eform-period';
 import { REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
 import { endOfNewPaper } from '../domain/signed-period';
+import { needsNoSignedForm, requiredSigners, signerPolicyOf } from '../domain/signer-policy';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
@@ -206,7 +207,10 @@ export class EformSignedUploadService {
             if (!person || !requester?.siteId || person.siteId !== requester.siteId) return null;
             return { name: person.fullName, jobTitle: pick.jobTitle?.trim() || person.jobTitle };
         };
-        return { manager: await snapshot(dto.manager), gm: await snapshot(dto.gm) };
+        // A signer still missing prints an empty column, but not one this requester does not need.
+        const need = requiredSigners(signerPolicyOf(requester), dto.formType);
+        const omitted = [...(!dto.manager && !need.manager ? ['MANAGER' as const] : []), ...(!dto.gm && !need.gm ? ['GM' as const] : [])];
+        return { manager: await snapshot(dto.manager), gm: await snapshot(dto.gm), omitted };
     }
 
     /** Uploads 1-3 signed form files as a new version (preserving all prior versions on disk and in DB). */
@@ -405,7 +409,8 @@ export class EformSignedUploadService {
             const updated = await manager.save(EFormSignedUpload, latest);
 
             await manager.update(EFormRequest, { id: ctx.eform.id }, {
-                status: EFormStatus.AWAITING_SIGNED_UPLOAD,
+                // Nobody had to sign: ICT can go on without a new one.
+                status: needsNoSignedForm(ctx.flow) ? EFormStatus.PENDING_ICT : EFormStatus.AWAITING_SIGNED_UPLOAD,
                 signedUploadReminderSentAt: null,
             });
 

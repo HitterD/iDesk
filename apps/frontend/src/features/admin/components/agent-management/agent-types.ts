@@ -20,6 +20,7 @@ export interface User {
     isActive?: boolean;
     employeeId?: string;
     jobTitle?: string;
+    eformSignerMode?: 'AUTO' | 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
     phoneNumber?: string;
 }
 

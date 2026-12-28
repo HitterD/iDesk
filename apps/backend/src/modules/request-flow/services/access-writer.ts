@@ -7,7 +7,7 @@ import { EFormSignature } from '../../eform-request/entities/eform-signature.ent
 import { EFormSignedUpload } from '../../eform-request/entities/eform-signed-upload.entity';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { periodError, vpnPeriodError } from '../domain/eform-period';
-import { currentEndOf, isLongerThanSigned, PERIOD_REFUSED } from '../domain/signed-period';
+import { askedEndOf, currentEndOf, isLongerThanSigned, PERIOD_REFUSED } from '../domain/signed-period';
 import type { FlowActor } from './request-flow-review.service';
 import { paperEndOf, type SignedFormPick } from './signed-form-pick';
 
@@ -52,12 +52,12 @@ export async function replaceIctSignature(manager: EntityManager, eformRequestId
     }));
 }
 
-/** The upload the document is made from is the valid one, and keeps the end date that was on it. */
-export async function acceptPaper(manager: EntityManager, eform: EFormRequest, paper: SignedFormPick, paperEnd: string, actor: FlowActor): Promise<void> {
+/** The upload the document is made from is the valid one, and keeps the end date that was on it. `paper` null: made without any. */
+export async function acceptPaper(manager: EntityManager, eform: EFormRequest, paper: SignedFormPick | null, paperEnd: string, actor: FlowActor): Promise<void> {
     for (const status of ['PENDING_REVIEW', 'VALIDATED'] as const) {
-        await manager.update(EFormSignedUpload, { eformRequestId: eform.id, status, ...('uploadId' in paper ? { id: Not(paper.uploadId) } : {}) }, { status: 'SUPERSEDED' });
+        await manager.update(EFormSignedUpload, { eformRequestId: eform.id, status, ...(paper && 'uploadId' in paper ? { id: Not(paper.uploadId) } : {}) }, { status: 'SUPERSEDED' });
     }
-    if (!('uploadId' in paper)) return;
+    if (!paper || !('uploadId' in paper)) return;
     await manager.update(EFormSignedUpload, { id: paper.uploadId, eformRequestId: eform.id }, {
         status: 'VALIDATED', reviewedById: actor.userId, reviewedAt: new Date(), signedEndDate: paperEnd,
     });
@@ -65,8 +65,13 @@ export async function acceptPaper(manager: EntityManager, eform: EFormRequest, p
 
 /** The end date on the chosen paper: the stored one, else what ICT reads on it. The access may not outlast it (Q21). */
 export async function signedEndFor(
-    manager: EntityManager, eform: EFormRequest, paper: SignedFormPick, dates: { accessExpiresAt?: string; paperEndDate?: string },
+    manager: EntityManager, eform: EFormRequest, paper: SignedFormPick | null, dates: { accessExpiresAt?: string; paperEndDate?: string },
 ): Promise<string> {
+    if (!paper) {
+        const asked = askedEndOf(eform);
+        if (isLongerThanSigned(dates.accessExpiresAt ?? currentEndOf(eform), asked)) throw new BadRequestException(PERIOD_REFUSED.longerThanAsked(asked));
+        return asked;
+    }
     const end = (await paperEndOf(manager, eform, paper)) ?? dates.paperEndDate;
     if (end === undefined) throw new BadRequestException(PERIOD_REFUSED.unknown);
     if (isLongerThanSigned(dates.accessExpiresAt ?? currentEndOf(eform), end)) throw new BadRequestException(PERIOD_REFUSED.longer(end));

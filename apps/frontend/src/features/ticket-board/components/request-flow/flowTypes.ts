@@ -109,6 +109,8 @@ export interface RequestFlowView {
     eform?: {
         formType: string; documentNumber: string; startDate: string; endDate: string | null;
         approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
+        /** False: nobody had to sign this request, so ICT works without a signed form; one may still be uploaded. */
+        needsSignedForm?: boolean;
         /** The viewer may bring in or replace the signed form now; decided by the server. */
         canChangeSignedForm?: boolean;
         /** The viewer may correct the final document now; decided by the server. */
@@ -120,6 +122,10 @@ export interface RequestFlowView {
 
 /** The newest signed form that says something about the request; a discarded file (only IT gets those) does not. */
 export const latestSignedForm = (view: Pick<RequestFlowView, 'eform'>): SignedUploadVersion | undefined => view.eform?.signedUploads?.find((u) => u.status !== 'DISCARDED');
+
+/** A print-and-sign e-form on which nobody had to sign: no form to wait for, the final document is the system form. */
+export const needsNoSignedForm = (view?: Pick<RequestFlowView, 'eform'> | null): boolean =>
+    view?.eform?.approvalMode === 'PAPER_UPLOAD' && view.eform.needsSignedForm === false;
 
 /** A requester can ask for another install time at most this many times. */
 export const RESCHEDULE_LIMIT = 3;

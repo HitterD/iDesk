@@ -4,8 +4,8 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAuth } from '@/stores/useAuth';
 import { useTicketMessages } from '@/features/ticket-board/hooks/useTickets';
-import type { RequestFlowView, SignedUploadVersion } from '../flowTypes';
-import { formSources, uploadSource, type FormSource, type StoredSource } from '../formSources';
+import { needsNoSignedForm, type RequestFlowView, type SignedUploadVersion } from '../flowTypes';
+import { formSources, SYSTEM_FORM, uploadSource, type FormSource, type StoredSource } from '../formSources';
 import type { ChatFormSourceMessage } from '../signedFormSources';
 import { flowCalls, useRequestFlowAction } from '../useRequestFlow';
 import { latestFinal } from '../SignedFormCard';
@@ -28,7 +28,7 @@ interface Props {
 /** The final version on screen when ICT opened "Perbaiki dokumen", and the form it was made from. */
 function replacedVersion(view: RequestFlowView): { version: number; sourceKey?: string } {
     const from = latestFinal(view.revisions)?.signedForm;
-    return { version: view.documentVersion, sourceKey: from && (from.uploadId ?? `scan-${from.version}`) };
+    return { version: view.documentVersion, sourceKey: from ? from.uploadId ?? `scan-${from.version}` : needsNoSignedForm(view) ? SYSTEM_FORM.key : undefined };
 }
 
 /** Wires "Berikan akses" and "Perbaiki dokumen" to the ticket's chat, its stored forms and the request-flow API. */

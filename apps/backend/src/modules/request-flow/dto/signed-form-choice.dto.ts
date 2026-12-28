@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-    ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
+    ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 const CORNER_NUMBERS = 8;
@@ -42,6 +42,10 @@ export class SignedFormChoiceDto {
     /** Or the document version a paper signature was imported into. */
     @IsOptional() @IsInt() @Min(1)
     scanVersion?: number;
+
+    /** No signed form: the document is the filled system form. Only for a request on which nobody had to sign. */
+    @IsOptional() @IsBoolean()
+    systemForm?: boolean;
 
     @IsOptional() @IsIn(FINAL_DOCUMENT_LAYOUTS)
     layout?: FinalDocumentLayout;

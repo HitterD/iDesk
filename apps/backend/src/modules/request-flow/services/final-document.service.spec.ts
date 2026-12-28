@@ -78,6 +78,29 @@ describe('FinalDocumentService', () => {
         });
     });
 
+    describe('nobody had to sign', () => {
+        const free = () => ({ ...ctx(), flow: { id: 'flow-1', documentVersion: 4, signerPolicy: 'OPTIONAL', managerName: null, gmName: null } });
+        const issue = (over: Partial<FinalDocumentInput> = {}) => service().build(free() as never, 5, input({ source: null, ...over }), manager as never);
+
+        it('is the filled system form alone, without any signer column, and the password only in the full copy', async () => {
+            const made = await issue();
+            expect(made).toMatchObject({ form: 'SYSTEM', twoPageReason: null, source: null });
+            expect(await readText(made.full!)).toHaveLength(1);
+            const text = await words(made.full!);
+            for (const value of [ACCESS.server, ACCESS.username, SECRET, 'RINA CONTOH']) expect(text).toContain(value);
+            for (const gone of ['Atasan', '|GM|', 'TTD basah', '......']) expect(text).not.toContain(gone);
+            const shared = await words(made.shared);
+            expect(shared).toContain(PASSWORD_MASK);
+            expect(shared).not.toContain(SECRET);
+        });
+
+        it('refuses incomplete access data, a later end, and any request that has signers', async () => {
+            await expect(issue({ access: { ...ACCESS, server: '' } })).rejects.toThrow('wajib diisi');
+            await expect(issue({ accessEnd: '2028-01-01' })).rejects.toThrow('melebihi yang diminta pemohon');
+            await expect(build({ source: null })).rejects.toThrow('Pilih form ber-TTD dulu');
+        });
+    });
+
     describe('printed on the scan', () => {
         it('puts every value in its own row and box, on the one page that was signed', async () => {
             const made = await build();
