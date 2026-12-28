@@ -12,7 +12,7 @@ import { ResBub, ResEmpty, ResSearch, ResSkeletonRows, ResRow, ResTable } from '
 import { DashSeg } from '@/features/dashboard/components/DashboardParts';
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import {
-    EXECUTION_STATUS_LABEL,
+    executionLabel,
     ScheduledReportConfig,
     ReportType,
 } from './types';
@@ -290,7 +290,7 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
                                     <ResBub color={last?.status === 'FAILED' ? 'var(--dash-red)' : last?.status === 'PARTIAL' ? 'var(--dash-orange)' : 'var(--dash-green)'}
                                         ink={last?.status === 'FAILED' ? 'var(--dash-ink-red)' : last?.status === 'PARTIAL' ? 'var(--dash-ink-orange)' : 'var(--dash-ink-green)'}
                                         title={last?.errorMessage ?? formatDistanceToNow(new Date(lastAt), { addSuffix: true, locale: idLocale })}>
-                                        {last ? `${EXECUTION_STATUS_LABEL[last.status] ?? last.status} · ` : ''}{format(new Date(lastAt), 'd MMM, HH.mm', { locale: idLocale })}
+                                        {last ? `${executionLabel(last.status, last.pendingCount)} · ` : ''}{format(new Date(lastAt), 'd MMM, HH.mm', { locale: idLocale })}
                                     </ResBub>
                                 ) : <span className="res-muted">Belum pernah</span>}
                             </span>

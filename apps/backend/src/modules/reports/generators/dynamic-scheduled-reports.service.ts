@@ -5,7 +5,9 @@ import { Repository, IsNull } from 'typeorm';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import * as ExcelJS from 'exceljs';
+import { createHash } from 'crypto';
 
+import { within } from '../../../shared/core/utils/within.util';
 import { MailDelivery, MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
@@ -64,13 +66,24 @@ export function effectiveTeam(config: Pick<ScheduledReportConfig, 'targetTeam' |
   return undefined;
 }
 
-/** How long a run waits for the queue before writing its history; under the 30 s request timeout of "Kirim sekarang". */
+/**
+ * How long a run waits for the queue before writing its history, and how long "Kirim sekarang" waits
+ * for the run: both under the 30 s request timeout of the page.
+ */
 export const DELIVERY_WAIT_MS = 20_000;
 
 /** History text for a recipient whose mail has not gone out. */
 function notDeliveredReason({ pending, error }: MailDelivery): string {
   if (!pending) return `send_failed: ${error}`;
-  return `queued: belum terkirim, masih di antrean email${error ? ` (percobaan pertama gagal: ${error})` : ''}`;
+  return `queued: masih dalam proses, belum terkirim${error ? ` (percobaan pertama gagal: ${error})` : ''}`;
+}
+
+/**
+ * Queue job id of one scheduled mail: the same schedule, period (in the subject) and address. A second
+ * run while the first mail is still queued finds it there instead of adding another.
+ */
+export function reportJobId(configId: string, email: string, subject: string): string {
+  return `report-${createHash('sha1').update(`${configId}\n${email}\n${subject}`).digest('hex')}`;
 }
 
 /** The word the Ringkasan subject carries for each schedule. */
@@ -119,6 +132,8 @@ export function computeReportDateRange(schedule: ScheduleType, now: Date): DateR
 export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DynamicScheduledReportsService.name);
   private readonly jobNamePrefix = 'scheduled-report-';
+  /** Runs in progress, by config id. */
+  private readonly runs = new Map<string, Promise<void>>();
 
   constructor(
     @InjectRepository(ScheduledReportConfig)
@@ -246,17 +261,31 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
   }
 
   /**
-   * Manually trigger a report now (used by controller trigger endpoint).
+   * Manually trigger a report now (used by controller trigger endpoint). Returns within the page's
+   * request timeout; a slow report goes on and shows in the history when done.
    */
   async triggerNow(configId: string): Promise<void> {
-    await this.runReport(configId);
+    await within(this.runReport(configId), DELIVERY_WAIT_MS);
+  }
+
+  /**
+   * One run per config at a time: a second click, or the cron, joins the run in progress
+   * instead of mailing the report twice.
+   */
+  runReport(configId: string): Promise<void> {
+    let run = this.runs.get(configId);
+    if (!run) {
+      run = this.executeReport(configId).finally(() => this.runs.delete(configId));
+      this.runs.set(configId, run);
+    }
+    return run;
   }
 
   /**
    * Core execution logic.
    * Always logs an execution record.
    */
-  async runReport(configId: string): Promise<void> {
+  private async executeReport(configId: string): Promise<void> {
     const config = await this.configRepo.findOne({ where: { id: configId } });
     if (!config) {
       this.logger.warn(`Config ${configId} not found, skipping run`);
@@ -287,6 +316,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
 
       const recipientsCount = recipientsRaw.length;
       let emailsSent = 0;
+      let pendingCount = 0;
       const skipped: Array<{ userId: string; reason: string }> = [];
 
       if (validRecipients.length === 0) {
@@ -299,12 +329,22 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
         }
         try {
           const deliveries = await this.mailDispatch.deliver(
-            addressed.map((user) => ({ to: user.email, subject, text: body, attachments: [{ filename, content: buffer }] })),
+            addressed.map((user) => ({
+              to: user.email,
+              subject,
+              text: body,
+              attachments: [{ filename, content: buffer }],
+              jobId: reportJobId(config.id, user.email, subject),
+            })),
             DELIVERY_WAIT_MS,
           );
           deliveries.forEach((delivery, i) => {
-            if (delivery.delivered) emailsSent++;
-            else skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
+            if (delivery.delivered) {
+              emailsSent++;
+              return;
+            }
+            if (delivery.pending) pendingCount++;
+            skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
           });
         } catch (mailErr) {
           for (const user of addressed) skipped.push({ userId: user.id, reason: `send_failed: ${mailErr}` });
@@ -313,8 +353,9 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
 
       // Determine status
       let status: ExecutionStatus = ExecutionStatus.SUCCESS;
-      // PARTIAL reads "Sebagian terkirim" on screen, so it needs at least one delivered mail.
-      if (emailsSent === 0 && recipientsCount > 0) {
+      // A mail still on its way has not failed: the run is PARTIAL, and `pendingCount` makes the
+      // page say "Dalam proses". Without one, PARTIAL reads "Sebagian terkirim" and needs a delivery.
+      if (emailsSent === 0 && pendingCount === 0 && recipientsCount > 0) {
         status = ExecutionStatus.FAILED;
       } else if (emailsSent < recipientsCount) {
         status = ExecutionStatus.PARTIAL;
@@ -336,6 +377,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
           reportType: config.reportType,
           targetAgentCategory: config.targetAgentCategory,
           targetTeam: effectiveTeam(config) ?? null,
+          pendingCount,
         },
       });
       await this.executionRepo.save(execution);

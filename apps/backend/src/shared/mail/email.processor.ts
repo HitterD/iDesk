@@ -31,6 +31,9 @@ export interface BulkEmailJobData {
     baseContext?: Record<string, any>;
 }
 
+/** How many failed jobs that still carry a file are kept. */
+export const MAX_FAILED_WITH_ATTACHMENTS = 50;
+
 @Processor('emails')
 export class EmailProcessor {
     private readonly logger = new Logger(EmailProcessor.name);
@@ -215,11 +218,29 @@ export class EmailProcessor {
     }
 
     @OnQueueFailed()
-    onFailed(job: Job, error: Error) {
+    async onFailed(job: Job, error: Error) {
         this.logger.error(
             `Email job ${job.id} failed after ${job.attemptsMade} attempts: ${error.message}`,
             error.stack,
         );
+        await this.trimFailedAttachments(job);
+    }
+
+    /**
+     * Jobs that gave up keep their files for "send again"; only the newest of those stay, so Redis does
+     * not grow by hundreds of MB. `removeOnFail` cannot do this: it would trim every failed mail.
+     */
+    private async trimFailedAttachments(job: Job): Promise<void> {
+        if (!job.data?.attachments?.length) return;
+        try {
+            // Still being retried: nothing joined the failed set.
+            if (!(await job.isFailed())) return;
+            const failed = await job.queue.getFailed(0, -1);
+            const withFiles = failed.filter((other) => other?.data?.attachments?.length);
+            await Promise.all(withFiles.slice(MAX_FAILED_WITH_ATTACHMENTS).map((old) => old.remove()));
+        } catch (error: any) {
+            this.logger.warn(`Could not trim failed email jobs: ${error.message}`);
+        }
     }
 
     @OnQueueCompleted()

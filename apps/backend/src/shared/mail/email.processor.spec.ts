@@ -1,5 +1,5 @@
 import { EmailProcessor } from './email.processor';
-import { EMAIL_JOB_OPTIONS, MailDispatchService } from './mail-dispatch.service';
+import { EMAIL_JOB_OPTIONS, MailDispatchService, QUEUE_COMMAND_TIMEOUT_MS } from './mail-dispatch.service';
 
 describe('EmailProcessor retries', () => {
     const job = (data: Record<string, unknown> = {}) => ({ id: 'j1', data: { to: 'ani@kapalapi.co.id', subject: 'Hi', template: 'x', context: {}, ...data }, discard: jest.fn() });
@@ -35,6 +35,27 @@ describe('MailDispatchService queue schedule', () => {
         const retry = jest.fn(async () => undefined);
         const dispatch = new MailDispatchService({} as any, { getFailed: jest.fn(async () => [{ id: 1, retry }, { id: 2, retry }]) } as any);
         expect(await dispatch.retryFailedJobs()).toBe(2);
+    });
+});
+
+describe('MailDispatchService when Redis never takes the job', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('answers after the command timeout, then sends directly once the client gives up', async () => {
+        jest.useFakeTimers();
+        let giveUp!: (error: Error) => void;
+        const add = jest.fn(() => new Promise((_, reject) => (giveUp = reject)));
+        const send = jest.fn(async () => ({ success: true }));
+        const dispatch = new MailDispatchService({ send } as any, { add } as any);
+
+        const answer = dispatch.send({ to: 'ani@kapalapi.co.id', subject: 'Hi' });
+        await jest.advanceTimersByTimeAsync(QUEUE_COMMAND_TIMEOUT_MS);
+        await expect(answer).resolves.toEqual({ success: true, queued: true });
+        expect(send).not.toHaveBeenCalled();
+
+        giveUp(new Error('Reached the max retries per request limit'));
+        await jest.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenCalledTimes(1);
     });
 });
 

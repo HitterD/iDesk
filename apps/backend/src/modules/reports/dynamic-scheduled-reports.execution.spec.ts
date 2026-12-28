@@ -1,7 +1,7 @@
 // apps/backend/src/modules/reports/dynamic-scheduled-reports.execution.spec.ts
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Repository } from 'typeorm';
-import { DynamicScheduledReportsService, computeReportDateRange } from './generators/dynamic-scheduled-reports.service';
+import { DynamicScheduledReportsService, computeReportDateRange, DELIVERY_WAIT_MS } from './generators/dynamic-scheduled-reports.service';
 import { MailDispatchService } from '../../shared/mail/mail-dispatch.service';
 import {
   ScheduledReportConfig,
@@ -284,21 +284,26 @@ describe('DynamicScheduledReportsService execution', () => {
     await service.runReport('cfg-1');
 
     const [[execution]] = executionRepo.save.mock.calls as any;
-    expect(execution).toMatchObject({ status: ExecutionStatus.PARTIAL, recipientsCount: 3, emailsSent: 1 });
+    expect(execution).toMatchObject({ status: ExecutionStatus.PARTIAL, recipientsCount: 3, emailsSent: 1, metadata: { pendingCount: 1 } });
     expect(JSON.parse(execution.errorMessage).skipped).toEqual([
-      { userId: 'b', reason: 'queued: belum terkirim, masih di antrean email (percobaan pertama gagal: connect ECONNREFUSED)' },
+      { userId: 'b', reason: 'queued: masih dalam proses, belum terkirim (percobaan pertama gagal: connect ECONNREFUSED)' },
       { userId: 'c', reason: 'send_failed: 550 User unknown' },
     ]);
   });
 
-  it('does not claim "sebagian terkirim" when nothing went out', async () => {
+  it.each([
+    ['is FAILED when every mail failed', { delivered: false, error: '550' }, ExecutionStatus.FAILED, 0],
+    ['is not FAILED while the mail is still on its way', { delivered: false, pending: true }, ExecutionStatus.PARTIAL, 1],
+  ])('a run with nothing sent %s', async (_, delivery, status, pendingCount) => {
     configRepo.findOne.mockResolvedValue(makeConfig({ recipientUserIds: ['a'] }));
     userRepo.findByIds.mockResolvedValue([makeUser('a')]);
-    mailDispatch.deliver.mockResolvedValueOnce([{ delivered: false, pending: true }]);
+    mailDispatch.deliver.mockResolvedValueOnce([delivery]);
 
     await service.runReport('cfg-1');
 
-    expect(executionRepo.save).toHaveBeenCalledWith(expect.objectContaining({ status: ExecutionStatus.FAILED, emailsSent: 0 }));
+    expect(executionRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ status, emailsSent: 0, metadata: expect.objectContaining({ pendingCount }) }),
+    );
   });
 
   it('always logs an execution even on failure', async () => {
@@ -318,6 +323,29 @@ describe('DynamicScheduledReportsService execution', () => {
         errorMessage: 'boom',
       }),
     );
+  });
+
+  it('answers "Kirim sekarang" within its wait while the report is still being built, and runs it once', async () => {
+    jest.useFakeTimers();
+    let finish!: () => void;
+    configRepo.findOne.mockResolvedValue(makeConfig({ reportType: ReportType.MONTHLY_SUMMARY, recipientUserIds: ['u1'] }));
+    userRepo.findByIds.mockResolvedValue([makeUser('u1')]);
+    workbookService.buildSummary.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ workbook: { xlsx: { writeBuffer: async () => Buffer.from('x') } }, filename: 'x.xlsx' } as any);
+    }));
+
+    const first = service.triggerNow('cfg-1');
+    await jest.advanceTimersByTimeAsync(DELIVERY_WAIT_MS);
+    await first;
+    const again = service.triggerNow('cfg-1');
+    finish();
+    await jest.advanceTimersByTimeAsync(0);
+    await again;
+    jest.useRealTimers();
+
+    expect(workbookService.buildSummary).toHaveBeenCalledTimes(1);
+    expect(mailed()).toHaveLength(1);
+    expect(executionRepo.save).toHaveBeenCalledTimes(1);
   });
 
   it('unregisters job and skips when config is inactive', async () => {

@@ -115,7 +115,7 @@ export class ScheduledReportsCrudService {
       return Object.assign(c, {
         nextRunAt: c.isActive ? nextScheduledRun(c.schedule as ScheduleKind, c.sendTime, now) : null,
         lastExecution: last
-          ? { status: last.status, executedAt: last.executedAt, recipientsCount: last.recipientsCount, emailsSent: last.emailsSent, errorMessage: last.errorMessage ?? null }
+          ? { status: last.status, executedAt: last.executedAt, recipientsCount: last.recipientsCount, emailsSent: last.emailsSent, errorMessage: last.errorMessage ?? null, pendingCount: Number(last.metadata?.pendingCount ?? 0) }
           : null,
       });
     });

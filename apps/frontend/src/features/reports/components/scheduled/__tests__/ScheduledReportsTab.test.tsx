@@ -123,6 +123,31 @@ describe('ScheduledReportsTab', () => {
         expect(screen.getAllByText('Kirim berikutnya').length).toBeGreaterThanOrEqual(2); // stat card and column
     });
 
+    const waiting = { userId: 'user-1', reason: 'queued: masih dalam proses, belum terkirim' };
+    const rejected = { userId: 'user-2', reason: 'send_failed: 550' };
+
+    it.each([
+        ['only mail still on its way', [waiting], 'Keterangan'],
+        ['a real failure as well', [waiting, rejected], 'Penyebab gagal'],
+    ])('reads "Dalam proses" in the list and the history: %s', async (_, skipped, noteTitle) => {
+        const user = userEvent.setup();
+        const run = { status: 'PARTIAL', executedAt: '2026-08-20T01:00:00.000Z', recipientsCount: 2, emailsSent: 0, errorMessage: JSON.stringify({ skipped }) };
+        vi.mocked(api.get).mockImplementation(async (url) => ({
+            data: url === '/reports/scheduled'
+                ? { success: true, data: [{ ...mockConfigs[0], lastExecution: { ...run, pendingCount: 1 } }] }
+                : url.endsWith('/executions')
+                    ? { success: true, data: [{ ...run, id: 'ex-1', configId: 'cfg-1', metadata: { pendingCount: 1 } }] }
+                    : [],
+        }));
+        render(<ScheduledReportsTab canManage currentSiteId="site-1" />, { wrapper: createWrapper() });
+
+        expect(await screen.findByText(/^Dalam proses ·/)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Riwayat kirim Daily/ }));
+        expect(await screen.findByText('Dalam proses')).toBeInTheDocument();
+        expect(screen.getByText(`${noteTitle}:`)).toBeInTheDocument();
+        expect(screen.queryByText('Sebagian terkirim')).not.toBeInTheDocument();
+    });
+
     it('shows a paused schedule as Dijeda with no next send', async () => {
         vi.mocked(api.get).mockImplementation(async (url) => ({
             data: url === '/reports/scheduled'
