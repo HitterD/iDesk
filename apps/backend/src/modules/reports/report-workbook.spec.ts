@@ -173,7 +173,7 @@ async function scheduled(reportType: ReportType, extra: Partial<ScheduledReportC
     const service = new DynamicScheduledReportsService(
         { findOne: async () => config, save } as any, { create: (x: unknown) => x, save } as any, null as any,
         new TicketVolumeReport(fakeTicketRepo(tickets) as any), workbookService, reportsService, { deliver } as any,
-        { findByIds: async () => recipients } as any,
+        { findByIds: async () => recipients } as any, null as any,
     );
     await service.runReport('cfg');
     return Promise.all(deliver.mock.calls.flatMap(([messages]) => messages).map(async (mail) => ({

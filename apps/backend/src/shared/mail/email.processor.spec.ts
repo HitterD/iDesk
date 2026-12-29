@@ -22,7 +22,7 @@ describe('EmailProcessor retries', () => {
 describe('MailDispatchService queue schedule', () => {
     it('retries for about 17 hours before giving up', async () => {
         const add = jest.fn(async () => ({ id: '1' }));
-        const dispatch = new MailDispatchService({} as any, { add } as any);
+        const dispatch = new MailDispatchService({} as any, { add, on: jest.fn() } as any);
         await dispatch.send({ to: 'ani@kapalapi.co.id', subject: 'Hi' });
         expect(add).toHaveBeenCalledWith('send-email', expect.anything(), EMAIL_JOB_OPTIONS);
         const { attempts, backoff } = EMAIL_JOB_OPTIONS;
@@ -33,7 +33,7 @@ describe('MailDispatchService queue schedule', () => {
 
     it('puts failed jobs back for one more try', async () => {
         const retry = jest.fn(async () => undefined);
-        const dispatch = new MailDispatchService({} as any, { getFailed: jest.fn(async () => [{ id: 1, retry }, { id: 2, retry }]) } as any);
+        const dispatch = new MailDispatchService({} as any, { getFailed: jest.fn(async () => [{ id: 1, retry }, { id: 2, retry }]), on: jest.fn() } as any);
         expect(await dispatch.retryFailedJobs()).toBe(2);
     });
 });
@@ -46,7 +46,7 @@ describe('MailDispatchService when Redis never takes the job', () => {
         let giveUp!: (error: Error) => void;
         const add = jest.fn(() => new Promise((_, reject) => (giveUp = reject)));
         const send = jest.fn(async () => ({ success: true }));
-        const dispatch = new MailDispatchService({ send } as any, { add } as any);
+        const dispatch = new MailDispatchService({ send } as any, { add, on: jest.fn() } as any);
 
         const answer = dispatch.send({ to: 'ani@kapalapi.co.id', subject: 'Hi' });
         await jest.advanceTimersByTimeAsync(QUEUE_COMMAND_TIMEOUT_MS);

@@ -33,6 +33,13 @@ export interface MailDelivery {
     error?: string;
 }
 
+/** How a tracked message ended, for good. */
+export type MailOutcome = Pick<MailDelivery, 'delivered' | 'error'>;
+
+/** A completed job that was skipped (mail switched off) did not deliver anything. */
+const completedOutcome = (result?: { skipped?: boolean; reason?: string }): MailOutcome =>
+    result?.skipped ? { delivered: false, error: result.reason } : { delivered: true };
+
 /**
  * Single entry point for every outgoing email in the application.
  *
@@ -48,6 +55,7 @@ export class MailDispatchService {
     private readonly queueEnabled: boolean;
     /** Job ids the queue holds, or may still receive once Redis answers again. */
     private readonly held = new Set<string>();
+    private readonly settledListeners: Array<(jobId: string, outcome: MailOutcome) => void> = [];
 
     constructor(
         private readonly transport: MailTransportService,
@@ -61,6 +69,28 @@ export class MailDispatchService {
                 ? 'Email dispatch using Bull queue (asynchronous with retry)'
                 : 'Bull queue unavailable - email dispatch is synchronous',
         );
+        // A retry can finish long after `deliver` stopped watching.
+        this.emailQueue?.on('completed', (job: Job, result) => this.settle(String(job.id), completedOutcome(result)));
+        this.emailQueue?.on('failed', (job: Job, error: Error) => void this.settleIfGivenUp(job, error));
+    }
+
+    /** Called once a tracked message (one with a `jobId`) has been delivered or given up on. */
+    onSettled(listener: (jobId: string, outcome: MailOutcome) => void): void {
+        this.settledListeners.push(listener);
+    }
+
+    private settle(jobId: string, outcome: MailOutcome): void {
+        this.held.delete(jobId);
+        for (const listener of this.settledListeners) listener(jobId, outcome);
+    }
+
+    /** `failed` fires for every attempt; only a job with no retry left is finished. A stalled job Redis no longer has arrives empty. */
+    private async settleIfGivenUp(job: Job, error: Error): Promise<void> {
+        try {
+            if (job && (await job.isFailed())) this.settle(String(job.id), { delivered: false, error: error.message });
+        } catch (failure) {
+            this.logger.warn(`Could not read email job ${job.id}: ${failure instanceof Error ? failure.message : String(failure)}`);
+        }
     }
 
     /**
@@ -83,18 +113,27 @@ export class MailDispatchService {
         const queued = await Promise.all(messages.map(({ jobId, ...options }) => this.enqueue(options, jobId)));
         const results: (MailDelivery | Promise<MailDelivery>)[] = [];
         for (const [i, job] of queued.entries()) {
-            const { jobId: _, ...options } = messages[i];
+            const { jobId, ...options } = messages[i];
             if (job === 'unconfirmed') results.push({ delivered: false, pending: true });
             // One at a time: each direct send opens its own SMTP connection.
-            else if (job === 'direct') results.push(await this.sendBy(options, deadline));
+            else if (job === 'direct') results.push(await this.sendBy(options, deadline, jobId));
             else results.push(this.firstAttempt(job, deadline));
         }
         return Promise.all(results);
     }
 
-    private async sendBy(options: ISendMailOptions, deadline: number): Promise<MailDelivery> {
-        const sending = this.transport.send(options).then((sent) => ({ delivered: sent.success, error: sent.error }));
-        return (await within(sending, deadline - Date.now())) ?? { delivered: false, pending: true };
+    private async sendBy(options: ISendMailOptions, deadline: number, jobId?: string): Promise<MailDelivery> {
+        const sending = this.sendWithoutQueue(options);
+        const sent = await within(sending, deadline - Date.now());
+        if (sent) return sent;
+        // The caller records this one as waiting, so it has to hear how it ends.
+        if (jobId) void sending.then((outcome) => this.settle(jobId, outcome));
+        return { delivered: false, pending: true };
+    }
+
+    private async sendWithoutQueue(options: ISendMailOptions): Promise<MailOutcome> {
+        const sent = await this.transport.send(options);
+        return { delivered: sent.success, error: sent.error };
     }
 
     /**
@@ -121,7 +160,8 @@ export class MailDispatchService {
                 if (late) return;
                 // The client gave up on the command: send directly rather than dropping the message.
                 if (jobId) this.held.delete(jobId);
-                await this.transport.send(options);
+                const outcome = await this.sendWithoutQueue(options);
+                if (jobId) this.settle(jobId, outcome);
             });
         }
         return 'unconfirmed';
@@ -163,7 +203,7 @@ export class MailDispatchService {
                     if (state !== 'delayed') this.held.delete(String(queued.id));
                     const job = await this.emailQueue!.getJob(queued.id);
                     if (state !== 'completed') return { delivered: false, pending: state === 'delayed', error: job?.failedReason };
-                    return job?.returnvalue?.skipped ? { delivered: false, error: job.returnvalue.reason } : { delivered: true };
+                    return completedOutcome(job?.returnvalue);
                 }
                 if (Date.now() >= deadline) return { delivered: false, pending: true };
                 await new Promise((resolve) => setTimeout(resolve, DELIVERY_POLL_MS));

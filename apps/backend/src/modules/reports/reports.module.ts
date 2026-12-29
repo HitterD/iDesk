@@ -25,6 +25,7 @@ import { ScheduledReportExecution } from './entities/scheduled-report-execution.
 import { ScheduledReportsController } from './presentation/scheduled-reports.controller';
 import { ScheduledReportsCrudService } from './services/scheduled-reports-crud.service';
 import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-reports.service';
+import { ScheduledRunSettlementService } from './services/scheduled-run-settlement.service';
 
 @Module({
     imports: [
@@ -59,6 +60,7 @@ import { DynamicScheduledReportsService } from './generators/dynamic-scheduled-r
         // Scheduled reports providers
         ScheduledReportsCrudService,
         DynamicScheduledReportsService,
+        ScheduledRunSettlementService,
     ],
     exports: [
         ReportsService,

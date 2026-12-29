@@ -184,6 +184,7 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
     const totalCount = scheduledConfigs.length;
     const activeCount = scheduledConfigs.filter((c) => c.isActive).length;
     const failedCount = scheduledConfigs.filter((c) => c.lastExecution?.status === 'FAILED').length;
+    const queuedCount = scheduledConfigs.filter((c) => (c.lastExecution?.pendingCount ?? 0) > 0).length;
     const nextRun = scheduledConfigs.map((c) => c.nextRunAt).filter((d): d is string => !!d).sort()[0] ?? null;
 
     // Filtered configs
@@ -232,7 +233,7 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
                 <MgStat icon={Clock} tone="blue" label="Jadwal aktif" value={<>{activeCount}<small className="text-sm font-medium text-[var(--td-text-3)]"> / {totalCount}</small></>} sub="dikirim otomatis lewat email" />
                 <MgStat icon={CalendarClock} tone="navy" label="Kirim berikutnya" value={nextRun ? whenLabel(nextRun) : '—'} sub={nextRun ? fullWhen(nextRun) : 'tidak ada jadwal aktif'} />
                 <MgStat icon={AlertCircle} tone={failedCount ? 'red' : 'green'} attention={failedCount > 0} label="Gagal terakhir kali" value={failedCount} zero={failedCount === 0}
-                    sub={failedCount ? 'buka riwayat untuk melihat sebabnya' : 'semua kiriman terakhir berhasil'} />
+                    sub={failedCount ? 'buka riwayat untuk melihat sebabnya' : queuedCount ? `${queuedCount} jadwal masih dalam proses` : 'semua kiriman terakhir berhasil'} />
                 <MgStat icon={Mail} tone="green" label="Penerima" value={scheduledConfigs.reduce((n, c) => n + c.recipientUserIds.length, 0)} sub="jumlah penerima di semua jadwal" />
             </section>
 
@@ -287,11 +288,17 @@ export const ScheduledReportsTab: React.FC<ScheduledReportsTabProps> = ({
                             <span className="res-cell res-hide-m">{cfg.isActive ? (cfg.nextRunAt ? fullWhen(cfg.nextRunAt) : '—') : <span className="res-muted">Dijeda</span>}</span>
                             <span className="res-hide-m">
                                 {lastAt ? (
-                                    <ResBub color={last?.status === 'FAILED' ? 'var(--dash-red)' : last?.status === 'PARTIAL' ? 'var(--dash-orange)' : 'var(--dash-green)'}
-                                        ink={last?.status === 'FAILED' ? 'var(--dash-ink-red)' : last?.status === 'PARTIAL' ? 'var(--dash-ink-orange)' : 'var(--dash-ink-green)'}
-                                        title={last?.errorMessage ?? formatDistanceToNow(new Date(lastAt), { addSuffix: true, locale: idLocale })}>
-                                        {last ? `${executionLabel(last.status, last.pendingCount)} · ` : ''}{format(new Date(lastAt), 'd MMM, HH.mm', { locale: idLocale })}
-                                    </ResBub>
+                                    // Status and date on their own lines: together they do not fit the column.
+                                    <span className="flex flex-col items-start gap-0.5">
+                                        {last && (
+                                            <ResBub color={last.status === 'FAILED' ? 'var(--dash-red)' : last.status === 'PARTIAL' ? 'var(--dash-orange)' : 'var(--dash-green)'}
+                                                ink={last.status === 'FAILED' ? 'var(--dash-ink-red)' : last.status === 'PARTIAL' ? 'var(--dash-ink-orange)' : 'var(--dash-ink-green)'}
+                                                title={last.errorMessage ?? formatDistanceToNow(new Date(lastAt), { addSuffix: true, locale: idLocale })}>
+                                                {executionLabel(last.status, last.pendingCount)}
+                                            </ResBub>
+                                        )}
+                                        <span className="res-tk-id" style={{ fontFamily: 'var(--font-sans)' }}>{format(new Date(lastAt), 'd MMM, HH.mm', { locale: idLocale })}</span>
+                                    </span>
                                 ) : <span className="res-muted">Belum pernah</span>}
                             </span>
                             <span className="res-acts res-wide-m" role="group" aria-label={`Aksi ${cfg.name}`}>

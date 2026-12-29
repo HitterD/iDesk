@@ -75,6 +75,29 @@ maybeDescribe('queued mail while Redis is unreachable (integration)', () => {
         expect(await stored()).toHaveLength(0);
     }, 30_000);
 
+    it.each(['delivered', 'given up on'] as const)('sends again directly once a retried job was %s', async (ending) => {
+        let attempt = 0;
+        queue.process('send-email', async (job) => {
+            if (++attempt === 1) throw new Error('451 try again later');
+            if (ending === 'delivered') return { success: true };
+            await job.discard();
+            throw new Error('550 user unknown');
+        });
+        const report = [{ ...mail('ani@example.test'), jobId: 'report-ani' }];
+        expect(await dispatch.deliver(report, 3000)).toEqual([expect.objectContaining({ delivered: false, pending: true })]);
+
+        // The retry runs after `deliver` stopped watching.
+        const ended = new Promise((resolve) => queue.once(ending === 'delivered' ? 'completed' : 'failed', resolve));
+        await (await store.getJob('report-ani'))!.promote();
+        await ended;
+        await pause(200);
+        await proxy.cut();
+        await pause(200);
+
+        expect(await dispatch.deliver(report, 3000)).toEqual([{ delivered: true }]);
+        expect(transport.send).toHaveBeenCalledTimes(1);
+    }, 30_000);
+
     it('does not send twice when Redis stops answering while the job is being added', async () => {
         proxy.freeze();
         const messages = [{ ...mail('ani@example.test'), jobId: 'report-ani' }, { ...mail('budi@example.test'), jobId: 'report-budi' }];

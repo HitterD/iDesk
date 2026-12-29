@@ -3,6 +3,8 @@ import { randomUUID } from 'crypto';
 import Bull = require('bull');
 import { Job, Queue } from 'bull';
 import * as ExcelJS from 'exceljs';
+import { Test } from '@nestjs/testing';
+import { BullModule, getQueueToken } from '@nestjs/bull';
 import { MailerService } from '@nestjs-modules/mailer';
 import { HandlebarsAdapter } from '@nestjs-modules/mailer/adapters/handlebars.adapter';
 import { EMAIL_JOB_OPTIONS, MailDispatchService } from './mail-dispatch.service';
@@ -164,6 +166,27 @@ maybeDescribe('queued mail (integration, real Redis, local SMTP)', () => {
         const { state, job } = await firstAttempt();
         expect([state, job.failedReason]).toEqual(['completed', undefined]);
         await expectSameWorkbook(attachmentOf(smtp.mails[0].raw), buffer);
+    });
+
+    it('tells that a tracked job is done with the app\'s own Bull wiring (@Processor and @InjectQueue)', async () => {
+        const app = await (await Test.createTestingModule({
+            imports: [
+                BullModule.forRoot({ redis: process.env.TEST_REDIS_URL!, prefix: `wiring-${randomUUID()}` }),
+                BullModule.registerQueue({ name: 'emails' }),
+            ],
+            providers: [EmailProcessor, MailDispatchService, { provide: MailTransportService, useValue: { send: async () => ({ success: true }) } }],
+        }).compile()).init();
+        try {
+            const settled = jest.fn();
+            const wired = app.get(MailDispatchService);
+            wired.onSettled(settled);
+            await app.get<Queue>(getQueueToken('emails')).client.ping();
+            await wired.deliver([{ to: 'ani@example.test', subject: 'Laporan', text: 'x', jobId: 'report-wiring' }], 5000);
+            expect(settled).toHaveBeenCalledWith('report-wiring', { delivered: true });
+        } finally {
+            await app.get<Queue>(getQueueToken('emails')).obliterate({ force: true });
+            await app.close();
+        }
     });
 
     it('delivers a template mail with a calendar file (Zoom) and one without any attachment', async () => {

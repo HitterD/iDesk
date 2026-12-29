@@ -66,6 +66,7 @@ maybeDescribe('scheduled report sent again (integration)', () => {
             { scopeLabel: async () => 'SPJ' } as any,
             dispatch,
             { findByIds: async () => [ani] } as any,
+            { catchUp: async () => undefined } as any,
         );
     });
 

@@ -121,6 +121,7 @@ describe('DynamicScheduledReportsService execution', () => {
       reportsService as any,
       mailDispatch as any,
       userRepo as any,
+      { catchUp: jest.fn() } as any,
     );
   });
 
