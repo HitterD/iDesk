@@ -60,7 +60,7 @@ describe('active report consumers', () => {
         expect(JSON.stringify(header.mock.calls)).toContain('Tiket dibuat dalam periode; status saat laporan diambil');
     });
     it('renders real scheduled volume workbook cells with a one-decimal daily average', async () => {
-        const service: any = new DynamicScheduledReportsService(null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any);
+        const service: any = new DynamicScheduledReportsService(null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any);
         const busy = { ...volume, summary: { ...volume.summary, avgPerDay: 9.2 } };
         const text = await cells(await service.buildVolumeExcel(busy, range, 'Site S1 — Team'));
         expect(text.join(' ')).toContain('Site S1 — Team');

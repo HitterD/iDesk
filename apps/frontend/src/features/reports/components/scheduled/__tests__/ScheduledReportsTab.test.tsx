@@ -118,7 +118,7 @@ describe('ScheduledReportsTab', () => {
         expect(screen.getByRole('button', { name: /Jadwal baru/ })).toBeInTheDocument();
         expect(screen.getByText('2 penerima')).toBeInTheDocument();
         // the last send failed: the badge says so and carries the reason
-        const failed = screen.getByText(/^Gagal ·/);
+        const failed = screen.getByText('Gagal');
         expect(failed.closest('[title]')).toHaveAttribute('title', 'SMTP menolak koneksi');
         expect(screen.getAllByText('Kirim berikutnya').length).toBeGreaterThanOrEqual(2); // stat card and column
     });
@@ -141,10 +141,13 @@ describe('ScheduledReportsTab', () => {
         }));
         render(<ScheduledReportsTab canManage currentSiteId="site-1" />, { wrapper: createWrapper() });
 
-        expect(await screen.findByText(/^Dalam proses ·/)).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: /Riwayat kirim Daily/ }));
         expect(await screen.findByText('Dalam proses')).toBeInTheDocument();
-        expect(screen.getByText(`${noteTitle}:`)).toBeInTheDocument();
+        expect(screen.getByText('1 jadwal masih dalam proses')).toBeInTheDocument();
+        expect(screen.queryByText('semua kiriman terakhir berhasil')).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Riwayat kirim Daily/ }));
+        const note = (await screen.findByText(`${noteTitle}:`)).parentElement!;
+        expect(note.className).toContain(noteTitle === 'Keterangan' ? 'bg-amber-50' : 'bg-red-50');
+        expect(screen.getAllByText('Dalam proses')).toHaveLength(2);
         expect(screen.queryByText('Sebagian terkirim')).not.toBeInTheDocument();
     });
 

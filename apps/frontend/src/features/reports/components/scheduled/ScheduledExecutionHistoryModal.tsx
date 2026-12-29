@@ -176,6 +176,9 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                                 const isSuccess = ex.status === 'SUCCESS';
                                 const isPartial = ex.status === 'PARTIAL';
                                 const isFailed = ex.status === 'FAILED';
+                                const noteTitle = ex.errorMessage ? executionNoteTitle(ex.errorMessage, ex.metadata?.pendingCount) : null;
+                                // "Keterangan" is mail that is only waiting: not an error, so not red.
+                                const isWaitingNote = noteTitle === 'Keterangan';
 
                                 return (
                                     <div
@@ -239,9 +242,14 @@ export const ScheduledExecutionHistoryModal: React.FC<ScheduledExecutionHistoryM
                                         </div>
 
                                         {ex.errorMessage && (
-                                            <div className="mt-1 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 font-mono break-all">
-                                                <div className="font-semibold mb-0.5 text-red-700 dark:text-red-300 font-sans">
-                                                    {executionNoteTitle(ex.errorMessage, ex.metadata?.pendingCount)}:
+                                            <div className={cn(
+                                                "mt-1 p-2.5 rounded-lg border text-xs font-mono break-all",
+                                                isWaitingNote
+                                                    ? "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300"
+                                                    : "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400"
+                                            )}>
+                                                <div className={cn("font-semibold mb-0.5 font-sans", isWaitingNote ? "text-amber-900 dark:text-amber-200" : "text-red-700 dark:text-red-300")}>
+                                                    {noteTitle}:
                                                 </div>
                                                 {ex.errorMessage}
                                             </div>

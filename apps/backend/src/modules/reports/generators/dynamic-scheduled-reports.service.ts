@@ -8,7 +8,13 @@ import * as ExcelJS from 'exceljs';
 import { createHash } from 'crypto';
 
 import { within } from '../../../shared/core/utils/within.util';
-import { MailDelivery, MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
+import { MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
+import {
+  REPORT_JOB_PREFIX,
+  ScheduledRunSettlementService,
+  notDeliveredReason,
+  runStatus,
+} from '../services/scheduled-run-settlement.service';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 
@@ -72,18 +78,12 @@ export function effectiveTeam(config: Pick<ScheduledReportConfig, 'targetTeam' |
  */
 export const DELIVERY_WAIT_MS = 20_000;
 
-/** History text for a recipient whose mail has not gone out. */
-function notDeliveredReason({ pending, error }: MailDelivery): string {
-  if (!pending) return `send_failed: ${error}`;
-  return `queued: masih dalam proses, belum terkirim${error ? ` (percobaan pertama gagal: ${error})` : ''}`;
-}
-
 /**
  * Queue job id of one scheduled mail: the same schedule, period (in the subject) and address. A second
  * run while the first mail is still queued finds it there instead of adding another.
  */
 export function reportJobId(configId: string, email: string, subject: string): string {
-  return `report-${createHash('sha1').update(`${configId}\n${email}\n${subject}`).digest('hex')}`;
+  return `${REPORT_JOB_PREFIX}${createHash('sha1').update(`${configId}\n${email}\n${subject}`).digest('hex')}`;
 }
 
 /** The word the Ringkasan subject carries for each schedule. */
@@ -152,6 +152,8 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
 
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+
+    private readonly settlement: ScheduledRunSettlementService,
   ) {}
 
   async onModuleInit() {
@@ -317,6 +319,9 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
       const recipientsCount = recipientsRaw.length;
       let emailsSent = 0;
       let pendingCount = 0;
+      /** Job id -> recipient, for the mails still on their way. */
+      const pendingJobs: Record<string, string> = {};
+      const handedOverAt = Date.now();
       const skipped: Array<{ userId: string; reason: string }> = [];
 
       if (validRecipients.length === 0) {
@@ -328,22 +333,23 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
           else skipped.push({ userId: user.id, reason: 'no_email' });
         }
         try {
-          const deliveries = await this.mailDispatch.deliver(
-            addressed.map((user) => ({
-              to: user.email,
-              subject,
-              text: body,
-              attachments: [{ filename, content: buffer }],
-              jobId: reportJobId(config.id, user.email, subject),
-            })),
-            DELIVERY_WAIT_MS,
-          );
+          const mails = addressed.map((user) => ({
+            to: user.email,
+            subject,
+            text: body,
+            attachments: [{ filename, content: buffer }],
+            jobId: reportJobId(config.id, user.email, subject),
+          }));
+          const deliveries = await this.mailDispatch.deliver(mails, DELIVERY_WAIT_MS);
           deliveries.forEach((delivery, i) => {
             if (delivery.delivered) {
               emailsSent++;
               return;
             }
-            if (delivery.pending) pendingCount++;
+            if (delivery.pending) {
+              pendingCount++;
+              pendingJobs[mails[i].jobId] = addressed[i].id;
+            }
             skipped.push({ userId: addressed[i].id, reason: notDeliveredReason(delivery) });
           });
         } catch (mailErr) {
@@ -351,15 +357,7 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
         }
       }
 
-      // Determine status
-      let status: ExecutionStatus = ExecutionStatus.SUCCESS;
-      // A mail still on its way has not failed: the run is PARTIAL, and `pendingCount` makes the
-      // page say "Dalam proses". Without one, PARTIAL reads "Sebagian terkirim" and needs a delivery.
-      if (emailsSent === 0 && pendingCount === 0 && recipientsCount > 0) {
-        status = ExecutionStatus.FAILED;
-      } else if (emailsSent < recipientsCount) {
-        status = ExecutionStatus.PARTIAL;
-      }
+      const status = runStatus(emailsSent, pendingCount, recipientsCount);
 
       // Save execution
       execution = this.executionRepo.create({
@@ -378,9 +376,11 @@ export class DynamicScheduledReportsService implements OnModuleInit, OnModuleDes
           targetAgentCategory: config.targetAgentCategory,
           targetTeam: effectiveTeam(config) ?? null,
           pendingCount,
+          pendingJobs,
         },
       });
       await this.executionRepo.save(execution);
+      if (pendingCount) await this.settlement.catchUp(execution, handedOverAt);
 
       // Update lastRunAt
       config.lastRunAt = executedAt;
