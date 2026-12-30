@@ -66,7 +66,7 @@ function world(over: { eform?: Row; flow?: Row; ticketStatus?: TicketStatus; cre
     const stepper = { tellWithin: jest.fn(async (..._args: unknown[]) => async () => undefined) };
     const notifier = { tellRequester: jest.fn(async (..._args: unknown[]) => undefined) };
     const audit = { logAsync: jest.fn() };
-    const crypto = { encrypt: jest.fn((v: string) => ({ ciphertext: `enc${v.length}`, iv: 'i', authTag: 't' })) };
+    const crypto = { encrypt: jest.fn((v: string) => ({ ciphertext: `enc${v.length}`, iv: 'i', authTag: 't' })), decryptPassword: (row: Row) => (row.encryptedPassword === 'enc-lama' ? 'Lama#2026' : '') };
     const service = new RequestDocumentRepairService(
         { transaction: (cb: (m: unknown) => unknown) => cb(manager) } as never, { load: async () => context() } as never, crypto as never,
         documents as never, finals as never, stepper as never, notifier as never, audit as never,
@@ -92,6 +92,18 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
         expect(told.target).toBeUndefined();
         expect(w.eform).toMatchObject({ status: EFormStatus.CONFIRMED, resolvedAt: GRANTED_AT });
         expect(w.notifier.tellRequester).toHaveBeenCalledWith(expect.objectContaining({ requesterId: 'req-1' }), 'Dokumen akses diperbarui', expect.stringContaining(REASON));
+    });
+
+    it('refuses a password that ICT\'s note on the access card mentions, new or kept, before anything is written', async () => {
+        const noted = (note: string) => world({ eform: { formData: { alasan: 'WFH', dariTanggal: START, sampaiTanggal: END, signedEndDate: END, fulfillmentNotes: note } } });
+        const keep = dto({ password: undefined, passwordKept: true });
+        for (const [w, input] of [[noted(`pakai ${SECRET}`), dto()], [noted('pakai Lama#2026'), keep]] as const) {
+            await expect(w.service.repair(ICT, TID, input)).rejects.toThrow('Catatan ICT di kartu Akses memuat password ini');
+            expect(w.calls).toEqual([]);
+        }
+        const fine = noted('pakai Lama#2026');
+        await expect(fine.service.repair(ICT, TID, dto())).resolves.toEqual({ version: 7 });
+        expect((fine.eform.formData as Row).fulfillmentNotes).toBe('pakai Lama#2026');
     });
 
     it('keeps the old final before anything it is drawn from changes', async () => {

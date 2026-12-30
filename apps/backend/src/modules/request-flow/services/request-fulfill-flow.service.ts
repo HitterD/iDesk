@@ -21,7 +21,7 @@ import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../dom
 import { FULFILL_NOTE_MIN, type FulfillDto } from '../dto/fulfill.dto';
 import { DataSource, EntityManager } from 'typeorm';
 import { APP_GRANT_LABEL, PAPER_GRANT_LABEL, SYSTEM_GRANT_LABEL } from '../domain/grant-revision';
-import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
+import { acceptPaper, assertAccessEnd, credentialEnd, ICT_SIGNER_ROLE, mentionsPassword, passwordInForce, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService, type FinalDocumentInput } from './final-document.service';
 import { keptAccessMarks } from './kept-access';
 import { RequestDocumentService } from './request-document.service';
@@ -103,7 +103,7 @@ export class RequestFulfillFlowService {
             const eform = ctx.eform!;
             if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
             if (!sig && (named || eform.approvalMode !== 'PAPER_UPLOAD')) throw new BadRequestException(MESSAGES.signatureRequired);
-            if (!dto.note?.trim() && mentionsPassword(ictNoteOf(eform), dto.password)) throw new BadRequestException(MESSAGES.oldNoteHasPassword);
+            await this.assertNoteWithoutPassword(manager, eform, dto);
             const dataError = accessDataError(eform.formType, dto, eform.formData?.sampaiTanggal);
             if (dataError) throw new BadRequestException(dataError);
             assertAccessEnd(eform, dto.accessExpiresAt);
@@ -218,6 +218,14 @@ export class RequestFulfillFlowService {
         if (dto.mode === 'CREDENTIALS' && !dto.passwordKept) return;
         const stored = await manager.findOne(EFormCredential, { where: { eformRequestId } });
         if (!stored?.encryptedPassword) throw new BadRequestException(ACCESS_DATA_ERROR.emailNeedsCredentials);
+    }
+
+    /** The note the card will show, new or kept, against the password in force, also one that was stored earlier. */
+    private async assertNoteWithoutPassword(manager: EntityManager, eform: EFormRequest, dto: FulfillDto): Promise<void> {
+        const added = dto.note?.trim();
+        const note = added || ictNoteOf(eform);
+        if (!note || !mentionsPassword(note, await passwordInForce(manager, this.credentialCrypto, eform.id, dto.password))) return;
+        throw new BadRequestException(added ? MESSAGES.noteHasPassword : MESSAGES.oldNoteHasPassword);
     }
 
     private finalInput(eform: EFormRequest, source: SignedFormPick | null, actor: FlowActor, dto: FulfillDto, signature: string | null): FinalDocumentInput {

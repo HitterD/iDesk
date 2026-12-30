@@ -30,7 +30,8 @@ export const PRIORITY_REPORT_LABELS: Record<string, string> = {
     HARDWARE_INSTALLATION: 'Hardware',
 };
 
-const EFORM_NOTE_IN_REPORT = 'Akses diberikan (catatan ada di tiket)';
+/** True whether IT gave the access or resolved the ticket by hand. */
+const EFORM_NOTE_IN_REPORT = 'Selesai (catatan ada di tiket)';
 
 export interface TicketReportInput extends SlaEvaluatableTicket {
     id: string;

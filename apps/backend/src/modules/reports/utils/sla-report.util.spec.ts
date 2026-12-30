@@ -85,7 +85,7 @@ describe('sla-report.util', () => {
             expect(formatTicketKeterangan(baseTicket())).toBe('Profil VPN direset dan terhubung kembali.');
             expect(formatTicketKeterangan(baseTicket({ resolutionNote: null }))).toBe('(tidak ada catatan)');
             // ICT's note to the requester of an e-form is not for the managers who read the report.
-            expect(formatTicketKeterangan(baseTicket({ ticketType: 'EFORM_REQUEST' }))).toBe('Akses diberikan (catatan ada di tiket)');
+            expect(formatTicketKeterangan(baseTicket({ ticketType: 'EFORM_REQUEST' }))).toBe('Selesai (catatan ada di tiket)');
 
             expect(formatTicketKeterangan(baseTicket({
                 status: 'WAITING_VENDOR',
