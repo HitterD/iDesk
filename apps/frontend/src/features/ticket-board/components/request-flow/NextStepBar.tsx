@@ -1,8 +1,9 @@
 import { canEditRequest } from './approvalLabels';
 import { useState } from 'react';
-import { AlertTriangle, ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Check, ChevronDown, ChevronUp, Clock, FileText, NotebookPen } from 'lucide-react';
 import { isAdministrativeClosure, type RequestFlowView } from './flowTypes';
 import { useAuth } from '@/stores/useAuth';
+import { IctNoteLine } from './IctNoteLine';
 import { nextStep, type StepAction } from './nextStep';
 import { stageInfo } from './progress';
 import { stepIcon } from './stepIcons';
@@ -103,6 +104,8 @@ export function NextStepBar({ view, onAct, onOpenDocument }: NextStepBarProps) {
                 </button>
             </div>
 
+            {view.eform?.ictNote && <IctNoteLine key={view.eform.ictNote} note={view.eform.ictNote} />}
+
             {expanded && (
                 <div className="sb-detail" data-testid="request-status-detail">
                     <p className="sb-stage">{stageText}{view.phaseLabel && view.phaseLabel !== stageText ? ` · ${view.phaseLabel}` : ''}</p>
@@ -183,6 +186,11 @@ export function NextStepFloatBar({ view, onAct, onJumpToBar }: {
                 )}
                 {parallelSecond && (
                     <ActionButton action={parallelSecond} small onAct={onAct} />
+                )}
+                {onJumpToBar && view.eform?.ictNote && (
+                    <button type="button" className="req-btn req-btn--sm req-btn--ghost" onClick={onJumpToBar}>
+                        <NotebookPen aria-hidden="true" />Catatan ICT
+                    </button>
                 )}
                 {onJumpToBar && (
                     <button
