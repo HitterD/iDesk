@@ -11,12 +11,13 @@ import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.
 import { UserSignatureService } from '../../users/user-signature.service';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
+import { ictNoteOf } from '../domain/ict-note';
 import { REPAIR_LABEL, REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { needsNoSignedForm } from '../domain/signer-policy';
 import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { REPAIR_REASON_MIN, type RepairDocumentDto } from '../dto/repair-document.dto';
-import { acceptPaper, assertAccessEnd, credentialEnd, mentionsPassword, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
+import { acceptPaper, assertAccessEnd, credentialEnd, mentionsPassword, passwordInForce, replaceIctSignature, sealedLogin, signedEndFor } from './access-writer';
 import { FinalDocumentService } from './final-document.service';
 import { grantedDayOf } from './granted-day';
 import { RequestDocumentService } from './request-document.service';
@@ -34,6 +35,7 @@ const MESSAGES = {
     signatureRequired: 'Tanda tangan wajib diisi',
     reasonShort: `Alasan perbaikan minimal ${REPAIR_REASON_MIN} karakter`,
     reasonHasPassword: 'Alasan perbaikan tidak boleh memuat password. Alasan ini dibaca di chat dan riwayat.',
+    noteHasPassword: 'Catatan ICT di kartu Akses memuat password ini. Pakai password lain.',
     loginRequired: 'Username dan password wajib diisi',
     noLogin: 'Username dan Password hanya untuk akses VPN dan Email, IP Server hanya untuk VPN',
     changedMeanwhile: 'Dokumen ini baru saja diperbarui. Muat ulang tiket, lalu periksa versi terbarunya.',
@@ -84,6 +86,10 @@ export class RequestDocumentRepairService {
             if (ctx.flow.documentVersion !== dto.replacesVersion) throw new ConflictException(MESSAGES.changedMeanwhile);
             if (!paper && !needsNoSignedForm(ctx.flow)) throw new ConflictException(MESSAGES.noForm);
             this.checkAccess(eform, dto);
+            const note = ictNoteOf(eform);
+            if (note && givesLogin(dto) && mentionsPassword(note, await passwordInForce(manager, this.credentialCrypto, eform.id, dto.password))) {
+                throw new BadRequestException(MESSAGES.noteHasPassword);
+            }
             const paperEnd = await signedEndFor(manager, eform, paper, dto);
 
             const before = currentEndOf(eform);

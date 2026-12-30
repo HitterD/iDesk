@@ -32,7 +32,10 @@ async function give(ctx: FlowContext, dto: Partial<FulfillDto>, stored: Record<s
         findOne: jest.fn(async () => stored), exists: jest.fn(async () => Boolean(stored)), find: jest.fn(async () => []),
     };
     const tellWithin = jest.fn(async (..._a: unknown[]) => async () => undefined);
-    const crypto = { encrypt: (v: string) => ({ ciphertext: `enc(${v})`, iv: 'iv', authTag: 'tag' }) };
+    const crypto = { encrypt: (v: string) => ({ ciphertext: `enc(${v})`, iv: 'iv', authTag: 'tag' }), decryptPassword: (row: { encryptedPassword?: string | null }) => {
+        if (row.encryptedPassword === 'rusak') throw new Error('Unsupported state or unable to authenticate data');
+        return (row.encryptedPassword ?? '').replace(/^enc\(|\)$/g, '');
+    } };
     const tellRequester = jest.fn(async (..._a: unknown[]) => undefined);
     const service = new RequestFulfillFlowService(
         { transaction: (cb: (m: unknown) => unknown) => cb(manager), manager } as never, { load: async () => ctx } as never, crypto as never,
@@ -107,6 +110,25 @@ describe('"Catatan untuk pemohon"', () => {
         expect(kept.formData).not.toHaveProperty('fulfillmentNotes');
         expect((await give(context(EFormType.VPN), { ...accessOf(EFormType.VPN), note: NOTE }, stored)).credential.notes).toBe(NOTE);
         expect((await give(context(EFormType.EMAIL), { mode: 'NO_CREDENTIALS', note: NOTE }, stored)).credential.notes).toBe(NOTE);
+    });
+
+    it('refuses a note with the stored password when that password stays valid', async () => {
+        const stored = { notes: OLD, encryptedPassword: 'enc(Rahasia#Lama)' };
+        const keep: Partial<FulfillDto> = { ...accessOf(EFormType.VPN), password: undefined, passwordKept: true };
+        await expect(give(context(EFormType.VPN), { ...keep, note: 'masih pakai Rahasia#Lama' }, stored)).rejects.toThrow('Catatan tidak boleh memuat password');
+        await expect(give(context(EFormType.VPN, { fulfillmentNotes: 'pakai Rahasia#Lama' }), keep, stored)).rejects.toThrow('Tulis catatan baru');
+        await expect(give(context(EFormType.EMAIL), { mode: 'NO_CREDENTIALS', note: 'masih pakai Rahasia#Lama' }, stored)).rejects.toThrow('Catatan tidak boleh memuat password');
+        await expect(give(context(EFormType.VPN), { ...keep, note: NOTE }, stored)).resolves.toMatchObject({ formData: { fulfillmentNotes: NOTE } });
+        // The old password no longer counts once a new one is given.
+        await expect(give(context(EFormType.VPN), { ...accessOf(EFormType.VPN), note: 'jangan pakai Rahasia#Lama' }, stored)).resolves.toBeDefined();
+    });
+
+    it('a stored password that cannot be decrypted can still be kept, as it was stored', async () => {
+        const stored = { notes: OLD, encryptedPassword: 'rusak', passwordIv: 'iv-lama', passwordAuthTag: 'tag-lama' };
+        const keep: Partial<FulfillDto> = { ...accessOf(EFormType.VPN), password: undefined, passwordKept: true };
+        const given = await give(context(EFormType.VPN), { ...keep, note: NOTE }, stored);
+        expect(given.credential).toMatchObject({ encryptedPassword: 'rusak', passwordIv: 'iv-lama', passwordAuthTag: 'tag-lama', notes: NOTE });
+        await expect(give(context(EFormType.VPN, { fulfillmentNotes: OLD }), keep, stored)).resolves.toMatchObject({ formData: { fulfillmentNotes: OLD } });
     });
 
     it('refuses the password in a new note, and in an earlier note that would stay on the card', async () => {

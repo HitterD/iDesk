@@ -25,6 +25,21 @@ const PASSWORD_CHECK_MIN = 4;
 export const mentionsPassword = (text: string | undefined, password: string | undefined): boolean =>
     (password?.length ?? 0) >= PASSWORD_CHECK_MIN && Boolean(text?.includes(password!));
 
+/** The password the requester logs in with after this step: the one given now, else the stored one ('' = none, or unreadable). */
+export async function passwordInForce(
+    manager: EntityManager, crypto: Pick<EFormCredentialService, 'decryptPassword'>, eformRequestId: string, given: string | undefined,
+): Promise<string> {
+    if (given) return given;
+    const stored = await manager.findOne(EFormCredential, { where: { eformRequestId } });
+    if (!stored) return '';
+    try {
+        return crypto.decryptPassword(stored);
+    } catch {
+        // Stored under another key or damaged: nobody can read it, so there is nothing to compare, and it may still be kept.
+        return '';
+    }
+}
+
 type Crypto = Pick<EFormCredentialService, 'encrypt'>;
 export interface LoginData { server?: string; username?: string; password?: string; passwordKept?: boolean }
 
