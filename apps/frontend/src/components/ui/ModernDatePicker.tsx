@@ -68,7 +68,7 @@ export const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
             </PopoverTrigger>
             <PopoverContent
                 // A short screen (or zoom) scrolls the calendar instead of cutting it off.
-                className={cn('w-auto p-0 border-0 shadow-2xl z-[10000] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto', className)}
+                className={cn('w-auto p-0 border-0 shadow-2xl z-[10000] max-h-[var(--radix-popover-content-available-height)] overflow-x-hidden overflow-y-auto', className)}
                 align="start"
                 sideOffset={8}
             >

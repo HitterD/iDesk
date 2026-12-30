@@ -16,7 +16,7 @@
     grid-auto-rows: max-content; align-content: start;
     padding: 16px var(--req-edit-gutter) 0;
     /* A field reached by keyboard must not end up behind the pinned buttons. */
-    scroll-padding-bottom: 96px;
+    scroll-padding-bottom: 144px;
 }
 .ticket-action-inner.req-edit-shell > .req-form > .req-ffoot {
     position: sticky; bottom: 0; z-index: 15; flex-wrap: wrap;
