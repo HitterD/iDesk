@@ -266,8 +266,11 @@ export class Ticket {
     @Column({ type: 'timestamp', nullable: true })
     resolvedAt: Date | null;
 
-    /** Summary of technical action / resolution recorded when the ticket moves to RESOLVED. */
-    @Column({ type: 'text', nullable: true })
+    /**
+     * Summary of technical action / resolution recorded when the ticket moves to RESOLVED. Not selected by default: on an
+     * e-form ticket it is ICT's note to the requester, and whole tickets are sent to approvers and managers too.
+     */
+    @Column({ type: 'text', nullable: true, select: false })
     resolutionNote: string | null;
 
     /** Requester must confirm or dispute before this; the auto-close cron closes it afterwards. */

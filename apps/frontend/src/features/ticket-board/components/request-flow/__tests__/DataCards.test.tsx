@@ -47,6 +47,14 @@ describe('AccessCard', () => {
         expect(screen.getByText('Permanen')).toBeInTheDocument();
     });
 
+    it('shows ICT\'s note under the reason with its line breaks, and no row without one', () => {
+        const { rerender } = render(<AccessCard eform={{ ...eform, ictNote: 'Baris satu\nBaris dua' }} />);
+        expect(screen.getAllByRole('term').map((term) => term.textContent).slice(-2)).toEqual(['Alasan', 'Catatan ICT']);
+        expect(screen.getByText(/Baris satu/).textContent).toBe('Baris satu\nBaris dua');
+        rerender(<AccessCard eform={eform} />);
+        expect(screen.queryByText('Catatan ICT')).toBeNull();
+    });
+
     it('offers to change the number only to IT', () => {
         const onEditNumber = vi.fn();
         const { rerender } = render(<AccessCard eform={eform} />);

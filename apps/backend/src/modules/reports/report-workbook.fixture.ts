@@ -65,6 +65,8 @@ export function fakeTicketRepo(tickets: readonly FixtureTicket[]) {
     const createQueryBuilder = () => {
         const filters: Array<(t: FixtureTicket) => boolean> = [];
         let descending = false;
+        // Not selected by default on the entity: a report that forgets to ask for it gets none.
+        let withNote = false;
         const apply = (condition: string, params: Params = {}) => {
             if (condition.includes('createdAt BETWEEN')) {
                 const [from, to] = Object.values(params) as Date[];
@@ -85,13 +87,15 @@ export function fakeTicketRepo(tickets: readonly FixtureTicket[]) {
         };
         const qb: any = {
             select: () => qb,
+            addSelect: (column: string) => { withNote ||= column === 'ticket.resolutionNote'; return qb; },
             leftJoinAndSelect: () => qb,
             where: (condition: string, params?: Params) => { apply(condition, params); return qb; },
             andWhere: (condition: string, params?: Params) => { apply(condition, params); return qb; },
             orderBy: (_column: string, direction: 'ASC' | 'DESC') => { descending = direction === 'DESC'; return qb; },
             getMany: async () => tickets
                 .filter((t) => filters.every((keep) => keep(t)))
-                .sort((a, b) => (descending ? -1 : 1) * (a.createdAt.getTime() - b.createdAt.getTime())),
+                .sort((a, b) => (descending ? -1 : 1) * (a.createdAt.getTime() - b.createdAt.getTime()))
+                .map((t) => (withNote ? t : { ...t, resolutionNote: undefined })),
         };
         return qb;
     };

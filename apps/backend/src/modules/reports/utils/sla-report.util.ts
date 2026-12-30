@@ -30,6 +30,8 @@ export const PRIORITY_REPORT_LABELS: Record<string, string> = {
     HARDWARE_INSTALLATION: 'Hardware',
 };
 
+const EFORM_NOTE_IN_REPORT = 'Akses diberikan (catatan ada di tiket)';
+
 export interface TicketReportInput extends SlaEvaluatableTicket {
     id: string;
     ticketNumber?: string | null;
@@ -38,6 +40,7 @@ export interface TicketReportInput extends SlaEvaluatableTicket {
     category?: string | null;
     criticalReason?: string | null;
     resolutionNote?: string | null;
+    ticketType?: string | null;
     vendorNote?: string | null;
     cancelReasonCode?: TicketCancelReasonCode | null;
     cancelReason?: string | null;
@@ -195,7 +198,9 @@ export function formatTicketKeterangan(ticket: TicketReportInput, cancelActor?: 
         const since = ticket.waitingVendorAt ? ` · sejak ${fmtWibTimestamp(ticket.waitingVendorAt)}` : '';
         base = `Vendor: ${note}${since}`;
     } else if (ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') {
-        base = ticket.resolutionNote?.trim() || '(tidak ada catatan)';
+        const note = ticket.resolutionNote?.trim();
+        // On an e-form it is ICT's note to the requester; reports also go to managers.
+        base = (note && ticket.ticketType === TicketType.EFORM_REQUEST ? EFORM_NOTE_IN_REPORT : note) || '(tidak ada catatan)';
     }
 
     if (ticket.priority === 'CRITICAL' && ticket.criticalReason?.trim()) {

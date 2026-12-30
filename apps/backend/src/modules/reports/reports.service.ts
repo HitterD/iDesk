@@ -118,6 +118,7 @@ export class ReportsService {
     private async fetchMonthTickets(startDate: Date, endDate: Date, scope: ReportScope): Promise<Ticket[]> {
         const qb = this.ticketRepo
             .createQueryBuilder('ticket')
+            .addSelect('ticket.resolutionNote')
             .leftJoinAndSelect('ticket.user', 'user')
             .leftJoinAndSelect('ticket.assignedTo', 'assignedTo')
             .where('ticket.createdAt BETWEEN :startDate AND :endDate', { startDate, endDate })

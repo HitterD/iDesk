@@ -116,6 +116,8 @@ export interface RequestFlowView {
         /** The viewer may correct the final document now; decided by the server. */
         canRepairDocument?: boolean;
         signedUploads?: SignedUploadVersion[];
+        /** What IT wrote to the requester; the server sends it only to the requester and IT. */
+        ictNote?: string;
         fields: Record<string, string>; answers?: { department: string; division?: string; jobTitle?: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] }; hasCredentials: boolean; requiresGm: boolean;
     };
 }

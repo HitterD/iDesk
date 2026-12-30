@@ -14,6 +14,7 @@ import { UserSignatureService } from '../../users/user-signature.service';
 import { assertLocalIct, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { ACCESS_DATA_ERROR, accessDataError } from '../domain/access-data';
 import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY } from '../domain/access-issue';
+import { ICT_NOTE_KEY, ictNoteMark, ictNoteOf } from '../domain/ict-note';
 import { currentEndOf, SIGNED_END_KEY, signedEndOf } from '../domain/signed-period';
 import { needsNoSignedForm } from '../domain/signer-policy';
 import { CLOSED_KEEPING_ACCESS_LABEL, CLOSED_WITHOUT_ACCESS_LABEL } from '../domain/flow-phase';
@@ -42,7 +43,8 @@ const MESSAGES = {
     notWaitingUpload: 'Pengajuan ini tidak sedang menunggu unggah form ber-TTD dari pemohon',
     administrativeOnly: 'Penutupan administratif hanya menerima alasan, tanpa data pemberian akses atau tanda tangan',
     signatureRequired: 'Tanda tangan wajib diisi',
-    noteHasPassword: 'Catatan tidak boleh memuat password, karena catatan tampil di chat tiket. Pemohon membukanya lewat "Lihat kredensial".',
+    noteHasPassword: 'Catatan tidak boleh memuat password, karena catatan tampil di kartu Akses. Pemohon membuka password lewat "Lihat kredensial".',
+    oldNoteHasPassword: 'Catatan sebelumnya memuat password ini dan tampil di kartu Akses. Tulis catatan baru tanpa password.',
     noForm: 'Belum ada form ber-TTD yang bisa dipakai. Pilih atau upload form ber-TTD dulu.',
     credentialsRequired: 'Username dan password wajib diisi',
     noteRequired: `Catatan wajib diisi (minimal ${FULFILL_NOTE_MIN} karakter)`,
@@ -101,6 +103,7 @@ export class RequestFulfillFlowService {
             const eform = ctx.eform!;
             if (eform.status !== EFormStatus.PENDING_ICT) throw new ConflictException(MESSAGES.notFulfilling);
             if (!sig && (named || eform.approvalMode !== 'PAPER_UPLOAD')) throw new BadRequestException(MESSAGES.signatureRequired);
+            if (!dto.note?.trim() && mentionsPassword(ictNoteOf(eform), dto.password)) throw new BadRequestException(MESSAGES.oldNoteHasPassword);
             const dataError = accessDataError(eform.formType, dto, eform.formData?.sampaiTanggal);
             if (dataError) throw new BadRequestException(dataError);
             assertAccessEnd(eform, dto.accessExpiresAt);
@@ -195,9 +198,13 @@ export class RequestFulfillFlowService {
     private async replaceAccess(manager: EntityManager, eform: EFormRequest, actor: FlowActor, dto: FulfillDto, signatureData: string | null): Promise<boolean> {
         const keeps = dto.mode === 'NO_CREDENTIALS' && eform.formType !== EFormType.VPN
             && await manager.exists(EFormCredential, { where: { eformRequestId: eform.id } });
-        const previous = dto.passwordKept ? await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } }) : null;
-        if (keeps) await manager.update(EFormCredential, { eformRequestId: eform.id }, { accessExpiresAt: credentialEnd(dto.accessExpiresAt ?? currentEndOf(eform)) as never });
-        else await manager.delete(EFormCredential, { eformRequestId: eform.id });
+        const previous = dto.mode === 'CREDENTIALS' ? await manager.findOne(EFormCredential, { where: { eformRequestId: eform.id } }) : null;
+        if (keeps) {
+            await manager.update(EFormCredential, { eformRequestId: eform.id }, {
+                accessExpiresAt: credentialEnd(dto.accessExpiresAt ?? currentEndOf(eform)) as never,
+                ...(dto.note?.trim() ? { notes: dto.note.trim() } : {}),
+            });
+        } else await manager.delete(EFormCredential, { eformRequestId: eform.id });
         if (dto.mode === 'CREDENTIALS') await this.storeCredentials(manager, eform, actor, dto, previous);
         await replaceIctSignature(manager, eform.id, actor, signatureData);
         return keeps;
@@ -242,14 +249,14 @@ export class RequestFulfillFlowService {
             const keepsAccess = kept !== null;
             const label = keepsAccess ? CLOSED_KEEPING_ACCESS_LABEL : CLOSED_WITHOUT_ACCESS_LABEL;
             // Preserve submitted answers, not fulfillment metadata from an earlier attempt.
-            const { fulfillmentNotes, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...answers } = eform.formData ?? {};
+            const { [ICT_NOTE_KEY]: _note, fulfilledAccountName, fulfilledWithoutCredentials, resolvedWithoutRequester, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...answers } = eform.formData ?? {};
             if (!keepsAccess) {
                 await manager.delete(EFormCredential, { eformRequestId: eform.id });
                 await manager.delete(EFormSignature, { eformRequestId: eform.id, signerRole: ICT_SIGNER_ROLE });
             }
             await manager.update(EFormRequest, { id: eform.id }, {
                 status: EFormStatus.CANCELLED, resolvedAt: new Date(), currentApproverId: null,
-                formData: { ...answers, administrativeClosureReason: note, ...(kept ?? {}) } as never,
+                formData: { ...answers, administrativeClosureReason: note, ...(kept ? { ...kept, ...ictNoteMark(ictNoteOf(eform)) } : {}) } as never,
             });
             await this.documents.bump(ctx.flow.id, 'FIN', label, actor.userId, manager);
             const publish = await this.stepper.tellWithin(manager, ctx, {
@@ -326,8 +333,9 @@ export class RequestFulfillFlowService {
         const accessExpiresAt = credentialEnd(expiryStr);
         await manager.save(EFormCredential, manager.create(EFormCredential, {
             eformRequestId: eform.id,
-            ...sealedLogin(this.credentialCrypto, eform.formType, dto, previous),
-            notes: dto.note ?? '',
+            ...sealedLogin(this.credentialCrypto, eform.formType, dto, dto.passwordKept ? previous : null),
+            // Giving the access again without a new note keeps the earlier one.
+            notes: dto.note?.trim() || previous?.notes || '',
             provisionedById: actor.userId,
             accessCreatedAt: new Date(),
             ...(accessExpiresAt && !Number.isNaN(accessExpiresAt.getTime()) ? { accessExpiresAt } : {}),
@@ -336,17 +344,17 @@ export class RequestFulfillFlowService {
 
     /**
      * The legacy keys the e-form pages and the PDF read; earlier values of a retried fulfilment are dropped. `signedEnd` is
-     * kept because the date below replaces the one that was signed for; null (older grants) stays unknown.
+     * kept because the date below replaces the one that was signed for; null (older grants) stays unknown. The note is
+     * stored alike for every kind and mode; without a new one the earlier note stays.
      */
     private fulfilledFormData(current: Record<string, unknown> | null, dto: FulfillDto, keptCredentials: boolean, signedEnd: string | null): Record<string, unknown> {
-        const { fulfillmentNotes: _notes, fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...rest } = current ?? {};
+        const { fulfilledAccountName: _account, resolvedWithoutRequester: _wr, [ACCESS_ISSUE_KEY]: _issue, [GIVEN_END_KEY]: _given, ...rest } = current ?? {};
         const withoutCredentials = dto.mode === 'NO_CREDENTIALS' && !keptCredentials;
-        const trimmedNote = dto.note?.trim();
         return {
             ...rest,
             ...(signedEnd === null ? {} : { [SIGNED_END_KEY]: signedEnd }),
             ...(dto.accessExpiresAt !== undefined ? { sampaiTanggal: dto.accessExpiresAt || '' } : {}),
-            ...(dto.mode === 'NO_CREDENTIALS' && trimmedNote ? { fulfillmentNotes: trimmedNote } : {}),
+            ...ictNoteMark(dto.note?.trim() || ictNoteOf({ formData: current })),
             ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),
             fulfilledWithoutCredentials: withoutCredentials,
         };

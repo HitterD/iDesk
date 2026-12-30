@@ -21,7 +21,7 @@ export const credentialEnd = (day: string | undefined): Date | null => (day ? ne
 
 /** Shorter ones could be part of an ordinary word. */
 const PASSWORD_CHECK_MIN = 4;
-/** The text (a note, a reason) is read in the ticket's chat: the password may not be in it. */
+/** The text is read on the ticket (a note on the access card, a reason in the chat): the password may not be in it. */
 export const mentionsPassword = (text: string | undefined, password: string | undefined): boolean =>
     (password?.length ?? 0) >= PASSWORD_CHECK_MIN && Boolean(text?.includes(password!));
 
