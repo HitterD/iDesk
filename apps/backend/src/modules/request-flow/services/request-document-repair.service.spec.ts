@@ -66,7 +66,10 @@ function world(over: { eform?: Row; flow?: Row; ticketStatus?: TicketStatus; cre
     const stepper = { tellWithin: jest.fn(async (..._args: unknown[]) => async () => undefined) };
     const notifier = { tellRequester: jest.fn(async (..._args: unknown[]) => undefined) };
     const audit = { logAsync: jest.fn() };
-    const crypto = { encrypt: jest.fn((v: string) => ({ ciphertext: `enc${v.length}`, iv: 'i', authTag: 't' })), decryptPassword: (row: Row) => (row.encryptedPassword === 'enc-lama' ? 'Lama#2026' : '') };
+    const crypto = { encrypt: jest.fn((v: string) => ({ ciphertext: `enc${v.length}`, iv: 'i', authTag: 't' })), decryptPassword: (row: Row) => {
+        if (row.encryptedPassword === 'enc-rusak') throw new Error('Unsupported state or unable to authenticate data');
+        return row.encryptedPassword === 'enc-lama' ? 'Lama#2026' : '';
+    } };
     const service = new RequestDocumentRepairService(
         { transaction: (cb: (m: unknown) => unknown) => cb(manager) } as never, { load: async () => context() } as never, crypto as never,
         documents as never, finals as never, stepper as never, notifier as never, audit as never,
@@ -104,6 +107,15 @@ describe('RequestDocumentRepairService.repair ("Perbaiki dokumen")', () => {
         const fine = noted('pakai Lama#2026');
         await expect(fine.service.repair(ICT, TID, dto())).resolves.toEqual({ version: 7 });
         expect((fine.eform.formData as Row).fulfillmentNotes).toBe('pakai Lama#2026');
+    });
+
+    it('a stored password that cannot be decrypted does not stop the repair and stays as it was stored', async () => {
+        const w = world({
+            eform: { formData: { alasan: 'WFH', dariTanggal: START, sampaiTanggal: END, signedEndDate: END, fulfillmentNotes: 'Lewat portal' } },
+            credential: { id: 'cr-1', encryptedPassword: 'enc-rusak', passwordIv: 'iv', passwordAuthTag: 'tag', notes: '' },
+        });
+        await expect(w.service.repair(ICT, TID, dto({ password: undefined, passwordKept: true }))).resolves.toEqual({ version: 7 });
+        expect(w.credential).toMatchObject({ encryptedPassword: 'enc-rusak', passwordIv: 'iv', passwordAuthTag: 'tag' });
     });
 
     it('keeps the old final before anything it is drawn from changes', async () => {
