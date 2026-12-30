@@ -89,7 +89,7 @@ describe('approverProblem', () => {
     it('refuses the requester (by id or typed name) and the same person twice', () => {
         expect(approverProblem(base, 'Leony', 'u-boss')).toBe('Atasan tidak boleh diri sendiri');
         expect(approverProblem({ ...base, gm: { name: ' leony ', jobTitle: 'Staf QC', manual: true } }, 'Leony', 'u-me')).toBe('GM tidak boleh diri sendiri');
-        expect(approverProblem({ ...base, gm: BOSS }, 'Leony', 'u-me')).toBe('Atasan dan gm harus orang yang berbeda');
+        expect(approverProblem({ ...base, gm: BOSS }, 'Leony', 'u-me')).toBe('Atasan dan GM harus orang yang berbeda');
     });
     it('asks only for the signers the requester level needs, but checks every one that is named', () => {
         const empty = { kind: 'VPN' as const, manager: emptyApprover(), gm: emptyApprover() };

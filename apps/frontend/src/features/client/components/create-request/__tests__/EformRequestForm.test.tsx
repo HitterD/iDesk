@@ -83,6 +83,16 @@ describe('EformRequestForm', () => {
         })));
     });
 
+    it('says at once when the same person is picked twice, while other parts are still empty', async () => {
+        render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        await pickApprover('Atasan', 'Budi Santoso');
+        expect(screen.queryByRole('alert')).toBeNull();
+        await pickApprover('GM', 'Budi Santoso');
+        expect(screen.getByRole('alert')).toHaveTextContent('Atasan dan GM harus orang yang berbeda');
+        fireEvent.click(screen.getAllByRole('button', { name: 'Ganti' })[1]);
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     describe('signers by level', () => {
         const fillRest = () => {
             fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));

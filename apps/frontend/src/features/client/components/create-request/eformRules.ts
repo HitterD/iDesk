@@ -87,6 +87,19 @@ function pickProblem(pick: ApproverPick | undefined, label: string): string {
     return `Pilih ${label.toLowerCase()} (atau isi nama dan jabatannya)`;
 }
 
+/** A signer who may not be one: the requester, or the same person twice. Shown as soon as it is picked, whatever else is still empty. */
+export function approverConflict(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = ''): string {
+    if (!needsApprovers(form.kind)) return '';
+    const [first, second] = approverSlotLabels(form.kind);
+    const [manager, gm] = [form.manager, form.gm].map((pick) => (pickReady(pick) ? pick : undefined));
+    for (const [pick, label] of [[manager, first], [gm, second]] as const) {
+        if (!pick) continue;
+        if ((pick.userId && pick.userId === requesterId) || (requesterName && sameText(pick.name, requesterName))) return `${label} tidak boleh diri sendiri`;
+    }
+    if (!manager || !gm || !((manager.userId && manager.userId === gm.userId) || sameText(manager.name, gm.name))) return '';
+    return `${first} dan ${form.kind === 'VPN' ? second : second.toLowerCase()} harus orang yang berbeda`;
+}
+
 /** What is wrong with the signers, in the words the form shows; empty when they are fine. One started by hand has to be finished. */
 export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = '', policy: SignerPolicy = 'STANDARD'): string {
     if (!needsApprovers(form.kind)) return '';
@@ -95,13 +108,7 @@ export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>
     const manager = !required.manager && pickEmpty(form.manager) ? null : form.manager;
     const gm = !required.gm && pickEmpty(form.gm) ? null : form.gm;
     const missing = (manager === null ? '' : pickProblem(manager, first)) || (gm === null ? '' : pickProblem(gm, second));
-    if (missing) return missing;
-    for (const [pick, label] of [[manager, first], [gm, second]] as const) {
-        if (!pick) continue;
-        if ((pick.userId && pick.userId === requesterId) || (requesterName && sameText(pick.name, requesterName))) return `${label} tidak boleh diri sendiri`;
-    }
-    if (manager && gm && ((manager.userId && manager.userId === gm.userId) || sameText(manager.name, gm.name))) return `${first} dan ${second.toLowerCase()} harus orang yang berbeda`;
-    return '';
+    return missing || approverConflict(form, requesterName, requesterId);
 }
 
 /** `{ manager?, gm? }` of a request body: only slots that are ready, a registered user by id, a typed one by name + job title. */
