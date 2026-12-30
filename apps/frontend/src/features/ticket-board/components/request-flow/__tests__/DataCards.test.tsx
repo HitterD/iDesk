@@ -47,12 +47,11 @@ describe('AccessCard', () => {
         expect(screen.getByText('Permanen')).toBeInTheDocument();
     });
 
-    it('shows ICT\'s note under the reason with its line breaks, and no row without one', () => {
-        const { rerender } = render(<AccessCard eform={{ ...eform, ictNote: 'Baris satu\nBaris dua' }} />);
-        expect(screen.getAllByRole('term').map((term) => term.textContent).slice(-2)).toEqual(['Alasan', 'Catatan ICT']);
-        expect(screen.getByText(/Baris satu/).textContent).toBe('Baris satu\nBaris dua');
-        rerender(<AccessCard eform={eform} />);
+    it('does not render ICT\'s note inside AccessCard (it lives in IctNoteCard on Percakapan & Dokumen)', () => {
+        render(<AccessCard eform={{ ...eform, ictNote: 'Baris satu\nBaris dua' }} />);
+        expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(['Jenis', 'Nomor dokumen', 'Mulai', 'Berakhir', 'Alasan']);
         expect(screen.queryByText('Catatan ICT')).toBeNull();
+        expect(screen.queryByText(/Baris satu/)).toBeNull();
     });
 
     it('offers to change the number only to IT', () => {
@@ -89,8 +88,27 @@ describe('DocumentPane', () => {
     });
 
     it('says so when the preview cannot load, instead of an empty frame', () => {
-        render(<DocumentPane revisions={revisions} previewUrl={null} previewError onDownload={vi.fn()} />);
+        render(<DocumentPane revisions={revisions} previewData={null} previewError onDownload={vi.fn()} />);
         expect(screen.getByRole('alert')).toHaveTextContent(/Pratinjau gagal dimuat/);
         expect(screen.queryByTitle(/Pratinjau dokumen/)).toBeNull();
+    });
+
+    it('renders the note slot between the document card and the version history', () => {
+        render(
+            <DocumentPane
+                revisions={revisions}
+                previewData={null}
+                onDownload={vi.fn()}
+                form={<section aria-label="Dokumen final">Final card</section>}
+                showActions={false}
+                note={<aside aria-label="Catatan ICT">Catatan uji</aside>}
+            />,
+        );
+        const side = document.querySelector('.req-docpane__side') as HTMLElement;
+        expect(Array.from(side.children).map((el) => el.getAttribute('aria-label'))).toEqual([
+            'Dokumen final',
+            'Catatan ICT',
+            'Riwayat versi',
+        ]);
     });
 });

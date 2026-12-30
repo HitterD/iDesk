@@ -40,6 +40,7 @@ import { PDFPreviewModal, usePDFPreview } from '@/features/reports/components/PD
 import { isToastHandledByApi } from '@/features/client/components/resolution/resolutionApi';
 import { TicketHardwareMessage } from '../ticket-hardware';
 import { TicketEFormMessage } from '../ticket-eform';
+import { IctNoteCard } from '../request-flow/IctNoteCard';
 import { hasMessageTable } from './sheet/gfmTable';
 import { MessageWithTables } from './sheet/SheetTableView';
 import { stripSheetFormat } from './sheet/sheetFormat';
@@ -67,6 +68,8 @@ interface TicketChatProps {
     topSlot?: React.ReactNode;
     /** Zero-height floating status/action entry rendered when `topSlot` scrolls out of view. */
     floatingSlot?: React.ReactNode;
+    /** Server-filtered E-Form ICT note (`eform.ictNote`), rendered as a dedicated card under the access-given event. */
+    ictNote?: string;
     /** Fires when scroll crosses the compact-header threshold (scrollTop > 24). */
     onScrollCompactChange?: (compact: boolean) => void;
 }
@@ -155,6 +158,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     showCannedResponses,
     topSlot,
     floatingSlot,
+    ictNote,
     onScrollCompactChange,
 }, handleRef) {
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -397,6 +401,16 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
     const isBubble = isChatBubble;
     /** Messages in display order; system cards stay in place, internal notes only for staff. */
     const visibleMessages = sortedMessages.filter((m) => isShownInStream(m, genesisMessageId, canViewInternalArchive));
+    const ictNoteAnchorId = useMemo(() => {
+        if (!ictNote?.trim()) return null;
+        let fallback: string | null = null;
+        for (let i = visibleMessages.length - 1; i >= 0; i -= 1) {
+            const phase = visibleMessages[i].systemEvent?.eformRequest?.phase;
+            if (phase === 'FULFILLED' || phase === 'GRANTED') return visibleMessages[i].id;
+            if (!fallback && phase) fallback = visibleMessages[i].id;
+        }
+        return fallback;
+    }, [ictNote, visibleMessages]);
     const groupKey = (m: ChatMessage) => ({ senderId: m.sender?.id || m.sender?.fullName, isInternal: m.isInternal, createdAt: m.createdAt });
     const latestBubble = [...visibleMessages].reverse().find(isBubble);
     const announcement = useNewMessageAnnouncement(latestBubble, isOwn);
@@ -493,6 +507,9 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                                             ticketMove={linkedTicketMove(message.systemEvent)}
                                             isRequester={Boolean(user?.id && user.id === ticket.user?.id)} />
                                     </div>
+                                    {message.id === ictNoteAnchorId && ictNote && (
+                                        <IctNoteCard note={ictNote} placement="chat" />
+                                    )}
                                 </React.Fragment>
                             );
                         }
@@ -580,6 +597,7 @@ export const TicketChat = React.forwardRef<TicketChatHandle, TicketChatProps>(fu
                             </React.Fragment>
                         );
                     })}
+                    {ictNote && !ictNoteAnchorId && <IctNoteCard note={ictNote} placement="chat" />}
                 </div>
                 <div ref={messagesEndRef} />
                 </div>

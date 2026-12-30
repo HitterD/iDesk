@@ -23,6 +23,8 @@ interface DocumentPaneProps {
     onViewScan?: (version: number) => void;
     /** E-Form: its signed form or final document, shown above the document's own actions. */
     form?: ReactNode;
+    /** E-Form: ICT's note card shown under the final document and above the history. */
+    note?: ReactNode;
     /** False when `form` already offers the download (the final document). */
     showActions?: boolean;
     /** Heading of those actions next to `form`. */
@@ -33,7 +35,7 @@ interface DocumentPaneProps {
 }
 
 /** The "Dokumen" tab (mockup renderDocPane): the PDF itself on the left, the actions and the version history on the right. */
-export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan, form, showActions = true, actionsTitle = 'Dokumen', finals, onRetry }: DocumentPaneProps) {
+export function DocumentPane({ revisions, previewData, previewError = false, onDownload, onPrint, onImport, onViewScan, form, note, showActions = true, actionsTitle = 'Dokumen', finals, onRetry }: DocumentPaneProps) {
     const ordered = [...revisions].sort((a, b) => b.version - a.version);
     const latest = ordered[0]?.version;
     return (
@@ -68,6 +70,7 @@ export function DocumentPane({ revisions, previewData, previewError = false, onD
                         </div>
                     )}
                 </section>}
+                {note}
                 {finals ? <FinalHistory revisions={ordered} shown={finals.shown} onShow={finals.onShow} onViewScan={onViewScan} /> : <section className="req-card" aria-label="Riwayat versi">
                     <h3>Riwayat versi</h3>
                     <ol className="req-revs">

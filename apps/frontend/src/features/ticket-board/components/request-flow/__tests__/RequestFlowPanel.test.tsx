@@ -212,6 +212,39 @@ describe('RequestFlowPanel document', () => {
         fireEvent.click(row);
         expect(onOpenDocument).toHaveBeenCalled();
     });
+
+    it('the document slot shows IctNoteCard below the document card when eform.ictNote exists, and omits it otherwise', async () => {
+        const flowWithNote = view('done', 'REQUESTER', {
+            eform: { formType: 'VPN', documentNumber: 'F/1', startDate: '2026-11-01', endDate: '2026-12-31', fields: {}, hasCredentials: true, requiresGm: false, ictNote: 'DAFT-UJI\n10.99.0.10' },
+        });
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({ data: url.endsWith('/document.pdf') ? new Blob(['%PDF-1.4']) : flowWithNote }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const { unmount } = render(<QueryClientProvider client={client}><RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" slot="document" /></QueryClientProvider>);
+        expect(await screen.findByTestId('ict-note-card')).toHaveTextContent('DAFT-UJI');
+        unmount();
+
+        const flowWithoutNote = view('done', 'APPROVER');
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({ data: url.endsWith('/document.pdf') ? new Blob(['%PDF-1.4']) : flowWithoutNote }));
+        const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(<QueryClientProvider client={client2}><RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" slot="document" /></QueryClientProvider>);
+        await screen.findByRole('region', { name: 'Riwayat versi' });
+        expect(screen.queryByTestId('ict-note-card')).toBeNull();
+    });
+
+    it('the details slot arranges Akses and Dokumen in the left column and Progres plus sideSlot in the right column', async () => {
+        vi.mocked(api.get).mockImplementation(async () => ({ data: view('done', 'REQUESTER') }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const { container } = render(
+            <QueryClientProvider client={client}>
+                <RequestFlowPanel ticketId={TID} ticketNumber="221126-QC-0035" slot="details" sideSlot={<section aria-label="Info tiket uji">Info</section>} />
+            </QueryClientProvider>,
+        );
+        await screen.findByRole('region', { name: 'Akses' });
+        const cols = container.querySelectorAll('.req-details-grid > .req-details-col');
+        expect(cols).toHaveLength(2);
+        expect(Array.from(cols[0].children).map((el) => el.getAttribute('aria-label'))).toEqual(['Akses', 'Dokumen ringkas']);
+        expect(Array.from(cols[1].children).map((el) => el.getAttribute('aria-label'))).toEqual(['Progres', 'Info tiket uji']);
+    });
 });
 
 describe('RequestFlowPanel slots (mockup: next-step bar above the chat, cards in the right inspector)', () => {

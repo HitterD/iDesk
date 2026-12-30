@@ -496,6 +496,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                                     onTypingStart={() => sendTypingStart({ fullName: currentUser.fullName })}
                                     onTypingStop={sendTypingStop}
                                     topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                    ictNote={requestFlow?.eform?.ictNote}
                                     floatingSlot={statusBarInsideChat ? (
                                         <RequestFlowPanel
                                             slot="float"
@@ -512,8 +513,11 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
                             </div>
                         ) : mainTab === 'details' ? (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4">
-                                {isRequestTicket && <RequestFlowPanel slot="details" {...requestPanelProps} />}
-                                {sidebarEl}
+                                {isRequestTicket ? (
+                                    <RequestFlowPanel slot="details" {...requestPanelProps} sideSlot={sidebarEl} />
+                                ) : (
+                                    sidebarEl
+                                )}
                             </div>
                         ) : (
                             <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">

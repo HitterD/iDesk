@@ -88,13 +88,6 @@ div.ticket-detail.is-narrow { gap: 8px; }
 .sbar-row .td-spacer { flex: 1; min-width: 4px; }
 .sbar-row .req-btn { flex: none; }
 .sbar-row .req-btn--primary.req-btn--sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
-/* ICT's note: one line under the title, opened in place; a very long one scrolls in the bar so the tab stays in view. */
-.sbar-note { display: flex; align-items: baseline; gap: 8px; padding: 0 14px 9px 50px; font-size: 13px; line-height: 1.5; min-width: 0; }
-.sbar-note__k { flex: none; display: inline-flex; align-items: center; gap: 5px; font-weight: 650; color: hsl(var(--muted-foreground)); }
-.sbar-note__k svg { width: 13px; height: 13px; }
-.sbar-note p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sbar-note .req-link { flex: none; font-size: 12.5px; font-weight: 600; }
-.sbar-note.is-open p { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: min(40vh, 320px); }
 .sb-detail { padding: 0 14px 12px 50px; font-size: 13px; display: grid; gap: 8px; }
 .sb-detail p { margin: 0; color: hsl(var(--muted-foreground)); }
 .sb-stage { font-weight: 650; color: hsl(var(--foreground)) !important; font-size: 12.5px; }
@@ -162,8 +155,5 @@ div.ticket-detail.is-narrow { gap: 8px; }
     .sbar .sbar-toggle { order: 2; min-height: 44px; padding: 0 6px; }
     .sbar .sbar-row::after { content: ""; order: 3; flex: 0 0 100%; height: 0; margin-bottom: -8px; }
     .sbar .sbar-row > .req-btn:not(.sbar-toggle) { order: 4; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; gap: 6px; justify-content: center; font-size: 13px; white-space: nowrap; }
-    .sbar .sbar-note { flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 0; padding: 0 12px 8px; }
-    .sbar .sbar-note p { order: 3; flex: 1 1 100%; }
-    .sbar .sbar-note .req-link { margin-left: auto; min-height: 32px; }
     .sb-detail { padding: 0 12px 12px; }
 }

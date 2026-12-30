@@ -2407,9 +2407,6 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-kv > div:last-child { padding-bottom: 0; }
 .req-kv dt { flex: none; color: hsl(var(--muted-foreground)); }
 .req-kv dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
-/* A text of several lines: under its label, over the full width, with the line breaks as typed. */
-.req-kv > .req-kv__long { display: block; }
-.req-kv > .req-kv__long dd { display: block; margin-top: 4px; text-align: left; font-weight: 500; line-height: 1.5; white-space: pre-wrap; }
 .req-kv .req-link svg { width: 12px; height: 12px; display: inline; margin-right: 3px; }
 .req-revs { list-style: none; margin: 0; padding: 0; display: grid; }
 .req-revs li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid hsl(var(--idesk-border) / .7); }
@@ -2696,8 +2693,18 @@ a.da-attn__row:hover { background: hsl(var(--muted)); }
 @media (max-width: 900px) { .da-sgrid { grid-template-columns: 1fr; } }
 
 /* Request inspector cards (mockup ticket-unify .ic-card): same surface as the other inspector panels. */
-.req-panel--rail .req-card, .req-docpane .req-card { border: 0; border-radius: 18px; padding: 14px 16px; background: hsl(var(--idesk-surface)); box-shadow: 0 1px 3px hsl(220 40% 20% / .08), 0 4px 14px -10px hsl(220 40% 20% / .16); }
-.dark .req-panel--rail .req-card, .dark .req-docpane .req-card { box-shadow: 0 1px 2px rgb(0 0 0 / .35), inset 0 0 0 1px hsl(var(--idesk-border) / .55); }
+.req-panel--rail .req-card, .req-panel--details .req-card, .req-docpane .req-card { border: 0; border-radius: 18px; padding: 14px 16px; background: hsl(var(--idesk-surface)); box-shadow: 0 1px 3px hsl(220 40% 20% / .08), 0 4px 14px -10px hsl(220 40% 20% / .16); }
+.dark .req-panel--rail .req-card, .dark .req-panel--details .req-card, .dark .req-docpane .req-card { box-shadow: 0 1px 2px rgb(0 0 0 / .35), inset 0 0 0 1px hsl(var(--idesk-border) / .55); }
+.req-details-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.95fr); gap: 14px; align-items: start; max-width: 1120px; }
+.req-details-col { display: grid; gap: 14px; min-width: 0; }
+.req-panel--details .req-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.req-panel--details .req-kv > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 7px 0; border-top: 0; border-bottom: 1px solid hsl(var(--idesk-border) / .55); min-width: 0; }
+.req-panel--details .req-kv > div.req-kv__full { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 0; }
+.req-panel--details .req-kv dt { color: hsl(var(--muted-foreground)); font-size: 12.5px; font-weight: 500; }
+.req-panel--details .req-kv dd { text-align: left; justify-content: flex-start; line-height: 1.45; }
+.req-panel--details .req-kv > div.req-kv__full dd { font-weight: 500; }
+@media (max-width: 1024px) { .req-details-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 680px) { .req-panel--details .req-kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .req-panel--details .req-kv > div { grid-template-columns: 108px minmax(0, 1fr); } }
 .req-card h3 .r .req-btn { font-size: 12.5px; color: hsl(var(--idesk-text)); }
 .req-btn--sm { height: 30px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; gap: 6px; }
 .req-btn--sm svg { width: 14px; height: 14px; }
