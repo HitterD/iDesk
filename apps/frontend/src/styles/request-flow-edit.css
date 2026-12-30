@@ -5,10 +5,31 @@
 .req-appr li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid hsl(var(--border)); }
 .req-appr small { display: block; color: hsl(var(--muted-foreground)); }
 .req-appr li > span { font-size: .75rem; }
-.req-editbar, .req-warn, .req-compare { padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; }
-.req-editbar, .req-compare { background: hsl(var(--muted)); }
-.req-editbar { margin-bottom: 12px; }
+.req-warn, .req-compare { padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; }
+.req-compare { background: hsl(var(--muted)); }
 .req-editbar h2, .req-statuscard h3 { margin: 0 0 4px; }
+/* Mode Ubah: title and buttons stay, the form between them scrolls. The form is the shell's second AND last child, so
+   the ticket dialog rules (ticket-actions.css) neither let it shrink nor scroll. */
+.ticket-action-inner.req-edit-shell > .req-form {
+    --req-edit-gutter: 20px;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    grid-auto-rows: max-content; align-content: start;
+    padding: 16px var(--req-edit-gutter) 0;
+    /* A field reached by keyboard must not end up behind the pinned buttons. */
+    scroll-padding-bottom: 96px;
+}
+.ticket-action-inner.req-edit-shell > .req-form > .req-ffoot {
+    position: sticky; bottom: 0; z-index: 15; flex-wrap: wrap;
+    margin: 0 calc(-1 * var(--req-edit-gutter)); padding: 12px var(--req-edit-gutter);
+    border: 0; border-top: 1px solid hsl(var(--idesk-border)); box-shadow: none;
+    /* Follows the dialog's corners: an open calendar lifts the dialog's own clipping (ticket-actions.css). */
+    border-radius: 0 0 17px 17px;
+    background: hsl(var(--idesk-surface));
+}
+@media (max-width: 640px) { .ticket-action-inner.req-edit-shell > .req-form { scroll-padding-bottom: 168px; } }
+/* Bottom sheet on phones: the dialog has square bottom corners. */
+@media (max-width: 600px) { .ticket-action-inner.req-edit-shell > .req-form > .req-ffoot { border-radius: 0; } }
+@media (max-width: 480px) { .ticket-action-inner.req-edit-shell > .req-form { --req-edit-gutter: 16px; } }
 .req-warn { display: flex; gap: 8px; background: color-mix(in srgb, currentColor 5%, hsl(var(--card))); }
 .req-warn svg, .req-statuscard svg { width: 16px; height: 16px; flex: none; }
 .req-compare { display: flex; gap: 12px; flex-wrap: wrap; }

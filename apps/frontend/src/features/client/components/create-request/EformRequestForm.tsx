@@ -180,7 +180,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
 
             <Section id="period" n={3} title="Berapa lama?" done={sectionDone.period} attn={attn === 'period'}>
                 <small>{['VPN', 'NETWORK', 'FLASHDISK'].includes(form.kind) ? 'Maksimal 12 bulan. Bisa diperpanjang nanti.' : 'Boleh permanen.'}</small>
-                <PeriodPicker kind={form.kind} from={form.from} to={form.to} onChange={({ from, to }) => patch({ from, to })} />
+                <PeriodPicker calendar={Boolean(edit)} kind={form.kind} from={form.from} to={form.to} onChange={({ from, to }) => patch({ from, to })} />
             </Section>
 
             <Section id="reason" n={4} title="Untuk keperluan apa?" done={sectionDone.reason} attn={attn === 'reason'}>
