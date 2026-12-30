@@ -167,6 +167,9 @@ span.ticket-action-help { display: block; margin-top: 12px; }
 .ticket-action-dialog:has(.ticket-action-popover-container [data-radix-popper-content-wrapper]) { overflow: visible; }
 .ticket-action-popover-container { position: absolute; inset: 0; pointer-events: none; }
 .ticket-action-popover-container > * { pointer-events: auto; }
+/* With the clipping lifted, the footer's fill follows the dialog's corners itself. */
+:where(.ticket-action-dialog:has(.ticket-action-popover-container [data-radix-popper-content-wrapper])) .ticket-action-inner > div:last-child:not(:first-child) { border-radius: 0 0 17px 17px; }
+@media (max-width: 600px) { :where(.ticket-action-dialog) .ticket-action-inner > div:last-child:not(:first-child) { border-radius: 0; } }
 .datetime-trigger { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid hsl(var(--idesk-border)); border-radius: 8px; background: hsl(var(--idesk-surface)); color: hsl(var(--idesk-text)); text-align: left; font-size: 13px; }
 .datetime-trigger small { margin-top: 3px; color: hsl(var(--idesk-text-secondary)); }
 .ticket-action-reminders { list-style: none; padding: 0; margin: 0; }

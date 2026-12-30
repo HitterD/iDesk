@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { CircleAlert, ShieldCheck } from 'lucide-react';
 import type { RequestFlowView } from '../flowTypes';
+import { IsoDatePicker } from '@/components/ui/IsoDatePicker';
 import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { AccessDataFields } from './AccessDataFields';
-import { accessMissing, accessPayload, emptyAccessData, NOTE_MIN, type AccessData } from './accessData';
+import { accessEndRules, accessMissing, accessPayload, emptyAccessData, NOTE_MIN, type AccessData } from './accessData';
 import { FlowDialog } from './FlowDialog';
 
 interface FulfillDialogProps {
@@ -13,6 +14,8 @@ interface FulfillDialogProps {
     onClose: () => void;
     signerName: string;
     formType: string;
+    /** The requested period: its start limits the end date, its end prefills it. */
+    startDate?: string;
     endDate?: string | null;
     approvalMode?: 'PAPER_UPLOAD' | 'IN_APP';
     /** Set when the requester reported the given access does not work: ICT corrects it here. */
@@ -28,6 +31,7 @@ export function FulfillDialog({
     formType,
     complete,
     withoutRequester,
+    startDate,
     endDate,
     approvalMode,
     issue,
@@ -41,6 +45,7 @@ export function FulfillDialog({
     const withCredentials = access.mode === 'CREDENTIALS';
     const missing = accessMissing(formType, access, note, accessExpiresAt);
     const signatureReady = paperMode || Boolean(signature && (signature.useSavedSignature || signature.signatureData));
+    const endRules = accessEndRules(formType, startDate);
     const approverLabel = formType === 'VPN' ? 'atasan dan GM' : 'atasan langsung dan atasan tidak langsung';
 
     if (withoutRequester) {
@@ -106,13 +111,15 @@ export function FulfillDialog({
                 <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
                 <textarea aria-label="Catatan" value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
-            <label className="req-dialog__field">
+            <div className="req-dialog__field">
                 <span>Akses berakhir pada</span>
-                <input type="date" aria-label="Akses berakhir pada" value={accessExpiresAt} onChange={(e) => setAccessExpiresAt(e.target.value)} />
+                <IsoDatePicker ariaLabel="Akses berakhir pada" value={accessExpiresAt} min={endRules.min} max={endRules.max} placeholder={endRules.open && !endDate ? 'Tanpa tanggal akhir' : undefined} onChange={setAccessExpiresAt} />
+                {/* With a requested end, leaving the date out keeps that one: there is nothing to clear to. */}
+                {endRules.open && !endDate && accessExpiresAt && <button type="button" className="req-link" onClick={() => setAccessExpiresAt('')}>Tanpa tanggal akhir</button>}
                 <small className="sp-hint">
-                    {endDate ? `Terisi dari periode pengajuan (${endDate.slice(0, 10)}). ` : ''}Bisa diubah. Dipakai untuk pengingat kedaluwarsa.
+                    {endDate ? `Terisi dari periode pengajuan (${endDate.slice(0, 10).split('-').reverse().join('/')}). ` : ''}Bisa diubah. Dipakai untuk pengingat kedaluwarsa.
                 </small>
-            </label>
+            </div>
             {!paperMode && <SignaturePicker signerName={signerName} submitActionLabel={submitLabel} onChange={setSignature} />}
         </FlowDialog>
     );

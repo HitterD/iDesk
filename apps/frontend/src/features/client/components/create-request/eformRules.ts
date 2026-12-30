@@ -9,7 +9,7 @@ export interface NasFolder { srv: NasServer; path: string; rw: NasRights }
 /** Access that may be permanent (no end date); every other kind must end within 12 months. */
 export const PERMANENT_KINDS: readonly EformKind[] = ['WEBSITE', 'EMAIL', 'SYNOLOGY_NAS'];
 export const MAX12_KINDS: readonly EformKind[] = ['VPN', 'NETWORK', 'FLASHDISK'];
-const MAX_DAYS = 366;
+export const MAX_DAYS = 366;
 const DAY_MS = 86_400_000;
 export const VPN_HOSTNAME_MAX = 253;
 const EMAIL_DOMAIN = '@kapalapi.co.id';

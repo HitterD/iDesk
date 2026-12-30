@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dayButton, pickDate } from '@/test/pickDate';
 import { FulfillDialog } from '../FulfillDialog';
 
 vi.mock('@/components/ui/SignaturePad', () => ({
@@ -13,7 +14,9 @@ vi.mock('@/features/settings/hooks/useSavedSignature', () => ({
   useSavedSignature: () => ({ hasSignature: false, previewUrl: null }),
 }));
 
-afterEach(cleanup);
+// The calendar offers no past day: the dates below must stay ahead of "today".
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-30T09:00:00+07:00')); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('FulfillDialog', () => {
   it('requires signature from SignaturePicker before submitting fulfillment payload', async () => {
@@ -60,13 +63,13 @@ describe('FulfillDialog', () => {
     );
 
     expect(screen.getAllByText('Form valid: berikan akses').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('Akses berakhir pada')).toHaveValue('2027-02-28');
+    expect(screen.getByRole('button', { name: /^Akses berakhir pada,/ })).toHaveAccessibleName('Akses berakhir pada, 28/02/2027');
     expect(screen.queryByText('Simpan tanda tangan')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('IP Server'), { target: { value: '203.0.113.24' } });
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'leony.r' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Pass123!' } });
-    fireEvent.change(screen.getByLabelText('Akses berakhir pada'), { target: { value: '2027-03-31' } });
+    pickDate('Akses berakhir pada', '2027-03-31');
     const btn = screen.getByRole('button', { name: 'Form valid & berikan akses' });
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
@@ -107,6 +110,23 @@ describe('FulfillDialog', () => {
     expect(screen.queryByLabelText('Password lama tetap berlaku')).toBeNull();
   });
 
+  it('a VPN end date can be neither past nor more than 12 months after the start', () => {
+    render(<FulfillDialog open onClose={vi.fn()} signerName="B" formType="VPN" startDate="2026-12-01" endDate="2027-02-28" onSubmit={vi.fn()} />);
+    expect(dayButton('Akses berakhir pada', '2026-12-29')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Akses berakhir pada,/ }));
+    expect(dayButton('Akses berakhir pada', '2027-12-02')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Akses berakhir pada,/ }));
+    expect(dayButton('Akses berakhir pada', '2027-12-03')).toBeDisabled();
+  });
+
+  it('without a requested end, a picked date can be taken out again for a kind that may be permanent', () => {
+    render(<FulfillDialog open onClose={vi.fn()} signerName="B" formType="WEBSITE" endDate={null} onSubmit={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Akses berakhir pada, Tanpa tanggal akhir' })).toBeInTheDocument();
+    pickDate('Akses berakhir pada', '2027-03-31');
+    fireEvent.click(screen.getByRole('button', { name: 'Tanpa tanggal akhir' }));
+    expect(screen.getByRole('button', { name: 'Akses berakhir pada, Tanpa tanggal akhir' })).toBeInTheDocument();
+  });
+
   it('administrative closure requires a reason and never submits access data', async () => {
     const onSubmit = vi.fn(async () => undefined);
     render(
@@ -126,7 +146,7 @@ describe('FulfillDialog', () => {
     const btn = screen.getByRole('button', { name: 'Tutup tanpa pemberian akses' });
     expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Akses berakhir pada')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Akses berakhir pada,/ })).not.toBeInTheDocument();
     expect(btn).toBeDisabled();
 
     expect(screen.getByText(/Alasan penutupan \* \(minimal 10 karakter\)/)).toBeInTheDocument();

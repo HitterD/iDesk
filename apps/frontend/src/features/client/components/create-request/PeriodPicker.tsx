@@ -1,66 +1,44 @@
 import type { ReactNode } from 'react';
-import { addDays, format, isValid, parseISO } from 'date-fns';
-import { ModernDatePicker } from '@/components/ui/ModernDatePicker';
-import { MAX12_KINDS, PERMANENT_KINDS, durationDays, periodPresets, presetDates, type EformKind } from './eformRules';
+import { addDays, format, parseISO } from 'date-fns';
+import { IsoDatePicker } from '@/components/ui/IsoDatePicker';
+import { MAX12_KINDS, MAX_DAYS, PERMANENT_KINDS, durationDays, periodPresets, presetDates, type EformKind } from './eformRules';
 
 interface PeriodPickerProps {
     kind: EformKind;
     from: string;
     to: string;
     onChange: (period: { from: string; to: string }) => void;
-    /** Pick the dates on the iDesk calendar instead of the browser's date inputs. */
-    calendar?: boolean;
 }
 
-const MAX_DAYS = 366;
 const day = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const show = (value: string): string => day.format(new Date(`${value}T00:00:00Z`));
-const toDate = (value: string): Date | undefined => {
-    const date = parseISO(value || '');
-    return isValid(date) ? date : undefined;
-};
-const toIso = (date: Date): string => format(date, 'yyyy-MM-dd');
 
 interface DateFieldProps {
     name: string;
     hint: ReactNode;
     value: string;
-    min?: Date;
-    max?: Date;
+    min?: string;
+    max?: string;
     placeholder?: string;
-    calendar?: boolean;
     onPick: (value: string) => void;
 }
 
-function DateField({ name, hint, value, min, max, placeholder = 'Pilih tanggal', calendar, onPick }: DateFieldProps) {
-    if (!calendar) {
-        return (
-            <label className="req-dialog__field">
-                <span>{name} {hint}</span>
-                <input type="date" aria-label={name} value={value} min={min && toIso(min)} onChange={(event) => onPick(event.target.value)} />
-            </label>
-        );
-    }
-    // Not a <label>: a click on the caption would toggle the calendar.
+// Not a <label>: a click on the caption would toggle the calendar.
+function DateField({ name, hint, value, min, max, placeholder, onPick }: DateFieldProps) {
     return (
         <div className="req-dialog__field">
             <span>{name} {hint}</span>
-            <ModernDatePicker
-                ariaLabel={name} displayFormat="dd/MM/yyyy" placeholder={placeholder}
-                value={toDate(value)} minDate={min} maxDate={max} onChange={(date) => onPick(toIso(date))}
-            />
+            <IsoDatePicker ariaLabel={name} value={value} min={min} max={max} placeholder={placeholder} onChange={onPick} />
         </div>
     );
 }
 
 /** "Berapa lama?": quick presets, a start and an end date, and a plain sentence saying what that comes to. */
-export function PeriodPicker({ kind, from, to, onChange, calendar }: PeriodPickerProps) {
+export function PeriodPicker({ kind, from, to, onChange }: PeriodPickerProps) {
     const permanentAllowed = PERMANENT_KINDS.includes(kind);
     const days = to ? durationDays(from, to) : null;
     const tooLong = days !== null && MAX12_KINDS.includes(kind) && days > MAX_DAYS;
-    const start = toDate(from);
-    const lastDay = start && MAX12_KINDS.includes(kind) ? addDays(start, MAX_DAYS) : undefined;
-    const permanentHint = <em>{calendar ? '(pilih Permanen bila tanpa batas)' : '(kosongkan bila permanen)'}</em>;
+    const lastDay = from && MAX12_KINDS.includes(kind) ? format(addDays(parseISO(from), MAX_DAYS), 'yyyy-MM-dd') : undefined;
 
     return (
         <div className="req-period">
@@ -78,9 +56,9 @@ export function PeriodPicker({ kind, from, to, onChange, calendar }: PeriodPicke
                 })}
             </div>
             <div className="req-period__dates">
-                <DateField name="Mulai" hint="*" value={from} calendar={calendar} onPick={(value) => onChange({ from: value, to })} />
+                <DateField name="Mulai" hint="*" value={from} onPick={(value) => onChange({ from: value, to })} />
                 <DateField
-                    name="Sampai" hint={permanentAllowed ? permanentHint : '*'} value={to} min={start} max={lastDay} calendar={calendar}
+                    name="Sampai" hint={permanentAllowed ? <em>(pilih Permanen bila tanpa batas)</em> : '*'} value={to} min={from} max={lastDay}
                     placeholder={permanentAllowed ? 'Permanen' : undefined} onPick={(value) => onChange({ from, to: value })}
                 />
             </div>
