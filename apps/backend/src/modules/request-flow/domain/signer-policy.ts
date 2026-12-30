@@ -15,21 +15,25 @@ export type SignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
 export interface SignerProfile { employeeId?: string | null; jobTitle?: string | null; eformSignerMode?: EFormSignerMode | null }
 export const SIGNER_PROFILE_FIELDS = ['employeeId', 'jobTitle', 'eformSignerMode'] as const;
 
-/** The job itself, at the start of the title or (also as "SUPPLY CHAIN GENERAL MANAGER") at the end. */
-const GM_AND_ABOVE: readonly RegExp[] = [
-    /^(?:SENIOR |SR )?(?:GENERAL MANAGER|GM)\b/,
-    /\bGENERAL MANAGER$/,
-    /^(?:PRESIDENT |PRESIDEN |MANAGING |EXECUTIVE )?(?:DIRECTOR|DIREKTUR)\b(?: UTAMA\b)?/,
-    /^(?:PRESIDENT |PRESIDEN )?(?:COMMISSIONER|KOMISARIS)\b(?: UTAMA\b)?/,
-    /^(?:BOD|BOARD OF DIRECTORS?|CEO|COO|CFO|CTO|CIO|CMO)$/,
-    /^CHIEF (?:EXECUTIVE|OPERATING|FINANCIAL|FINANCE|TECHNOLOGY|INFORMATION|COMMERCIAL|MARKETING) OFFICER$/,
-];
-const MANAGER: readonly RegExp[] = [/^(?:SENIOR |SR )?MANAGER\b/, /\b(?:SENIOR |SR )?MANAGER$/];
+/** The job itself; the last one in the title is what the person does ("PROJECT MANAGEMENT OFFICE MANAGER"). */
+const JOB = new RegExp(`\\b(?:${[
+    'GENERAL MANAGER', 'GM', 'MANAGER', 'DIRECTOR', 'DIREKTUR(?: UTAMA)?', 'COMMISSIONER', 'KOMISARIS(?: UTAMA)?', 'CEO', 'COO', 'CFO', 'CTO', 'CIO', 'CMO',
+    'CHIEF (?:EXECUTIVE|OPERATING|FINANCIAL|FINANCE|TECHNOLOGY|INFORMATION|COMMERCIAL|MARKETING) OFFICER',
+].join('|')})\\b`, 'g');
+/** Only as the whole title: "BOD HELPER" works for them. */
+const BOARD = /^(?:BOD|BOARD OF DIRECTORS?)$/;
+
+/** Any of these, anywhere in the title, makes it a lower level, a stand-in, or someone working for the manager or director. */
+const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
+    'ASS?IST\\w*', 'ASST', 'ASS', 'AST', 'ASSOCIATE', 'DEPUTY', 'DEP', 'VICE', 'WAKIL', 'WK', 'SUB', 'JUNIOR', 'JR', 'TRAINEE', 'INTERN', 'MAGANG', 'CALON', 'CANDIDATE',
+    'ACTING', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'EX', 'MANTAN', 'FORMER', 'STAFF?', 'SUPERVISOR', 'SPV', 'COORDINATOR', 'KOORDINATOR', 'LEADER', 'FOREMAN', 'OPERATOR', 'CLERK', 'TECHNICIAN', 'TEKNISI',
+    'ANALYST', 'SPECIALIST', 'SECRET\\w*', 'SEKRET\\w*', 'ADMIN', 'ADMINISTRATOR', 'PA', 'TO', 'HELPER', 'AIDE', 'AJUDAN', 'DRIVER', 'SOPIR', 'SUPIR', 'PENGEMUDI', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING',
+].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|DIRECTOR|DIREKTUR)\\b|\\b(?:ART|CREATIVE) DIRECTOR\\b`);
 
 /**
- * The only words that may stand beside the job: a department, a field or a place. A list of forbidden words would never
- * be complete ("BOD HELPER" and "MANAGER TESTING" are real titles here), so an unknown word means: not sure. Left out
- * on purpose because they leave the level open: PROJECT, ACCOUNT, SHIFT, SECURITY, UMUM.
+ * Before the job any field may stand, so no list is needed there. After it only these departments, fields and places:
+ * "MANAGER PRODUKSI" is a manager, while "GM OFFICE" or "DIRECTOR SECURITY" is somebody else. "MANAJER UMUM" is left
+ * out on purpose: it means a GM, or the manager of Umum.
  */
 const FIELD_WORDS: ReadonlySet<string> = new Set([
     'OF', 'AND', 'DAN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
@@ -45,16 +49,23 @@ const FIELD_WORDS: ReadonlySet<string> = new Set([
 
 export type TitleLevel = 'GM_AND_ABOVE' | 'MANAGER' | 'OTHER';
 
-/** Whether the title is this job with nothing but known fields beside it. */
-const names = (title: string, job: readonly RegExp[]): boolean => job.some((known) => known.test(title)
-    && title.replace(known, ' ').split(' ').every((word) => word === '' || /^\d+$/.test(word) || FIELD_WORDS.has(word)));
+/** Upper case, single spaces, one spelling of manager. */
+const normalized = (title: string): string => title.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
+    .replace(/\b(?:MANAJER|MGR)\b/g, 'MANAGER').replace(/\bG M\b/g, 'GM');
 
 /** The level a job title clearly names. Any doubt is OTHER, which needs both signers: the admin can set the account by hand. */
 export function titleLevel(jobTitle: string | null | undefined): TitleLevel {
-    const title = (jobTitle ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\bMANAJER\b/g, 'MANAGER').trim();
-    if (names(title, GM_AND_ABOVE)) return 'GM_AND_ABOVE';
-    // "GENERAL MANAGER" beside something unknown is not simply a manager either.
-    return !title.includes('GENERAL MANAGER') && names(title, MANAGER) ? 'MANAGER' : 'OTHER';
+    const whole = jobTitle ?? '';
+    if (NOT_THE_JOB_ITSELF.test(normalized(whole))) return 'OTHER';
+    // What stands in brackets only explains the job.
+    const title = normalized(whole.replace(/\([^)]*\)?/g, ' '));
+    if (BOARD.test(title)) return 'GM_AND_ABOVE';
+    const jobs = [...title.matchAll(JOB)];
+    const last = jobs.at(-1);
+    if (!last) return 'OTHER';
+    const after = title.slice(last.index! + last[0].length).split(' ').filter(Boolean);
+    if (!after.every((word) => /^\d+$/.test(word) || FIELD_WORDS.has(word))) return 'OTHER';
+    return jobs.some(([job]) => job === 'MANAGER') ? 'MANAGER' : 'GM_AND_ABOVE';
 }
 
 const POLICY_OF_LEVEL: Record<TitleLevel, SignerPolicy> = { GM_AND_ABOVE: 'OPTIONAL', MANAGER: 'GM_ONLY', OTHER: 'STANDARD' };

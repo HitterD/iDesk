@@ -13,7 +13,7 @@ import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, requiredSigners, toEformPayload, toPreviewPdfPayload, withoutSigners, type EformForm, type EformKind, type RequiredSigners, type SignerPolicy } from './eformRules';
+import { approverConflict, approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, requiredSigners, toEformPayload, toPreviewPdfPayload, withoutSigners, type EformForm, type EformKind, type RequiredSigners, type SignerPolicy } from './eformRules';
 
 const ATTENTION_MS = 1400;
 const reducedMotion = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -101,6 +101,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
     const blocker = first?.problem ?? '';
     const problems = new Map(efSectionProblems(form, Boolean(edit), userName, userId, signerPolicy));
     const required = requiredSigners(signerPolicy, form.kind);
+    const signerConflict = approverConflict(form, userName, userId);
     /** Nobody signs, so there is no form to print and bring back. */
     const noSigners = !required.manager && !required.gm && withoutSigners(form);
     const sectionDone = {
@@ -201,6 +202,7 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                         <ApproverPicker label={approverSlotLabels(form.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
                         <ApproverPicker label={approverSlotLabels(form.kind)[1]} optional={!required.gm} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
                     </div>
+                    {signerConflict && <p role="alert" className="req-dialog__error">{signerConflict}</p>}
                 </Section>
             )}
 
