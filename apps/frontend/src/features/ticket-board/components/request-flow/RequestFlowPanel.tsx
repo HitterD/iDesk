@@ -8,6 +8,7 @@ import { AccessCard } from './AccessCard';
 import { canEditRequest } from './approvalLabels';
 import { DocumentMini, DocumentPane } from './DocumentPane';
 import { needsNoSignedForm, type RequestFlowView } from './flowTypes';
+import { IctNoteCard } from './IctNoteCard';
 import { canEditItems } from './nextStep';
 import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
@@ -33,6 +34,8 @@ interface RequestFlowPanelProps {
     requesterId?: string;
     requesterName?: string;
     slot?: 'bar' | 'float' | 'rail' | 'details' | 'document';
+    /** Info tiket panel rendered in the right column of the desktop Rincian tab (`slot="details"`). */
+    sideSlot?: React.ReactNode;
     onOpenDocument?: () => void;
     onJumpToBar?: () => void;
     externalAction?: { kind: 'edit' | 'resolve' } | null;
@@ -56,7 +59,7 @@ const DIALOG_ACTS: Record<string, RequestPanelDialog> = {
 };
 
 /** Hardware / E-Form ticket: the next-step bar, the progress, the items or access, the document, and every dialog behind a step. */
-export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', slot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
+export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', slot, sideSlot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
@@ -103,9 +106,20 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
 
     const showBar = !slot || slot === 'bar';
     const showFloat = slot === 'float';
-    const showCards = !slot || slot === 'rail' || slot === 'details';
-    if (isLoading) return slot === 'bar' || slot === 'float' ? null : <div className="req-card" aria-busy="true">Memuat…</div>;
-    if (isError || !view) return slot === 'rail' || slot === 'float' ? null : <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>;
+    const showCards = !slot || slot === 'rail';
+    const showDetails = slot === 'details';
+    if (isLoading) return slot === 'bar' || slot === 'float' ? null : (
+        <>
+            <div className="req-card" aria-busy="true">Memuat…</div>
+            {showDetails && sideSlot}
+        </>
+    );
+    if (isError || !view) return slot === 'rail' || slot === 'float' ? null : (
+        <>
+            <div className="req-card" role="alert">Gagal memuat alur permintaan. Muat ulang halaman.</div>
+            {showDetails && sideSlot}
+        </>
+    );
 
     const send = (call: FlowCall) => action.mutateAsync(call);
     const sendNumber = async (value: string) => {
@@ -201,12 +215,27 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
                 </div>
             )}
+            {showDetails && (
+                <div className="req-details-grid">
+                    <div className="req-details-col">
+                        {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
+                        {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
+                        {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                        {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
+                    </div>
+                    <div className="req-details-col">
+                        <ProgressCard view={view} />
+                        {sideSlot}
+                    </div>
+                </div>
+            )}
             {slot === 'document' && (
                 <DocumentPane revisions={view.revisions} previewData={preview.data} previewError={preview.error} onPrint={printDocument} onDownload={(v) => void openPdf(v)}
                     onViewScan={setScanVersion}
                     showActions={!isFinal} onRetry={preview.retry}
                     finals={isFinal ? { shown: oldVersion, onShow: setOldVersion } : undefined}
                     actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(view) ? 'Form untuk dicetak' : undefined}
+                    note={view.eform?.ictNote ? <IctNoteCard note={view.eform.ictNote} placement="doc" /> : undefined}
                     form={(isFinal || hasPaperForm) && (
                         <>
                             {isFinal

@@ -296,6 +296,7 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                                     onTypingStop={sendTypingStop}
                                     showCannedResponses={false}
                                     topSlot={statusBarInsideChat ? statusBarEl : undefined}
+                                    ictNote={requestFlow?.eform?.ictNote}
                                     floatingSlot={statusBarInsideChat ? (
                                         <RequestFlowPanel
                                             slot="float"
@@ -311,9 +312,12 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
                                 <RequestFlowPanel slot="document" {...requestPanelProps} />
                             </div>
                         ) : mainTab === 'details' ? (
-                            <div className="chat-stream flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-3 pb-20">
-                                {isRequestTicket && <RequestFlowPanel slot="details" {...requestPanelProps} />}
-                                <ClientTicketInspector ticket={ticket} />
+                            <div className={cn('chat-stream flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4 pb-20', !isRequestTicket && 'space-y-3')}>
+                                {isRequestTicket ? (
+                                    <RequestFlowPanel slot="details" {...requestPanelProps} sideSlot={<ClientTicketInspector ticket={ticket} />} />
+                                ) : (
+                                    <ClientTicketInspector ticket={ticket} />
+                                )}
                                 {!isClosed && !isRequestTicket && (
                                     <div className="ticket-panel">
                                         <Button variant="danger" className="w-full" onClick={() => setIsCancelDialogOpen(true)}>

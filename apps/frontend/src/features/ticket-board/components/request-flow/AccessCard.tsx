@@ -30,8 +30,7 @@ export function AccessCard({ eform, onEditNumber }: AccessCardProps) {
                 </div>
                 <div><dt>Mulai</dt><dd>{eform.startDate ? dayOf(eform.startDate) : '-'}</dd></div>
                 <div><dt>Berakhir</dt><dd>{eform.endDate ? dayOf(eform.endDate) : 'Permanen'}</dd></div>
-                {eform.fields.alasan && <div><dt>Alasan</dt><dd>{eform.fields.alasan}</dd></div>}
-                {eform.ictNote && <div className="req-kv__long"><dt>Catatan ICT</dt><dd>{eform.ictNote}</dd></div>}
+                {eform.fields.alasan && <div className="req-kv__full"><dt>Alasan</dt><dd>{eform.fields.alasan}</dd></div>}
             </dl>
         </section>
     );

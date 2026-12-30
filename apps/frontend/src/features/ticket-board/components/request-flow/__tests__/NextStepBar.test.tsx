@@ -21,45 +21,23 @@ const granted = (ictNote?: string, over: Partial<RequestFlowView> = {}, role: Vi
     ...over,
 });
 
-describe('NextStepBar: ICT\'s note', () => {
+describe('NextStepBar: ICT\'s note moved out of status bar', () => {
     it.each([
         ['the requester', granted('Pakai jaringan kantor', {}, 'REQUESTER')],
         ['ICT', granted('Pakai jaringan kantor', {}, 'ICT')],
         ['a closed ticket', granted('Pakai jaringan kantor', { resolved: undefined })],
-    ])('%s reads a short one at once, without a button to open it', (_name, shown) => {
+        ['an approver without note', granted(undefined, {}, 'APPROVER')],
+    ])('does not show Catatan ICT in NextStepBar for %s', (_name, shown) => {
         render(<NextStepBar view={shown} onAct={vi.fn()} />);
-        expect(screen.getByTestId('request-ict-note')).toHaveTextContent('Catatan ICTPakai jaringan kantor');
-        expect(screen.queryByRole('button', { name: 'Selengkapnya' })).toBeNull();
-    });
-
-    it('one of several lines opens and closes in place, with its line breaks', () => {
-        render(<NextStepBar view={granted('Baris satu\nBaris dua')} onAct={vi.fn()} />);
-        const more = screen.getByRole('button', { name: 'Selengkapnya' });
-        expect(more).toHaveAttribute('aria-expanded', 'false');
-        fireEvent.click(more);
-        expect(screen.getByTestId('request-ict-note')).toHaveClass('is-open');
-        expect(screen.getByText(/Baris satu/).textContent).toBe('Baris satu\nBaris dua');
-        fireEvent.click(screen.getByRole('button', { name: 'Ringkas' }));
-        expect(screen.getByTestId('request-ict-note')).not.toHaveClass('is-open');
-    });
-
-    it('one that does not fit on the line can be opened too', () => {
-        const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
-        render(<NextStepBar view={granted('Satu baris yang sangat panjang')} onAct={vi.fn()} />);
-        expect(screen.getByRole('button', { name: 'Selengkapnya' })).toBeInTheDocument();
-        width.mockRestore();
-    });
-
-    it('no row without a note, which is also what an approver or MANAGER gets from the server', () => {
-        render(<><NextStepBar view={granted(undefined, {}, 'APPROVER')} onAct={vi.fn()} /><NextStepFloatBar view={granted()} onAct={vi.fn()} onJumpToBar={vi.fn()} /></>);
+        expect(screen.queryByTestId('request-ict-note')).toBeNull();
         expect(screen.queryByText('Catatan ICT')).toBeNull();
+        expect(screen.queryByText('Pakai jaringan kantor')).toBeNull();
     });
 
-    it('the floating bar leads back to it once the bar is scrolled away', () => {
-        const onJump = vi.fn();
-        render(<NextStepFloatBar view={granted('Pakai jaringan kantor')} onAct={vi.fn()} onJumpToBar={onJump} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Catatan ICT' }));
-        expect(onJump).toHaveBeenCalled();
+    it('does not show a Catatan ICT jump button in NextStepFloatBar even when a note exists', () => {
+        render(<NextStepFloatBar view={granted('Pakai jaringan kantor')} onAct={vi.fn()} onJumpToBar={vi.fn()} />);
+        expect(screen.queryByRole('button', { name: 'Catatan ICT' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Lihat status lengkap di atas' })).toBeInTheDocument();
     });
 });
 
