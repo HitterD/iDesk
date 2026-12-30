@@ -247,9 +247,10 @@ export const ModernCalendar: React.FC<ModernCalendarProps> = ({
                     onClick={() => {
                         const today = new Date();
                         setCurrentMonth(today);
-                        onSelect?.(today);
+                        handleDayClick(today);
                     }}
-                    className="calendar-preset"
+                    disabled={isDisabled(new Date())}
+                    className="calendar-preset disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                     Today
                 </button>

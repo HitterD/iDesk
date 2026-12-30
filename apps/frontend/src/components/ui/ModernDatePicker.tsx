@@ -15,6 +15,10 @@ interface ModernDatePickerProps {
     className?: string;
     triggerClassName?: string;
     disabled?: boolean;
+    /** date-fns pattern of the chosen date in the trigger. */
+    displayFormat?: string;
+    /** Name of the field for screen readers; the shown date is read with it. */
+    ariaLabel?: string;
 }
 
 export const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
@@ -27,6 +31,8 @@ export const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
     className,
     triggerClassName,
     disabled = false,
+    displayFormat = 'MMM d, yyyy',
+    ariaLabel,
 }) => {
     const [open, setOpen] = useState(false);
 
@@ -41,6 +47,7 @@ export const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
                 <button
                     type="button"
                     disabled={disabled}
+                    aria-label={ariaLabel && `${ariaLabel}, ${value ? format(value, displayFormat) : placeholder}`}
                     className={cn(
                         'flex items-center gap-2 px-3 py-2.5 w-full',
                         'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700',
@@ -55,12 +62,13 @@ export const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
                         'flex-1',
                         value ? 'text-slate-800 dark:text-white' : 'text-slate-400'
                     )}>
-                        {value ? format(value, 'MMM d, yyyy') : placeholder}
+                        {value ? format(value, displayFormat) : placeholder}
                     </span>
                 </button>
             </PopoverTrigger>
             <PopoverContent
-                className={cn('w-auto p-0 border-0 shadow-2xl z-[10000]', className)}
+                // A short screen (or zoom) scrolls the calendar instead of cutting it off.
+                className={cn('w-auto p-0 border-0 shadow-2xl z-[10000] max-h-[var(--radix-popover-content-available-height)] overflow-x-hidden overflow-y-auto', className)}
                 align="start"
                 sideOffset={8}
             >
