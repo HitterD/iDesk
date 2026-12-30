@@ -9,6 +9,7 @@ import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
 import { givenEndOf, signedPeriodMarks } from '../domain/signed-period';
 import { ACCESS_ISSUE_KEY, GIVEN_END_KEY, openAccessIssue } from '../domain/access-issue';
+import { ictNoteMark, ictNoteOf } from '../domain/ict-note';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { needsNoSignedForm } from '../domain/signer-policy';
@@ -124,7 +125,7 @@ export class RequestDetailsEditService {
             await manager.update(EFormRequest, { id: eform.id }, {
                 // Nobody had to sign: the uploaded form no longer counts, but ICT can go on without a new one.
                 ...(voidedForm === null || needsNoSignedForm(ctx.flow) ? {} : { status: EFormStatus.AWAITING_SIGNED_UPLOAD, signedUploadReminderSentAt: null }),
-                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}), ...(givenEnd === null ? {} : { [GIVEN_END_KEY]: givenEnd }) } as never,
+                formData: { ...nextData, ...(paperStays ? signedPeriodMarks(eform) : {}), ...(issue ? { [ACCESS_ISSUE_KEY]: issue } : {}), ...ictNoteMark(ictNoteOf(eform)), ...(givenEnd === null ? {} : { [GIVEN_END_KEY]: givenEnd }) } as never,
                 ...(rest.requestedWebsites !== undefined ? { requestedWebsites: rest.requestedWebsites } : {}),
                 ...(rest.networkPurpose !== undefined ? { networkPurpose: rest.networkPurpose } : {}),
                 ...(rest.requesterDepartment !== undefined ? { requesterDepartment: rest.requesterDepartment } : {}),

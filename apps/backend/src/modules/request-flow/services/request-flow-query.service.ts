@@ -16,6 +16,7 @@ import { ACCESS_ISSUE_KEY, ACCESS_KEPT_KEY, GIVEN_END_KEY, openAccessIssue, type
 import type { ApprovalRoute } from '../domain/approval-route';
 import { repairRefusal } from '../domain/document-repair';
 import { signedFormRefusal } from '../domain/signed-form-rights';
+import { ICT_NOTE_KEY, ictNoteOf } from '../domain/ict-note';
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { isGrantRevision, wasFinalWhenMoved } from '../domain/grant-revision';
 import { labelsOfFlow, type LabelSubject } from '../domain/approver-labels';
@@ -114,6 +115,8 @@ export interface RequestFlowView {
         startDate: string;
         endDate: string | null;
         fields: Record<string, string>;
+        /** What IT wrote to the requester when it gave the access. Only the requester and IT of the site get it. */
+        ictNote?: string;
         answers: { department: string; division: string; jobTitle: string; screenshots: string[]; nasSelections: unknown[]; selectedNasServers: string[] };
         hasCredentials: boolean;
         requiresGm: boolean;
@@ -396,12 +399,13 @@ export class RequestFlowQueryService {
 
     private async eformView(ctx: FlowContext, viewer: FlowViewer, role: ViewerRoleInFlow): Promise<NonNullable<RequestFlowView['eform']>> {
         const eform = ctx.eform!;
-        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, [ACCESS_KEPT_KEY]: kept, [GIVEN_END_KEY]: givenEnd, [ACCESS_ISSUE_KEY]: _issue, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
+        const { [START_KEY]: start, [END_KEY]: end, administrativeClosureReason: _closureReason, [SIGNED_END_KEY]: _signedEnd, [ACCESS_KEPT_KEY]: kept, [GIVEN_END_KEY]: givenEnd, [ACCESS_ISSUE_KEY]: _issue, [ICT_NOTE_KEY]: _note, ...rest } = (eform.formData ?? {}) as Record<string, unknown>;
         const fields: Record<string, string> = {};
         const extras: Record<string, unknown> = { ...rest, requestedWebsites: eform.requestedWebsites, networkPurpose: eform.networkPurpose };
         for (const [key, value] of Object.entries(extras)) {
             if (typeof value === 'string' ? value.trim() : typeof value === 'number' || typeof value === 'boolean') fields[key] = String(value);
         }
+        const ictNote = role === 'ICT' || viewer.userId === ctx.requesterId ? ictNoteOf(eform) : '';
         const credentials = await this.dataSource.manager.count(EFormCredential, { where: { eformRequestId: eform.id } });
         const allUploads = await this.dataSource.manager.find(EFormSignedUpload, {
             where: { eformRequestId: eform.id },
@@ -418,6 +422,7 @@ export class RequestFlowQueryService {
             // Closed while an earlier access stays: its own end, not the one that was asked for and never signed.
             endDate: dayOrNull(kept ? givenEnd : end),
             fields,
+            ...(ictNote ? { ictNote } : {}),
             answers: {
                 department: eform.requesterDepartment ?? '',
                 division: typeof rest.divisi === 'string' ? rest.divisi : '',

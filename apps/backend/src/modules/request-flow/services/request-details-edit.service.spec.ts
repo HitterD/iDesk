@@ -75,6 +75,14 @@ describe('Edit E-Form setelah diajukan', () => {
         expect(written.formData.divisi).toBe('Divisi ICT');
     });
 
+    it('catatan ICT dari akses sebelumnya tidak hilang saat isian diubah, dan tidak bisa dikirim lewat isian', async () => {
+        const { service, manager, ctx } = setup(false, EFormStatus.PENDING_ICT);
+        Object.assign(ctx.eform.formData, { fulfillmentNotes: 'Catatan ICT' });
+        await service.editEform(actor, ID, { ...dto, formData: { ...dto.formData, fulfillmentNotes: 'palsu' } } as never);
+        const written = manager.update.mock.calls.find(([entity]) => entity === EFormRequest)?.[2] as { formData: Record<string, unknown> };
+        expect(written.formData.fulfillmentNotes).toBe('Catatan ICT');
+    });
+
     it('tanpa tanda tangan hanya membuat revisi', async () => {
         const { service, stepper } = setup(false, EFormStatus.PENDING_REVIEW);
         await expect(service.editEform(actor, ID, dto)).resolves.toEqual({ version: 5, approvalsReset: false, signedFormVoided: false });

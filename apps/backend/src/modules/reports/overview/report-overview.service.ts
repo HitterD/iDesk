@@ -104,6 +104,7 @@ export class ReportOverviewService {
 
     private fetchTickets(start: Date, end: Date, asOf: Date, scope: ReportScope): Promise<Ticket[]> {
         const qb = this.ticketRepo.createQueryBuilder('ticket')
+            .addSelect('ticket.resolutionNote')
             .leftJoinAndSelect('ticket.user', 'user')
             .leftJoinAndSelect('user.department', 'department')
             .leftJoinAndSelect('ticket.assignedTo', 'assignedTo')

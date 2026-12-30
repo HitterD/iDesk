@@ -192,7 +192,7 @@ describe('RequestFulfillFlowService.fulfill with a signed form ("Berikan akses")
             expect(JSON.stringify([told, w.eform, stored(w)])).not.toContain(SECRET);
         });
 
-        it('refuses a note with the password in it: the note is shown in the chat', async () => {
+        it('refuses a note with the password in it: the note is shown on the access card', async () => {
             const w = mailbox();
             const err = await w.service.fulfill(ICT, TID, mail({ note: `Login pakai ${SECRET} ya` })).catch((e: Error) => e) as Error;
             expect(err.message).toContain('tidak boleh memuat password');

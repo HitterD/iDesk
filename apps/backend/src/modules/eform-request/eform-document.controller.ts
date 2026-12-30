@@ -1,3 +1,4 @@
+import { IctNoteInterceptor } from './ict-note.interceptor';
 import { NotInEformFlowGuard } from './ticket-link/not-in-eform-flow.guard';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Request, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -25,6 +26,7 @@ const actorOf = (req: any): SiteActor => ({ role: req.user.role, siteId: req.use
 @ApiTags('E-Form Requests')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UseInterceptors(IctNoteInterceptor)
 @Controller('eform-request')
 export class EFormDocumentController {
   constructor(

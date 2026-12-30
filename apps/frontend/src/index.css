@@ -2404,6 +2404,9 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-kv > div:last-child { padding-bottom: 0; }
 .req-kv dt { flex: none; color: hsl(var(--muted-foreground)); }
 .req-kv dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
+/* A text of several lines: under its label, over the full width, with the line breaks as typed. */
+.req-kv > .req-kv__long { display: block; }
+.req-kv > .req-kv__long dd { display: block; margin-top: 4px; text-align: left; font-weight: 500; line-height: 1.5; white-space: pre-wrap; }
 .req-kv .req-link svg { width: 12px; height: 12px; display: inline; margin-right: 3px; }
 .req-revs { list-style: none; margin: 0; padding: 0; display: grid; }
 .req-revs li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid hsl(var(--idesk-border) / .7); }

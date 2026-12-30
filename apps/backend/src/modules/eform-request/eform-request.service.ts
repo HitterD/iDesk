@@ -8,6 +8,7 @@ import { CreateEFormRequestDto, ApproveManagerDto, SubmitCredentialDto, FulfillR
 import { EFormPdfService } from './eform-pdf.service';
 import { eformDocumentFileName } from './eform-document-file-name';
 import { RequestFlow } from '../request-flow/entities/request-flow.entity';
+import { ICT_NOTE_KEY, withoutIctNote } from '../request-flow/domain/ict-note';
 import { VPN_PERMANENT_REFUSED, vpnPeriodError } from '../request-flow/domain/eform-period';
 import { approversOfFlow } from './eform-approver-pdf';
 import { nextDocumentNumber } from './eform-document-number';
@@ -32,7 +33,8 @@ const assertVpnEnds = (request: EFormRequest): void => {
 
 /** The answers as sent, plus the Synology account choice the form asks for separately (only the fields given). */
 const formDataOf = (dto: CreateEFormRequestDto): Record<string, unknown> => ({
-  ...(dto.formData ?? {}),
+  // The requester's answers can never pose as ICT's note.
+  ...withoutIctNote({ formData: dto.formData ?? {} }).formData,
   ...(dto.synologyAccountStatus ? { synologyAccountStatus: dto.synologyAccountStatus } : {}),
   ...(dto.synologyAccountName?.trim() ? { synologyAccountName: dto.synologyAccountName.trim() } : {}),
   ...(dto.selectedNasServers?.length ? { selectedNasServers: dto.selectedNasServers } : {}),
@@ -254,7 +256,7 @@ export class EFormRequestService {
 
     request.formData = {
       ...(request.formData ?? {}),
-      fulfillmentNotes: dto.notes,
+      [ICT_NOTE_KEY]: dto.notes,
       ...(dto.accountName ? { fulfilledAccountName: dto.accountName } : {}),
       fulfilledWithoutCredentials: true,
     };

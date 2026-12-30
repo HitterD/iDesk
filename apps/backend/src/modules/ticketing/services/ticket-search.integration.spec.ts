@@ -398,6 +398,22 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
         });
     });
 
+    it('never sends the resolution note with a ticket: on an e-form it is ICT\'s note to the requester', async () => {
+        await withSeeded(async ({ ticketQuery, siteSpjId }) => {
+            const page = await ticketQuery.findAllPaginated(randomUUID(), UserRole.ADMIN, null, { page: 1, limit: 1 });
+            const id = page.data[0].id;
+            const repo = (ticketQuery as unknown as { ticketRepo: { update: Function; createQueryBuilder: Function } }).ticketRepo;
+            await repo.update({ id }, { resolutionNote: 'CATATAN-RAHASIA', siteId: siteSpjId, slaTarget: new Date() });
+            const list = await ticketQuery.findAllPaginated(randomUUID(), UserRole.MANAGER, null, { page: 1, limit: 100 });
+            expect(list.data.map((t: { id: string }) => t.id)).toContain(id);
+            const detail = await ticketQuery.findOne(id, { id: randomUUID(), role: UserRole.MANAGER, siteId: siteSpjId });
+            expect(JSON.stringify([list, detail])).not.toContain('CATATAN-RAHASIA');
+            // The reports ask for it by name.
+            const asked = await repo.createQueryBuilder('ticket').addSelect('ticket.resolutionNote').where('ticket.id = :id', { id }).getOne();
+            expect(asked.resolutionNote).toBe('CATATAN-RAHASIA');
+        });
+    });
+
     it('header search ranks the exact number first and finds people by NIK', async () => {
         await withSeeded(async ({ search, siteSpjId, aniId }) => {
             const agent = { userId: 'agent-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: siteSpjId };

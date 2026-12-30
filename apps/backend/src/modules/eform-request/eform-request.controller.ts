@@ -1,6 +1,7 @@
+import { IctNoteInterceptor } from './ict-note.interceptor';
 import { contentDisposition } from './eform-document-file-name';
 import { NotInEformFlowGuard } from './ticket-link/not-in-eform-flow.guard';
-import { Controller, Post, Get, Patch, Body, Param, Request, UseGuards, Res } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Param, Request, UseGuards, Res, UseInterceptors } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
@@ -16,6 +17,7 @@ import { CreateEFormRequestDto, ApproveManagerDto, SubmitCredentialDto, FulfillR
 @ApiTags('E-Form Requests')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UseInterceptors(IctNoteInterceptor)
 @Controller('eform-request')
 export class EFormRequestController {
   constructor(
