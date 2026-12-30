@@ -25,18 +25,20 @@ const BOARD = /^(?:BOD|BOARD OF DIRECTORS?)$/;
 
 /** Any of these, anywhere in the title, makes it a lower level, a stand-in, or someone working for the manager or director. */
 const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
-    'ASS?IST\\w*', 'ASST', 'ASS', 'AST', 'ASSOCIATE', 'DEPUTY', 'DEP', 'VICE', 'WAKIL', 'WK', 'SUB', 'JUNIOR', 'JR', 'TRAINEE', 'INTERN', 'MAGANG', 'CALON', 'CANDIDATE',
-    'ACTING', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'EX', 'MANTAN', 'FORMER', 'STAFF?', 'SUPERVISOR', 'SPV', 'COORDINATOR', 'KOORDINATOR', 'LEADER', 'FOREMAN', 'OPERATOR', 'CLERK', 'TECHNICIAN', 'TEKNISI',
-    'ANALYST', 'SPECIALIST', 'SECRET\\w*', 'SEKRET\\w*', 'ADMIN', 'ADMINISTRATOR', 'PA', 'TO', 'HELPER', 'AIDE', 'AJUDAN', 'DRIVER', 'SOPIR', 'SUPIR', 'PENGEMUDI', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING',
-].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|DIRECTOR|DIREKTUR)\\b|\\b(?:ART|CREATIVE) DIRECTOR\\b`);
+    'ASS?IS?T\\w*', 'ASST', 'ASS', 'AST', 'ASSOC', 'ASSOCIATE', 'DEPUTY', 'DPTY', 'DEP', 'VICE', 'VP', 'WAKIL', 'WK', 'SUB', 'JUNIOR', 'JR', 'TRAINEE', 'INTERN', 'MAGANG', 'CALON', 'CANDIDATE',
+    'ACTING', 'ACT', 'INTERIM', 'PEJABAT', 'SEMENTARA', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'EX', 'MANTAN', 'FORMER', 'STAFF?', 'SUPERVISOR', 'SPV', 'COORDINATOR', 'KOORDINATOR', 'LEADER', 'FOREMAN', 'OPERATOR', 'CLERK', 'TECHNICIAN', 'TEKNISI',
+    'ANALYST', 'SPECIALIST', 'SECR\\w*', 'SEC', 'SEKR\\w*', 'SEKPRI', 'SPRI', 'ASPRI', 'ADM', 'ADMIN', 'ADMINISTRASI', 'ADMINISTRATOR', 'PA', 'TO', 'HELPER', 'AIDE', 'AJUDAN', 'DRIVER', 'SOPIR', 'SUPIR', 'PENGEMUDI', 'BOY', 'OB', 'KURIR', 'COURIER', 'MESSENGER',
+    'PENGAWAL', 'BODYGUARD', 'RESEPSIONIS', 'RECEPTIONIST', 'KANTOR', 'TIM', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING',
+].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|DIRECTOR|DIREKTUR)\\b|\\bOFFICE OF\\b`);
 
 /**
- * Before the job any field may stand, so no list is needed there. After it only these departments, fields and places:
- * "MANAGER PRODUKSI" is a manager, while "GM OFFICE" or "DIRECTOR SECURITY" is somebody else. "MANAJER UMUM" is left
+ * Departments, fields and places. Before MANAGER anything may stand, after it only these: "MANAGER PRODUKSI" is a manager,
+ * "MANAGER TESTING" is not. Beside a GM or director only these on either side, since that level needs nobody to sign and
+ * the ways to write "secretary of" have no end. "MANAJER UMUM" is left
  * out on purpose: it means a GM, or the manager of Umum.
  */
 const FIELD_WORDS: ReadonlySet<string> = new Set([
-    'OF', 'AND', 'DAN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
+    'OF', 'AND', 'DAN', 'IN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
     'JAKARTA', 'KARAWANG', 'SEMARANG', 'SUKODONO', 'SEPANJANG', 'SURABAYA',
     'FINANCE', 'FINANCIAL', 'KEUANGAN', 'ACCOUNTING', 'AKUNTANSI', 'TAX', 'PAJAK', 'COSTING', 'TREASURY', 'AUDIT', 'LEGAL', 'DAFT',
     'HUMAN', 'CAPITAL', 'RESOURCE', 'RESOURCES', 'HC', 'HR', 'HRD', 'HCBP', 'COMPENSATION', 'BENEFIT', 'DEVELOPMENT', 'SERVICES', 'HSE', 'GENERAL', 'AFFAIRS', 'GA',
@@ -44,28 +46,50 @@ const FIELD_WORDS: ReadonlySet<string> = new Set([
     'MARKETING', 'PEMASARAN', 'BRAND', 'PRODUCT', 'DIGITAL', 'DESIGN', 'COMMERCIAL', 'COMMERCE', 'SALES', 'PENJUALAN', 'MODERN', 'TRADE', 'EXPORT', 'EKSPOR', 'DISTRIBUTION', 'DISTRIBUSI',
     'OPERATION', 'OPERATIONS', 'OPERATIONAL', 'OPERASIONAL', 'OPERASI', 'EXCELLENCE', 'PRODUCTION', 'PRODUKSI', 'MAINTENANCE', 'UTILITY', 'ENGINEERING', 'TEKNIK', 'MANUFACTURING', 'FACTORY',
     'QUALITY', 'CONTROL', 'ASSURANCE', 'QA', 'QC', 'WAREHOUSE', 'GUDANG', 'LOGISTIC', 'LOGISTICS', 'LOGISTIK', 'PPIC', 'SUPPLY', 'CHAIN', 'PLANNING',
-    'PROCUREMENT', 'PURCHASING', 'PEMBELIAN', 'COMMODITY', 'INDIRECT', 'RAW', 'MATERIAL', 'RESEARCH', 'R', 'D', 'BUSINESS', 'BISNIS', 'STRATEGIC', 'STRATEGY',
+    'PROCUREMENT', 'PURCHASING', 'PEMBELIAN', 'COMMODITY', 'INDIRECT', 'RAW', 'MATERIAL', 'RESEARCH', 'R', 'D', 'G', 'BUSINESS', 'BISNIS', 'STRATEGIC', 'STRATEGY',
 ]);
+
+/** What may stand before a GM or director besides a field. */
+const RANKS: ReadonlySet<string> = new Set(['SENIOR', 'SR', 'PRESIDENT', 'PRESIDEN', 'MANAGING', 'EXECUTIVE']);
 
 export type TitleLevel = 'GM_AND_ABOVE' | 'MANAGER' | 'OTHER';
 
+const wordsOf = (text: string): string[] => text.split(' ').filter(Boolean);
+const isField = (word: string): boolean => /^\d+$/.test(word) || FIELD_WORDS.has(word);
+
+/** "FINANCE & ADMIN GM": joined to a known field ADMIN is a field too. On its own ("ADMIN GM") it is someone working for them. */
+const withoutAdminField = (title: string): string => title
+    .replace(/\b(\w+)\s*(?:&|\bAND\b|\bDAN\b)\s*ADMIN\b/g, (all, field: string) => (FIELD_WORDS.has(field) ? field : all))
+    .replace(/\bADMIN\s*(?:&|\bAND\b|\bDAN\b)\s*(\w+)/g, (all, field: string) => (FIELD_WORDS.has(field) ? field : all));
+
 /** Upper case, single spaces, one spelling of manager. */
-const normalized = (title: string): string => title.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
+const normalized = (title: string): string => withoutAdminField(title.toUpperCase()).replace(/[^A-Z0-9]+/g, ' ').trim()
     .replace(/\b(?:MANAJER|MGR)\b/g, 'MANAGER').replace(/\bG M\b/g, 'GM');
+
+/** The words beside a GM or director that are no known field. */
+const strangersBeside = (title: string): string[] => wordsOf(title.replace(JOB, ' ')).filter((word) => !isField(word) && !RANKS.has(word));
+
+/** Why a title that names a GM or director does not count as one: these words. Empty when that is not the reason. */
+export function unknownFieldsOf(jobTitle: string | null | undefined): string[] {
+    const title = normalized(jobTitle ?? '');
+    const jobs: string[] = title.match(JOB) ?? [];
+    return jobs.length > 0 && !jobs.includes('MANAGER') && !NOT_THE_JOB_ITSELF.test(title) ? strangersBeside(title) : [];
+}
 
 /** The level a job title clearly names. Any doubt is OTHER, which needs both signers: the admin can set the account by hand. */
 export function titleLevel(jobTitle: string | null | undefined): TitleLevel {
-    const whole = jobTitle ?? '';
-    if (NOT_THE_JOB_ITSELF.test(normalized(whole))) return 'OTHER';
-    // What stands in brackets only explains the job.
-    const title = normalized(whole.replace(/\([^)]*\)?/g, ' '));
-    if (BOARD.test(title)) return 'GM_AND_ABOVE';
-    const jobs = [...title.matchAll(JOB)];
-    const last = jobs.at(-1);
-    if (!last) return 'OTHER';
-    const after = title.slice(last.index! + last[0].length).split(' ').filter(Boolean);
-    if (!after.every((word) => /^\d+$/.test(word) || FIELD_WORDS.has(word))) return 'OTHER';
-    return jobs.some(([job]) => job === 'MANAGER') ? 'MANAGER' : 'GM_AND_ABOVE';
+    const whole = normalized(jobTitle ?? '');
+    if (NOT_THE_JOB_ITSELF.test(whole)) return 'OTHER';
+    if (BOARD.test(whole)) return 'GM_AND_ABOVE';
+    const jobs = [...whole.matchAll(JOB)];
+    if (jobs.length === 0) return 'OTHER';
+    if (!jobs.some(([job]) => job === 'MANAGER')) {
+        return strangersBeside(whole).length === 0 ? 'GM_AND_ABOVE' : 'OTHER';
+    }
+    // For a manager, what stands in brackets only explains the job: "WAREHOUSE MANAGER (HEAD OFFICE)".
+    const title = normalized((jobTitle ?? '').replace(/\([^)]*\)?/g, ' '));
+    const job = [...title.matchAll(JOB)].at(-1);
+    return job && wordsOf(title.slice(job.index! + job[0].length)).every(isField) ? 'MANAGER' : 'OTHER';
 }
 
 const POLICY_OF_LEVEL: Record<TitleLevel, SignerPolicy> = { GM_AND_ABOVE: 'OPTIONAL', MANAGER: 'GM_ONLY', OTHER: 'STANDARD' };

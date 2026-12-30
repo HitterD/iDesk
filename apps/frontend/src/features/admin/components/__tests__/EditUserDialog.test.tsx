@@ -8,7 +8,7 @@ vi.mock('@/lib/api', () => ({ default: { get: vi.fn(async () => ({ data: [] })),
 const LEVELS: Record<string, string> = { 'GENERAL MANAGER': 'OPTIONAL', 'FINANCIAL MANAGER': 'GM_ONLY' };
 /** The server's answer: only a clear title on an account with a NIK counts. */
 const answer = async (url: string, options?: { params?: { jobTitle: string; hasNik: boolean } }) => ({
-    data: url.includes('signer-policy') ? { policy: (options?.params?.hasNik && LEVELS[options.params.jobTitle]) || 'STANDARD' } : [],
+    data: url.includes('signer-policy') ? { policy: (options?.params?.hasNik && LEVELS[options.params.jobTitle]) || 'STANDARD', unknownFields: options?.params?.jobTitle === 'COFFEE SHOP DIRECTOR' ? ['COFFEE', 'SHOP'] : [] } : [],
 });
 beforeEach(() => { vi.mocked(api.get).mockImplementation(answer as never); });
 vi.mock('@/hooks/usePermissions', () => ({ usePermissionPresets: () => ({ data: [] }) }));
@@ -43,4 +43,9 @@ it('says what "Otomatis" comes down to, also while the job title is being change
     expect(await screen.findByText('Otomatis: Atasan dan GM opsional.')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('e.g. EMP001'), { target: { value: '' } });
     expect(await screen.findByText(/Tanpa Employee ID/)).toBeInTheDocument();
+});
+
+it('explains a GM or director title with an unknown field, and what to choose', async () => {
+    open({ ...USER, employeeId: '1', jobTitle: 'COFFEE SHOP DIRECTOR' });
+    expect(await screen.findByText(/"COFFEE SHOP" tidak dikenal sebagai bidang. Kalau memang GM ke atas, pilih "Opsional"/)).toBeInTheDocument();
 });

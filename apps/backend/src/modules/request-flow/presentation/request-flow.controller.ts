@@ -41,7 +41,7 @@ import {
     signedFormFileFilter,
 } from '../services/eform-signed-upload.service';
 import { ACCESS_GROUPS, type AccessGroup } from '../domain/access-groups';
-import { signerPolicyOf, type SignerPolicy } from '../domain/signer-policy';
+import { signerPolicyOf, unknownFieldsOf, type SignerPolicy } from '../domain/signer-policy';
 import { RequestFlowLegacyService, type LegacyKind } from '../services/request-flow-legacy.service';
 import { DevicesAccessService } from '../services/devices-access.service';
 import { RequestFlowQueryService, type RequestFlowView } from '../services/request-flow-query.service';
@@ -138,8 +138,9 @@ export class RequestFlowController {
     @Get('eform/signer-policy/preview')
     @Roles(UserRole.ADMIN)
     @ApiOperation({ summary: 'What "Otomatis" means for an account with this job title, for the Edit User screen' })
-    signerPolicyPreview(@Query('jobTitle') jobTitle?: string, @Query('hasNik') hasNik?: string): { policy: SignerPolicy } {
-        return { policy: signerPolicyOf({ employeeId: hasNik === 'true' ? 'NIK' : null, jobTitle: String(jobTitle ?? '').slice(0, 255) }) };
+    signerPolicyPreview(@Query('jobTitle') jobTitle?: string, @Query('hasNik') hasNik?: string): { policy: SignerPolicy; unknownFields: string[] } {
+        const title = String(jobTitle ?? '').slice(0, 255);
+        return { policy: signerPolicyOf({ employeeId: hasNik === 'true' ? 'NIK' : null, jobTitle: title }), unknownFields: unknownFieldsOf(title) };
     }
 
     @Post('eform/preview-pdf')

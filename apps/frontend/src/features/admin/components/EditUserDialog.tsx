@@ -26,13 +26,16 @@ const EFORM_SIGNER_MODES: Array<{ value: EformSignerMode; label: string }> = [
     { value: 'OPTIONAL', label: 'Opsional' },
 ];
 /** What applies to the account right now, so the admin does not have to guess what "Otomatis" comes down to. */
-function signerResult(mode: EformSignerMode, auto: EformSignerPolicy | undefined, hasNik: boolean): { result: string; why: string } {
+function signerResult(mode: EformSignerMode, auto: EformSignerPolicy | undefined, hasNik: boolean, unknownFields: string[] = []): { result: string; why: string } {
     if (mode === 'STANDARD') return { result: 'Atasan dan GM wajib', why: 'Berlaku untuk semua E-Form selain Synology NAS.' };
     if (mode === 'GM_ONLY') return { result: 'Form VPN: GM wajib, atasan opsional', why: 'E-Form lain tetap wajib atasan dan GM.' };
     if (mode === 'OPTIONAL') return { result: 'Atasan dan GM opsional', why: 'Berlaku untuk semua E-Form selain Synology NAS.' };
     if (!auto) return { result: 'Otomatis', why: 'Mengikuti Job Title.' };
     if (auto === 'OPTIONAL') return { result: 'Otomatis: Atasan dan GM opsional', why: 'Job Title dikenali sebagai GM ke atas.' };
     if (auto === 'GM_ONLY') return { result: 'Otomatis: form VPN wajib GM, atasan opsional', why: 'Job Title dikenali sebagai Manager. E-Form lain tetap wajib atasan dan GM.' };
+    if (hasNik && unknownFields.length > 0) {
+        return { result: 'Otomatis: Atasan dan GM wajib', why: `Job Title menyebut GM atau Direktur, tetapi "${unknownFields.join(' ')}" tidak dikenal sebagai bidang. Kalau memang GM ke atas, pilih "Opsional".` };
+    }
     return { result: 'Otomatis: Atasan dan GM wajib', why: hasNik ? 'Job Title tidak dikenali sebagai Manager atau GM ke atas.' : 'Tanpa Employee ID, Job Title tidak dipakai karena bisa diubah sendiri oleh user.' };
 }
 
@@ -117,13 +120,13 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
         const timer = window.setTimeout(() => setTitle(formData.jobTitle.trim()), TITLE_PAUSE_MS);
         return () => window.clearTimeout(timer);
     }, [formData.jobTitle]);
-    const { data: autoSigners } = useQuery<{ policy: EformSignerPolicy }>({
+    const { data: autoSigners } = useQuery<{ policy: EformSignerPolicy; unknownFields?: string[] }>({
         queryKey: ['eform-signer-preview', title, hasNik],
         queryFn: async () => (await api.get('/request-flow/eform/signer-policy/preview', { params: { jobTitle: title, hasNik } })).data,
         enabled: isOpen,
         staleTime: 5 * 60 * 1000,
     });
-    const signers = signerResult(formData.eformSignerMode, autoSigners?.policy, hasNik);
+    const signers = signerResult(formData.eformSignerMode, autoSigners?.policy, hasNik, autoSigners?.unknownFields);
 
     // Fetch sites from API (dynamic, not hardcoded)
     const { data: sitesData = [] } = useQuery<{ id: string; code: string; name: string }[]>({
