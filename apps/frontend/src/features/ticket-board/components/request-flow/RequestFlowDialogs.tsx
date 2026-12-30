@@ -113,7 +113,7 @@ export function RequestFlowDialogs({
             {dialog === 'fulfill' && (
                 <FulfillDialog
                     open onClose={close} signerName={user?.fullName ?? ''} formType={view.eform?.formType ?? ''}
-                    endDate={view.eform?.endDate} approvalMode={view.eform?.approvalMode} issue={view.accessIssue} complete={complete} withoutRequester={withoutRequester}
+                    startDate={view.eform?.startDate} endDate={view.eform?.endDate} approvalMode={view.eform?.approvalMode} issue={view.accessIssue} complete={complete} withoutRequester={withoutRequester}
                     onSubmit={(payload) => send(flowCalls.fulfill(ticketId, { ...payload, ...(withoutRequester ? { withoutRequester: true } : complete ? { complete: true } : {}) })).then(refresh)}
                 />
             )}

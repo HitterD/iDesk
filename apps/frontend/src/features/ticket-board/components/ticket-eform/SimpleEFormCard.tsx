@@ -252,6 +252,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     onClose={() => setDlg(null)}
                     signerName={user?.fullName ?? ''}
                     formType={request.formType}
+                    startDate={flowView?.eform?.startDate}
                     endDate={flowView?.eform?.endDate}
                     approvalMode="PAPER_UPLOAD"
                     onSubmit={async (payload) => {

@@ -2383,6 +2383,9 @@ button.queue-hw-link:hover { background: color-mix(in srgb, hsl(var(--ticket-amb
 .req-basket__wide { grid-column: 1 / -1; }
 .req-basket__empty { color: hsl(var(--muted-foreground)); font-size: 13px; }
 .req-link { text-decoration: underline; color: hsl(var(--req-navy)); }
+.req-dialog__field > .req-link { justify-self: start; min-height: 28px; font-size: 12.5px; }
+.dark .req-dialog__field > .req-link { color: hsl(222 90% 80%); }
+@media (max-width: 860px) { .req-dialog__field > .req-link { min-height: 44px; } }
 .req-items { list-style: none; margin: 0; padding: 0; display: grid; }
 .req-items li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid hsl(var(--idesk-border) / .7); }
 .req-items li:first-child { border-top: 0; padding-top: 2px; }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Plus } from 'lucide-react';
+import { IsoDatePicker } from '@/components/ui/IsoDatePicker';
 import { SignaturePicker, toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
 import { useSavedSignature } from '@/features/settings/hooks/useSavedSignature';
 import { getApiErrorMessage } from '@/features/client/components/resolution/resolutionApi';
@@ -8,7 +9,7 @@ import type { RequestFlowView } from '../flowTypes';
 import { isStored, paperWarning, type FormSource, type StoredSource } from '../formSources';
 import { useFinalPreview, useSignedFormReading } from '../useFinalPreview';
 import { AccessDataFields } from './AccessDataFields';
-import { accessMissing, accessPayload, asksCredentials, emptyAccessData, isVpn, withPrevious, type AccessData } from './accessData';
+import { accessEndRules, accessMissing, accessPayload, asksCredentials, emptyAccessData, isVpn, withPrevious, type AccessData } from './accessData';
 import { FormPicker, Note, PreviewPane } from './GrantAccessParts';
 import '../signed-form-resolve.css';
 import './grant-access.css';
@@ -48,6 +49,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     const vpn = isVpn(formType);
     const asksAccess = asksCredentials(formType);
     const issue = view.accessIssue;
+    const endRules = accessEndRules(formType, view.eform?.startDate);
     const title = repair ? 'Perbaiki dokumen' : issue ? 'Perbaiki akses' : 'Berikan akses';
     const saved = useSavedSignature();
 
@@ -183,14 +185,15 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                             {warning && <small className="ga-sub" role="status">{warning}</small>}
                         </FormPicker>
                         {asksAccess && <AccessDataFields formType={formType} value={access} onChange={setAccess} required givenPassword={previousAccess?.password} mayKeepPassword={Boolean((issue || repair) && view.eform?.hasCredentials)} />}
-                        <label className="req-dialog__field">
+                        <div className="req-dialog__field">
                             <span>Akses berakhir</span>
-                            <input type="date" aria-label="Akses berakhir" value={ends} onChange={(e) => setEnds(e.target.value)} />
-                        </label>
+                            <IsoDatePicker ariaLabel="Akses berakhir" value={ends} min={endRules.min} max={endRules.max} placeholder={endRules.open ? 'Tanpa tanggal akhir' : undefined} disabled={busy} onChange={setEnds} />
+                            {endRules.open && ends && <button type="button" className="req-link" onClick={() => setEnds('')}>Tanpa tanggal akhir</button>}
+                        </div>
                         {paperEnd && (
                             <div className="req-dialog__field">
                                 <span>Tanggal berakhir yang tertulis di form</span>
-                                <input type="date" aria-label="Tanggal berakhir yang tertulis di form" disabled={paperEnd.none} value={paperEnd.none ? '' : paperEnd.date} onChange={(e) => readPaperEnd({ date: e.target.value, none: false })} />
+                                <IsoDatePicker ariaLabel="Tanggal berakhir yang tertulis di form" disabled={busy || paperEnd.none} value={paperEnd.none ? '' : paperEnd.date} onChange={(date) => readPaperEnd({ date, none: false })} />
                                 <label className="access-check"><input type="checkbox" checked={paperEnd.none} onChange={(e) => readPaperEnd({ date: '', none: e.target.checked })} />Form tidak punya tanggal berakhir</label>
                             </div>
                         )}

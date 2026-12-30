@@ -165,9 +165,10 @@ describe('EformRequestForm', () => {
     });
 
     it('VPN longer than 12 months is refused with "Maksimal 12 bulan"', () => {
+        // The calendar does not offer such an end; a saved draft (or a start moved afterwards) still can hold one.
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('VPN', '2026-11-23'), to: '2027-12-23', dept: 'QC' }));
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
-        fireEvent.change(screen.getByLabelText('Sampai'), { target: { value: '2027-12-23' } });
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'WFH' } });
         expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent('Maksimal 12 bulan');
@@ -331,7 +332,7 @@ describe('EformRequestForm', () => {
     it('a renewal starts from the old kind and from the old end date', () => {
         render(<EformRequestForm {...baseProps} renew={{ ticketId: 'renew-1', eform: { formType: 'VPN', startDate: '2026-12-01', endDate: '2026-12-31', fields: { kebutuhanAkses: 'Akses Jaringan Kantor', alasan: 'WFH' } } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         expect(screen.getByText(/Mode perpanjangan/)).toBeInTheDocument();
-        expect(screen.getByLabelText('Mulai')).toHaveValue('2026-12-31');
+        expect(screen.getByRole('button', { name: /^Mulai,/ })).toHaveAccessibleName('Mulai, 31/12/2026');
         expect(screen.getByLabelText('Keperluan')).toHaveValue('WFH');
     });
 });

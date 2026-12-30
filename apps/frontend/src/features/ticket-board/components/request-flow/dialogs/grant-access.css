@@ -7,9 +7,6 @@
 .ticket-action-inner.ga > .ga-body { display: grid; grid-template-columns: minmax(0, 390px) minmax(0, 1fr); gap: 20px; flex: 1; min-height: 0; overflow: hidden; padding: 14px 18px 14px 20px; }
 .ga-form { display: grid; gap: 13px; align-content: start; min-width: 0; min-height: 0; margin: 0; padding: 2px 6px 6px 2px; border: 0; overflow: auto; }
 
-/* The browser draws the calendar button itself: tell it which theme it is on. */
-.dark .ga input[type=date] { color-scheme: dark; }
-
 .ga-file { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 9px 10px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); text-align: left; }
 button.ga-file { cursor: pointer; }
 button.ga-file:hover { background: hsl(var(--muted) / .55); }
@@ -71,6 +68,8 @@ button.ga-file:hover { background: hsl(var(--muted) / .55); }
     .ga .req-dialog__row.access-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .ga-list { max-height: none; }
     .ticket-action-inner.ga > .ga-foot { flex-wrap: wrap; }
+    /* Full screen here: the dialog has square corners. */
+    .ticket-action-dialog.ga-dialog .ticket-action-inner.ga > .ga-foot { border-radius: 0; }
     .ga-foot > p { flex: 1 0 100%; }
     .ga-foot .req-btn { flex: 1; min-height: 44px; }
     .ga .req-btn--sm, .ga-add, .ga-bar .sp-seg button { min-height: 44px; }

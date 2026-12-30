@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
+import { pickDate } from '@/test/pickDate';
 import type { RequestFlowView } from '../../flowTypes';
 import { formSources, type FormSource, type StoredSource } from '../../formSources';
 import { GrantAccessDialog } from '../GrantAccessDialog';
@@ -34,6 +35,8 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const fill = () => { type('IP Server', '203.0.113.24'); type('Username', 'budi.vpn'); type('Password', 'Fiktif#27'); };
 
 beforeEach(() => {
+    // The calendar offers no past day: the dates below must stay ahead of "today".
+    vi.setSystemTime(new Date('2026-12-30T09:00:00+07:00'));
     globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as never;
     answer = () => ({ form: 'OVERLAY' });
     vi.mocked(api.get).mockReset().mockResolvedValue({ data: new ArrayBuffer(4), headers: { 'content-type': 'application/pdf' } });
@@ -43,7 +46,7 @@ beforeEach(() => {
         return { data: new ArrayBuffer(8), headers: { 'x-document-form': form, ...(reason ? { 'x-two-page-reason': reason } : {}) } };
     });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('GrantAccessDialog', () => {
     it('previews the stored form, and saves exactly what was previewed', async () => {
@@ -140,7 +143,7 @@ describe('GrantAccessDialog', () => {
         answer = (body) => (String(body.accessExpiresAt) > '2027-12-31' ? { refuse: 'Tanggal berakhir melebihi form ber-TTD (31-12-2027).' } : { form: 'OVERLAY' });
         open();
         fill();
-        type('Akses berakhir', '2028-01-31');
+        pickDate('Akses berakhir', '2028-01-31');
         expect((await screen.findAllByText(/melebihi form ber-TTD/, {}, { timeout: 3000 })).length).toBeGreaterThan(0);
         expect(save()).toBeDisabled();
     });
@@ -149,9 +152,9 @@ describe('GrantAccessDialog', () => {
         answer = (body) => (body.paperEndDate === undefined ? { form: 'TWO_PAGE', reason: 'PAPER_END_UNKNOWN' } : { form: 'OVERLAY' });
         const { onSubmit } = open();
         fill();
-        const field = await screen.findByLabelText('Tanggal berakhir yang tertulis di form', {}, { timeout: 3000 });
+        await screen.findByRole('button', { name: /^Tanggal berakhir yang tertulis di form,/ }, { timeout: 3000 });
         expect(screen.getByText('Isi tanggal berakhir yang tertulis di form')).toBeTruthy();
-        fireEvent.change(field, { target: { value: '2027-12-31' } });
+        pickDate('Tanggal berakhir yang tertulis di form', '2027-12-31');
         await waitFor(() => expect(previews().at(-1)).toMatchObject({ paperEndDate: '2027-12-31' }), { timeout: 3000 });
         fireEvent.click(screen.getByLabelText('Form tidak punya tanggal berakhir'));
         await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
@@ -165,6 +168,21 @@ describe('GrantAccessDialog', () => {
         expect(api.post).not.toHaveBeenCalled();
         fill();
         expect(screen.getByText('Isi tanggal berakhir akses')).toBeTruthy();
+    });
+
+    it('the end date of a kind that may be permanent can be taken out; the preview and the save follow', async () => {
+        const { onSubmit } = open({ view: view({}, { formType: 'WEBSITE', endDate: '2027-06-30' }) });
+        await waitFor(() => expect(previews().at(-1)).toMatchObject({ accessExpiresAt: '2027-06-30' }), { timeout: 3000 });
+        fireEvent.click(screen.getByRole('button', { name: 'Tanpa tanggal akhir' }));
+        await waitFor(() => expect(previews().at(-1)).toMatchObject({ accessExpiresAt: '' }), { timeout: 3000 });
+        await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
+        await act(async () => { fireEvent.click(save()); });
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ accessExpiresAt: '' });
+    });
+
+    it('a VPN end date cannot be taken out', () => {
+        open();
+        expect(screen.queryByRole('button', { name: 'Tanpa tanggal akhir' })).toBeNull();
     });
 
     it('other forms ask no access data and may have no end date', async () => {

@@ -75,7 +75,8 @@ export const ModernCalendar: React.FC<ModernCalendarProps> = ({
     presets = DEFAULT_PRESETS,
     className,
 }) => {
-    const [currentMonth, setCurrentMonth] = useState(selected || new Date());
+    // Nothing picked and the first allowed day lies ahead: start there, not on a month of greyed-out days.
+    const [currentMonth, setCurrentMonth] = useState(() => selected || (minDate && minDate > new Date() ? minDate : new Date()));
     const [slideDirection, setSlideDirection] = useState<'left' | 'right' | null>(null);
     const [animationKey, setAnimationKey] = useState(0);
 

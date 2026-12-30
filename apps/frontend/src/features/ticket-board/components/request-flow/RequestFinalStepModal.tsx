@@ -88,6 +88,7 @@ export function RequestFinalStepModal({ ticketId, onClose, ticketNumber = '', re
             onClose={onClose}
             signerName={user?.fullName ?? ''}
             formType={view.eform?.formType ?? ''}
+            startDate={view.eform?.startDate}
             endDate={view.eform?.endDate}
             approvalMode={view.eform?.approvalMode}
             issue={view.accessIssue}
