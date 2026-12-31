@@ -19,6 +19,10 @@ export {
 } from './agent-types';
 export type { UserRoleKey, RoleConfigEntry } from './agent-types';
 
+/** Name and NIK together: names repeat among thousands of accounts. */
+export const personLine = (user: { fullName: string; employeeId?: string | null }): string =>
+    `${user.fullName} · ${user.employeeId ? `NIK ${user.employeeId}` : 'Tanpa NIK'}`;
+
 // M3: Helper function to highlight search matches
 export const highlightText = (text: string, query: string): React.ReactNode => {
     if (!query || !text) return text;

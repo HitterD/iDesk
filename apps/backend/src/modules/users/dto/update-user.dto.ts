@@ -20,6 +20,11 @@ export class UpdateUserDto {
     @IsOptional()
     role?: UserRole;
 
+    @ApiPropertyOptional({ description: 'Preset to use when the role changes. Omitted: the default preset of the new role. Ignored when the role stays the same.' })
+    @IsUUID()
+    @IsOptional()
+    presetId?: string;
+
     @ApiPropertyOptional({ description: 'Employee ID' })
     @IsString()
     @IsOptional()

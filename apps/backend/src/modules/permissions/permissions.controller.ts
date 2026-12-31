@@ -91,22 +91,23 @@ export class PermissionsController {
     async applyPreset(
         @Param('userId') userId: string,
         @Param('presetId') presetId: string,
+        @Req() req: any,
     ) {
-        return this.permissionsService.applyPresetToUser(userId, presetId);
+        return this.permissionsService.applyPresetToUser(userId, presetId, req.user?.id || req.user?.userId);
     }
 
     // Remove the applied preset from a user (falls back to role defaults)
     @Delete('users/:userId/preset')
     @Roles(UserRole.ADMIN)
-    async removePreset(@Param('userId') userId: string) {
-        return this.permissionsService.removePresetFromUser(userId);
+    async removePreset(@Param('userId') userId: string, @Req() req: any) {
+        return this.permissionsService.removePresetFromUser(userId, req.user?.id || req.user?.userId);
     }
 
     // Bulk apply preset to multiple users
     @Post('bulk-apply')
     @Roles(UserRole.ADMIN)
-    async bulkApplyPreset(@Body() dto: BulkUpdatePermissionsDto) {
-        return this.permissionsService.bulkApplyPreset(dto.userIds, dto.presetId);
+    async bulkApplyPreset(@Body() dto: BulkUpdatePermissionsDto, @Req() req: any) {
+        return this.permissionsService.bulkApplyPreset(dto.userIds, dto.presetId, req.user?.id || req.user?.userId);
     }
 
     // Check permission (for testing/debugging)

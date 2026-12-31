@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { usePermissionPresets } from '@/hooks/usePermissions';
+import { DEFAULT_PRESET_NAME, presetsForRole } from './agent-management/access-rules';
 
 const AVATAR_COLORS = [
     'bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-amber-500',
@@ -68,36 +69,6 @@ interface Department {
 }
 
 
-export const getFilteredPresetsByRole = (role: string, presets: any[]) => {
-    if (!role || !presets || presets.length === 0) return presets || [];
-
-    let targetRole: 'USER' | 'AGENT' | 'MANAGER' | 'ADMIN' = 'USER';
-    let prefix = 'user';
-
-    if (role.startsWith('AGENT')) {
-        targetRole = 'AGENT';
-        prefix = 'agent';
-    } else if (role === 'HC_ADMIN') {
-        // "Admin HC" is stored with targetRole MANAGER (the entity has no HC role); match it by name only.
-        return presets.filter((p) => (p.name || '').toLowerCase().startsWith('admin hc'));
-    } else if (role === 'PROCUREMENT_ADMIN') {
-        return presets.filter((p) => (p.name || '').toLowerCase().startsWith('admin procurement'));
-    } else if (role === 'MANAGER') {
-        targetRole = 'MANAGER';
-        prefix = 'manager';
-    } else if (role === 'ADMIN') {
-        targetRole = 'ADMIN';
-        prefix = 'admin';
-    }
-
-    return presets.filter(p => {
-        const matchesTarget = p.targetRole === targetRole;
-        const nameLower = (p.name || '').toLowerCase();
-        const matchesPrefix = nameLower.startsWith(prefix);
-        return matchesTarget || matchesPrefix;
-    });
-};
-
 export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose, user }) => {
     const queryClient = useQueryClient();
     const [formData, setFormData] = useState({
@@ -113,6 +84,8 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
         isActive: true,
     });
     const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+    /** Applied with the button in this dialog, so saving a new role must not replace it with the default. */
+    const [appliedHereId, setAppliedHereId] = useState<string | null>(null);
     // The server knows which titles count, also for a title that is being typed and not saved yet.
     const hasNik = Boolean(formData.employeeId.trim());
     const [title, setTitle] = useState('');
@@ -172,6 +145,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
         setCurrentPresetName(user?.appliedPresetName || null);
         // Pre-select dropdown with current preset ID so user can see it selected
         setSelectedPresetId(user?.appliedPresetId || '');
+        setAppliedHereId(null);
     }, [user?.id]); // Only re-run when user ID changes, not every render
 
     // STEP 1b: Fallback — if appliedPresetName is null but appliedPresetId exists,
@@ -243,6 +217,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
             }
 
             setCurrentPresetName(presetName);
+            setAppliedHereId(presetId);
             toast.success(`Preset "${presetName}" berhasil diterapkan`);
 
             // Invalidate queries to refetch updated data
@@ -256,10 +231,14 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
         },
     });
 
+    const isRoleChanged = !!user && formData.role !== user.role;
+    const keepsApplied = isRoleChanged && presetsForRole(formData.role, presets).some((p) => p.id === appliedHereId);
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         const payload = {
             ...formData,
+            ...(keepsApplied ? { presetId: appliedHereId } : {}),
             departmentId: formData.departmentId || null,
             siteId: formData.siteId || null,
         };
@@ -358,6 +337,13 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
                                     <option value="USER">User</option>
                                 </select>
                             </div>
+                            {isRoleChanged && (
+                                <p role="status" className="text-xs text-slate-500 dark:text-slate-400">
+                                    {keepsApplied
+                                        ? `Preset ${currentPresetName} tetap dipakai.`
+                                        : `Preset ikut menjadi ${DEFAULT_PRESET_NAME[formData.role]}.`} User perlu login lagi.
+                                </p>
+                            )}
                         </div>
                         <div className="space-y-2">
                             <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Department</label>
@@ -513,7 +499,7 @@ export const EditUserDialog: React.FC<EditUserDialogProps> = ({ isOpen, onClose,
                                     className="flex-1 px-3 py-2 bg-white dark:bg-slate-800 border border-violet-200 dark:border-violet-700 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 outline-none"
                                 >
                                     <option value="">{currentPresetName ? 'Change preset...' : 'Select a preset...'}</option>
-                                    {getFilteredPresetsByRole(formData.role, presets).map((preset) => (
+                                    {presetsForRole(formData.role, presets).map((preset) => (
                                         <option key={preset.id} value={preset.id}>
                                             {preset.name} {preset.isDefault && '(Default)'}
                                         </option>

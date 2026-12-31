@@ -103,3 +103,37 @@ describe('PermissionsService page definitions after the request unification', ()
         expect(service.getAvailablePagesForRole('AGENT').find((page) => page.key === 'devices_access')).toMatchObject({ route: '/devices-access' });
     });
 });
+
+describe('PermissionsService preset changes in the audit log', () => {
+    const preset = { id: 'p-zoom', name: 'User Zoom', targetRole: 'USER', permissions: {} };
+    const build = () => {
+        const userRepo = { findOne: jest.fn(async () => ({ id: 'u-1', fullName: 'CONTOH', role: 'USER', appliedPresetId: 'p-user', appliedPresetName: 'User' })), save: jest.fn() };
+        const permissionRepo = { save: jest.fn(), create: jest.fn((x) => x), delete: jest.fn() };
+        const audit = { logAsync: jest.fn() };
+        const service = new PermissionsService(
+            {} as never, permissionRepo as never, { findOne: jest.fn(async () => preset) } as never, userRepo as never,
+            { delAsync: jest.fn().mockResolvedValue(undefined), delByPattern: jest.fn().mockResolvedValue(undefined) } as never,
+            { notifyPresetChange: jest.fn() } as never, audit as never,
+        );
+        return { service, audit };
+    };
+
+    it('records who changed a preset by hand, before and after', async () => {
+        const { service, audit } = build();
+        await service.applyPresetToUser('u-1', 'p-zoom', 'admin-1');
+        expect(audit.logAsync).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'admin-1', entityId: 'u-1', description: 'Preset changed for CONTOH: User → User Zoom',
+            oldValue: { presetName: 'User' }, newValue: { presetName: 'User Zoom' },
+        }));
+        await service.removePresetFromUser('u-1', 'admin-1');
+        expect(audit.logAsync).toHaveBeenLastCalledWith(expect.objectContaining({ newValue: { presetName: null } }));
+        await service.bulkApplyPreset(['u-1', 'u-2'], 'p-zoom', 'admin-1');
+        expect(audit.logAsync).toHaveBeenCalledTimes(4);
+    });
+
+    it('stays quiet for presets the system applies (new accounts, HRIS sync)', async () => {
+        const { service, audit } = build();
+        await service.applyPresetToUser('u-1', 'p-zoom');
+        expect(audit.logAsync).not.toHaveBeenCalled();
+    });
+});

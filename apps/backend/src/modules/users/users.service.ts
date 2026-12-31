@@ -55,8 +55,8 @@ export class UsersService {
         return this.userEmailService.changeOwnEmail(userId, newEmail, currentPassword, request);
     }
 
-    async updateRole(userId: string, role: UserRole): Promise<User> {
-        return this.userCrudService.updateRole(userId, role);
+    async updateRole(userId: string, role: UserRole, adminId?: string, presetId?: string): Promise<User> {
+        return this.userCrudService.updateRole(userId, role, adminId, presetId);
     }
 
     async setCurrentRefreshToken(refreshToken: string, userId: string) {

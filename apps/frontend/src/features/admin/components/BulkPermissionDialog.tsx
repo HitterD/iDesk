@@ -8,7 +8,7 @@ import { usePermissionPresets } from '@/hooks/usePermissions';
 import { cn } from '@/lib/utils';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock';
-import { getFilteredPresetsByRole } from './EditUserDialog';
+import { presetsForRole } from './agent-management/access-rules';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /** How many selected names to spell out before collapsing into "+N more". */
@@ -46,7 +46,7 @@ export const BulkPermissionDialog: React.FC<BulkPermissionDialogProps> = ({
         if (selectedRoles.length === 0) return [];
         return selectedRoles.reduce<typeof presets>(
             (acc, role) => {
-                const allowedIds = new Set(getFilteredPresetsByRole(role, presets).map(p => p.id));
+                const allowedIds = new Set(presetsForRole(role, presets).map(p => p.id));
                 return acc.filter(p => allowedIds.has(p.id));
             },
             presets

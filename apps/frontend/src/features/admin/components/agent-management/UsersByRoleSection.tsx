@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { ResEmpty } from '@/components/resources/ResourceParts';
 import type { User } from '@/types/admin.types';
 import { AgentTableSkeleton, ErrorState } from './AgentTableSkeletons';
-import { UnifiedUserTable } from './UnifiedUserTable';
+import { UnifiedUserTable, type RowAccessControls } from './UnifiedUserTable';
 
 interface UsersByRoleSectionProps {
     isLoading: boolean;
@@ -23,6 +23,7 @@ interface UsersByRoleSectionProps {
     onResetPassword: (user: User) => void;
     onToggleSelection: (userId: string) => void;
     onSelectAll: () => void;
+    access?: RowAccessControls;
 }
 
 export function UsersByRoleSection({
@@ -41,6 +42,7 @@ export function UsersByRoleSection({
     onResetPassword,
     onToggleSelection,
     onSelectAll,
+    access,
 }: UsersByRoleSectionProps) {
     if (isLoading) {
         return <AgentTableSkeleton />;
@@ -81,6 +83,7 @@ export function UsersByRoleSection({
             selectedIds={selectedUserIds}
             onToggleSelection={onToggleSelection}
             onSelectAll={onSelectAll}
+            access={access}
         />
     );
 }

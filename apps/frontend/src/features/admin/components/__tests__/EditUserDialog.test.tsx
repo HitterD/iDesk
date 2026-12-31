@@ -4,14 +4,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
 import { EditUserDialog } from '../EditUserDialog';
 
-vi.mock('@/lib/api', () => ({ default: { get: vi.fn(async () => ({ data: [] })), patch: vi.fn(async () => ({ data: {} })) } }));
+vi.mock('@/lib/api', () => ({ default: { get: vi.fn(async () => ({ data: [] })), patch: vi.fn(async () => ({ data: {} })), post: vi.fn(async () => ({ data: {} })) } }));
 const LEVELS: Record<string, string> = { 'GENERAL MANAGER': 'OPTIONAL', 'FINANCIAL MANAGER': 'GM_ONLY' };
 /** The server's answer: only a clear title on an account with a NIK counts. */
 const answer = async (url: string, options?: { params?: { jobTitle: string; hasNik: boolean } }) => ({
     data: url.includes('signer-policy') ? { policy: (options?.params?.hasNik && LEVELS[options.params.jobTitle]) || 'STANDARD', unknownFields: options?.params?.jobTitle === 'COFFEE SHOP DIRECTOR' ? ['COFFEE', 'SHOP'] : [] } : [],
 });
 beforeEach(() => { vi.mocked(api.get).mockImplementation(answer as never); });
-vi.mock('@/hooks/usePermissions', () => ({ usePermissionPresets: () => ({ data: [] }) }));
+const PRESETS = [
+    { id: 'p-user', name: 'User', targetRole: 'USER' },
+    { id: 'p-agent', name: 'Agent', targetRole: 'AGENT' },
+    { id: 'p-oracle', name: 'Agent Oracle', targetRole: 'AGENT' },
+];
+vi.mock('@/hooks/usePermissions', () => ({ usePermissionPresets: () => ({ data: PRESETS }) }));
 afterEach(cleanup);
 
 const USER = { id: 'u-1', fullName: 'CONTOH PENGGUNA', email: 'contoh@x.test', role: 'USER' as const };
@@ -48,4 +53,23 @@ it('says what "Otomatis" comes down to, also while the job title is being change
 it('explains a GM or director title with an unknown field, and what to choose', async () => {
     open({ ...USER, employeeId: '1', jobTitle: 'COFFEE SHOP DIRECTOR' });
     expect(await screen.findByText(/"COFFEE SHOP" tidak dikenal sebagai bidang. Kalau memang GM ke atas, pilih "Opsional"/)).toBeInTheDocument();
+});
+
+it('says that a new role brings its own preset, and leaves the choice to the server', async () => {
+    open(USER);
+    fireEvent.change(screen.getByDisplayValue('User'), { target: { value: 'AGENT_ORACLE' } });
+    expect(screen.getByText('Preset ikut menjadi Agent Oracle. User perlu login lagi.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/users/u-1', expect.objectContaining({ role: 'AGENT_ORACLE' })));
+    expect(vi.mocked(api.patch).mock.lastCall?.[1]).not.toHaveProperty('presetId');
+});
+
+it('keeps the preset that was applied here for the new role', async () => {
+    open(USER);
+    fireEvent.change(screen.getByDisplayValue('User'), { target: { value: 'AGENT' } });
+    fireEvent.change(screen.getByDisplayValue('Select a preset...'), { target: { value: 'p-oracle' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Preset Agent Oracle tetap dipakai. User perlu login lagi.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/users/u-1', expect.objectContaining({ role: 'AGENT', presetId: 'p-oracle' })));
 });

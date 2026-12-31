@@ -90,7 +90,7 @@ export const BulkRoleChangeDialog: React.FC<BulkRoleChangeDialogProps> = ({
                 {/* Content */}
                 <div className="p-6 space-y-4 overflow-y-auto">
                     <p id="bulk-role-hint" className="text-sm text-slate-500 dark:text-slate-400">
-                        Select the new role to assign to the selected users:
+                        Select the new role to assign to the selected users. Each preset moves to the default of that role, and the users need to sign in again.
                     </p>
 
                     {/* Role Options — driven by ROLE_ORDER so a newly added role can never
