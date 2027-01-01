@@ -447,8 +447,8 @@ export class RequestFlowReviewService {
         const siteId = ctx.ticket.siteId ?? null;
         for (const id of ids) {
             if (!(await this.userRepo.exists({ where: { id, isActive: true } }))) throw new BadRequestException(MESSAGES.inactive);
-            // An approver must belong to the ticket's own site: never sign off a request of another site.
-            if (siteId && !(await this.userRepo.exists({ where: { id, isActive: true, siteId } }))) throw new BadRequestException(MESSAGES.otherSite);
+            // Hardware keeps same-site approvers; E-Form permits active cross-site signers (e.g. HO/JTB GM or Kadiv).
+            if (ctx.kind !== 'EFORM' && siteId && !(await this.userRepo.exists({ where: { id, isActive: true, siteId } }))) throw new BadRequestException(MESSAGES.otherSite);
         }
     }
 

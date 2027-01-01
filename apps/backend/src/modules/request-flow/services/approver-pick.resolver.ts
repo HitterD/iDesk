@@ -25,9 +25,8 @@ async function resolveOne(
     }
     if (pick.userId) {
         if (pick.userId === requester.id) throw new BadRequestException(`${label} tidak boleh pemohon sendiri`);
-        const user = await users.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
-        // A user of another site is reported as "not found": the form never reveals who exists elsewhere.
-        if (!user || !requester.siteId || user.siteId !== requester.siteId) throw new BadRequestException(messages.inactive);
+        const user = await users.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle'] });
+        if (!user) throw new BadRequestException(messages.inactive);
         // The requester may correct the job title printed on the form; the account itself is not changed.
         return { userId: user.id, name: user.fullName, jobTitle: (pick.jobTitle?.trim() || user.jobTitle || '').trim() };
     }
@@ -40,8 +39,8 @@ async function resolveOne(
 }
 
 /**
- * The signers of an e-form (slot 1 and slot 2), each a registered user of the requester's site or a person typed by
- * hand. Throws a 400 for a missing slot that is `required`, the requester themself, the same person twice, or an inactive/other-site user.
+ * The signers of an e-form (slot 1 and slot 2), each an active registered user (any site) or a person typed by
+ * hand. Throws a 400 for a missing slot that is `required`, the requester themself, the same person twice, or an inactive user.
  */
 export async function resolveApprovers(
     users: Repository<User>, requester: ApproverRequester, formType: EFormType,

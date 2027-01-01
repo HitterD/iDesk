@@ -76,6 +76,7 @@ const SIGNED_FORM_UPLOAD = {
 /** Also listed in the CORS `exposedHeaders` of main.ts. */
 const DOCUMENT_FORM_HEADER = 'X-Document-Form';
 const TWO_PAGE_REASON_HEADER = 'X-Two-Page-Reason';
+const APPROVER_TRUNCATED_HEADER = 'X-Approver-Truncated';
 
 const actorOf = (req: { user: AuthenticatedUser }): FlowActor => ({
     userId: req.user.userId, role: req.user.role, siteId: req.user.siteId ?? null, fullName: req.user.fullName,
@@ -123,9 +124,15 @@ export class RequestFlowController {
     @Get('eform/approver-options')
     @Throttle({ default: { limit: 60, ttl: 60_000 } })
     @Roles(...REQUESTER_ROLES)
-    @ApiOperation({ summary: 'Employees of my own site I may name as signer on an E-Form (never other sites, never me)' })
-    approverOptions(@Request() req: { user: AuthenticatedUser }, @Query('q') q?: string) {
-        return this.approverDirectory.search(req.user.userId, q?.slice(0, 80));
+    @ApiOperation({ summary: 'Active employees I may name as signer on an E-Form (own site ranked first, never me)' })
+    async approverOptions(
+        @Request() req: { user: AuthenticatedUser },
+        @Query('q') q: string | undefined,
+        @Res({ passthrough: true }) res: Response,
+    ) {
+        const { items, truncated } = await this.approverDirectory.search(req.user.userId, q?.slice(0, 80));
+        res.setHeader(APPROVER_TRUNCATED_HEADER, String(truncated));
+        return items;
     }
 
     @Get('eform/signer-policy')
@@ -233,9 +240,16 @@ export class RequestFlowController {
     @Get(':ticketId/approver-options')
     @Throttle({ default: { limit: 60, ttl: 60_000 } })
     @Roles(...REQUEST_PROCESSOR_ROLES)
-    @ApiOperation({ summary: 'Approvers IT may pick when reviewing this ticket: only users of the ticket site, never the requester' })
-    ticketApproverOptions(@Request() req: { user: AuthenticatedUser }, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Query('q') q?: string) {
-        return this.approverDirectory.searchForTicket({ role: req.user.role, siteId: req.user.siteId ?? null }, ticketId, q?.slice(0, 80));
+    @ApiOperation({ summary: 'Approvers IT may pick when reviewing this ticket (E-Form: all sites, ticket site first; Hardware: ticket site only)' })
+    async ticketApproverOptions(
+        @Request() req: { user: AuthenticatedUser },
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Query('q') q: string | undefined,
+        @Res({ passthrough: true }) res: Response,
+    ) {
+        const { items, truncated } = await this.approverDirectory.searchForTicket({ role: req.user.role, siteId: req.user.siteId ?? null }, ticketId, q?.slice(0, 80));
+        res.setHeader(APPROVER_TRUNCATED_HEADER, String(truncated));
+        return items;
     }
 
     @Get(':ticketId')
