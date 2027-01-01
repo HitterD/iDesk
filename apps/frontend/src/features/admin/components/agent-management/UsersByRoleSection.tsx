@@ -15,11 +15,12 @@ interface UsersByRoleSectionProps {
     searchQuery: string;
     /** True when any filter other than the default is set, so the empty state can offer a reset. */
     hasActiveFilters: boolean;
-    selectedUserIds: Set<string>;
+    selectedUserIds: ReadonlySet<string>;
     onResetFilters: () => void;
     onAddUser: () => void;
     onEdit: (user: User) => void;
     onDelete: (user: User) => void;
+    onSetActive: (user: User, isActive: boolean) => void;
     onResetPassword: (user: User) => void;
     onToggleSelection: (userId: string) => void;
     onSelectAll: () => void;
@@ -39,6 +40,7 @@ export function UsersByRoleSection({
     onAddUser,
     onEdit,
     onDelete,
+    onSetActive,
     onResetPassword,
     onToggleSelection,
     onSelectAll,
@@ -79,6 +81,7 @@ export function UsersByRoleSection({
             searchQuery={searchQuery}
             onEdit={onEdit}
             onDelete={onDelete}
+            onSetActive={onSetActive}
             onResetPassword={onResetPassword}
             selectedIds={selectedUserIds}
             onToggleSelection={onToggleSelection}

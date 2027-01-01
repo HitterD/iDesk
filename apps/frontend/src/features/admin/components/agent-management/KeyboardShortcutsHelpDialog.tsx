@@ -11,8 +11,6 @@ interface KeyboardShortcutsHelpDialogProps {
 
 /** Keep in sync with the handler in BentoAdminAgentsPage — a wrong hint is worse than none. */
 const SHORTCUTS: Array<{ action: string; keys: string }> = [
-    { action: 'Select all users', keys: 'Ctrl + Shift + A' },
-    { action: 'Delete selected', keys: 'Ctrl + Delete' },
     { action: 'Show this help', keys: '?' },
     { action: 'Close dialogs', keys: 'Escape' },
 ];

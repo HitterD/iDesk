@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pencil, KeyRound, Trash2, CheckSquare, Square, MoreHorizontal, Copy } from 'lucide-react';
+import { Pencil, KeyRound, Power, Trash2, CheckSquare, Square, MoreHorizontal, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { User } from '@/types/admin.types';
 import { getRoleLabel, highlightText, formatLastActive, type UserRoleKey } from './agent-utils';
@@ -9,7 +9,7 @@ import type { PermissionPreset } from '@/hooks/usePermissions';
 import { PresenceDot, PresenceBadge } from '@/components/ui/PresenceDot';
 import { DashAvatar } from '@/features/dashboard/components/DashboardParts';
 import { ResBub, ResRow, ResTable } from '@/components/resources/ResourceParts';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import '@/components/management/management.css';
 
 /** Mockup agents.html `.table.d` columns: user, role, site, status, presence, preset, actions, select. */
@@ -55,13 +55,14 @@ export const UnifiedUserTable: React.FC<{
     searchQuery: string;
     onEdit: (user: User) => void;
     onDelete: (user: User) => void;
+    onSetActive: (user: User, isActive: boolean) => void;
     onResetPassword: (user: User) => void;
-    selectedIds: Set<string>;
+    selectedIds: ReadonlySet<string>;
     onToggleSelection: (id: string) => void;
     onSelectAll: () => void;
     /** Omitted: role and preset are shown as text. */
     access?: RowAccessControls;
-}> = ({ users, searchQuery, onEdit, onDelete, onResetPassword, selectedIds, onToggleSelection, onSelectAll, access }) => {
+}> = ({ users, searchQuery, onEdit, onDelete, onSetActive, onResetPassword, selectedIds, onToggleSelection, onSelectAll, access }) => {
     const allSelected = users.length > 0 && users.every(u => selectedIds.has(u.id));
 
     return (
@@ -81,6 +82,7 @@ export const UnifiedUserTable: React.FC<{
             foot={<><span>Menampilkan {users.length} user</span><span className="res-muted">{access ? 'Klik Role atau Preset untuk menggantinya' : 'Hanya Admin yang bisa mengganti role dan preset'}</span></>}>
             {users.map((user) => {
                 const active = user.isActive !== false;
+                const isSelf = access !== undefined && user.id === access.currentUserId;
                 const checkedCount = selectedIds.has(user.id) ? selectedIds.size : 0;
                 return (
                     <ResRow key={user.id} className="is-static">
@@ -102,7 +104,7 @@ export const UnifiedUserTable: React.FC<{
                         <span className="mg-u-role min-w-0">
                             <small className="mg-u-label" aria-hidden="true">Role</small>
                             {access
-                                ? <RolePicker user={user} presets={access.presets} isSelf={user.id === access.currentUserId} isSaving={access.savingIds.has(user.id)}
+                                ? <RolePicker user={user} presets={access.presets} isSelf={isSelf} isSaving={access.savingIds.has(user.id)}
                                     selectedCount={checkedCount} onChange={(role) => access.onChangeRole(user, role)} />
                                 : <ResBub color="var(--dash-gray)" plain>{getRoleLabel(user.role)}</ResBub>}
                         </span>
@@ -129,8 +131,13 @@ export const UnifiedUserTable: React.FC<{
                                     <button type="button" className="res-icon-btn" title="Lainnya" aria-label={`Aksi lain untuk ${user.fullName}`}><MoreHorizontal aria-hidden="true" /></button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <DropdownMenuItem onClick={() => onDelete(user)} variant="destructive">
-                                        <Trash2 className="w-4 h-4" aria-hidden="true" />Hapus user
+                                    {/* Your own account: one click here would lock you out. */}
+                                    <DropdownMenuItem onSelect={() => onSetActive(user, !active)} disabled={isSelf}>
+                                        <Power aria-hidden="true" />{active ? 'Nonaktifkan' : 'Aktifkan'}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => onDelete(user)} disabled={isSelf} variant="destructive">
+                                        <Trash2 aria-hidden="true" />Hapus permanen…
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>

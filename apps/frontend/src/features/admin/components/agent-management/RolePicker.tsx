@@ -89,7 +89,7 @@ export function OnlyThisRow({ user, selectedCount }: { user: User; selectedCount
     return (
         <p className="mg-access-note">
             <Info aria-hidden="true" />
-            <span>Hanya mengganti {user.fullName}. Untuk {selectedCount} user yang dipilih, pakai tombol “{selectedCount} Selected” di atas.</span>
+            <span>Hanya mengganti {user.fullName}. Untuk {selectedCount} user yang dipilih, pakai tombol di bilah bawah daftar.</span>
         </p>
     );
 }
