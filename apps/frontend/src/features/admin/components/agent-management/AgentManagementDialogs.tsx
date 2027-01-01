@@ -4,7 +4,7 @@ import { ResetPasswordDialog } from '../ResetPasswordDialog';
 import { EditUserDialog } from '../EditUserDialog';
 import { AgentDetailModal } from '../AgentDetailModal';
 import { PresetDrawer } from '../PresetDrawer';
-import { ExportPreviewDialog } from '../ExportPreviewDialog';
+import { ExportUsersDialog, type ExportTarget } from '../ExportUsersDialog';
 import { AgentComparisonDialog } from '../AgentComparisonDialog';
 import { OnboardingTutorial } from '../OnboardingTutorial';
 import { ExportPdfDialog } from '../ExportPdfDialog';
@@ -26,10 +26,10 @@ interface AgentManagementDialogsProps {
     agentStats: AgentStats[];
     presetManageOpen: boolean;
     onPresetManageClose: () => void;
-    exportPreviewOpen: boolean;
-    onExportPreviewClose: () => void;
+    /** What to export; null while the dialog is closed. */
+    exportTarget: ExportTarget | null;
+    onExportClose: () => void;
     selectedSite: string;
-    selectedRole: string;
     comparisonOpen: boolean;
     onComparisonClose: () => void;
     /** The two agents checked on the Kinerja Agent tab. */
@@ -57,10 +57,9 @@ export function AgentManagementDialogs({
     agentStats,
     presetManageOpen,
     onPresetManageClose,
-    exportPreviewOpen,
-    onExportPreviewClose,
+    exportTarget,
+    onExportClose,
     selectedSite,
-    selectedRole,
     comparisonOpen,
     onComparisonClose,
     comparisonAgents,
@@ -118,13 +117,7 @@ export function AgentManagementDialogs({
                 onClose={onPresetManageClose}
             />
 
-            {/* Export Preview Dialog */}
-            <ExportPreviewDialog
-                isOpen={exportPreviewOpen}
-                onClose={onExportPreviewClose}
-                siteFilter={selectedSite}
-                roleFilter={selectedRole}
-            />
+            {exportTarget && <ExportUsersDialog target={exportTarget} onClose={onExportClose} />}
 
             {/* Agent Comparison Dialog */}
             <AgentComparisonDialog

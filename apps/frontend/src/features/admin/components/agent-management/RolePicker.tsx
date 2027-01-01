@@ -61,7 +61,7 @@ export function RolePicker({ user, presets, isSelf, isSaving, selectedCount, onC
         <AccessPopover open={open} onOpenChange={handleOpenChange} person={personLine(user)}
             title={!picked ? 'Ganti role' : picked === 'ADMIN' ? 'Jadikan Admin?' : 'Ganti role?'}
             trigger={(
-                <button type="button" className={cn('dash-bub is-btn mg-role-bub', isStaff && 'is-staff')} aria-label={`Role ${user.fullName}: ${label}. Ganti`}>
+                <button type="button" className={cn('dash-bub is-btn mg-role-bub', isStaff ? 'is-staff' : 'is-quiet')} aria-label={`Role ${user.fullName}: ${label}. Ganti`}>
                     {isStaff && <Icon aria-hidden="true" />}
                     <span className="truncate">{label}</span>
                     <ChevronDown className="mg-caret" aria-hidden="true" />

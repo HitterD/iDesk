@@ -2,7 +2,10 @@
 export { AgentCard } from './AgentCard';
 export { StatCard } from './StatCard';
 export { AgentCardErrorBoundary } from './AgentCardErrorBoundary';
-export { AgentPaginationBar } from './AgentPaginationBar';
+export { UserListPager } from './UserListPager';
+export { UserListSummary } from './UserListSummary';
+export { QuickViews } from './QuickViews';
+export { UserFilterSheet } from './UserFilterSheet';
 export { KeyboardShortcutsHelpDialog } from './KeyboardShortcutsHelpDialog';
 export { AgentStatsDashboard } from './AgentStatsDashboard';
 export { AgentManagementHeader } from './AgentManagementHeader';

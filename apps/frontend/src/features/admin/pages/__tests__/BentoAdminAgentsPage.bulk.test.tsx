@@ -9,7 +9,7 @@ import { BentoAdminAgentsPage } from '../BentoAdminAgentsPage';
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/stores/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'ADMIN', siteId: null } }) }));
-vi.mock('@/components/ui/PresenceDot', () => ({ PresenceDot: () => null, PresenceBadge: () => null }));
+vi.mock('@/components/ui/PresenceDot', () => ({ PresenceDot: () => null }));
 vi.mock('../../components/OnboardingTutorial', () => ({ OnboardingTutorial: () => null, shouldShowOnboarding: () => false }));
 
 interface ToastOptions { action: { label: string; onClick: () => void } }
@@ -50,7 +50,7 @@ describe('bulk actions on the user list', () => {
     it('keeps a selection across pages and names the people who are not on screen before changing them', async () => {
         renderPage();
         await check('CONTOH SATU');
-        await click('Next page');
+        await click('Halaman berikutnya');
         await check('CONTOH TIGA');
         expect(screen.getByText('2 dipilih')).toBeInTheDocument();
 

@@ -1,4 +1,4 @@
-import { ChevronUp, Layers, MapPin, MoreHorizontal, Power, Shield, Trash2, X } from 'lucide-react';
+import { ChevronUp, Download, Layers, MapPin, MoreHorizontal, Power, Shield, Trash2, X } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { User } from '@/types/admin.types';
 import { isActiveUser, type BulkAction } from './bulk-plan';
@@ -8,6 +8,7 @@ interface BulkActionBarProps {
     /** Rows on screen now; the rest of the selection is counted so it is never changed unseen. */
     visibleIds: ReadonlySet<string>;
     onAction: (action: BulkAction) => void;
+    onExport: () => void;
     onShowList: () => void;
     onClear: () => void;
 }
@@ -19,14 +20,18 @@ const PICK_ACTIONS = [
 ] as const;
 
 /** Actions for the checked users, under the list they were checked in. */
-export function BulkActionBar({ users, visibleIds, onAction, onShowList, onClear }: BulkActionBarProps) {
+export function BulkActionBar({ users, visibleIds, onAction, onExport, onShowList, onClear }: BulkActionBarProps) {
     if (users.length === 0) return null;
     const hidden = users.filter((user) => !visibleIds.has(user.id)).length;
     const status = users.some(isActiveUser)
         ? { action: 'deactivate', label: 'Nonaktifkan' } as const
         : { action: 'activate', label: 'Aktifkan' } as const;
-    const deleteItem = (
-        <DropdownMenuItem variant="destructive" onSelect={() => onAction('delete')}><Trash2 aria-hidden="true" />Hapus permanen…</DropdownMenuItem>
+    const lastItems = (
+        <>
+            <DropdownMenuItem onSelect={onExport}><Download aria-hidden="true" />Export {users.length} user ini</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => onAction('delete')}><Trash2 aria-hidden="true" />Hapus permanen…</DropdownMenuItem>
+        </>
     );
 
     return (
@@ -46,7 +51,7 @@ export function BulkActionBar({ users, visibleIds, onAction, onShowList, onClear
                     <DropdownMenuTrigger asChild>
                         <button type="button" className="mg-u-bulk-btn is-icon" aria-label="Aksi massal lain" title="Aksi massal lain"><MoreHorizontal aria-hidden="true" /></button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent side="top" align="end">{deleteItem}</DropdownMenuContent>
+                    <DropdownMenuContent side="top" align="end">{lastItems}</DropdownMenuContent>
                 </DropdownMenu>
             </span>
             <span className="mg-u-bulk-narrow">
@@ -59,8 +64,7 @@ export function BulkActionBar({ users, visibleIds, onAction, onShowList, onClear
                             <DropdownMenuItem key={action} onSelect={() => onAction(action)}><Icon aria-hidden="true" />{long}</DropdownMenuItem>
                         ))}
                         <DropdownMenuItem onSelect={() => onAction(status.action)}><Power aria-hidden="true" />{status.label}</DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        {deleteItem}
+                        {lastItems}
                     </DropdownMenuContent>
                 </DropdownMenu>
             </span>

@@ -11,8 +11,9 @@ interface KeyboardShortcutsHelpDialogProps {
 
 /** Keep in sync with the handler in BentoAdminAgentsPage — a wrong hint is worse than none. */
 const SHORTCUTS: Array<{ action: string; keys: string }> = [
-    { action: 'Show this help', keys: '?' },
-    { action: 'Close dialogs', keys: 'Escape' },
+    { action: 'Ke kotak pencarian', keys: '/' },
+    { action: 'Buka daftar ini', keys: '?' },
+    { action: 'Tutup menu atau dialog', keys: 'Escape' },
 ];
 
 export function KeyboardShortcutsHelpDialog({ open, onClose }: KeyboardShortcutsHelpDialogProps) {
@@ -40,7 +41,7 @@ export function KeyboardShortcutsHelpDialog({ open, onClose }: KeyboardShortcuts
             >
                 <h3 id="keyboard-shortcuts-title" className="text-lg font-bold text-slate-800 dark:text-white mb-4 flex items-center gap-2">
                     <Keyboard className="w-5 h-5 text-primary" aria-hidden="true" />
-                    Keyboard Shortcuts
+                    Pintasan keyboard
                 </h3>
                 <dl className="space-y-3">
                     {SHORTCUTS.map(({ action, keys }) => (
@@ -57,7 +58,7 @@ export function KeyboardShortcutsHelpDialog({ open, onClose }: KeyboardShortcuts
                     onClick={onClose}
                     className="mt-4 w-full min-h-[44px] py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                 >
-                    Close
+                    Tutup
                 </button>
             </div>
         </div>,

@@ -16,7 +16,7 @@ interface TutorialStep {
 
 const TUTORIAL_STEPS: TutorialStep[] = [
     {
-        title: 'Selamat datang di Agent Management',
+        title: 'Selamat datang di Pengguna & Agent',
         description: 'Kelola seluruh tim support dari satu halaman: lihat agen, pantau performa, dan atur hak akses.',
         icon: Users,
     },
@@ -27,12 +27,12 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     },
     {
         title: 'Import & Export',
-        description: 'Import menambah banyak user sekaligus dari CSV (dengan pratinjau sebelum disimpan). Export mengunduh data user sebagai CSV atau Excel.',
+        description: 'Keduanya ada di Kelola data. Import menambah banyak user sekaligus dari CSV (dengan pratinjau sebelum disimpan). Export mengunduh user yang sedang tampil sebagai CSV atau Excel.',
         icon: Upload,
     },
     {
         title: 'Cari & filter',
-        description: 'Cari agen berdasarkan nama atau email. Saring berdasarkan site atau role lewat menu dropdown.',
+        description: 'Cari user dengan nama, email, atau NIK. Tampilan cepat di atas daftar menunjukkan akun yang perlu dicek, misalnya preset yang tidak cocok.',
         icon: Search,
     },
     {
@@ -43,7 +43,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     {
         title: 'Pintasan keyboard',
         // Must match the handler in BentoAdminAgentsPage.
-        description: 'Tekan ? kapan saja untuk melihat pintasan, dan Escape untuk menutup dialog.',
+        description: 'Tekan / untuk mencari, ? untuk melihat pintasan, dan Escape untuk menutup dialog.',
         icon: Keyboard,
     },
     {

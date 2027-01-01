@@ -34,7 +34,7 @@ function Harness({ users, selectedIds = [] }: { users: User[]; selectedIds?: str
     const { savingIds, changeRole, changePreset } = useAccessChange();
     return (
         <UnifiedUserTable users={users} searchQuery="" onEdit={vi.fn()} onDelete={vi.fn()} onSetActive={vi.fn()} onResetPassword={vi.fn()}
-            selectedIds={new Set(selectedIds)} onToggleSelection={vi.fn()} onSelectAll={vi.fn()}
+            selectedIds={new Set(selectedIds)} onToggleSelection={vi.fn()} onSelectAll={vi.fn()} sort="fullName" sortDirection="ASC" onSort={vi.fn()}
             access={{ presets: PRESETS, currentUserId: 'me', savingIds, onChangeRole: changeRole, onChangePreset: changePreset, onManagePresets }} />
     );
 }

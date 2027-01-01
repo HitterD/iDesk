@@ -21,12 +21,13 @@ interface UserBulkActionsProps {
     dialog: BulkDialog | null;
     onDialogChange: (dialog: BulkDialog | null) => void;
     isSaving: boolean;
+    onExport: (users: readonly User[]) => void;
     /** Resolves to the users whose change was not saved. */
     onRun: (change: BulkChange, users: readonly User[]) => Promise<User[]>;
 }
 
 /** Bar for the checked users plus the dialogs it opens; the row menu opens the same dialogs for one user. */
-export function UserBulkActions({ selection, visibleUsers, currentUserId, presets, sites, dialog, onDialogChange, isSaving, onRun }: UserBulkActionsProps) {
+export function UserBulkActions({ selection, visibleUsers, currentUserId, presets, sites, dialog, onDialogChange, isSaving, onExport, onRun }: UserBulkActionsProps) {
     const visibleIds = useMemo(() => new Set(visibleUsers.map((user) => user.id)), [visibleUsers]);
     const close = () => onDialogChange(null);
 
@@ -42,7 +43,7 @@ export function UserBulkActions({ selection, visibleUsers, currentUserId, preset
         <>
             <BulkActionBar users={selection.users} visibleIds={visibleIds}
                 onAction={(action) => onDialogChange({ kind: 'action', action, users: selection.users, isSelection: true })}
-                onShowList={() => onDialogChange({ kind: 'list' })} onClear={selection.clear} />
+                onExport={() => onExport(selection.users)} onShowList={() => onDialogChange({ kind: 'list' })} onClear={selection.clear} />
             {dialog?.kind === 'list' && selection.users.length > 0 && (
                 <SelectedUsersDialog users={selection.users} visibleIds={visibleIds} onRemove={selection.remove}
                     onClear={() => { selection.clear(); close(); }} onClose={close} />

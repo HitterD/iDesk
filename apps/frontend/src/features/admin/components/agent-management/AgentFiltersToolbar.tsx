@@ -1,11 +1,11 @@
-import { Search, X, ChevronDown, LayoutGrid, Rows3 } from 'lucide-react';
+import { Search, X, ChevronDown, LayoutGrid, Rows3, SlidersHorizontal } from 'lucide-react';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
 import type { PaginationMeta } from '@/types/admin.types';
-import { ROLE_ORDER, getRoleConfig, getRoleLabel, type UserRoleKey } from './agent-types';
-import { STATUS_FILTER_LABELS, STATUS_FILTERS, type StatusFilter } from './useAgentPageParams';
+import { ROLE_ORDER, getRoleConfig, getRoleLabel } from './agent-types';
+import type { RoleFilter } from './useAgentPageParams';
 
-type RoleFilter = 'ALL' | UserRoleKey;
 
 /** "All Roles" first, then every assignable role, most-privileged first. */
 const ROLE_FILTERS: RoleFilter[] = ['ALL', ...[...ROLE_ORDER].reverse()];
@@ -25,8 +25,8 @@ interface AgentFiltersToolbarProps {
     siteCounts?: Record<string, number>;
     /** Role filter, shown when given. */
     role?: { selected: RoleFilter; onChange: (role: RoleFilter) => void; meta: PaginationMeta | undefined };
-    /** Account status filter, shown when given. */
-    status?: { selected: StatusFilter; onChange: (status: StatusFilter) => void };
+    /** One button for every filter on a phone, in place of the menus, shown when given. */
+    sheet?: { activeCount: number; onOpen: () => void };
     /** Grid/table switch, shown when given. */
     view?: { mode: 'grid' | 'table'; onChange: (mode: 'grid' | 'table') => void };
 }
@@ -43,13 +43,13 @@ export function AgentFiltersToolbar({
     onSiteChange,
     siteCounts,
     role,
-    status,
     view,
+    sheet,
 }: AgentFiltersToolbarProps) {
     const siteLabel = sites.find((s) => s.code === selectedSite)?.code ?? selectedSite;
     const siteText = selectedSite === 'ALL' ? 'Semua' : siteLabel;
     return (
-        <div className="res-filters">
+        <div className={cn('res-filters', sheet && 'mg-u-filters')}>
             <label className="queue-field" htmlFor={searchId}>
                 <Search aria-hidden="true" />
                 <input id={searchId} type="search" placeholder={searchPlaceholder} value={searchQuery}
@@ -60,10 +60,11 @@ export function AgentFiltersToolbar({
                 {searchQuery && (
                     <button type="button" className="queue-field-clear" onClick={() => onSearchChange('')} aria-label="Hapus pencarian" title="Hapus pencarian"><X aria-hidden="true" /></button>
                 )}
+                {!searchQuery && <kbd className="mg-u-kbd" title="Tekan / untuk mencari" aria-hidden="true">/</kbd>}
             </label>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                    <button type="button" className="queue-pop" aria-label={`Filter site: ${siteText}`} disabled={isAgentRole}>
+                    <button type="button" className={cn('queue-pop', sheet && 'mg-hide-sm', selectedSite !== 'ALL' && !isAgentRole && 'is-on')} aria-label={`Filter site: ${siteText}`} disabled={isAgentRole}>
                         <span className="queue-pop-k">Site</span><span className="queue-pop-v">{siteText}</span><ChevronDown aria-hidden="true" />
                     </button>
                 </DropdownMenuTrigger>
@@ -72,28 +73,17 @@ export function AgentFiltersToolbar({
                         {sites.map((site) => (
                             <DropdownMenuRadioItem key={site.code} value={site.code}>
                                 <span title={site.name}>{site.code === 'ALL' ? 'Semua' : site.code}</span>
-                                {siteCounts && <span className="ml-auto pl-3 res-muted tabular-nums">{siteCounts[site.code] || 0}</span>}
+                                {siteCounts && <span className="ml-auto pl-3 res-muted tabular-nums">{siteCounts[site.code] ?? (site.code === 'ALL' ? '' : 0)}</span>}
                             </DropdownMenuRadioItem>
                         ))}
                     </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
             </DropdownMenu>
             {role && <RoleFilterMenu {...role} />}
-            {status && (
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <button type="button" className="queue-pop" aria-label={`Filter status: ${STATUS_FILTER_LABELS[status.selected]}`}>
-                            <span className="queue-pop-k">Status</span><span className="queue-pop-v">{STATUS_FILTER_LABELS[status.selected]}</span><ChevronDown aria-hidden="true" />
-                        </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="res-pop-menu" aria-label="Filter status">
-                        <DropdownMenuRadioGroup value={status.selected} onValueChange={(v) => status.onChange(v as StatusFilter)}>
-                            {STATUS_FILTERS.map((value) => (
-                                <DropdownMenuRadioItem key={value} value={value}>{STATUS_FILTER_LABELS[value]}</DropdownMenuRadioItem>
-                            ))}
-                        </DropdownMenuRadioGroup>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+            {sheet && (
+                <button type="button" className={cn('queue-pop mg-u-filter-btn', sheet.activeCount > 0 && 'is-on')} onClick={sheet.onOpen} aria-haspopup="dialog">
+                    <SlidersHorizontal aria-hidden="true" /><span className="queue-pop-v">Filter{sheet.activeCount > 0 && ` · ${sheet.activeCount}`}</span>
+                </button>
             )}
             {view && (
                 <SegmentedControl aria-label="Mode tampilan" className="dash-seg" value={view.mode} onValueChange={view.onChange} options={[
@@ -108,12 +98,12 @@ export function AgentFiltersToolbar({
 function RoleFilterMenu({ selected, onChange, meta }: NonNullable<AgentFiltersToolbarProps['role']>) {
     const roleText = selected === 'ALL' ? 'Semua' : getRoleLabel(selected);
     const roleCount = (r: RoleFilter) => r === 'ALL'
-        ? (meta?.total ?? 0)
+        ? Object.values(meta?.roleCounts ?? {}).reduce((sum, n) => sum + n, 0)
         : (meta?.roleCounts?.[r as keyof typeof meta.roleCounts] ?? 0);
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <button type="button" className="queue-pop" aria-label={`Filter role: ${roleText}`}>
+                <button type="button" className={cn('queue-pop mg-hide-sm', selected !== 'ALL' && 'is-on')} aria-label={`Filter role: ${roleText}`}>
                     <span className="queue-pop-k">Role</span><span className="queue-pop-v">{roleText}</span><ChevronDown aria-hidden="true" />
                 </button>
             </DropdownMenuTrigger>
