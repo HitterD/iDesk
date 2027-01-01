@@ -366,7 +366,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     sites={sitesData}
                     onResetPassword={fromPanel(handleResetPassword)}
                     onSetActive={handleSetActive}
-                    onDelete={fromPanel(handleDeleteUser)}
+                    // The delete dialog lives with the user list.
+                    onDelete={isUsersTab ? fromPanel(handleDeleteUser) : undefined}
                     access={accessControls && { ...accessControls, onManagePresets: () => fromPanel(setIsPresetManageOpen)(true) }}
                 />
             )}

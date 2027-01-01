@@ -20,7 +20,12 @@ import { useEformSigners } from './eform-signers';
 import { UserProfileForm } from './UserProfileForm';
 import type { RowAccessControls, UserRowActions } from './UnifiedUserTable';
 
-interface UserPanelProps extends Omit<UserRowActions, 'onEdit'> {
+interface PanelActions extends Omit<UserRowActions, 'onEdit' | 'onDelete'> {
+    /** Left out where the page has no delete dialog to show. */
+    onDelete?: (user: User) => void;
+}
+
+interface UserPanelProps extends PanelActions {
     user: User;
     isEditing: boolean;
     onEditingChange: (isEditing: boolean) => void;
@@ -103,7 +108,7 @@ function PanelHead({ user, isSelf }: { user: User; isSelf: boolean }) {
     );
 }
 
-interface PanelOverviewProps extends Omit<UserRowActions, 'onEdit'> {
+interface PanelOverviewProps extends PanelActions {
     user: User;
     isSelf: boolean;
     access?: RowAccessControls;
@@ -127,7 +132,7 @@ function PanelOverview({ user, isSelf, access, onEdit, onResetPassword, onSetAct
                         <h3 id="user-panel-more" className="mg-u-panel-h">Lainnya</h3>
                         <div className="mg-u-panel-more">
                             <Link className="mg-u-link" to={`${ROUTES.ADMIN.AUDIT_LOGS}?entityId=${user.id}`}>Riwayat perubahan di Audit Logs</Link>
-                            {!isSelf && <button type="button" className="mg-u-link is-danger" onClick={() => onDelete(user)}>Hapus permanen…</button>}
+                            {!isSelf && onDelete && <button type="button" className="mg-u-link is-danger" onClick={() => onDelete(user)}>Hapus permanen…</button>}
                         </div>
                     </section>
                 )}
