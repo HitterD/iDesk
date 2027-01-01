@@ -14,6 +14,7 @@ import {
     Delete,
     Query,
     Optional,
+    HttpCode,
     BadRequestException,
     ServiceUnavailableException,
 } from '@nestjs/common';
@@ -37,6 +38,8 @@ import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangeEmailDto } from './dto/change-email.dto';
 import { UserPaginationDto } from './dto/user-pagination.dto';
+import { ExportSelectedUsersDto, ExportUsersQueryDto, type UserExportFormat } from './dto/export-users.dto';
+import type { UserListFilterOptions } from './user-list-filter.util';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ApiTags, ApiOperation, ApiResponse, ApiConsumes, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { MULTER_OPTIONS } from '../../shared/core/config/upload.config';
@@ -363,11 +366,11 @@ export class UsersController {
     @ApiQuery({ name: 'search', required: false, description: 'Search by name or email' })
     @ApiQuery({ name: 'siteCode', required: false, description: 'Filter by site code (SPJ, KRW, SKD, SMG, JTB)' })
     @ApiQuery({ name: 'role', required: false, enum: ['ADMIN', 'AGENT', 'USER', 'AGENT_ADMIN', 'AGENT_OPERATIONAL_SUPPORT', 'AGENT_ORACLE', 'MANAGER'], description: 'Filter by role' })
-    @ApiQuery({ name: 'sortBy', required: false, description: 'Sort field (fullName, email, createdAt, role)' })
+    @ApiQuery({ name: 'sortBy', required: false, description: 'Sort field (fullName, email, createdAt, role, access, site, lastActiveAt)' })
     @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort order' })
     @ApiResponse({ status: 200, description: 'Return paginated users.' })
     async findAll(@Query() query: UserPaginationDto) {
-        return this.usersService.findAll(query);
+        return this.usersService.findAll({ ...query, withSegmentCounts: query.withSegmentCounts === 'true' });
     }
 
     @Post('import')
@@ -414,20 +417,31 @@ export class UsersController {
     @Roles(UserRole.ADMIN)
     @ApiOperation({ summary: 'Export users to CSV or XLSX' })
     @ApiResponse({ status: 200, description: 'Users exported.' })
-    async exportUsers(
-        @Query('format') format: 'csv' | 'xlsx' = 'csv',
-        @Query('site') site: string = 'ALL',
-        @Query('fields') fields: string = '',
-        @Res() res: Response,
-    ) {
-        const fieldList = fields ? fields.split(',').map(f => f.trim()).filter(Boolean) : [];
-        if (format === 'xlsx') {
-            const buffer = await this.usersService.exportUsersXlsx(site, fieldList);
-            res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            res.setHeader('Content-Disposition', `attachment; filename=users_${site}_${new Date().toISOString().split('T')[0]}.xlsx`);
-            return res.send(buffer);
+    async exportUsers(@Query() query: ExportUsersQueryDto, @Res() res: Response) {
+        const { format, site = 'ALL', fields, ...filters } = query;
+        return this.sendUserExport(res, format, site, fields, { ...filters, siteCode: site });
+    }
+
+    @Post('export')
+    @HttpCode(200)
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles(UserRole.ADMIN)
+    @ApiOperation({ summary: 'Export the given users to CSV or XLSX' })
+    @ApiResponse({ status: 200, description: 'Users exported.' })
+    async exportSelectedUsers(@Body() dto: ExportSelectedUsersDto, @Res() res: Response) {
+        return this.sendUserExport(res, dto.format, 'ALL', dto.fields, { userIds: dto.userIds });
+    }
+
+    /** With `@Res()` Nest leaves the response to us, so the CSV has to be sent here too. */
+    private async sendUserExport(res: Response, format: UserExportFormat | undefined, site: string, fields: string | undefined, filters: UserListFilterOptions) {
+        const fieldList = (fields ?? '').split(',').map((field) => field.trim()).filter(Boolean);
+        if (format !== 'xlsx') {
+            return res.json(await this.usersService.exportUsers(fieldList, filters));
         }
-        return this.usersService.exportUsers(fieldList);
+        const buffer = await this.usersService.exportUsersXlsx(site, fieldList, filters);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename=users_${encodeURIComponent(site)}_${new Date().toISOString().split('T')[0]}.xlsx`);
+        return res.send(buffer);
     }
 
     @Patch(':id')

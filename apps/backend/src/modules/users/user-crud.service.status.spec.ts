@@ -62,4 +62,12 @@ describe('UserCrudService account status', () => {
         expect(userRepo.update).not.toHaveBeenCalled();
         expect(audit.logAsync).not.toHaveBeenCalled();
     });
+
+    it('never switches off the account of the admin who asks', async () => {
+        const { service, userRepo } = build([{ id: 'admin-1', fullName: 'A', isActive: true }]);
+
+        await expect(service.toggleUserStatus('admin-1', false, 'admin-1')).rejects.toThrow('Akunmu sendiri');
+        await service.bulkUpdateStatus(['admin-1', 'u2'], false, 'admin-1');
+        expect(userRepo.find.mock.calls[0][0].where.id.value).toEqual(['u2']);
+    });
 });

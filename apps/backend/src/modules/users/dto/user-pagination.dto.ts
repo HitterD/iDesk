@@ -1,5 +1,6 @@
-import { IsOptional, IsInt, Min, Max, IsString, IsIn, MaxLength } from 'class-validator';
+import { IsBooleanString, IsOptional, IsInt, Min, Max, IsString, IsIn, MaxLength } from 'class-validator';
 import { USER_STATUS_FILTERS, type UserStatusFilter } from '../user-list-search.util';
+import { USER_SEGMENTS, type UserSegment } from '../user-list-filter.util';
 import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -46,7 +47,17 @@ export class UserPaginationDto {
     @IsIn(USER_STATUS_FILTERS)
     status?: UserStatusFilter;
 
-    @ApiPropertyOptional({ description: 'Sort field', default: 'fullName' })
+    @ApiPropertyOptional({ description: 'Group of accounts to narrow the list to', enum: USER_SEGMENTS })
+    @IsOptional()
+    @IsIn(USER_SEGMENTS)
+    segment?: UserSegment;
+
+    @ApiPropertyOptional({ description: 'true: add meta.segmentCounts for the same search, site and role' })
+    @IsOptional()
+    @IsBooleanString()
+    withSegmentCounts?: string;
+
+    @ApiPropertyOptional({ description: 'Sort field: fullName, email, createdAt, role, access (most access first), site or lastActiveAt', default: 'fullName' })
     @IsOptional()
     @IsString()
     sortBy?: string = 'fullName';

@@ -4,6 +4,7 @@ import { UserRole } from './enums/user-role.enum';
 import { CreateAgentDto } from './dto/create-agent.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UserCrudService } from './user-crud.service';
+import type { UserListFilterOptions } from './user-list-filter.util';
 import { UserImportService } from './user-import.service';
 import { UserPasswordService } from './user-password.service';
 import { UserEmailService } from './user-email.service';
@@ -147,12 +148,12 @@ export class UsersService {
         return this.userCrudService.toggleUserStatus(userId, isActive, adminId);
     }
 
-    async exportUsers(fields: string[] = []): Promise<{ data: string; filename: string }> {
-        return this.userImportService.exportUsers(fields);
+    async exportUsers(fields: string[] = [], filters: UserListFilterOptions = {}): Promise<{ data: string; filename: string }> {
+        return this.userImportService.exportUsers(fields, filters);
     }
 
-    async exportUsersXlsx(siteFilter: string = 'ALL', fields: string[] = []): Promise<Buffer> {
-        return this.userImportService.exportUsersXlsx(siteFilter, fields);
+    async exportUsersXlsx(siteFilter: string = 'ALL', fields: string[] = [], filters: UserListFilterOptions = {}): Promise<Buffer> {
+        return this.userImportService.exportUsersXlsx(siteFilter, fields, filters);
     }
 
     async bulkDeleteUsers(userIds: string[], adminId: string): Promise<{ success: boolean; deleted: number; errors: string[] }> {

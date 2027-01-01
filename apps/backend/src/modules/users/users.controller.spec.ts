@@ -111,3 +111,36 @@ describe('UsersController.searchRequesters scope', () => {
         });
     });
 });
+
+describe('UsersController export', () => {
+    const response = () => ({ json: jest.fn(), send: jest.fn(), setHeader: jest.fn() });
+
+    it('sends the CSV itself, with the filters of the list', async () => {
+        const usersService = { exportUsers: jest.fn().mockResolvedValue({ data: 'x', filename: 'users.csv' }) };
+        const controller = new UsersController(usersService as never, {} as never);
+        const res = response();
+
+        await controller.exportUsers({ site: 'AAA', fields: 'email, fullName', status: 'active', segment: 'staff' }, res as never);
+
+        expect(usersService.exportUsers).toHaveBeenCalledWith(['email', 'fullName'], { siteCode: 'AAA', status: 'active', segment: 'staff' });
+        expect(res.json).toHaveBeenCalledWith({ data: 'x', filename: 'users.csv' });
+    });
+
+    it('keeps exporting every account for callers that send no filter', async () => {
+        const usersService = { exportUsersXlsx: jest.fn().mockResolvedValue(Buffer.from('x')) };
+        const controller = new UsersController(usersService as never, {} as never);
+
+        await controller.exportUsers({ format: 'xlsx' }, response() as never);
+
+        expect(usersService.exportUsersXlsx).toHaveBeenCalledWith('ALL', [], { siteCode: 'ALL' });
+    });
+
+    it('exports only the checked users', async () => {
+        const usersService = { exportUsers: jest.fn().mockResolvedValue({ data: 'x', filename: 'users.csv' }) };
+        const controller = new UsersController(usersService as never, {} as never);
+
+        await controller.exportSelectedUsers({ format: 'csv', userIds: ['u1'] }, response() as never);
+
+        expect(usersService.exportUsers).toHaveBeenCalledWith([], { userIds: ['u1'] });
+    });
+});
