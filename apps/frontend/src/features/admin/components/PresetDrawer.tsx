@@ -728,7 +728,9 @@ export const PresetDrawer: React.FC<PresetDrawerProps> = ({ isOpen, onClose }) =
             <div
                 ref={drawerRef}
                 role="dialog"
-                aria-modal="true"
+                // Stays mounted while closed. Marked modal only when open, or the page thinks a dialog owns the keyboard.
+                aria-modal={isOpen}
+                aria-hidden={!isOpen || undefined}
                 aria-labelledby="preset-drawer-title"
                 className={cn(
                     'fixed top-0 right-0 h-full w-full max-w-6xl bg-white dark:bg-slate-900 shadow-2xl z-50',

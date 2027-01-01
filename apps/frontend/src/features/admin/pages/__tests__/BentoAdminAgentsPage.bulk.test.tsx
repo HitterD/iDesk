@@ -119,5 +119,8 @@ describe('bulk actions on the user list', () => {
         await userEvent.keyboard('{Control>}{Delete}{/Control}{Control>}{Shift>}A{/Shift}{/Control}');
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByText('1 dipilih')).toBeInTheDocument();
+        // The page does listen: `?` is the one shortcut that stays.
+        await userEvent.keyboard('?');
+        expect(screen.getByRole('dialog', { name: /Shortcuts/ })).toBeInTheDocument();
     });
 });
