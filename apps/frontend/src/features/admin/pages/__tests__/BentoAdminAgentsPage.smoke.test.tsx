@@ -51,9 +51,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
 
     it('renders stat cards on the Kinerja Agent tab', async () => {
         renderPage('/?tab=kinerja');
-        expect(await screen.findByText('Total Agents')).toBeInTheDocument();
-        expect(screen.getByText('Active (In Progress)')).toBeInTheDocument();
-        expect(screen.getByText('Resolved (Month)')).toBeInTheDocument();
+        for (const label of ['Beban penuh', 'SLA di bawah 90%', 'Tiket selesai', 'Rata-rata rating']) expect(await screen.findByText(label)).toBeInTheDocument();
     });
 
     it('renders empty state when no users', async () => {
@@ -61,7 +59,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
         expect(await screen.findByText('Tidak ada user di tampilan ini')).toBeInTheDocument();
     });
 
-    it('renders performance panel when agents exist', async () => {
+    it('lists the agents when there are any', async () => {
         (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
             if (url.startsWith('/users/agents/stats')) return Promise.resolve({ data: { summary: {}, agents: [{ id: 'a1', fullName: 'Budi', email: 'b@x.com', role: 'AGENT', site: { code: 'JKT', name: 'Jakarta', id: 's1' }, openTickets: 1, inProgressTickets: 0, resolvedThisWeek: 0, resolvedThisMonth: 2, slaCompliance: 95, appraisalPoints: 0, activeWorkloadPoints: 0 }] } });
             if (url.startsWith('/sites/active')) return Promise.resolve({ data: [{ code: 'JKT', name: 'Jakarta', id: 's1' }] });
@@ -71,27 +69,14 @@ describe('BentoAdminAgentsPage (characterization)', () => {
             return Promise.resolve({ data: {} });
         });
         renderPage('/?tab=kinerja');
-        expect(await screen.findByText('Agent Cards')).toBeInTheDocument();
-    });
-
-    it('allows toggling hide/unhide on Agent Cards', async () => {
-        (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
-            if (url.startsWith('/users/agents/stats')) return Promise.resolve({ data: { summary: {}, agents: [{ id: 'a1', fullName: 'Budi Agent', email: 'b@x.com', role: 'AGENT', site: { code: 'JKT', name: 'Jakarta', id: 's1' }, openTickets: 1, inProgressTickets: 0, resolvedThisWeek: 0, resolvedThisMonth: 2, slaCompliance: 95, appraisalPoints: 0, activeWorkloadPoints: 0 }] } });
-            if (url.startsWith('/sites/active')) return Promise.resolve({ data: [{ code: 'JKT', name: 'Jakarta', id: 's1' }] });
-            if (url.startsWith('/departments')) return Promise.resolve({ data: [] });
-            if (url.startsWith('/permissions')) return Promise.resolve({ data: [] });
-            if (url.startsWith('/users')) return Promise.resolve({ data: { data: [], meta: { total: 0, page: 1, limit: 50, totalPages: 1, hasNextPage: false, hasPrevPage: false } } });
-            return Promise.resolve({ data: {} });
-        });
-        renderPage('/?tab=kinerja');
-        expect(await screen.findByText('Agent Cards')).toBeInTheDocument();
-        expect(screen.getByText('Hide')).toBeInTheDocument();
+        expect(await screen.findByRole('table', { name: 'Kinerja agent' })).toBeInTheDocument();
+        expect(screen.getByText('Budi')).toBeInTheDocument();
     });
 
     it('opens on the Pengguna tab with one search box for name, email or NIK', async () => {
         renderPage();
         expect(await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK' })).toBeInTheDocument();
-        expect(screen.queryByText('Total Agents')).toBeNull();
+        expect(screen.queryByText('Beban penuh')).toBeNull();
     });
 
     it('sends a NIK search with the active status filter after typing stops', async () => {
@@ -108,7 +93,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
 
     it('hides account buttons on the Kinerja Agent tab', async () => {
         renderPage('/?tab=kinerja');
-        expect(await screen.findByText('Total Agents')).toBeInTheDocument();
+        expect(await screen.findByText('Beban penuh')).toBeInTheDocument();
         expect(screen.queryByText('Tambah user')).toBeNull();
         expect(screen.queryByRole('searchbox', { name: 'Cari nama, email, atau NIK' })).toBeNull();
     });

@@ -449,6 +449,37 @@ button.mg-node.is-on { box-shadow: 0 0 0 2px hsl(var(--idesk-sapphire) / .55); }
 .mg-u-panel-foot > span { margin-right: auto; font-size: 12.5px; color: hsl(var(--idesk-text-secondary)); }
 /* A sheet switches off clicks outside itself; "Urungkan" in a message has to keep working. */
 [data-sonner-toaster] { pointer-events: auto; }
+/* Kinerja Agent (mockup .k/.load/.more/.cmp). */
+.mg-a-list .res-row { min-height: 58px; }
+.mg-a-load { display: flex; align-items: center; gap: 9px; font-size: 12px; white-space: nowrap; }
+.mg-a-load > span:last-child { width: 62px; }
+.mg-a-meter { flex: 1; height: 7px; border-radius: 4px; overflow: hidden; background: var(--td-fill-2); }
+.mg-a-meter i { display: block; height: 100%; border-radius: 4px; background: var(--dash-green); }
+.mg-a-meter.is-busy i { background: var(--dash-orange); }
+.mg-a-meter.is-high i { background: var(--dash-red); }
+.mg-a-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mg-a-num .is-good { color: var(--dash-ink-green); }
+.mg-a-num .is-warn { color: var(--dash-ink-orange); }
+.mg-a-num .is-bad { color: var(--dash-ink-red); }
+.mg-a-star { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mg-a-star svg { width: 13px; height: 13px; flex: none; fill: #f2a516; stroke: #f2a516; }
+.mg-a-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; padding: 14px 4px 4px 38px; font-size: 13px; }
+.mg-a-detail h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
+.mg-a-detail dl { display: grid; gap: 4px; margin: 0; }
+.mg-a-detail dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.mg-a-detail dt { color: hsl(var(--idesk-text-secondary)); }
+.mg-a-detail dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mg-a-detail section > small { display: block; margin-top: 8px; font-size: 12px; line-height: 1.45; color: hsl(var(--idesk-text-secondary)); }
+.mg-a-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+.mg-a-ratings { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; }
+.mg-a-ratings li { display: grid; gap: 1px; font-size: 13px; overflow-wrap: anywhere; }
+.mg-a-ratings small { font-size: 12px; color: hsl(var(--idesk-text-secondary)); }
+.mg-u-link:disabled { color: var(--td-text-3); text-decoration: none; cursor: not-allowed; }
+.mg-a-compare { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mg-a-compare th, .mg-a-compare td { padding: 8px 6px; border-bottom: 1px solid var(--td-line); text-align: left; vertical-align: top; }
+.mg-a-compare thead th { font-weight: 650; }
+.mg-a-compare tbody th { font-weight: 450; color: hsl(var(--idesk-text-secondary)); }
+.mg-a-compare .is-best { font-weight: 700; color: var(--dash-ink-green); }
 /* Column heads stay in view where the table fits without scrolling sideways. */
 @media (min-width: 1280px) {
   .mg-u-list .res-table-scroll { overflow: visible; }
@@ -484,4 +515,12 @@ button.mg-node.is-on { box-shadow: 0 0 0 2px hsl(var(--idesk-sapphire) / .55); }
   .mg-u-panel .mg-u-link { min-height: 32px; display: inline-flex; align-items: center; }
   .mg-u-form .mg-u-select { height: 44px; font-size: 16px; }
   .mg-u-panel-foot { padding-bottom: calc(11px + env(safe-area-inset-bottom)); }
+  .mg-a-list .res-row { gap: 8px 0; }
+  .mg-a-list .res-row > .mg-a-pick { grid-area: 1 / 1; }
+  .mg-a-list .res-row > .mg-a-person { grid-area: 1 / 2 / auto / span 7; padding-left: 14px; }
+  .mg-a-list .res-row > .mg-a-more-btn { grid-area: 1 / 9 / auto / span 2; justify-self: end; }
+  .mg-a-list .res-row > .mg-a-load { grid-area: 2 / 1 / auto / -1; padding: 0 8px; }
+  .mg-a-list .res-row > .mg-a-fig { grid-row: 3; grid-column: span 2; padding-left: 8px; }
+  .mg-a-more-btn .res-icon-btn { width: 44px; height: 44px; }
+  .mg-a-detail { grid-template-columns: minmax(0, 1fr); padding: 14px 0 4px; }
 }

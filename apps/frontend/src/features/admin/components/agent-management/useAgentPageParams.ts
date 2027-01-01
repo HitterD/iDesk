@@ -10,7 +10,6 @@ import { FIRST_DIRECTION, USER_SORT_KEYS, USER_VIEW_KEYS, type SortDirection, ty
 
 export type AgentPageTab = 'pengguna' | 'kinerja';
 export type RoleFilter = 'ALL' | UserRoleKey;
-export type ViewMode = 'grid' | 'table';
 
 export const PAGE_SIZE_OPTIONS = [20, 50, 100];
 /** Roles the agent performance stats cover (backend AGENT_STATS_ROLES). */
@@ -27,7 +26,6 @@ const DEFAULTS = {
     dir: '',
     page: '1',
     size: '50',
-    view: 'grid',
 } as const;
 
 type ParamKey = keyof typeof DEFAULTS;
@@ -58,7 +56,6 @@ export function useAgentPageParams() {
             sortDirection: oneOf<SortDirection>(params.get('dir'), ['ASC', 'DESC'], FIRST_DIRECTION[sort]),
             page: Number.isFinite(page) && page > 0 ? page : 1,
             pageSize: PAGE_SIZE_OPTIONS.includes(size) ? size : Number(DEFAULTS.size),
-            viewMode: oneOf<ViewMode>(params.get('view'), ['grid', 'table'], 'grid'),
         };
     }, [params]);
 

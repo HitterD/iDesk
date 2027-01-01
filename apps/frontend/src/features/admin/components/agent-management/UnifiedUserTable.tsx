@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, KeyRound, Minus, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { PresenceDot } from '@/components/ui/PresenceDot';
@@ -9,6 +9,7 @@ import type { PermissionPreset } from '@/hooks/usePermissions';
 import { useIsUserOnline } from '@/hooks/usePresence';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/admin.types';
+import { CheckBox, SortButton, ariaSort } from './ListControls';
 import { PresetPicker } from './PresetPicker';
 import { RolePicker } from './RolePicker';
 import { describeLastLogin, getRoleLabel, highlightText, type UserRoleKey } from './agent-utils';
@@ -104,23 +105,6 @@ export function UnifiedUserTable({ users, onOpen, openId, searchQuery, selectedI
                 );
             })}
         </ResTable>
-    );
-}
-
-const ariaSort = (column: UserSortKey, sort: UserSortKey, direction: SortDirection) =>
-    column !== sort ? 'none' : direction === 'ASC' ? 'ascending' : 'descending';
-
-function SortButton({ column, sort, direction, onSort, children }: { column: UserSortKey; sort: UserSortKey; direction: SortDirection; onSort: (key: UserSortKey) => void; children: string }) {
-    const isCurrent = column === sort;
-    const Icon = !isCurrent ? ChevronsUpDown : direction === 'ASC' ? ArrowUp : ArrowDown;
-    return <button type="button" className={cn('mg-u-sort', isCurrent && 'is-on')} onClick={() => onSort(column)}>{children}<Icon aria-hidden="true" /></button>;
-}
-
-function CheckBox({ checked, onClick, label }: { checked: boolean | 'mixed'; onClick: () => void; label: string }) {
-    return (
-        <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className="mg-u-check" onClick={onClick}>
-            <span aria-hidden="true">{checked === 'mixed' ? <Minus /> : checked && <Check />}</span>
-        </button>
     );
 }
 

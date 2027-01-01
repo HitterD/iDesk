@@ -1,5 +1,4 @@
-import { Search, X, ChevronDown, LayoutGrid, Rows3, SlidersHorizontal } from 'lucide-react';
-import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Search, X, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import type { PaginationMeta } from '@/types/admin.types';
@@ -27,8 +26,6 @@ interface AgentFiltersToolbarProps {
     role?: { selected: RoleFilter; onChange: (role: RoleFilter) => void; meta: PaginationMeta | undefined };
     /** One button for every filter on a phone, in place of the menus, shown when given. */
     sheet?: { activeCount: number; onOpen: () => void };
-    /** Grid/table switch, shown when given. */
-    view?: { mode: 'grid' | 'table'; onChange: (mode: 'grid' | 'table') => void };
 }
 
 export function AgentFiltersToolbar({
@@ -43,7 +40,6 @@ export function AgentFiltersToolbar({
     onSiteChange,
     siteCounts,
     role,
-    view,
     sheet,
 }: AgentFiltersToolbarProps) {
     const siteLabel = sites.find((s) => s.code === selectedSite)?.code ?? selectedSite;
@@ -84,12 +80,6 @@ export function AgentFiltersToolbar({
                 <button type="button" className={cn('queue-pop mg-u-filter-btn', sheet.activeCount > 0 && 'is-on')} onClick={sheet.onOpen} aria-haspopup="dialog">
                     <SlidersHorizontal aria-hidden="true" /><span className="queue-pop-v">Filter{sheet.activeCount > 0 && ` · ${sheet.activeCount}`}</span>
                 </button>
-            )}
-            {view && (
-                <SegmentedControl aria-label="Mode tampilan" className="dash-seg" value={view.mode} onValueChange={view.onChange} options={[
-                    { value: 'table', label: <span className="mg-hide-sm">Tabel</span>, icon: Rows3, ariaLabel: 'Tampilan tabel' },
-                    { value: 'grid', label: <span className="mg-hide-sm">Grid</span>, icon: LayoutGrid, ariaLabel: 'Tampilan kartu' },
-                ]} />
             )}
         </div>
     );

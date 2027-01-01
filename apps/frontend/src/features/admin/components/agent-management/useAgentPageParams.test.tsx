@@ -17,13 +17,13 @@ describe('useAgentPageParams', () => {
     });
 
     it('reads tab, search, filters and page back from a shared link', () => {
-        const { result } = setup('/?tab=kinerja&q=24&group=stale&sort=lastActiveAt&role=AGENT&site=JKT&page=3&size=20&view=table');
-        expect(result.current.params).toMatchObject({ tab: 'kinerja', search: '24', group: 'stale', sort: 'lastActiveAt', sortDirection: 'DESC', role: 'AGENT', site: 'JKT', page: 3, pageSize: 20, viewMode: 'table' });
+        const { result } = setup('/?tab=kinerja&q=24&group=stale&sort=lastActiveAt&role=AGENT&site=JKT&page=3&size=20');
+        expect(result.current.params).toMatchObject({ tab: 'kinerja', search: '24', group: 'stale', sort: 'lastActiveAt', sortDirection: 'DESC', role: 'AGENT', site: 'JKT', page: 3, pageSize: 20 });
     });
 
     it('falls back to defaults for values it does not know', () => {
-        const { result } = setup('/?tab=x&group=deleted&sort=password&dir=UP&role=ROOT&page=-2&size=7&view=list');
-        expect(result.current.params).toMatchObject({ tab: 'pengguna', group: 'active', sort: 'fullName', sortDirection: 'ASC', role: 'ALL', page: 1, pageSize: 50, viewMode: 'grid' });
+        const { result } = setup('/?tab=x&group=deleted&sort=password&dir=UP&role=ROOT&page=-2&size=7');
+        expect(result.current.params).toMatchObject({ tab: 'pengguna', group: 'active', sort: 'fullName', sortDirection: 'ASC', role: 'ALL', page: 1, pageSize: 50 });
     });
 
     it('goes back to page 1 when the search changes, and leaves defaults out of the URL', () => {
