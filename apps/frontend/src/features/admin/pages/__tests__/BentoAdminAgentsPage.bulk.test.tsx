@@ -89,7 +89,8 @@ describe('bulk actions on the user list', () => {
         renderPage();
         await check('CONTOH SATU');
         await check('CONTOH DUA');
-        await click('Site');
+        // The column head has the same name, so look in the bar.
+        await userEvent.click(within(screen.getByRole('region', { name: 'Aksi untuk user yang dipilih' })).getByRole('button', { name: 'Site' }));
         await userEvent.selectOptions(screen.getByLabelText('Site baru'), 's-2');
         await click('Pindahkan 2 user');
         await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith('1 berhasil, 1 gagal: CONTOH DUA. Terlalu banyak permintaan', expect.anything()));
