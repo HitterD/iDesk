@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Logger, OnModuleInit, Inject, forwardRef, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, OnModuleInit, Inject, forwardRef, ForbiddenException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, IsNull } from 'typeorm';
 import { FeatureDefinition } from './entities/feature-definition.entity';
@@ -9,6 +9,8 @@ import { UserRole } from '../users/enums/user-role.enum';
 import { FeaturePermissionDto } from './dto/update-permissions.dto';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { PermissionsGateway } from './permissions.gateway';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '../audit/entities/audit-log.entity';
 import { getRoleDefaultPageAccess, isValidPageKey } from '../../shared/core/types/page-access.types';
 
 // ============================================
@@ -524,7 +526,23 @@ export class PermissionsService implements OnModuleInit {
         private readonly cacheService: CacheService,
         @Inject(forwardRef(() => PermissionsGateway))
         private readonly permissionsGateway: PermissionsGateway,
+        @Optional()
+        private readonly auditService?: AuditService,
     ) { }
+
+    /** Only for a preset an admin picked by hand; a preset that follows a role change is in that change's own entry. */
+    private auditPresetChange(user: User, before: string | null, after: string | null, actorId?: string): void {
+        if (!actorId || before === after) return;
+        this.auditService?.logAsync({
+            userId: actorId,
+            action: AuditAction.USER_UPDATE,
+            entityType: 'user',
+            entityId: user.id,
+            oldValue: { presetName: before },
+            newValue: { presetName: after },
+            description: `Preset changed for ${user.fullName}: ${before ?? '-'} → ${after ?? '-'}`,
+        });
+    }
 
     async onModuleInit() {
         await this.seedDefaultFeatures();
@@ -767,7 +785,7 @@ export class PermissionsService implements OnModuleInit {
         return { updated };
     }
 
-    async applyPresetToUser(userId: string, presetId: string): Promise<{ applied: boolean; presetName: string }> {
+    async applyPresetToUser(userId: string, presetId: string, actorId?: string): Promise<{ applied: boolean; presetName: string }> {
         const user = await this.userRepo.findOne({ where: { id: userId } });
         if (!user) {
             throw new NotFoundException(`User ${userId} not found`);
@@ -807,6 +825,7 @@ export class PermissionsService implements OnModuleInit {
         await this.permissionRepo.save(newPermissions.map(p => this.permissionRepo.create(p)));
 
         // Track which preset was applied to this user
+        const previousPresetName = user.appliedPresetName ?? null;
         user.appliedPresetId = preset.id;
         user.appliedPresetName = preset.name;
         await this.userRepo.save(user);
@@ -817,6 +836,7 @@ export class PermissionsService implements OnModuleInit {
         // FI-8: Notify user via WebSocket for real-time update
         this.permissionsGateway.notifyPresetChange(userId, preset.id, preset.name);
 
+        this.auditPresetChange(user, previousPresetName, preset.name, actorId);
         this.logger.log(`Applied preset "${preset.name}" to user ${userId}`);
         return { applied: true, presetName: preset.name };
     }
@@ -825,7 +845,7 @@ export class PermissionsService implements OnModuleInit {
      * Clear a user's applied preset and its per-user permission overrides.
      * The user falls back to the role defaults resolved by `getUserPageAccess`.
      */
-    async removePresetFromUser(userId: string): Promise<{ removed: boolean }> {
+    async removePresetFromUser(userId: string, actorId?: string): Promise<{ removed: boolean }> {
         const user = await this.userRepo.findOne({ where: { id: userId } });
         if (!user) {
             throw new NotFoundException(`User ${userId} not found`);
@@ -833,6 +853,7 @@ export class PermissionsService implements OnModuleInit {
 
         await this.permissionRepo.delete({ userId });
 
+        const previousPresetName = user.appliedPresetName ?? null;
         user.appliedPresetId = null;
         user.appliedPresetName = null;
         await this.userRepo.save(user);
@@ -840,6 +861,7 @@ export class PermissionsService implements OnModuleInit {
         await this.invalidatePermissionCache(userId);
         this.permissionsGateway.notifyPresetChange(userId, '', '');
 
+        this.auditPresetChange(user, previousPresetName, null, actorId);
         this.logger.log(`Removed applied preset from user ${userId}`);
         return { removed: true };
     }
@@ -885,7 +907,7 @@ export class PermissionsService implements OnModuleInit {
     }
 
     // Bulk apply preset to multiple users
-    async bulkApplyPreset(userIds: string[], presetId: string): Promise<{ updated: number }> {
+    async bulkApplyPreset(userIds: string[], presetId: string, actorId?: string): Promise<{ updated: number }> {
         const preset = await this.presetRepo.findOne({ where: { id: presetId } });
         if (!preset) {
             throw new NotFoundException(`Preset ${presetId} not found`);
@@ -894,7 +916,7 @@ export class PermissionsService implements OnModuleInit {
         let updated = 0;
         for (const userId of userIds) {
             try {
-                await this.applyPresetToUser(userId, presetId);
+                await this.applyPresetToUser(userId, presetId, actorId);
                 updated++;
             } catch (error) {
                 this.logger.warn(`Failed to apply preset to user ${userId}: ${error.message}`);

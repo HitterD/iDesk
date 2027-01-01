@@ -28,7 +28,7 @@ import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { activeTicketWhere, computeLiveWorkloads } from '../workload/live-workload.util';
 import { CacheService } from '../../shared/core/cache/cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { auditedUser, signerModeChange } from './user-audit.util';
+import { auditedUser, presetChange, signerModeChange } from './user-audit.util';
 import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
 import {
     buildUserSearchClause,
@@ -283,14 +283,21 @@ export class UserCrudService implements OnModuleInit {
         return updatedUser;
     }
 
-    async updateRole(userId: string, role: UserRole): Promise<User> {
-        await this.userRepo.update(userId, { role });
-        await this.revokeSessions([userId]);
-        const user = await this.userRepo.findOne({ where: { id: userId } });
-        if (!user) {
-            throw new NotFoundException('User not found');
+    /** Role change from the user table. Same path as Edit User, so the preset, sessions and audit log follow. */
+    async updateRole(userId: string, role: UserRole, adminId?: string, presetId?: string): Promise<User> {
+        if (adminId && adminId === userId) {
+            throw new ForbiddenException('Role akunmu sendiri tidak bisa diganti dari sini');
         }
-        return user;
+        return this.updateUserByAdmin(userId, { role, presetId }, adminId);
+    }
+
+    /**
+     * Pages open by preset, not by role, so a preset left over from the old role would keep the
+     * old pages open (or the new ones closed). Null: the role has no default preset.
+     */
+    private async presetForNewRole(role: UserRole, presetId?: string): Promise<{ id: string; name: string } | null> {
+        const id = presetId ?? await this.permissionsService.resolveDefaultPresetId(role);
+        return id ? this.permissionsService.getPresetById(id) : null;
     }
 
     async createUser(dto: CreateUserDto, createdByUserId?: string): Promise<User> {
@@ -684,7 +691,7 @@ export class UserCrudService implements OnModuleInit {
         };
     }
 
-    async updateUserByAdmin(userId: string, updateData: any, adminId?: string): Promise<User> {
+    async updateUserByAdmin(userId: string, { presetId, ...updateData }: any, adminId?: string): Promise<User> {
         const user = await this.userRepo.findOne({ where: { id: userId } });
         if (!user) {
             throw new NotFoundException('User not found');
@@ -703,6 +710,7 @@ export class UserCrudService implements OnModuleInit {
 
         // Check if role is changing
         const isRoleChange = updateData.role && updateData.role !== user.role;
+        const newPreset = isRoleChange ? await this.presetForNewRole(updateData.role, presetId) : null;
 
         // An admin correcting an email is as deliberate as the user doing it, so
         // it is stamped the same way and the HRIS sync / CSV import leave it be.
@@ -714,6 +722,10 @@ export class UserCrudService implements OnModuleInit {
                 : {}),
             ...(isStatusChange
                 ? accountStatusFields(updateData.isActive as boolean, DeactivationReason.ADMIN, adminId ?? null)
+                : {}),
+            // In the same write as the role: page access never sees the new role with the old preset.
+            ...(isRoleChange
+                ? { appliedPresetId: newPreset?.id ?? null, appliedPresetName: newPreset?.name ?? null }
                 : {}),
         });
         const updatedUser = await this.userRepo.findOne({ where: { id: userId }, relations: ['department'] });
@@ -733,8 +745,15 @@ export class UserCrudService implements OnModuleInit {
             newValue,
             description: (isRoleChange
                 ? `Role changed for ${user.fullName}: ${user.role} → ${updatedUser.role}`
-                : `User ${user.fullName} updated`) + signerModeChange(oldValue, newValue),
+                : `User ${user.fullName} updated`) + presetChange(oldValue, newValue) + signerModeChange(oldValue, newValue),
         });
+
+        if (isRoleChange) {
+            // Feature permissions, caches and the live menu follow the preset.
+            await (newPreset
+                ? this.permissionsService.applyPresetToUser(userId, newPreset.id)
+                : this.permissionsService.removePresetFromUser(userId));
+        }
 
         return updatedUser;
     }

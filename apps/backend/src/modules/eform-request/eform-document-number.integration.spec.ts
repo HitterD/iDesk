@@ -79,7 +79,7 @@ maybeDescribe('eform-document-number concurrency (integration, real Postgres)', 
       expect(documentNumberError(EFormType.VPN, 'F/ICT/04/0004', highest)).toBeNull();
       await manager.query(`UPDATE eform_requests SET "documentNumber" = $1 WHERE "id" = $2`, ['F/ICT/04/0004', ID_3]);
       events.push('A:updated');
-    }).then(() => events.push('A:committed'));
+    });
 
     const editB = aLocked.then(() => withSession(async (manager) => {
       events.push('B:waiting');
@@ -94,7 +94,9 @@ maybeDescribe('eform-document-number concurrency (integration, real Postgres)', 
     const [, bResult] = await Promise.allSettled([editA, editB]);
     expect(bResult.status).toBe('rejected');
     expect((bResult as PromiseRejectedResult).reason.message).toContain('terlalu jauh');
-    expect(events.indexOf('A:committed')).toBeLessThan(events.indexOf('B:locked'));
+    // Compared with A's last step inside its transaction: Postgres hands B the lock at the same moment it answers A's
+    // COMMIT, so B may log first. That B saw the committed 0004 (not 0050) is what the rejection above proves.
+    expect(events.indexOf('A:updated')).toBeLessThan(events.indexOf('B:locked'));
 
     const rows = await ds.query(`SELECT "id", "documentNumber" FROM "${SCHEMA}"."eform_requests" ORDER BY "id"`);
     expect(rows.map((r: { documentNumber: string }) => r.documentNumber)).toEqual(['F/ICT/04/0001', 'F/ICT/04/0003', 'F/ICT/04/0004']);

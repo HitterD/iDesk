@@ -19,8 +19,10 @@ import { toast } from 'sonner';
 import { Site, User, AgentStats, PaginatedResponse } from '@/types/admin.types';
 import { useAuth } from '@/stores/useAuth';
 import { useDebounce } from '@/hooks/useDebounce';
+import { usePermissionPresets } from '@/hooks/usePermissions';
 import { MgTabs } from '@/components/management/MgmtParts';
 import { type UserRoleKey } from '../components/agent-management/agent-types';
+import { useAccessChange } from '../components/agent-management/useAccessChange';
 import {
     AGENT_STATS_ROLES,
     PAGE_SIZE_OPTIONS,
@@ -56,6 +58,11 @@ export const BentoAdminAgentsPage: React.FC = () => {
     // Site isolation: AGENT is locked to their own site
     const { user: authUser } = useAuth();
     const isAgentRole = ['AGENT', 'AGENT_OPERATIONAL_SUPPORT'].includes(authUser?.role || '');
+
+    // Role and preset on the row: the endpoints accept admins only.
+    const canChangeAccess = authUser?.role === 'ADMIN';
+    const { data: presets = [] } = usePermissionPresets();
+    const { savingIds, changeRole, changePreset } = useAccessChange();
 
     const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
     const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
@@ -567,6 +574,14 @@ export const BentoAdminAgentsPage: React.FC = () => {
                             const allSelected = filteredUsers.every(u => selectedUserIds.has(u.id));
                             setSelectedUserIds(allSelected ? new Set() : new Set(allIds));
                         }}
+                        access={canChangeAccess ? {
+                            presets,
+                            currentUserId: authUser?.id,
+                            savingIds,
+                            onChangeRole: changeRole,
+                            onChangePreset: changePreset,
+                            onManagePresets: () => setIsPresetManageOpen(true),
+                        } : undefined}
                     />
 
                     {paginationMeta && (

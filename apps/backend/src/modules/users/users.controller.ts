@@ -33,6 +33,7 @@ import { RolesGuard } from '../../shared/core/guards/roles.guard';
 import { Roles } from '../../shared/core/decorators/roles.decorator';
 import { UserRole } from './enums/user-role.enum';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangeEmailDto } from './dto/change-email.dto';
 import { UserPaginationDto } from './dto/user-pagination.dto';
@@ -449,9 +450,10 @@ export class UsersController {
     @ApiResponse({ status: 200, description: 'User role updated.' })
     async updateRole(
         @Param('id') userId: string,
-        @Body('role') role: UserRole,
+        @Body() dto: UpdateUserRoleDto,
+        @Req() req: any,
     ) {
-        return this.usersService.updateRole(userId, role);
+        return this.usersService.updateRole(userId, dto.role, req.user?.userId, dto.presetId);
     }
 
     @Patch(':id/status')

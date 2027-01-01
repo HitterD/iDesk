@@ -5,7 +5,14 @@ import type { User } from './entities/user.entity';
 export const auditedUser = (u: User) => ({
     email: u.email, fullName: u.fullName, role: u.role, isActive: u.isActive,
     jobTitle: u.jobTitle, employeeId: u.employeeId, eformSignerMode: u.eformSignerMode ?? 'AUTO',
+    presetName: u.appliedPresetName ?? null,
 });
+
+/** " · Preset: User → Agent" for the description; empty when the preset did not change. */
+export function presetChange(before: ReturnType<typeof auditedUser>, after: ReturnType<typeof auditedUser>): string {
+    if (before.presetName === after.presetName) return '';
+    return ` · Preset: ${before.presetName ?? '-'} → ${after.presetName ?? '-'}`;
+}
 
 /** " · TTD E-Form: Otomatis → Cukup GM" for the description; empty when the choice did not change. */
 export function signerModeChange(before: ReturnType<typeof auditedUser>, after: ReturnType<typeof auditedUser>): string {
