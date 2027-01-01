@@ -18,7 +18,7 @@ export function QuickViews({ value, counts, onChange }: QuickViewsProps) {
                 const isAlert = Boolean(needsAttention && count);
                 return (
                     <button key={key} type="button" aria-pressed={value === key} className={cn('mg-u-view', isAlert && 'is-alert')} onClick={() => onChange(key)}>
-                        {isAlert && <TriangleAlert aria-hidden="true" />}{label}
+                        {isAlert && <TriangleAlert aria-hidden="true" />}{label}{' '}
                         {count !== undefined && <span>{count.toLocaleString('id-ID')}</span>}
                     </button>
                 );

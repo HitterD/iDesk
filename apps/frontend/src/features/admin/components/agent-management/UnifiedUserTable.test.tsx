@@ -37,7 +37,8 @@ describe('UnifiedUserTable', () => {
         const user = { ...baseUser, employeeId: '00000024' } as User;
         renderTable([user]);
         await openMenu();
-        const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+        const writeText = vi.fn(() => Promise.resolve());
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
         await userEvent.click(screen.getByRole('menuitem', { name: 'Salin NIK' }));
         expect(writeText).toHaveBeenCalledWith('00000024');
         await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('NIK 00000024 disalin'));

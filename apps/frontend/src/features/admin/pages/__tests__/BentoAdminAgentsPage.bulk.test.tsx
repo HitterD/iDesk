@@ -121,6 +121,6 @@ describe('bulk actions on the user list', () => {
         expect(screen.getByText('1 dipilih')).toBeInTheDocument();
         // The page does listen: `?` is the one shortcut that stays.
         await userEvent.keyboard('?');
-        expect(screen.getByRole('dialog', { name: /Shortcuts/ })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Pintasan keyboard' })).toBeInTheDocument();
     });
 });
