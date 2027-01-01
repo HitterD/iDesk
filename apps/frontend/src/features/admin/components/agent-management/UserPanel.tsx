@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { KeyRound, Power, TriangleAlert, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -46,10 +46,12 @@ export function UserPanel({ user, isEditing, onEditingChange, onHasChanges, onSa
     const isSelf = user.id === access?.currentUserId;
     const [opener] = useState(() => document.activeElement);
 
-    // The panel stays mounted from one account to the next, so the focus is moved by hand.
-    useEffect(() => {
+    const focusStart = useCallback(() => {
         bodyRef.current?.querySelector<HTMLElement>(isEditing ? 'form input' : 'h2')?.focus();
-    }, [user.id, isEditing]);
+    }, [isEditing]);
+    // The panel stays mounted from one account to the next, so the focus is moved by hand. Opening it is
+    // handled by `onOpenAutoFocus`: its content is not in the page yet when this first runs.
+    useEffect(() => focusStart(), [user.id, focusStart]);
 
     /** Back to the name that was clicked, unless a dialog opened from here has the focus by now. */
     const returnFocus = (event: Event) => {
@@ -73,7 +75,7 @@ export function UserPanel({ user, isEditing, onEditingChange, onHasChanges, onSa
             <DialogPrimitive.Portal>
                 {isPhone && <SheetOverlay />}
                 <DialogPrimitive.Content ref={bodyRef} className="mg-u-panel" aria-modal={isPhone || undefined} aria-describedby={undefined}
-                    onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={returnFocus}
+                    onOpenAutoFocus={(event) => { event.preventDefault(); focusStart(); }} onCloseAutoFocus={returnFocus}
                     onInteractOutside={keepOpenOutside} onEscapeKeyDown={handleEscape}>
                     <PanelHead user={user} isSelf={isSelf} />
                     {isEditing
