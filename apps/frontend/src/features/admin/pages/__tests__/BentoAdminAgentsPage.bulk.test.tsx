@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
+import { hasOpenOverlay } from '@/lib/escapeLayers';
 import type { User } from '@/types/admin.types';
 import { BentoAdminAgentsPage } from '../BentoAdminAgentsPage';
 
@@ -119,8 +120,7 @@ describe('bulk actions on the user list', () => {
         await userEvent.keyboard('{Control>}{Delete}{/Control}{Control>}{Shift>}A{/Shift}{/Control}');
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByText('1 dipilih')).toBeInTheDocument();
-        // The page does listen: `?` is the one shortcut that stays.
-        await userEvent.keyboard('?');
-        expect(screen.getByRole('dialog', { name: /Shortcuts/ })).toBeInTheDocument();
+        // No closed dialog left in the page: that would also switch off the shortcuts of the app shell (`/`, `?`).
+        expect(hasOpenOverlay()).toBe(false);
     });
 });

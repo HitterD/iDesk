@@ -3,7 +3,6 @@ import { shouldShowOnboarding } from '../components/OnboardingTutorial';
 // C1+C2: Import extracted components to eliminate duplicates
 import {
     AgentPaginationBar,
-    KeyboardShortcutsHelpDialog,
     AgentStatsDashboard,
     AgentManagementHeader,
     AgentFiltersToolbar,
@@ -76,7 +75,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [comparedIds, setComparedIds] = useState<Set<string>>(new Set());
     const [isPresetManageOpen, setIsPresetManageOpen] = useState(false);
     const [isExportPreviewOpen, setIsExportPreviewOpen] = useState(false);
-    const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
     const [isComparisonOpen, setIsComparisonOpen] = useState(false);
     const [isPdfExportOpen, setIsPdfExportOpen] = useState(false);
     const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -205,28 +203,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
 
     // Users are already filtered by server, just use them directly
     const filteredUsers = users;
-
-    // Keyboard shortcuts. None of them selects or deletes users: those need to be seen first.
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement;
-            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
-                return;
-            }
-            // A dialog owns the keyboard while it is open; page-level shortcuts must not fire behind it.
-            if (document.querySelector('[aria-modal="true"]')) {
-                return;
-            }
-
-            if (e.key === '?' && !e.ctrlKey && !e.metaKey) {
-                e.preventDefault();
-                setShowKeyboardHelp(true);
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
 
     // Filters write to the URL, which also sends the list back to page 1.
     const handleSiteChange = (newSite: string) => updateParams({ site: newSite });
@@ -513,9 +489,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
             />
 
             <HrisAccountCheckDialog isOpen={isAccountCheckOpen} onClose={() => setIsAccountCheckOpen(false)} />
-
-            {/* Keyboard Shortcuts Help */}
-            <KeyboardShortcutsHelpDialog open={showKeyboardHelp} onClose={() => setShowKeyboardHelp(false)} />
         </div>
     );
 };
