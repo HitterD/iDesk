@@ -6,7 +6,6 @@ import {
     UserFilterSheet,
     UserListPager,
     UserListSummary,
-    KeyboardShortcutsHelpDialog,
     AgentStatsDashboard,
     AgentManagementHeader,
     AgentFiltersToolbar,
@@ -84,7 +83,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [isPresetManageOpen, setIsPresetManageOpen] = useState(false);
     const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
     const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
-    const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
     const [isComparisonOpen, setIsComparisonOpen] = useState(false);
     const [isPdfExportOpen, setIsPdfExportOpen] = useState(false);
     const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -223,33 +221,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
         staleTime: 30_000,
     });
     const agentUsers = agentUsersResponse?.data ?? [];
-
-    // Keyboard shortcuts. None of them selects or deletes users: those need to be seen first.
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement;
-            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) {
-                return;
-            }
-            // A dialog owns the keyboard while it is open; page-level shortcuts must not fire behind it.
-            if (document.querySelector('[aria-modal="true"]')) {
-                return;
-            }
-
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
-            if (e.key === '?') {
-                e.preventDefault();
-                setShowKeyboardHelp(true);
-            }
-            if (e.key === '/') {
-                e.preventDefault();
-                document.getElementById(SEARCH_ID[tab])?.focus();
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [tab]);
 
     // Filters write to the URL, which also sends the list back to page 1.
     const handleSiteChange = (newSite: string) => updateParams({ site: newSite });
@@ -539,9 +510,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
             />
 
             <HrisAccountCheckDialog isOpen={isAccountCheckOpen} onClose={() => setIsAccountCheckOpen(false)} />
-
-            {/* Keyboard Shortcuts Help */}
-            <KeyboardShortcutsHelpDialog open={showKeyboardHelp} onClose={() => setShowKeyboardHelp(false)} />
         </div>
     );
 };

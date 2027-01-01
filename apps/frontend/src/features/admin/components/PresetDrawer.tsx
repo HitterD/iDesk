@@ -727,11 +727,11 @@ export const PresetDrawer: React.FC<PresetDrawerProps> = ({ isOpen, onClose }) =
             {/* Slide-over Drawer */}
             <div
                 ref={drawerRef}
-                role="dialog"
-                // Stays mounted while closed. Marked modal only when open, or the page thinks a dialog owns the keyboard.
-                aria-modal={isOpen}
+                // Stays mounted while closed. A dialog role then would switch off every shortcut of the app shell (`hasOpenOverlay`).
+                role={isOpen ? 'dialog' : undefined}
+                aria-modal={isOpen || undefined}
                 aria-hidden={!isOpen || undefined}
-                aria-labelledby="preset-drawer-title"
+                aria-labelledby={isOpen ? 'preset-drawer-title' : undefined}
                 className={cn(
                     'fixed top-0 right-0 h-full w-full max-w-6xl bg-white dark:bg-slate-900 shadow-2xl z-50',
                     'flex flex-col border-l border-slate-200 dark:border-slate-800 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',

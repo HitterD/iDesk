@@ -72,14 +72,6 @@ describe('user list', () => {
         expect(await screen.findByRole('button', { name: 'CONTOH SATU' })).toBeInTheDocument();
     });
 
-    it('jumps to the search box with /', async () => {
-        renderPage();
-        await screen.findByRole('button', { name: 'CONTOH SATU' });
-        await userEvent.keyboard('/');
-        expect(screen.getByRole('searchbox')).toHaveFocus();
-        expect(screen.getByRole('searchbox')).toHaveValue('');
-    });
-
     it('exports with the filters of the list', async () => {
         vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
         renderPage('/?group=stale&role=USER&site=AAA');
