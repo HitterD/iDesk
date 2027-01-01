@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, KeyRound, Minus, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -32,6 +32,7 @@ export interface RowAccessControls {
 }
 
 export interface UserRowActions {
+    /** Opens the account with its profile ready to edit. */
     onEdit: (user: User) => void;
     onDelete: (user: User) => void;
     onSetActive: (user: User, isActive: boolean) => void;
@@ -40,6 +41,9 @@ export interface UserRowActions {
 
 interface UnifiedUserTableProps extends UserRowActions {
     users: User[];
+    onOpen: (user: User) => void;
+    /** The account that is open beside the list. */
+    openId?: string;
     searchQuery: string;
     selectedIds: ReadonlySet<string>;
     onToggleSelection: (id: string) => void;
@@ -53,7 +57,7 @@ interface UnifiedUserTableProps extends UserRowActions {
     foot?: ReactNode;
 }
 
-export function UnifiedUserTable({ users, searchQuery, selectedIds, onToggleSelection, onSelectAll, sort, sortDirection, onSort, access, foot, ...actions }: UnifiedUserTableProps) {
+export function UnifiedUserTable({ users, onOpen, openId, searchQuery, selectedIds, onToggleSelection, onSelectAll, sort, sortDirection, onSort, access, foot, ...actions }: UnifiedUserTableProps) {
     const checked = users.filter((user) => selectedIds.has(user.id)).length;
     const allState = checked === 0 ? false : checked === users.length ? true : 'mixed';
     const sortProps = { sort, direction: sortDirection, onSort };
@@ -76,9 +80,9 @@ export function UnifiedUserTable({ users, searchQuery, selectedIds, onToggleSele
                 const checkedCount = isSelected ? selectedIds.size : 0;
                 const isSelf = access !== undefined && user.id === access.currentUserId;
                 return (
-                    <ResRow key={user.id} className={cn('is-static', isSelected && 'is-selected')}>
+                    <ResRow key={user.id} className={cn('is-static', isSelected && 'is-selected', user.id === openId && 'is-open')}>
                         <span className="mg-u-pick"><CheckBox checked={isSelected} onClick={() => onToggleSelection(user.id)} label={`Pilih ${user.fullName}`} /></span>
-                        <div className="queue-person mg-u-person"><Person user={user} searchQuery={searchQuery} isSelf={isSelf} onOpen={() => actions.onEdit(user)} /></div>
+                        <div className="queue-person mg-u-person"><Person user={user} searchQuery={searchQuery} isSelf={isSelf} isOpen={user.id === openId} onOpen={() => onOpen(user)} /></div>
                         <span className="mg-u-role min-w-0">
                             <small className="mg-u-label" aria-hidden="true">Role</small>
                             {access
@@ -95,7 +99,7 @@ export function UnifiedUserTable({ users, searchQuery, selectedIds, onToggleSele
                         </span>
                         <span className="res-hide-m mg-u-site">{user.site?.code ?? <span className="res-muted">–</span>}</span>
                         <span className="mg-u-last"><LastLogin user={user} /></span>
-                        <span className="res-acts mg-u-acts"><RowActions user={user} isSelf={isSelf} {...actions} /></span>
+                        <span className="res-acts mg-u-acts"><RowActions user={user} isSelf={isSelf} canManage={access !== undefined} {...actions} /></span>
                     </ResRow>
                 );
             })}
@@ -120,7 +124,7 @@ function CheckBox({ checked, onClick, label }: { checked: boolean | 'mixed'; onC
     );
 }
 
-function Person({ user, searchQuery, isSelf, onOpen }: { user: User; searchQuery: string; isSelf: boolean; onOpen: () => void }) {
+function Person({ user, searchQuery, isSelf, isOpen, onOpen }: { user: User; searchQuery: string; isSelf: boolean; isOpen: boolean; onOpen: () => void }) {
     return (
         <>
             <span className="relative flex-none res-hide-m">
@@ -130,7 +134,7 @@ function Person({ user, searchQuery, isSelf, onOpen }: { user: User; searchQuery
             </span>
             <div className="min-w-0">
                 <span className="mg-u-name">
-                    <button type="button" onClick={onOpen} title={`Buka ${user.fullName}`}>{highlightText(user.fullName, searchQuery)}</button>
+                    <button type="button" onClick={onOpen} title={`Buka ${user.fullName}`} aria-expanded={isOpen} data-open-user={user.id}>{highlightText(user.fullName, searchQuery)}</button>
                     {isSelf && <span className="mg-access-tag">Kamu</span>}
                     {!isActiveUser(user) && <span className="mg-u-tag-off">Nonaktif</span>}
                 </span>
@@ -162,9 +166,19 @@ const copyNik = async (nik: string) => {
     }
 };
 
-function RowActions({ user, isSelf, onEdit, onResetPassword, onSetActive, onDelete }: UserRowActions & { user: User; isSelf: boolean }) {
+function RowActions({ user, isSelf, canManage, onEdit, onResetPassword, onSetActive, onDelete }: UserRowActions & { user: User; isSelf: boolean; canManage: boolean }) {
     const active = isActiveUser(user);
     const nik = user.employeeId;
+    /** Set when the panel opens from this menu, so closing the menu does not take the focus back. */
+    const handsOverFocus = useRef(false);
+    const edit = () => {
+        handsOverFocus.current = true;
+        onEdit(user);
+    };
+    const handleCloseFocus = (event: Event) => {
+        if (handsOverFocus.current) event.preventDefault();
+        handsOverFocus.current = false;
+    };
     return (
         <>
             <button type="button" onClick={() => onResetPassword(user)} className="res-icon-btn res-hide-m" title="Reset password" aria-label={`Reset password ${user.fullName}`}><KeyRound aria-hidden="true" /></button>
@@ -172,12 +186,12 @@ function RowActions({ user, isSelf, onEdit, onResetPassword, onSetActive, onDele
                 <DropdownMenuTrigger asChild>
                     <button type="button" className="res-icon-btn" title="Aksi lain" aria-label={`Aksi lain untuk ${user.fullName}`}><MoreHorizontal aria-hidden="true" /></button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => onEdit(user)}><Pencil aria-hidden="true" />Edit profil</DropdownMenuItem>
+                <DropdownMenuContent align="end" onCloseAutoFocus={handleCloseFocus}>
+                    {canManage && <DropdownMenuItem onSelect={edit}><Pencil aria-hidden="true" />Edit profil</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => onResetPassword(user)}><KeyRound aria-hidden="true" />Reset password</DropdownMenuItem>
                     {nik && <DropdownMenuItem onSelect={() => void copyNik(nik)}><Copy aria-hidden="true" />Salin NIK</DropdownMenuItem>}
-                    {/* Your own account: one click here would lock you out. */}
-                    {!isSelf && (
+                    {/* Admins only, as on the server. Not on your own account: one click here would lock you out. */}
+                    {canManage && !isSelf && (
                         <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onSelect={() => onSetActive(user, !active)}><Power aria-hidden="true" />{active ? 'Nonaktifkan' : 'Aktifkan'}</DropdownMenuItem>

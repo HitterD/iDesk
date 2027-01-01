@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,8 +14,8 @@ const logs = [
 ];
 
 const { AuditLogPage } = await import('../AuditLogPage');
-const renderPage = () => render(
-    <MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuditLogPage /></QueryClientProvider></MemoryRouter>,
+const renderPage = (url = '/audit-logs') => render(
+    <MemoryRouter initialEntries={[url]}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuditLogPage /></QueryClientProvider></MemoryRouter>,
 );
 
 describe('AuditLogPage (round-2 table)', () => {
@@ -35,6 +35,15 @@ describe('AuditLogPage (round-2 table)', () => {
         expect(screen.getByRole('link', { name: '#abcdef12' })).toHaveAttribute('href', '/tickets/abcdef1234567');
         expect(screen.getByText('System')).toBeInTheDocument();
         expect(screen.getByText('Menampilkan 1–2 dari 2 log')).toBeInTheDocument();
+    });
+
+    it('opens the history of one record from a link, and lets go of it again', async () => {
+        const lastList = () => get.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/audit?')).at(-1);
+        renderPage('/audit-logs?entityId=user-123456');
+        expect(await screen.findByText('#user-123')).toBeInTheDocument();
+        expect(lastList()).toContain('entityId=user-123456');
+        await userEvent.click(screen.getByRole('button', { name: 'Hapus filter satu data' }));
+        await waitFor(() => expect(lastList()).not.toContain('entityId'));
     });
 
     it('links users and articles to registered application routes', async () => {

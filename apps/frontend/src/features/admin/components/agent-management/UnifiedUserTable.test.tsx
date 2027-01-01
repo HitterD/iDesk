@@ -12,8 +12,9 @@ vi.mock('sonner', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(.
 const DAY_MS = 24 * 60 * 60 * 1000;
 const baseUser = { id: 'u1', fullName: 'Agent Test', email: 'test@example.com', role: 'AGENT', isActive: true, site: { id: 's', code: 'AAA', name: 'A' } } as User;
 
+const ADMIN = { presets: [], currentUserId: 'me', savingIds: new Set<string>(), onChangeRole: vi.fn(), onChangePreset: vi.fn(), onManagePresets: vi.fn() };
 const renderTable = (users: User[], over: Partial<Parameters<typeof UnifiedUserTable>[0]> = {}) =>
-    render(<UnifiedUserTable users={users} searchQuery="" onEdit={vi.fn()} onDelete={vi.fn()} onSetActive={vi.fn()} onResetPassword={vi.fn()}
+    render(<UnifiedUserTable users={users} onOpen={vi.fn()} searchQuery="" onEdit={vi.fn()} onDelete={vi.fn()} onSetActive={vi.fn()} onResetPassword={vi.fn()}
         selectedIds={new Set()} onToggleSelection={vi.fn()} onSelectAll={vi.fn()} sort="fullName" sortDirection="ASC" onSort={vi.fn()} {...over} />);
 const openMenu = () => userEvent.click(screen.getByRole('button', { name: 'Aksi lain untuk Agent Test' }));
 
@@ -25,12 +26,25 @@ describe('UnifiedUserTable', () => {
 
     it('keeps every row action in the menu, which phones show too', async () => {
         const onResetPassword = vi.fn();
-        renderTable([baseUser], { onResetPassword });
+        renderTable([baseUser], { onResetPassword, access: ADMIN });
         expect(screen.getByRole('button', { name: 'Aksi lain untuk Agent Test' }).closest('.res-hide-m')).toBeNull();
         await openMenu();
         expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit profil', 'Reset password', 'Nonaktifkan', 'Hapus permanen…']);
         await userEvent.click(screen.getByRole('menuitem', { name: 'Reset password' }));
         expect(onResetPassword).toHaveBeenCalledWith(baseUser);
+    });
+
+    it('leaves out what the server refuses to anyone but an admin', async () => {
+        renderTable([baseUser]);
+        await openMenu();
+        expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Reset password']);
+    });
+
+    it('opens the account from its name', async () => {
+        const onOpen = vi.fn();
+        renderTable([baseUser], { onOpen });
+        await userEvent.click(screen.getByRole('button', { name: 'Agent Test' }));
+        expect(onOpen).toHaveBeenCalledWith(baseUser);
     });
 
     it('copies the NIK from the row menu', async () => {
@@ -53,7 +67,7 @@ describe('UnifiedUserTable', () => {
     it.each([[true, 'Nonaktifkan', false], [false, 'Aktifkan', true]])('offers the other status in the row menu (active: %s)', async (isActive, label, next) => {
         const onSetActive = vi.fn();
         const user = { ...baseUser, isActive } as User;
-        renderTable([user], { onSetActive });
+        renderTable([user], { onSetActive, access: ADMIN });
         await openMenu();
         await userEvent.click(await screen.findByRole('menuitem', { name: label }));
         expect(onSetActive).toHaveBeenCalledWith(user, next);

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Shield, RefreshCw, Calendar, X, ChevronRight, Rows3, GitCommitVertical, FileSearch, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -67,6 +67,7 @@ const ACTION_CONFIG: Record<string, { label: string; hue: string }> = {
     ARTICLE_UPDATE: { label: 'Article Updated', hue: 'var(--dash-brown)' },
     ARTICLE_DELETE: { label: 'Article Deleted', hue: 'var(--dash-red)' },
 };
+const ENTITY_PARAM = 'entityId';
 const AUDIT_COLS = '22px 128px minmax(150px,1fr) 136px minmax(130px,.9fr) minmax(180px,1.8fr) 112px';
 
 export const AuditLogPage: React.FC = () => {
@@ -74,6 +75,9 @@ export const AuditLogPage: React.FC = () => {
     const [actionFilter, setActionFilter] = useState<string>('');
     const [entityFilter, setEntityFilter] = useState<string>('');
     const [userIdFilter, setUserIdFilter] = useState<string | undefined>(undefined);
+    /** History of one record, opened from its own page (`?entityId=`). */
+    const [searchParams, setSearchParams] = useSearchParams();
+    const entityId = searchParams.get(ENTITY_PARAM) ?? '';
     const [searchQuery, setSearchQuery] = useState('');
     const [startDate, setStartDate] = useState<string>('');
     const [endDate, setEndDate] = useState<string>('');
@@ -86,7 +90,7 @@ export const AuditLogPage: React.FC = () => {
 
     // Fetch audit logs with server-side search
     const { data: auditData, isLoading, isFetching, refetch } = useQuery<AuditResponse>({
-        queryKey: ['audit-logs', page, actionFilter, entityFilter, userIdFilter, debouncedSearch, startDate, endDate],
+        queryKey: ['audit-logs', page, actionFilter, entityFilter, userIdFilter, entityId, debouncedSearch, startDate, endDate],
         queryFn: async () => {
             const params = new URLSearchParams();
             params.set('page', page.toString());
@@ -94,6 +98,7 @@ export const AuditLogPage: React.FC = () => {
             if (actionFilter) params.set('action', actionFilter);
             if (entityFilter) params.set('entityType', entityFilter);
             if (userIdFilter) params.set('userId', userIdFilter);
+            if (entityId) params.set('entityId', entityId);
             if (debouncedSearch) params.set('searchQuery', debouncedSearch);
             if (startDate) params.set('startDate', new Date(startDate).toISOString());
             if (endDate) params.set('endDate', new Date(endDate + 'T23:59:59').toISOString());
@@ -105,6 +110,15 @@ export const AuditLogPage: React.FC = () => {
     const logs = auditData?.data || [];
     const meta = auditData?.meta;
 
+    const clearEntity = useCallback(() => {
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete(ENTITY_PARAM);
+            return next;
+        }, { replace: true });
+        setPage(1);
+    }, [setSearchParams]);
+
     // Clear all filters
     const clearFilters = useCallback(() => {
         setSearchQuery('');
@@ -113,10 +127,10 @@ export const AuditLogPage: React.FC = () => {
         setUserIdFilter(undefined);
         setStartDate('');
         setEndDate('');
-        setPage(1);
-    }, []);
+        clearEntity();
+    }, [clearEntity]);
 
-    const hasActiveFilters = searchQuery || actionFilter || entityFilter || userIdFilter || startDate || endDate;
+    const hasActiveFilters = searchQuery || actionFilter || entityFilter || userIdFilter || entityId || startDate || endDate;
 
     // Count active filters for badge
     const activeFilterCount = useMemo(() => {
@@ -124,9 +138,10 @@ export const AuditLogPage: React.FC = () => {
         if (actionFilter) count++;
         if (entityFilter) count++;
         if (userIdFilter) count++;
+        if (entityId) count++;
         if (startDate || endDate) count++;
         return count;
-    }, [actionFilter, entityFilter, userIdFilter, startDate, endDate]);
+    }, [actionFilter, entityFilter, userIdFilter, entityId, startDate, endDate]);
 
     const toggleExpand = (id: string) => {
         setExpandedRows((prev) => {
@@ -167,6 +182,11 @@ export const AuditLogPage: React.FC = () => {
                 <AuditActionFilter value={actionFilter} onChange={(a) => { setActionFilter(a); setPage(1); }} />
                 <AuditEntityFilter value={entityFilter} onChange={(e) => { setEntityFilter(e); setPage(1); }} />
                 <AuditUserFilter value={userIdFilter} onChange={(u) => { setUserIdFilter(u); setPage(1); }} />
+                {entityId && (
+                    <button type="button" className="queue-pop" onClick={clearEntity} aria-label="Hapus filter satu data">
+                        <span className="queue-pop-k">Riwayat</span><span className="queue-pop-v">#{entityId.slice(0, 8)}</span><X aria-hidden="true" />
+                    </button>
+                )}
                 <AuditDateRangePicker startDate={startDate} endDate={endDate}
                     onStartDateChange={(d) => { setStartDate(d); setPage(1); }} onEndDateChange={(d) => { setEndDate(d); setPage(1); }} />
                 <SegmentedControl aria-label="Tampilan" className="dash-seg" value={viewMode} onValueChange={setViewMode} options={[

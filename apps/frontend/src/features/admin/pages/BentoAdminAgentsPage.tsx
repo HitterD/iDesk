@@ -5,6 +5,7 @@ import {
     QuickViews,
     UserFilterSheet,
     UserListPager,
+    UserPanel,
     UserListSummary,
     AgentStatsDashboard,
     AgentManagementHeader,
@@ -28,6 +29,8 @@ import { UserBulkActions, type BulkDialog } from '../components/agent-management
 import { useBulkActions } from '../components/agent-management/useBulkActions';
 import { useUserSelection } from '../components/agent-management/useUserSelection';
 import { useAccessChange } from '../components/agent-management/useAccessChange';
+import { useUserPanel } from '../components/agent-management/useUserPanel';
+import type { RowAccessControls } from '../components/agent-management/UnifiedUserTable';
 import {
     AGENT_STATS_ROLES,
     PAGE_SIZE_OPTIONS,
@@ -60,9 +63,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [selectedUser, setSelectedUser] = useState<User | null>(null);
     const [selectedAgentDetail, setSelectedAgentDetail] = useState<User | null>(null);
 
-    // New state for enhanced features
-    const [isEditUserOpen, setIsEditUserOpen] = useState(false);
-    const [editingUser, setEditingUser] = useState<User | null>(null);
     const {
         tab, search: searchQuery, agentSearch, site: selectedSite, role: selectedRole, group: selectedView, sort, sortDirection,
         page: currentPage, pageSize, viewMode, update: updateParams, resetListFilters,
@@ -220,7 +220,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
         enabled: !isUsersTab,
         staleTime: 30_000,
     });
-    const agentUsers = agentUsersResponse?.data ?? [];
+    const agentUsers = agentUsersResponse?.data ?? NO_USERS;
+    const panel = useUserPanel(isUsersTab ? users : agentUsers);
 
     // Filters write to the URL, which also sends the list back to page 1.
     const handleSiteChange = (newSite: string) => updateParams({ site: newSite });
@@ -288,10 +289,19 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const handleDeleteUser = (user: User) => setBulkDialog({ kind: 'action', action: 'delete', users: [user], isSelection: false });
     const handleSetActive = (user: User, isActive: boolean) => void runBulk({ action: isActive ? 'activate' : 'deactivate' }, [user]);
 
-    const handleEditUser = (user: User) => {
-        setEditingUser(user);
-        setIsEditUserOpen(true);
+    const handleEditUser = (user: User) => panel.open(user, true);
+    /** A dialog opened from the panel takes its place, so there is one thing to close. */
+    const fromPanel = <T,>(action: (value: T) => void) => (value: T) => {
+        if (panel.close()) action(value);
     };
+    const accessControls: RowAccessControls | undefined = canChangeAccess ? {
+        presets,
+        currentUserId: authUser?.id,
+        savingIds,
+        onChangeRole: changeRole,
+        onChangePreset: changePreset,
+        onManagePresets: () => setIsPresetManageOpen(true),
+    } : undefined;
 
     const toggleCompared = (agentId: string) => setComparedIds((prev) => (prev.has(agentId)
         ? new Set([...prev].filter((id) => id !== agentId))
@@ -318,7 +328,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 label="Bagian halaman"
                 options={PAGE_TABS}
                 value={tab}
-                onChange={(next) => updateParams({ tab: next })}
+                onChange={(next) => { if (panel.close()) updateParams({ tab: next }); }}
             />
 
             {isUsersTab ? (
@@ -358,6 +368,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
                         onResetFilters={resetListFilters}
                         onShowInactive={showInactive}
                         onAddUser={() => setIsAddUserModalOpen(true)}
+                        onOpen={panel.open}
+                        openId={panel.user?.id}
                         onEdit={handleEditUser}
                         onDelete={handleDeleteUser}
                         onSetActive={handleSetActive}
@@ -368,14 +380,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                         sort={sort}
                         sortDirection={sortDirection}
                         onSort={handleSort}
-                        access={canChangeAccess ? {
-                            presets,
-                            currentUserId: authUser?.id,
-                            savingIds,
-                            onChangeRole: changeRole,
-                            onChangePreset: changePreset,
-                            onManagePresets: () => setIsPresetManageOpen(true),
-                        } : undefined}
+                        access={accessControls}
                         foot={paginationMeta && (
                             <UserListPager
                                 meta={paginationMeta}
@@ -465,6 +470,22 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 </>
             )}
 
+            {panel.user && (
+                <UserPanel
+                    user={panel.user}
+                    isEditing={panel.isEditing}
+                    onEditingChange={panel.setEditing}
+                    onHasChanges={panel.onHasChanges}
+                    onSaved={panel.showSaved}
+                    onClose={panel.close}
+                    sites={sitesData}
+                    onResetPassword={fromPanel(handleResetPassword)}
+                    onSetActive={handleSetActive}
+                    onDelete={fromPanel(handleDeleteUser)}
+                    access={accessControls && { ...accessControls, onManagePresets: () => fromPanel(setIsPresetManageOpen)(true) }}
+                />
+            )}
+
             <AgentManagementDialogs
                 importOpen={isImportModalOpen}
                 onImportClose={() => setIsImportModalOpen(false)}
@@ -476,12 +497,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     setSelectedUser(null);
                 }}
                 selectedUser={selectedUser}
-                editUserOpen={isEditUserOpen}
-                onEditUserClose={() => {
-                    setIsEditUserOpen(false);
-                    setEditingUser(null);
-                }}
-                editingUser={editingUser}
                 selectedAgentDetail={selectedAgentDetail}
                 onAgentDetailClose={() => setSelectedAgentDetail(null)}
                 agentStats={agentStats}
