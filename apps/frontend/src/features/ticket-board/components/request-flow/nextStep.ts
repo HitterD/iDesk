@@ -126,9 +126,9 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
             return step({
                 mine: true,
                 icon: 'upload',
-                title: revReason ? 'ICT minta form diperbaiki' : 'Cetak form, minta tanda tangan, lalu upload',
-                sub: revReason ? `Alasan: ${revReason}` : 'PDF, JPG atau PNG, maksimal 3 file. File yang sudah dikirim di chat bisa langsung dijadikan form ber-TTD.',
-                primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Cetak form', 'printer', ''),
+                title: revReason ? 'ICT minta form diperbaiki' : 'TTD digital, tanpa cetak atau cetak dan TTD basah',
+                sub: revReason ? `Alasan: ${revReason}` : 'Unduh PDF untuk TTD digital di HP/laptop, atau cetak dan tanda tangani. PDF, JPG atau PNG, maksimal 3 file.',
+                primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Unduh / cetak form', 'printer', ''),
             });
         }
         if (phase === 'schedule' && slotsOffered) {

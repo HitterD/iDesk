@@ -51,4 +51,15 @@ describe('useRequestDraft', () => {
         const { result } = renderHook(() => useRequestDraft(KEY, { reason: '', shotUrls: [] as string[] }));
         expect(result.current[0]).toEqual({ reason: 'lama', shotUrls: [] });
     });
+
+    it('runs optional sanitizer on restored draft so legacy structures never break the form', () => {
+        localStorage.setItem(KEY, JSON.stringify({ reason: 'lama', legacyAtasan: 'Pak Lama', manager: 'corrupt' }));
+        const sanitize = (saved: Record<string, unknown>, init: { reason: string; manager: { name: string } }) => ({
+            ...init,
+            reason: typeof saved.reason === 'string' ? saved.reason : '',
+            manager: saved.manager && typeof saved.manager === 'object' ? saved.manager as { name: string } : init.manager,
+        });
+        const { result } = renderHook(() => useRequestDraft(KEY, { reason: '', manager: { name: '' } }, sanitize));
+        expect(result.current[0]).toEqual({ reason: 'lama', manager: { name: '' } });
+    });
 });

@@ -48,7 +48,7 @@ describe('EformRequestForm', () => {
         const onSubmit = vi.fn();
         render(<EformRequestForm {...baseProps} onSubmit={onSubmit} onCancel={vi.fn()} />);
         const send = screen.getByRole('button', { name: 'Kirim permintaan' });
-        expect(send).toBeDisabled();
+        expect(send).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('status')).toHaveTextContent('Belum bisa dikirim: Pilih kebutuhan VPN');
         fireEvent.click(send);
         expect(onSubmit).not.toHaveBeenCalled();
@@ -67,7 +67,7 @@ describe('EformRequestForm', () => {
         click('+1 bln');
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Uji sintetis' } });
         acceptTerms();
-        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('status')).toHaveTextContent('Pilih atasan');
         expect(onSubmit).not.toHaveBeenCalled();
         await pickApprover('Atasan', 'Budi Santoso');
@@ -105,7 +105,7 @@ describe('EformRequestForm', () => {
             const onSubmit = vi.fn(async (_payload: unknown) => undefined);
             render(<EformRequestForm {...baseProps} signerPolicy="GM_ONLY" onSubmit={onSubmit} onCancel={vi.fn()} />);
             fillRest();
-            expect(screen.getByRole('combobox', { name: 'Atasan' })).toHaveAccessibleDescription(/^Opsional/);
+            expect(screen.getByRole('combobox', { name: 'Atasan' })).toHaveAccessibleDescription(/^Tidak wajib/);
             expect(screen.getByText(/Cukup pilih GM/)).toBeInTheDocument();
             expect(screen.getByRole('status')).toHaveTextContent('Pilih gm');
             await pickApprover('GM', 'Sari Dewi');
@@ -121,7 +121,7 @@ describe('EformRequestForm', () => {
             const onSubmit = vi.fn(async (_payload: unknown) => undefined);
             render(<EformRequestForm {...baseProps} signerPolicy="OPTIONAL" onSubmit={onSubmit} onCancel={vi.fn()} />);
             fillRest();
-            expect(screen.getAllByText('Opsional')).toHaveLength(2);
+            expect(screen.getAllByText('Tidak wajib').length).toBeGreaterThanOrEqual(2);
             expect(screen.getByRole('heading', { name: 'Persetujuan Tanda Tangan (lengkap)' })).toBeInTheDocument();
             expect(screen.getByText('Form ber-TTD (tidak wajib)')).toBeInTheDocument();
             click('Kirim permintaan');
@@ -170,7 +170,7 @@ describe('EformRequestForm', () => {
         render(<EformRequestForm {...baseProps} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'WFH' } });
-        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('status')).toHaveTextContent('Maksimal 12 bulan');
     });
 
@@ -288,7 +288,7 @@ describe('EformRequestForm', () => {
         fireEvent.change(screen.getByLabelText('Nama lengkap Atasan langsung'), { target: { value: 'leony' } });
         fireEvent.change(screen.getByLabelText('Jabatan Atasan langsung'), { target: { value: 'Direktur Tamu' } });
         await pickApprover('Atasan tidak langsung', 'Sari Dewi');
-        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('status')).toHaveTextContent('tidak boleh diri sendiri');
         fireEvent.change(screen.getByLabelText('Nama lengkap Atasan langsung'), { target: { value: 'Pak Hendra' } });
         click('Kirim permintaan');
@@ -334,5 +334,96 @@ describe('EformRequestForm', () => {
         expect(screen.getByText(/Mode perpanjangan/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /^Mulai,/ })).toHaveAccessibleName('Mulai, 31/12/2026');
         expect(screen.getByLabelText('Keperluan')).toHaveValue('WFH');
+    });
+});
+
+describe('EformRequestForm VPN 2027', () => {
+    const PEOPLE_2027 = [
+        { id: 'p-kadep', fullName: 'Rima Putri', jobTitle: 'Kepala Departemen', department: 'Penjualan', site: 'Bandung' },
+        { id: 'p-kadiv', fullName: 'Raka Putra', jobTitle: 'Kepala Divisi', department: 'Operasional', site: 'Surabaya' },
+        { id: 'p-gm', fullName: 'Bimo Hartanto', jobTitle: 'General Manager', department: 'Manajemen', site: 'Jakarta' },
+    ];
+    const props2027 = { ...baseProps, signerRuleVersion: 'VPN_2027' as const };
+
+    beforeEach(() => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.includes('approver-options') ? PEOPLE_2027 : [],
+            headers: { 'x-approver-truncated': 'false' },
+        }));
+    });
+
+    it('renders 3 slots Kadep | Kadiv | GM and hides red "Isi salah satu" until submit attempt', async () => {
+        render(<EformRequestForm {...props2027} signerPolicy="STANDARD" onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByText('Kadep')).toBeInTheDocument();
+        expect(screen.getByText('Kadiv')).toBeInTheDocument();
+        expect(screen.getByText('GM *')).toBeInTheDocument();
+        expect(screen.getAllByText('Pilih salah satu')).toHaveLength(2);
+        // Owner refinement #2: red alert must NOT show on initial open.
+        expect(screen.queryByText('Isi salah satu: Kadep atau Kadiv')).toBeNull();
+
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Cek laporan dari rumah' } });
+        acceptTerms();
+        // Still no red alert before submit attempt.
+        expect(screen.queryByText('Isi salah satu: Kadep atau Kadiv')).toBeNull();
+
+        click('Kirim permintaan');
+        expect(await screen.findByText('Isi salah satu: Kadep atau Kadiv')).toBeInTheDocument();
+        expect(screen.queryByText(/opsional/i)).toBeNull();
+    });
+
+    it('places "Unggah gambar TTD" directly after the title without digital/cetak block in between', () => {
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        const sigHeading = screen.getByText('TTD pemohon di form');
+        const uploadBtn = screen.getByRole('button', { name: /Unggah gambar TTD/i });
+        const between = sigHeading.parentElement?.parentElement;
+        expect(between?.children[1]).toContainElement(uploadBtn);
+        expect(screen.queryByText(/OPSIONAL/)).toBeNull();
+        expect(between?.textContent).not.toMatch(/TTD digital, tanpa cetak/i);
+    });
+
+    it('starter reason chip fills prefix and blocks submit until completed', () => {
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        click('Bekerja dari rumah untuk …');
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Bekerja dari rumah untuk ');
+        expect(screen.getByText('Lengkapi contoh dengan pekerjaan Anda sebelum mengirim.')).toBeInTheDocument();
+    });
+
+    it('guides user to manual input when server returns 400 PDF text-fit error', async () => {
+        const onSubmit = vi.fn(async () => {
+            throw new Error('Kadep: nama terlalu panjang untuk dicetak di kolom PDF (maks. 2 baris pada 6 pt). Mohon singkat atau koreksi sebelum mengirim.');
+        });
+        render(<EformRequestForm {...props2027} signerPolicy="GM_ONLY" onSubmit={onSubmit} onCancel={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Cek laporan' } });
+        acceptTerms();
+        fireEvent.focus(screen.getByRole('combobox', { name: /^GM \*$/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /Bimo Hartanto/ }));
+        click('Kirim permintaan');
+        expect(await screen.findByText(/terlalu panjang untuk dicetak di kolom PDF/i)).toBeInTheDocument();
+        expect(screen.getByText(/Nama tidak ada di daftar \(isi manual\)/i)).toBeInTheDocument();
+    });
+
+    it('clears legacy VPN draft Atasan signers and shows a notice', () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({
+            ...emptyEform('VPN', '2026-11-23'),
+            reason: 'Lama tapi aman',
+            manager: { userId: 'old-boss', name: 'Pak Atasan Lama', jobTitle: 'Atasan', manual: false },
+            gm: { userId: 'old-gm', name: 'Bu GM Lama', jobTitle: 'GM', manual: false },
+        }));
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Lama tapi aman');
+        expect(screen.queryByText('Pak Atasan Lama')).toBeNull();
+        expect(screen.getByText(/Draf lama berisi penandatangan sebelumnya/i)).toBeInTheDocument();
+    });
+
+    it('keeps 2 slots (Atasan langsung / Atasan tidak langsung) for non-VPN forms', () => {
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        click('Website');
+        expect(screen.getByText('Atasan langsung *')).toBeInTheDocument();
+        expect(screen.getByText('Atasan tidak langsung *')).toBeInTheDocument();
+        expect(screen.queryByText('Kadiv')).toBeNull();
     });
 });

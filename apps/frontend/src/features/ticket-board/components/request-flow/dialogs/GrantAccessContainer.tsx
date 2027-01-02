@@ -20,6 +20,7 @@ interface Props {
     requesterId?: string;
     /** Corrects the final document instead of giving the access. */
     repair?: boolean;
+    onRequestRevision?: () => void;
     onClose: () => void;
     /** After it was saved; the caller closes the screen. */
     onDone: () => void;
@@ -32,7 +33,7 @@ function replacedVersion(view: RequestFlowView): { version: number; sourceKey?: 
 }
 
 /** Wires "Berikan akses" and "Perbaiki dokumen" to the ticket's chat, its stored forms and the request-flow API. */
-export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId, repair = false, onClose, onDone }: Props) {
+export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId, repair = false, onRequestRevision, onClose, onDone }: Props) {
     const { user } = useAuth();
     const messages = useTicketMessages(ticketId);
     const queryClient = useQueryClient();
@@ -78,7 +79,7 @@ export function GrantAccessContainer({ view, ticketId, ticketNumber, requesterId
     return (
         <GrantAccessDialog
             view={view} ticketId={ticketId} ticketNumber={ticketNumber} signerName={user?.fullName ?? ''} sources={sources} previousAccess={previous} repair={replaced}
-            onStore={store} onClose={onClose}
+            onStore={store} onRequestRevision={onRequestRevision} onClose={onClose}
             onDiscard={!repair && view.eform?.approvalMode === 'IN_APP' ? async (uploadId) => {
                 await action.mutateAsync({ method: 'post', url: `/request-flow/${ticketId}/signed-form/${uploadId}/discard` });
                 // The list has to be without it before the dialog picks the next form.

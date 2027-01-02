@@ -9,11 +9,20 @@ import { PeriodPicker } from './PeriodPicker';
 import { TermsGate } from './TermsGate';
 import { EformTypeFields } from './EformTypeFields';
 import { EformIdentityFields } from './EformIdentityFields';
+import { EformApplicantSigCard } from './EformApplicantSigCard';
 import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { approverConflict, approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform, isLegacyEform, needsApprovers, requiredSigners, toEformPayload, toPreviewPdfPayload, withoutSigners, type EformForm, type EformKind, type RequiredSigners, type SignerPolicy } from './eformRules';
+import { SIGNING_METHODS_OTHER, SIGNING_METHODS_VPN_2027 } from './requestGuideConfig';
+import {
+    approverConflict, approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform,
+    isIncompleteReasonStarter, isLegacyEform, isVpn2027Form, needsApprovers, REASON_STARTERS, requiredSigners,
+    sanitizeEformDraft, toEformPayload, toPreviewPdfPayload, withoutSigners,
+    type EformForm, type EformKind, type RequiredSigners, type SignerPolicy, type SignerRuleVersion,
+} from './eformRules';
+import { hasLegacyVpnSigners, isPdfApproverTooLongError, pickEmpty } from './eformSignerRules';
+import { renewalPrefill, type RenewSource } from './eformPrefill';
 
 const ATTENTION_MS = 1400;
 const reducedMotion = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -28,13 +37,18 @@ function Section({ id, n, title, done, attn, children }: { id: string; n: number
     );
 }
 
-/** The first signer must hold at least this rank; shown as a hint, not checked. */
 const FIRST_SIGNER_RULE = 'Minimal Assistant Manager atau Manager';
 const SIGNER_HOWTO = 'Jabatan terisi otomatis dan bisa diubah bila berbeda; bila nama tidak ada di daftar, isi manual.';
-function signerIntro({ manager, gm }: RequiredSigners): string {
-    if (manager && gm) return `Pilih dua penandatangan form. ${SIGNER_HOWTO}`;
-    if (gm) return `Cukup pilih GM. Atasan opsional dan boleh dikosongkan. ${SIGNER_HOWTO}`;
-    return `Penandatangan opsional. Kosongkan bila tidak perlu, permintaan langsung ke ICT. ${SIGNER_HOWTO}`;
+
+function signerIntro(required: RequiredSigners, vpn2027: boolean): string {
+    if (vpn2027) {
+        if (required.oneOfManagerOrKadiv && required.gm) return 'Isi salah satu: Kadep atau Kadiv. GM juga wajib.';
+        if (required.gm) return 'Hanya GM yang wajib. Kadep dan Kadiv tidak wajib.';
+        return 'Kadep, Kadiv, dan GM tidak wajib.';
+    }
+    if (required.manager && required.gm) return `Pilih dua penandatangan form. ${SIGNER_HOWTO}`;
+    if (required.gm) return `Cukup pilih GM. Atasan tidak wajib dan boleh dikosongkan. ${SIGNER_HOWTO}`;
+    return `Penandatangan tidak wajib. Kosongkan bila tidak perlu, permintaan langsung ke ICT. ${SIGNER_HOWTO}`;
 }
 
 export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind; label: string }> }> = [
@@ -42,68 +56,103 @@ export const EFORM_KINDS: Array<{ group: string; kinds: Array<{ kind: EformKind;
     { group: 'Akun & penyimpanan', kinds: [{ kind: 'EMAIL', label: 'Email' }, { kind: 'SYNOLOGY_NAS', label: 'Synology NAS' }] },
 ];
 const LABEL: Record<EformKind, string> = { VPN: 'VPN', WEBSITE: 'Website', NETWORK: 'Network', FLASHDISK: 'Flashdisk', EMAIL: 'Email', SYNOLOGY_NAS: 'Synology NAS' };
-const REASONS: Partial<Record<EformKind, string[]>> = {
-    VPN: ['Bekerja dari rumah', 'Dinas luar kota', 'Akses sistem kantor dari luar'],
-    WEBSITE: ['Riset pekerjaan', 'Akses portal pemasok'],
-    FLASHDISK: ['Pindah data laporan', 'Backup data kerja'],
+const REASON_EXAMPLE: Partial<Record<EformKind, string>> = {
+    VPN: 'Contoh: Saya perlu memeriksa pesanan pelanggan dari rumah.',
+    WEBSITE: 'Contoh: Membuka situs referensi harga bahan baku untuk laporan bulanan.',
+    FLASHDISK: 'Contoh: Memindahkan arsip audit ke komputer ruang rapat.',
 };
-
-import { renewalPrefill, type RenewSource } from './eformPrefill';
 
 interface EformRequestFormProps {
     userId: string;
     userName: string;
     userDepartment: string;
     userJobTitle?: string;
-    /** Which signers this requester has to name, as the server decided. */
     signerPolicy?: SignerPolicy;
-    /** Today as YYYY-MM-DD (WIB): the default start. */
+    /** Active rule version for new VPN requests (`'VPN_2027'`). Omit for legacy edit/tests. */
+    signerRuleVersion?: SignerRuleVersion | null;
+    /** Server-supplied `vpnRequired` from GET /request-flow/eform/signer-policy. */
+    vpnRequired?: RequiredSigners | null;
     today: string;
-    /** Set when renewing an access: the form starts from the old one, the new period starts where the old one ends. */
     renew?: RenewSource;
     edit?: { initial: EformForm; ticketId: string };
     onSubmit: (payload: Record<string, unknown>, files?: File[]) => Promise<unknown>;
     onCancel: () => void;
 }
 
-/** The E-Form request form: wet-signature flow for every kind but Synology NAS, which signs in the app. The old app-approval switch is hidden. */
-export function EformRequestForm({ userId, userName, userDepartment, userJobTitle = '', signerPolicy = 'STANDARD', today, renew, edit, onSubmit, onCancel }: EformRequestFormProps) {
-    const initial = renew ? renewalPrefill(renew, today, userDepartment) : { ...emptyEform('VPN', today), dept: userDepartment, jobTitle: userJobTitle };
+/** Unified E-Form request form supporting VPN 2027 (3 columns: Kadep | Kadiv | GM) and legacy 2-slot forms. */
+export function EformRequestForm({
+    userId, userName, userDepartment, userJobTitle = '',
+    signerPolicy = 'STANDARD', signerRuleVersion = null, vpnRequired = null,
+    today, renew, edit, onSubmit, onCancel,
+}: EformRequestFormProps) {
+    const baseInitial = renew
+        ? { ...renewalPrefill(renew, today, userDepartment), signerRuleVersion: renew.eform.formType === 'VPN' ? signerRuleVersion : null }
+        : { ...emptyEform('VPN', today, signerRuleVersion), dept: userDepartment, jobTitle: userJobTitle };
     const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
-    // Read before useRequestDraft's first render: a restored draft means a kind was already picked, whichever kind it is.
     const [restored] = useState(() => hasRequestDraft(formDraftKey));
-    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(formDraftKey, edit?.initial ?? initial);
-    // A new request starts with no kind picked (VPN is only the data default), so the guide waits for the first click.
+    const [legacyDraftNotice] = useState(() => {
+        if (edit || !signerRuleVersion) return false;
+        try {
+            const raw = localStorage.getItem(formDraftKey);
+            if (!raw) return false;
+            const parsed = JSON.parse(raw) as unknown;
+            return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && hasLegacyVpnSigners(parsed as Record<string, unknown>));
+        } catch {
+            return false;
+        }
+    });
+    const [form, setForm, clearDraft] = useRequestDraft<EformForm>(
+        formDraftKey,
+        edit?.initial ?? baseInitial,
+        edit ? undefined : (saved, init) => sanitizeEformDraft(saved, init, signerRuleVersion),
+    );
     const [kindChosen, setKindChosen] = useState(Boolean(edit || renew) || restored);
     const [signedFiles, setSignedFiles] = useState<File[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [submitAttempted, setSubmitAttempted] = useState(false);
     const savedSig = useSavedSignature();
+    const reasonRef = useRef<HTMLTextAreaElement>(null);
+
     useEffect(() => {
-        // The profile loads after the form opens: fill what is still empty, never what the user typed.
         if (!edit && ((userDepartment && !form.dept) || (userJobTitle && !form.jobTitle))) {
             setForm({ ...form, dept: form.dept || userDepartment, jobTitle: form.jobTitle || userJobTitle });
         }
     }, [edit, userDepartment, userJobTitle]);
+
     useEffect(() => {
-        // The app-approval switch is hidden: a draft saved while it was on goes back to the paper flow.
         if (!edit && form.useAppApproval) setForm({ ...form, useAppApproval: false });
     }, [edit, form.useAppApproval]);
+
     const patch = (change: Partial<EformForm>) => { setError(''); setForm({ ...form, ...change }); };
     const isLegacyFlow = edit ? false : isLegacyEform(form);
+    const vpn2027 = !edit && isVpn2027Form({ kind: form.kind, signerRuleVersion: form.signerRuleVersion ?? signerRuleVersion });
+    const activeForm: EformForm = vpn2027 ? { ...form, signerRuleVersion: 'VPN_2027' } : form;
 
     const chooseKind = (kind: EformKind) => {
         setSignedFiles([]);
-        patch({ ...emptyEform(kind, form.from), dept: form.dept, division: form.division, jobTitle: form.jobTitle, reason: form.reason, terms: false, signature: form.signature, managerId: form.managerId, manager: form.manager, gm: form.gm });
+        setSubmitAttempted(false);
+        patch({
+            ...emptyEform(kind, form.from, kind === 'VPN' ? signerRuleVersion : null),
+            dept: form.dept, division: form.division, jobTitle: form.jobTitle,
+            reason: form.reason, terms: false, signature: null, signatureSourceOpt: undefined,
+            useSavedSignatureOpt: false, managerId: form.managerId, manager: form.manager,
+            kadiv: kind === 'VPN' ? form.kadiv : emptyApprover(), gm: form.gm,
+        });
     };
-    // The button stays locked while anything is missing; the reason is printed next to it, with a way to jump there.
-    const first = efFirstMissing(form, Boolean(edit), userName, userId, signerPolicy);
+
+    const first = efFirstMissing(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired);
     const blocker = first?.problem ?? '';
-    const problems = new Map(efSectionProblems(form, Boolean(edit), userName, userId, signerPolicy));
-    const required = requiredSigners(signerPolicy, form.kind);
-    const signerConflict = approverConflict(form, userName, userId);
-    /** Nobody signs, so there is no form to print and bring back. */
-    const noSigners = !required.manager && !required.gm && withoutSigners(form);
+    const problems = new Map(efSectionProblems(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired));
+    const required = requiredSigners(signerPolicy, activeForm.kind, activeForm.signerRuleVersion, vpnRequired);
+    const signerConflict = approverConflict(activeForm, userName, userId);
+    const approverErr = problems.get('approvers') ?? '';
+    const showApproverAlert = Boolean(signerConflict) || (submitAttempted && Boolean(approverErr));
+    const approverAlertText = signerConflict || approverErr;
+    const noSigners = vpn2027
+        ? !required.gm && !required.oneOfManagerOrKadiv && !required.manager && !required.kadiv && withoutSigners(activeForm)
+        : !required.manager && !required.gm && withoutSigners(activeForm);
+
     const sectionDone = {
         kind: kindChosen,
         detail: kindChosen && !problems.get('detail'),
@@ -112,38 +161,48 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
         approvers: !problems.get('approvers'),
         terms: !problems.get('terms') && !problems.get('signature'),
     };
-    const counted = (Object.keys(sectionDone) as Array<keyof typeof sectionDone>).filter((key) => (key !== 'approvers' || needsApprovers(form.kind)) && (!edit || (key !== 'terms' && key !== 'approvers')));
+    const counted = (Object.keys(sectionDone) as Array<keyof typeof sectionDone>).filter((key) =>
+        (key !== 'approvers' || needsApprovers(activeForm.kind)) && (!edit || (key !== 'terms' && key !== 'approvers')),
+    );
     const doneCount = counted.filter((key) => sectionDone[key]).length;
     const sectionOf = (section: string): string => (section === 'signature' ? 'terms' : section);
     const [attn, setAttn] = useState('');
     const rootRef = useRef<HTMLDivElement>(null);
+
     const showMissing = () => {
         if (!first) return;
+        if (first.section === 'approvers') setSubmitAttempted(true);
         const id = sectionOf(first.section);
         const el = rootRef.current?.querySelector<HTMLElement>(`[data-sec="${id}"]`);
         el?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
         el?.querySelector<HTMLElement>('input:not([disabled]), textarea, button:not([disabled]), [tabindex="0"]')?.focus({ preventScroll: true });
         setAttn(id);
     };
+
     useEffect(() => {
         if (!attn) return undefined;
         const timer = window.setTimeout(() => setAttn(''), ATTENTION_MS);
         return () => window.clearTimeout(timer);
     }, [attn]);
-    // Each autosave briefly shows a check next to "Isian tersimpan otomatis".
+
     const [saveTick, setSaveTick] = useState(0);
     const firstSave = useRef(true);
     useEffect(() => {
         if (firstSave.current) { firstSave.current = false; return; }
         setSaveTick((tick) => tick + 1);
     }, [form]);
+
     const submit = async () => {
-        if (blocker) return;
+        if (blocker) {
+            setSubmitAttempted(true);
+            showMissing();
+            return;
+        }
         setBusy(true);
         try {
-            const payload = toEformPayload(form, userName, Boolean(edit));
+            const payload = toEformPayload(activeForm, userName, Boolean(edit));
             await (signedFiles.length > 0 && !isLegacyFlow && !edit ? onSubmit(payload, signedFiles) : onSubmit(payload));
-            if (form.signatureSelection?.saveForNext) notifySavedSignatureChanged();
+            if (activeForm.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             if (!edit) clearDraft();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Gagal mengirim permintaan. Coba lagi.');
@@ -153,13 +212,27 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
     };
 
     const kindButton = ({ kind, label }: { kind: EformKind; label: string }) => (
-        <button key={kind} type="button" className={kindChosen && form.kind === kind ? 'is-on' : ''} aria-pressed={kindChosen && form.kind === kind}
-            disabled={Boolean(edit)} onClick={() => { setKindChosen(true); if (kind !== form.kind) chooseKind(kind); }}>{label}</button>
+        <button key={kind} type="button" className={kindChosen && activeForm.kind === kind ? 'is-on' : ''} aria-pressed={kindChosen && activeForm.kind === kind}
+            disabled={Boolean(edit)} onClick={() => { setKindChosen(true); if (kind !== activeForm.kind) chooseKind(kind); }}>{label}</button>
     );
+
+    const kadepFilled = !pickEmpty(activeForm.manager);
+    const kadivFilled = !pickEmpty(activeForm.kadiv);
+    const oneOfActive = Boolean(vpn2027 && required.oneOfManagerOrKadiv);
+    const kadepBadge = oneOfActive ? (kadivFilled && !kadepFilled ? 'Tidak wajib' : 'Pilih salah satu') : undefined;
+    const kadivBadge = oneOfActive ? (kadepFilled && !kadivFilled ? 'Tidak wajib' : 'Pilih salah satu') : undefined;
+    const starterChips = REASON_STARTERS[activeForm.kind] ?? [];
+    const incompleteStarter = isIncompleteReasonStarter(activeForm.reason);
+    const signingMethods = activeForm.kind === 'VPN' ? SIGNING_METHODS_VPN_2027 : SIGNING_METHODS_OTHER;
 
     return (
         <div className="req-form req-form--ef" ref={rootRef}>
             {renew && <div className="req-banner">Mode perpanjangan — isian disalin dari akses sebelumnya. Periksa tanggal lalu kirim.</div>}
+            {legacyDraftNotice && (
+                <div className="req-banner" role="status">
+                    Draf lama berisi penandatangan sebelumnya. Pilih ulang penandatangan sesuai aturan baru (Kadep, Kadiv, GM).
+                </div>
+            )}
 
             <Section id="kind" n={1} title="Akses apa yang dibutuhkan?" done={sectionDone.kind}>
                 {edit || renew ? EFORM_KINDS.map(({ group, kinds }) => (
@@ -170,45 +243,96 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                     </div>
                 )}
                 {!edit && (kindChosen
-                    ? <RequestGuidePanel kind={form.kind} userId={userId} signerPolicy={signerPolicy} />
+                    ? <RequestGuidePanel kind={activeForm.kind} userId={userId} signerPolicy={signerPolicy} signerRuleVersion={signerRuleVersion} vpnRequired={vpnRequired} />
                     : <p className="gd-wait"><Info aria-hidden="true" />Pilih jenis akses untuk melihat alur dan ketentuannya.</p>)}
             </Section>
 
-            <Section id="detail" n={2} title={`Detail akses ${LABEL[form.kind]}`} done={sectionDone.detail} attn={attn === 'detail'}>
-                <EformTypeFields form={form} patch={patch} />
+            <Section id="detail" n={2} title={`Detail akses ${LABEL[activeForm.kind]}`} done={sectionDone.detail} attn={attn === 'detail'}>
+                <EformTypeFields form={activeForm} patch={patch} />
             </Section>
 
             <Section id="period" n={3} title="Berapa lama?" done={sectionDone.period} attn={attn === 'period'}>
-                <small>{['VPN', 'NETWORK', 'FLASHDISK'].includes(form.kind) ? 'Maksimal 12 bulan. Bisa diperpanjang nanti.' : 'Boleh permanen.'}</small>
-                <PeriodPicker kind={form.kind} from={form.from} to={form.to} onChange={({ from, to }) => patch({ from, to })} />
+                <small>{['VPN', 'NETWORK', 'FLASHDISK'].includes(activeForm.kind) ? 'Maksimal 12 bulan. Bisa diperpanjang nanti.' : 'Boleh permanen.'}</small>
+                <PeriodPicker kind={activeForm.kind} from={activeForm.from} to={activeForm.to} onChange={({ from, to }) => patch({ from, to })} />
             </Section>
 
-            <Section id="reason" n={4} title="Untuk keperluan apa?" done={sectionDone.reason} attn={attn === 'reason'}>
-                <div className="req-period__chips">
-                    {(REASONS[form.kind] ?? []).map((reason) => (
-                        <button key={reason} type="button" className={form.reason === reason ? 'is-on' : ''} aria-pressed={form.reason === reason} onClick={() => patch({ reason })}>{reason}</button>
-                    ))}
-                </div>
-                <textarea aria-label="Keperluan" placeholder="Jelaskan singkat" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
-                <div className="req-period__dates">
-                    <EformIdentityFields dept={form.dept} division={form.division} jobTitle={form.jobTitle} onChange={patch} hint={!edit} />
-                </div>
-            </Section>
-
-            {!edit && needsApprovers(form.kind) && (
-                <Section id="approvers" n={5} title="Persetujuan Tanda Tangan" done={sectionDone.approvers} attn={attn === 'approvers'}>
-                    <small>{signerIntro(required)}</small>
-                    <div className="apk-grid">
-                        <ApproverPicker label={approverSlotLabels(form.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} value={form.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
-                        <ApproverPicker label={approverSlotLabels(form.kind)[1]} optional={!required.gm} value={form.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
+            <Section id="reason" n={4} title="Untuk keperluan apa? *" done={sectionDone.reason} attn={attn === 'reason'}>
+                <small className="ef-reason-hint">Jelaskan pekerjaan yang memerlukan {LABEL[activeForm.kind]} dengan kata-kata Anda sendiri.</small>
+                {REASON_EXAMPLE[activeForm.kind] && <small className="ef-reason-ex">{REASON_EXAMPLE[activeForm.kind]}</small>}
+                {starterChips.length > 0 && (
+                    <div className="req-period__chips">
+                        {starterChips.map(({ label, prefix }) => (
+                            <button
+                                key={prefix}
+                                type="button"
+                                className={activeForm.reason.startsWith(prefix) ? 'is-on' : ''}
+                                aria-pressed={activeForm.reason.startsWith(prefix)}
+                                onClick={() => {
+                                    patch({ reason: prefix });
+                                    reasonRef.current?.focus();
+                                }}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
-                    {signerConflict && <p role="alert" className="req-dialog__error">{signerConflict}</p>}
+                )}
+                <textarea
+                    ref={reasonRef}
+                    aria-label="Keperluan"
+                    placeholder="Tuliskan keperluan Anda"
+                    value={activeForm.reason}
+                    onChange={(event) => patch({ reason: event.target.value })}
+                />
+                {incompleteStarter && (
+                    <p role="status" className="req-dialog__error ef-inline-warn">
+                        Lengkapi contoh dengan pekerjaan Anda sebelum mengirim.
+                    </p>
+                )}
+                <div className="req-period__dates">
+                    <EformIdentityFields dept={activeForm.dept} division={activeForm.division} jobTitle={activeForm.jobTitle} onChange={patch} hint={!edit} />
+                </div>
+            </Section>
+
+            {!edit && needsApprovers(activeForm.kind) && (
+                <Section id="approvers" n={5} title="Persetujuan Tanda Tangan" done={sectionDone.approvers} attn={attn === 'approvers'}>
+                    <small>{signerIntro(required, vpn2027)}</small>
+                    {vpn2027 ? (
+                        <div className="apk-grid apk-grid--3">
+                            <ApproverPicker
+                                label="Kadep"
+                                optional={!oneOfActive}
+                                badgeText={kadepBadge}
+                                value={activeForm.manager ?? emptyApprover()}
+                                onChange={(manager) => patch({ manager })}
+                            />
+                            <ApproverPicker
+                                label="Kadiv"
+                                optional={!oneOfActive}
+                                badgeText={kadivBadge}
+                                value={activeForm.kadiv ?? emptyApprover()}
+                                onChange={(kadiv) => patch({ kadiv })}
+                            />
+                            <ApproverPicker
+                                label="GM"
+                                optional={!required.gm}
+                                value={activeForm.gm ?? emptyApprover()}
+                                onChange={(gm) => patch({ gm })}
+                            />
+                        </div>
+                    ) : (
+                        <div className="apk-grid">
+                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} value={activeForm.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
+                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[1]} optional={!required.gm} value={activeForm.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
+                        </div>
+                    )}
+                    {showApproverAlert && <p role="alert" className="req-dialog__error">{approverAlertText}</p>}
                 </Section>
             )}
 
             {!edit && (
-                <Section id="terms" n={needsApprovers(form.kind) ? 6 : 5} title="Syarat & tanda tangan" done={sectionDone.terms} attn={attn === 'terms'}>
-                    <TermsGate kindLabel={LABEL[form.kind]} accepted={form.terms} onAccept={(terms) => patch({ terms })} />
+                <Section id="terms" n={needsApprovers(activeForm.kind) ? 6 : 5} title="Syarat & tanda tangan" done={sectionDone.terms} attn={attn === 'terms'}>
+                    <TermsGate kindLabel={LABEL[activeForm.kind]} accepted={activeForm.terms} onAccept={(terms) => patch({ terms })} />
 
                     {isLegacyFlow ? (
                         <div className="req-sig">
@@ -219,34 +343,39 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                             />
                         </div>
                     ) : (
-                        <div className="opt-sig">
-                            <div className="opt-sig__head"><b>Tanda tangan saya di form</b><span className="opt-tag">OPSIONAL</span></div>
-                            <small>{noSigners ? 'Tidak wajib. Tempelkan bila TTD Anda perlu tampil di dokumen final.' : 'TTD pemohon boleh dibubuhkan di form kertas bersama atasan. Tidak wajib diisi di sini.'}</small>
-                            <label className="opt-sig__c">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(form.useSavedSignatureOpt)}
-                                    disabled={!savedSig.loading && !savedSig.hasSignature}
-                                    onChange={(e) => patch({ useSavedSignatureOpt: e.target.checked })}
-                                />
-                                <span>Tempelkan TTD tersimpan saya di kolom Pemohon</span>
-                            </label>
-                            {!savedSig.loading && !savedSig.hasSignature && (
-                                <small>Belum ada TTD tersimpan di Pengaturan — Anda tetap dapat menandatangani di form kertas.</small>
-                            )}
-                            {form.useSavedSignatureOpt && savedSig.previewUrl && (
-                                <img src={savedSig.previewUrl} alt="Pratinjau TTD tersimpan" className="opt-sig__preview" />
-                            )}
-                        </div>
+                        <EformApplicantSigCard
+                            signerName={userName}
+                            noSigners={noSigners}
+                            hasSavedSignature={Boolean(savedSig.hasSignature)}
+                            savedPreviewUrl={savedSig.previewUrl}
+                            signature={activeForm.signature}
+                            useSavedSignature={Boolean(activeForm.useSavedSignatureOpt)}
+                            onChange={patch}
+                        />
                     )}
                 </Section>
             )}
 
             {!edit && !isLegacyFlow && (
-                <Section id="upload" n={needsApprovers(form.kind) ? 7 : 6} title={noSigners ? 'Form ber-TTD (tidak wajib)' : 'Form ber-TTD (boleh menyusul)'} done={signedFiles.length > 0}>
+                <Section id="upload" n={needsApprovers(activeForm.kind) ? 7 : 6} title={noSigners ? 'Form ber-TTD (tidak wajib)' : 'Form ber-TTD (boleh menyusul)'} done={signedFiles.length > 0}>
                     <div className="sf-create">
-                        <EformPdfPreviewCard kind={form.kind} payload={toPreviewPdfPayload(form)} />
+                        <p className="sf-create__lead">
+                            {noSigners
+                                ? 'Tidak wajib untuk permintaan tanpa penandatangan. Form sistem tetap dibuat.'
+                                : 'Wajib sebelum akses diberikan. Unggah form lengkap, bukan gambar TTD saja.'}
+                        </p>
+                        {!noSigners && (
+                            <div className="gd-methods sf-create__methods">
+                                {signingMethods.map((method) => (
+                                    <div key={method.title} className="gd-method">
+                                        <b>{method.title}</b>
+                                        <p>{method.body}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
+                        <EformPdfPreviewCard kind={activeForm.kind} payload={toPreviewPdfPayload(activeForm)} />
                     </div>
                 </Section>
             )}
@@ -254,7 +383,16 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
             {isLegacyFlow && (
                 <p className="req-note">IT meninjau lalu menentukan perlu tanda tangan atasan / GM atau tidak. Dokumen dibuat otomatis dari isian ini.</p>
             )}
-            {error && <p role="alert" className="req-dialog__error">{error}</p>}
+            {error && (
+                <div role="alert" className="req-dialog__error ef-server-err">
+                    <p>{error}</p>
+                    {isPdfApproverTooLongError(error) && (
+                        <small>
+                            Nama akun terdaftar tidak bisa diubah di form. Klik <b>Ganti</b> lalu pilih <b>+ Nama tidak ada di daftar (isi manual)</b> untuk menyingkat nama atau jabatan.
+                        </small>
+                    )}
+                </div>
+            )}
             <div className="req-ffoot req-ffoot--ef">
                 <div className="req-ffoot__state">
                     <div className="req-progress" role="progressbar" aria-label="Bagian yang sudah lengkap" aria-valuemin={0} aria-valuemax={counted.length} aria-valuenow={doneCount}>
@@ -275,7 +413,13 @@ export function EformRequestForm({ userId, userName, userDepartment, userJobTitl
                 </div>
                 <div className="req-ffoot__btns">
                     <button type="button" className="req-btn" onClick={() => { clearDraft(); onCancel(); }}>Batal</button>
-                    <button type="button" className={`req-btn req-btn--primary req-btn--efb${blocker ? '' : ' is-ready'}`} disabled={busy || Boolean(blocker)} onClick={() => void submit()}>
+                    <button
+                        type="button"
+                        className={`req-btn req-btn--primary req-btn--efb${blocker ? ' is-locked' : ' is-ready'}`}
+                        disabled={busy}
+                        aria-disabled={busy || Boolean(blocker)}
+                        onClick={() => void submit()}
+                    >
                         {busy && <Loader2 className="req-spin" aria-hidden="true" />}
                         {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Kirim permintaan'}
                     </button>

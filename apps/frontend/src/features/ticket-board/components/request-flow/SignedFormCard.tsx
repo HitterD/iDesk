@@ -42,7 +42,7 @@ export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
     const shown = redo ? latest : signedFormInUse(view);
     const inUse = Boolean(shown) && !redo;
     const optional = needsNoSignedForm(view);
-    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. ${optional ? 'Form ini tidak dipakai lagi, form baru tidak wajib.' : 'Cetak dan upload form yang baru.'}` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
+    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. ${optional ? 'Form ini tidak dipakai lagi, form baru tidak wajib.' : 'Unduh/cetak dan upload form yang baru.'}` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
     return (
         <section className="req-card sf" aria-label="Form ber-TTD" data-inspector-section="doc">
             <h3>
