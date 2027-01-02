@@ -24,21 +24,26 @@ export async function cancelEformWith(manager: EntityManager, flowId: string, ef
 /**
  * When a ticket that carries a draft is cancelled from the ticket side, its e-form is cancelled in the same
  * transaction; the caller then cancels the ticket. Flow and e-form are locked first (the order every flow step uses),
- * so a submit at the same moment either wins (and the running-request guard refuses the cancel) or finds the draft
- * gone. Returns the requester, or null when the ticket carries no draft; throws 403 for anyone the draft is not open to.
+ * so a submit at the same moment either wins (and the guard refuses the cancel) or finds the draft gone. `guard` runs
+ * under that lock and before anything is written: what it refuses leaves the draft as it was.
+ * Returns the requester, or null when the ticket carries no draft; throws 403 for anyone the draft is not open to.
  */
 export async function cancelDraftWith(
     manager: EntityManager, ticketId: string, actor: Pick<User, 'id' | 'role' | 'fullName'> & { siteId?: string | null },
+    guard: () => Promise<void>,
 ): Promise<{ requesterId: string; eformRequestId: string } | null> {
     const flow = await manager.findOne(RequestFlow, { where: { ticketId }, lock: { mode: 'pessimistic_write' } });
-    if (!flow?.eformRequestId) return null;
-    const eform = await manager.findOne(EFormRequest, { where: { id: flow.eformRequestId }, lock: { mode: 'pessimistic_write' } });
-    if (eform?.status !== EFormStatus.DRAFT) return null;
+    const eform = flow?.eformRequestId ? await manager.findOne(EFormRequest, { where: { id: flow.eformRequestId }, lock: { mode: 'pessimistic_write' } }) : null;
+    if (!flow || eform?.status !== EFormStatus.DRAFT) {
+        await guard();
+        return null;
+    }
     const ticket = await manager.findOne(Ticket, { where: { id: ticketId }, select: ['id', 'createdById', 'siteId'] });
     const viewer = { userId: actor.id, role: actor.role, siteId: actor.siteId ?? null };
     if (!canAccessDraft(viewer, { requesterId: eform.requesterId, createdById: ticket?.createdById, siteId: ticket?.siteId })) {
         throw new ForbiddenException('Hanya pemohon, pembuat draf, atau ICT di lokasi tiket yang dapat membatalkan draf ini');
     }
+    await guard();
     await cancelEformWith(manager, flow.id, eform);
     const version = flow.documentVersion + 1;
     // No stored PDF: nothing was ever submitted or signed, and the current version can still be rendered.

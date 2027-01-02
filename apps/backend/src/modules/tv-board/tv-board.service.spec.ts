@@ -1,3 +1,4 @@
+import { SUBMITTED_ONLY } from '../ticketing/utils/draft-visibility.util';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException } from '@nestjs/common';
@@ -216,11 +217,11 @@ describe('TvBoardService', () => {
 
             expect(data.showsDevTickets).toBe(false);
             expect(ticketRepo.find.mock.calls[0][0].where).toEqual([
-                { siteId: 'smg', status: TicketStatus.TODO, handlingTeam: HandlingTeam.OPS_SUPPORT },
-                { siteId: 'smg', status: TicketStatus.IN_PROGRESS, handlingTeam: HandlingTeam.OPS_SUPPORT },
+                { id: SUBMITTED_ONLY, siteId: 'smg', status: TicketStatus.TODO, handlingTeam: HandlingTeam.OPS_SUPPORT },
+                { id: SUBMITTED_ONLY, siteId: 'smg', status: TicketStatus.IN_PROGRESS, handlingTeam: HandlingTeam.OPS_SUPPORT },
             ]);
             expect(ticketRepo.count.mock.calls[0][0].where).toEqual([
-                { siteId: 'smg', status: TicketStatus.WAITING_VENDOR, handlingTeam: HandlingTeam.OPS_SUPPORT },
+                { id: SUBMITTED_ONLY, siteId: 'smg', status: TicketStatus.WAITING_VENDOR, handlingTeam: HandlingTeam.OPS_SUPPORT },
             ]);
         });
 
@@ -232,10 +233,10 @@ describe('TvBoardService', () => {
             expect(data.showsDevTickets).toBe(true);
             expect(data.theme).toBe('light');
             expect(ticketRepo.find.mock.calls[0][0].where).toEqual([
-                { siteId: 'spj', status: TicketStatus.TODO, handlingTeam: HandlingTeam.OPS_SUPPORT },
-                { status: TicketStatus.TODO, handlingTeam: devTeams },
-                { siteId: 'spj', status: TicketStatus.IN_PROGRESS, handlingTeam: HandlingTeam.OPS_SUPPORT },
-                { status: TicketStatus.IN_PROGRESS, handlingTeam: devTeams },
+                { id: SUBMITTED_ONLY, siteId: 'spj', status: TicketStatus.TODO, handlingTeam: HandlingTeam.OPS_SUPPORT },
+                { id: SUBMITTED_ONLY, status: TicketStatus.TODO, handlingTeam: devTeams },
+                { id: SUBMITTED_ONLY, siteId: 'spj', status: TicketStatus.IN_PROGRESS, handlingTeam: HandlingTeam.OPS_SUPPORT },
+                { id: SUBMITTED_ONLY, status: TicketStatus.IN_PROGRESS, handlingTeam: devTeams },
             ]);
         });
 

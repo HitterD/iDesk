@@ -117,18 +117,14 @@ export class TicketUpdateService {
                 throw new BadRequestException(AGENT_CLOSE_FORBIDDEN_MESSAGE);
             }
             await assertNoManualFlowFinish(manager, ticket.id, ticket.status, updateData.status);
-            const isCancelling = updateData.status === TicketStatus.CANCELLED && ticket.status !== TicketStatus.CANCELLED;
-            // A draft and its ticket end together; who may do that is decided there (its creator also from another site).
-            const draft = isCancelling ? await cancelDraftWith(manager, ticket.id, user) : null;
             const isOwner = ticket.userId === userId;
             const isParticipant = ticket.participants?.some(p => p.userId === userId);
-            if (!isOwner && !isParticipant && !draft) {
+            if (!isOwner && !isParticipant && !(await this.isCreatorOfDraft(manager, ticket, user))) {
                 validateTicketSiteAccess(user.role as UserRole, (user as any).siteId ?? null, (ticket as any).siteId ?? null);
             }
-            // The same rule as the cancel endpoint, which a plain status change must not get around.
-            if (isCancelling) {
-                await assertNoCancelOverRunningRequest(manager, ticket.id);
-            }
+            const isCancelling = updateData.status === TicketStatus.CANCELLED && ticket.status !== TicketStatus.CANCELLED;
+            // A draft and its ticket end together. The same guard as the cancel endpoint, which a plain status change must not get around.
+            const draft = isCancelling ? await cancelDraftWith(manager, ticket.id, user, () => assertNoCancelOverRunningRequest(manager, ticket.id)) : null;
 
             const changes: string[] = [];
             const oldStatus = ticket.status;
@@ -165,6 +161,11 @@ export class TicketUpdateService {
             await recordStatusTakeover(this.takeoverDeps, savedTicket, user, takeover.previous, takeover.reason);
         }
         return savedTicket;
+    }
+
+    /** Whoever prepared a draft may cancel it from another site too; every other staff member stays within theirs. */
+    private async isCreatorOfDraft(manager: EntityManager, ticket: Ticket, user: User): Promise<boolean> {
+        return isDelegatedCreator({ userId: user.id, role: user.role }, ticket.createdById) && hasUnsubmittedDraft(manager, ticket.id);
     }
 
     /** The draft leaves the requester's "needs your action" list at once. */
@@ -408,9 +409,7 @@ export class TicketUpdateService {
         }
 
         await assertDraftVisible(this.ticketRepo.manager, ticket, user);
-        // Whoever prepared a draft may cancel it from another site too; every other staff member stays within theirs.
-        const isDraftCreator = isDelegatedCreator({ userId, role: user.role }, ticket.createdById) && await hasUnsubmittedDraft(this.ticketRepo.manager, ticket.id);
-        if (ticket.user.id !== userId && !isDraftCreator) {
+        if (ticket.user.id !== userId && !(await this.isCreatorOfDraft(this.ticketRepo.manager, ticket, user))) {
             validateTicketSiteAccess(user.role as UserRole, (user as any).siteId ?? null, (ticket as any).siteId ?? null);
         }
 
@@ -421,8 +420,7 @@ export class TicketUpdateService {
         const oldStatus = ticket.status;
         const previousStatus = ticket.status;
         const { savedTicket, draft } = await this.dataSource.transaction(async (manager) => {
-            const draft = await cancelDraftWith(manager, ticket.id, user);
-            await assertNoCancelOverRunningRequest(manager, ticket.id);
+            const draft = await cancelDraftWith(manager, ticket.id, user, () => assertNoCancelOverRunningRequest(manager, ticket.id));
             ticket.status = TicketStatus.CANCELLED;
             ticket.cancelReasonCode = reasonCode;
             ticket.cancelReason = cancelNote;
@@ -542,26 +540,26 @@ export class TicketUpdateService {
 
         try {
             for (const ticket of tickets) {
-                try {
+                // A savepoint per ticket: one that is refused or fails is undone as a whole, its e-form included.
+                await queryRunner.startTransaction();
+                let draft: Awaited<ReturnType<typeof cancelDraftWith>> = null;
+                const change = async (): Promise<boolean | undefined> => {
                     const changes: string[] = [];
                     const before = snapshotTicket(ticket);
 
                     if (ticket.status === TicketStatus.CLOSED || takeoverPlan.denied.has(ticket.id) || await isDraftHiddenFrom(queryRunner.manager, ticket, user)) {
-                        failed.push(ticket.id);
-                        continue;
+                        return false;
                     }
 
                     if (updateData.status && updateData.status !== ticket.status) {
                         if (ticket.status === TicketStatus.RESOLVED || ticket.status === TicketStatus.CANCELLED) {
-                            failed.push(ticket.id);
-                            continue;
+                            return false;
                         }
-                        const draft = updateData.status === TicketStatus.CANCELLED ? await cancelDraftWith(queryRunner.manager, ticket.id, user) : null;
-                        if (draft) cancelledDrafts.push(draft);
                         // B2/Q20: a running request ticket is neither finished nor cancelled in bulk.
-                        if (await blocksBulkStatusChange(queryRunner.manager, ticket.id, updateData.status)) {
-                            failed.push(ticket.id);
-                            continue;
+                        if (updateData.status === TicketStatus.CANCELLED) {
+                            draft = await cancelDraftWith(queryRunner.manager, ticket.id, user, () => assertNoCancelOverRunningRequest(queryRunner.manager, ticket.id));
+                        } else if (await blocksBulkStatusChange(queryRunner.manager, ticket.id, updateData.status)) {
+                            return false;
                         }
                         changes.push(`Status: ${ticket.status} → ${updateData.status}`);
                         await applyBulkStatusSla(
@@ -613,9 +611,18 @@ export class TicketUpdateService {
                         });
                         await queryRunner.manager.save(TicketMessage, systemMessage);
 
-                        updated.push(ticket.id);
+                        return true;
                     }
+                    return undefined;
+                };
+                try {
+                    const changed = await change();
+                    await queryRunner.commitTransaction();
+                    if (changed) updated.push(ticket.id);
+                    else if (changed === false) failed.push(ticket.id);
+                    if (draft) cancelledDrafts.push(draft);
                 } catch (error) {
+                    await queryRunner.rollbackTransaction();
                     this.logger.error(`Bulk update failed for ticket ${ticket.id}: ${error.message}`);
                     failed.push(ticket.id);
                     // Don't throw - continue with other tickets

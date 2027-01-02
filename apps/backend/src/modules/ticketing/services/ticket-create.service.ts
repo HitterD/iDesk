@@ -10,6 +10,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { SlaConfig } from '../entities/sla-config.entity';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { CacheService, CacheInvalidationService } from '../../../shared/core/cache';
+import type { EffectReceipts } from '../events/effect-receipts';
 import { TICKET_ROUTED_EVENT, TicketCreatedEvent, TicketRoutedPayload } from '../events/ticket-created.event';
 import { WorkloadService } from '../../workload/workload.service';
 import { AuditService } from '../../audit/audit.service';
@@ -254,20 +255,20 @@ export class TicketCreateService {
 
     /**
      * One step of the routing that `deferRouting` held back, run once the requester has submitted. The caller records
-     * each step it finished (`NasSubmitJobService`); a step resolves only when its listeners are done and throws when
-     * it has to be tried again.
+     * each step it finished (`NasSubmitJobService`); a step resolves only when its listeners are done. What failed is
+     * thrown or noted in `receipts`, and only that is done again by the next call.
      */
-    async runDeferred(step: DeferredRoutingStep, ticketId: string): Promise<void> {
+    async runDeferred(step: DeferredRoutingStep, ticketId: string, receipts: EffectReceipts): Promise<void> {
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['user'] });
         if (!ticket?.user) {
             this.logger.warn(`Deferred ticket ${ticketId} could not be routed: ticket or requester not found`);
             return;
         }
         const { user } = ticket;
-        if (step === 'created') await this.eventEmitter.emitAsync('ticket.created', this.createdEventOf(user, ticket));
+        if (step === 'created') await this.eventEmitter.emitAsync('ticket.created', this.createdEventOf(user, ticket, receipts));
         else if (step === 'realtime') this.broadcast(user, ticket);
-        else if (step === 'assign') await this.autoAssign(ticket, true);
-        else await this.eventEmitter.emitAsync(TICKET_ROUTED_EVENT, this.routedPayloadOf(ticket, this.createdEventOf(user, ticket)));
+        else if (step === 'assign') await this.autoAssignDeferred(ticket, receipts);
+        else await this.eventEmitter.emitAsync(TICKET_ROUTED_EVENT, this.routedPayloadOf(ticket, this.createdEventOf(user, ticket, receipts)));
     }
 
     private emitCreated(user: User, finalTicket: Ticket): TicketCreatedEvent {
@@ -276,7 +277,17 @@ export class TicketCreateService {
         return createdEvent;
     }
 
-    private createdEventOf(user: User, finalTicket: Ticket): TicketCreatedEvent {
+    private async autoAssignDeferred(ticket: Ticket, receipts: EffectReceipts): Promise<void> {
+        try {
+            await this.workloadService.autoAssignDeferred(ticket.id, receipts);
+        } catch (error) {
+            // Off for this module or nobody available is a decision, not a failure: the team is told instead.
+            if (!(error instanceof HttpException)) throw error;
+            this.logger.warn(`⚠️ Auto-assign skipped for ticket ${ticket.ticketNumber}: ${error.message}`);
+        }
+    }
+
+    private createdEventOf(user: User, finalTicket: Ticket, receipts?: EffectReceipts): TicketCreatedEvent {
         // Domain events fire AFTER commit: listeners must only react
         // to a ticket that actually persisted (no phantom notifications on rollback).
         return new TicketCreatedEvent(
@@ -293,6 +304,7 @@ export class TicketCreateService {
             finalTicket.siteId,
             finalTicket.ticketType,
             finalTicket.createdById ?? null,
+            receipts,
         );
     }
 
@@ -331,8 +343,7 @@ export class TicketCreateService {
         }
     }
 
-    /** `strict`: a failure that is not a routing decision (e.g. the database) is thrown, so the caller tries again. */
-    private async autoAssign(finalTicket: Ticket, strict = false): Promise<void> {
+    private async autoAssign(finalTicket: Ticket): Promise<void> {
         // === Auto-Assignment: Assign to agent with lowest workload ===
         // The per-module guard lives in WorkloadService.autoAssignTicket, so
         // this path cannot disagree with forward / SLA breach / the manual
@@ -350,7 +361,6 @@ export class TicketCreateService {
                     finalTicket.assignedTo = assignedTicket.assignedTo;
                 }
             } catch (autoAssignError) {
-                if (strict && !(autoAssignError instanceof HttpException)) throw autoAssignError;
                 // Don't fail ticket creation if auto-assign is disabled or
                 // no eligible agent is available — the ticket stays visibly
                 // unassigned instead.

@@ -1,15 +1,19 @@
 import { ForbiddenException } from '@nestjs/common';
-import type { EntityManager, ObjectLiteral, SelectQueryBuilder } from 'typeorm';
+import { Raw, type EntityManager, type FindOperator, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
 import { canAccessDraft, canDelegateEform, isDraftIct, type DraftViewer } from '../../request-flow/domain/eform-delegation';
 import { REQUEST_PROCESSOR_ROLES } from '../../request-flow/domain/request-roles';
 import { UserRole } from '../../users/enums/user-role.enum';
 import type { Ticket } from '../entities/ticket.entity';
 
-/** SQL twin of `isUnsubmittedDraft`, for the ticket under `alias`. */
-export const unsubmittedDraftSql = (alias = 'ticket'): string => `EXISTS (
+/** SQL twin of `isUnsubmittedDraft`, for the ticket whose id is `id` (TypeORM only quotes it when a space follows). */
+const unsubmittedDraftSqlOf = (id: string): string => `EXISTS (
     SELECT 1 FROM request_flows drf JOIN eform_requests de ON de.id = drf."eformRequestId"
-     WHERE drf."ticketId" = ${alias}.id
-       AND (de.status::text = 'DRAFT' OR (de.status::text = 'CANCELLED' AND de."proposedById" IS NOT NULL AND de."submittedAt" IS NULL)))`;
+     WHERE drf."ticketId" = ${id} AND (de.status::text = 'DRAFT' OR (de.status::text = 'CANCELLED' AND de."proposedById" IS NOT NULL AND de."submittedAt" IS NULL)))`;
+
+export const unsubmittedDraftSql = (alias = 'ticket'): string => unsubmittedDraftSqlOf(`${alias}.id`);
+
+/** `id` condition for `find`/`count`: for boards and figures no draft belongs on, whoever looks. */
+export const SUBMITTED_ONLY: FindOperator<any> = Raw((id) => `NOT ${unsubmittedDraftSqlOf(id)}`);
 
 /** `canAccessDraft` for a ticket list: drafts the viewer may not open are left out. */
 export function hideUnsubmittedDrafts<T extends ObjectLiteral>(qb: SelectQueryBuilder<T>, viewer: DraftViewer, alias = 'ticket'): void {
@@ -43,4 +47,18 @@ export async function isDraftHiddenFrom(manager: Pick<EntityManager, 'query'> | 
 
 export async function assertDraftVisible(manager: Pick<EntityManager, 'query'> | null | undefined, ticket: DraftTicket, viewer: TicketViewer): Promise<void> {
     if (await isDraftHiddenFrom(manager, ticket, viewer)) throw new ForbiddenException('Access to this ticket is forbidden');
+}
+
+/** Of `userIds`, those who may read the ticket's chat now: everyone, unless it is a draft. Keeps their order. */
+export async function readersOf(manager: Pick<EntityManager, 'query'> | null | undefined, ticketId: string, userIds: readonly string[]): Promise<string[]> {
+    if (userIds.length === 0 || !(await hasUnsubmittedDraft(manager, ticketId))) return [...userIds];
+    const rows: { id: string; role: string; siteId: string | null; requesterId: string; createdById: string | null; ticketSiteId: string | null }[] = await manager!.query(
+        `SELECT u.id, u.role::text AS role, u."siteId", t."userId" AS "requesterId", t."createdById", t."siteId" AS "ticketSiteId"
+           FROM tickets t JOIN users u ON u.id = ANY($2::uuid[]) WHERE t.id = $1`,
+        [ticketId, userIds],
+    );
+    const allowed = new Set(rows.filter((u) => canAccessDraft(
+        { userId: u.id, role: u.role, siteId: u.siteId }, { requesterId: u.requesterId, createdById: u.createdById, siteId: u.ticketSiteId },
+    )).map((u) => u.id));
+    return userIds.filter((id) => allowed.has(id));
 }

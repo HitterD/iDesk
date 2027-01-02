@@ -1,4 +1,4 @@
-import { Ticket } from '../entities/ticket.entity';
+import type { EffectReceipts } from './effect-receipts';
 
 export class TicketCreatedEvent {
     constructor(
@@ -16,6 +16,8 @@ export class TicketCreatedEvent {
         public readonly ticketType?: string | null,
         /** Staff who filed it on the requester's behalf; they already know about it. */
         public readonly createdById?: string | null,
+        /** Set when the event is replayed from a stored job: listeners report what they did here. */
+        public readonly receipts?: EffectReceipts,
     ) { }
 }
 

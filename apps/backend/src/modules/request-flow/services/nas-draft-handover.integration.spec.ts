@@ -106,7 +106,7 @@ integration('NAS draft handover (Postgres)', () => {
         const repo = <T extends object>(entity: new () => T) => ds.getRepository(entity);
         const gateway = new Proxy({}, { get: () => jest.fn() }) as never;
         const audit = any({ logAsync: jest.fn(), log: jest.fn() });
-        const workload = any({ autoAssignTicket: autoAssign, recalculateAgentWorkload: jest.fn() });
+        const workload = any({ autoAssignDeferred: autoAssign, recalculateAgentWorkload: jest.fn() });
         const cache = any({ getOrSet: (_k: string, fn: () => unknown) => fn(), onTicketChange: jest.fn() });
         const sites = any({ handlingSiteId: async (id: string | null) => id });
         const reader = new RequestFlowReader(ds);

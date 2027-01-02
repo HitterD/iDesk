@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { WorkflowEngineService } from '../services/workflow-engine.service';
+import type { EffectReceipts } from '../../ticketing/events/effect-receipts';
 import { TriggerType } from '../types/workflow.types';
 
 /**
@@ -17,11 +18,13 @@ export class TicketWorkflowListener {
      * Handle ticket created event
      */
     @OnEvent('ticket.created')
-    async handleTicketCreated(event: { ticketId: string; userId?: string }) {
+    async handleTicketCreated(event: { ticketId: string; userId?: string; receipts?: EffectReceipts }) {
         this.logger.debug(`Ticket created event: ${event.ticketId}`);
-        await this.workflowEngine.trigger(TriggerType.TICKET_CREATED, event.ticketId, {
+        const trigger = () => this.workflowEngine.trigger(TriggerType.TICKET_CREATED, event.ticketId, {
             triggeredBy: event.userId,
         });
+        // A rule that fails is in its execution log and not run again; this is about the rules not having run at all.
+        await (event.receipts ? event.receipts.once('created/rules', trigger) : trigger());
     }
 
     /**

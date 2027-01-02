@@ -143,7 +143,7 @@ export class ReportsService {
      */
     async getMonthlyStats(month: number, year: number, scope: ReportScope = {}) {
         const { siteId, team } = scope;
-        const cacheKey = `reports:monthly:v2:${year}-${month}:${siteId || 'all'}:${team || 'all'}`;
+        const cacheKey = `reports:monthly:v3:${year}-${month}:${siteId || 'all'}:${team || 'all'}`;
 
         return this.cacheService.getOrSet(cacheKey, async () => {
             const { startDate, endDate } = wibMonthRange(year, month);
@@ -159,7 +159,8 @@ export class ReportsService {
                 .addSelect("SUM(CASE WHEN ticket.status = 'CANCELLED' THEN 1 ELSE 0 END)", 'cancelledTickets')
                 .addSelect(`AVG((${sql.resolutionMinutes}) / 60)`, 'avgResolutionTimeHours')
                 .where('ticket.createdAt BETWEEN :startDate AND :endDate', { startDate, endDate })
-                .andWhere('ticket.createdAt <= :asOf', { asOf });
+                .andWhere('ticket.createdAt <= :asOf', { asOf })
+                .andWhere(`NOT ${unsubmittedDraftSql('ticket')}`);
 
             if (siteId) {
                 qb.andWhere('ticket.siteId = :siteId', { siteId });

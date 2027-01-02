@@ -1,3 +1,4 @@
+import { unsubmittedDraftSql } from '../../ticketing/utils/draft-visibility.util';
 import { Injectable } from '@nestjs/common';
 import { wibStartOfToday } from '../../../shared/core/utils/wib-date.util';
 import { localDateKey } from '../../sla-config/business-hours.calc';
@@ -71,6 +72,7 @@ export class TicketVolumeReport {
                 endDate: dateRange.endDate,
             })
             .andWhere('ticket.createdAt <= :asOf', { asOf })
+            .andWhere(`NOT ${unsubmittedDraftSql('ticket')}`)
             .orderBy('ticket.createdAt', 'ASC');
 
         if (options?.siteId) {

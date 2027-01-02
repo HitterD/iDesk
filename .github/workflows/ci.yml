@@ -67,7 +67,7 @@ jobs:
       - name: SQL integration tests (E-Form VPN 2027)
         env:
           TEST_DATABASE_URL: postgres://idesk:idesk@localhost:5432/idesk_test
-        run: npx jest --runInBand -c jest.ci.config.js src/migrations/1795040000000-EformVpnTtd2027.integration.spec.ts src/modules/request-flow/services/approver-directory.integration.spec.ts src/migrations/1795050000000-NasSubmitJobs.integration.spec.ts src/modules/request-flow/services/nas-draft-handover.integration.spec.ts
+        run: npx jest --runInBand -c jest.ci.config.js src/migrations/1795040000000-EformVpnTtd2027.integration.spec.ts src/modules/request-flow/services/approver-directory.integration.spec.ts src/migrations/1795050000000-NasSubmitJobs.integration.spec.ts src/modules/request-flow/services/nas-draft-handover.integration.spec.ts src/modules/request-flow/services/nas-draft-exposure.integration.spec.ts src/modules/request-flow/services/nas-submit-effects.integration.spec.ts
 
   frontend:
     name: Frontend (types)

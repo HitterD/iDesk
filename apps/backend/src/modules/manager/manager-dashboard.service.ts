@@ -8,7 +8,11 @@ import { Site } from '../sites/entities/site.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { DashboardQueryDto } from './dto';
 import { CacheService } from '../../shared/core/cache/cache.service';
+import { SUBMITTED_ONLY, unsubmittedDraftSql } from '../ticketing/utils/draft-visibility.util';
 import { isSlaTicketSql } from '../ticketing/utils/non-sla-ticket.util';
+
+/** A draft its requester has not submitted counts nowhere on this page (and managers may not see it). */
+const SUBMITTED_SQL = `NOT ${unsubmittedDraftSql('t')}`;
 
 interface SiteStats {
     siteCode: string;
@@ -86,12 +90,13 @@ export class ManagerDashboardService {
 
         // Total tickets
         const totalTickets = await this.ticketRepo.count({
-            where: siteIds.length ? { siteId: In(siteIds) } : {},
+            where: { id: SUBMITTED_ONLY, ...(siteIds.length ? { siteId: In(siteIds) } : {}) },
         });
 
         // Tickets today
         const ticketsToday = await this.ticketRepo.count({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 createdAt: MoreThanOrEqual(today),
             },
@@ -104,6 +109,7 @@ export class ManagerDashboardService {
                 .select('t.siteId', 'siteId')
                 .addSelect('COUNT(*)', 'cnt')
                 .where('t.siteId IN (:...siteIds)', { siteIds })
+                .andWhere(SUBMITTED_SQL)
                 .andWhere('t.status IN (:...openStatuses)', { openStatuses: [TicketStatus.TODO, TicketStatus.IN_PROGRESS] })
                 .groupBy('t.siteId')
                 .getRawMany()
@@ -120,6 +126,7 @@ export class ManagerDashboardService {
         // Critical tickets
         const criticalTickets = await this.ticketRepo.count({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 priority: TicketPriority.CRITICAL,
                 status: In([TicketStatus.TODO, TicketStatus.IN_PROGRESS]),
@@ -131,6 +138,7 @@ export class ManagerDashboardService {
         const openStatuses = [TicketStatus.TODO, TicketStatus.IN_PROGRESS];
         const slaBreachQb = this.ticketRepo.createQueryBuilder('t')
             .where('t.status IN (:...openStatuses)', { openStatuses })
+            .andWhere(SUBMITTED_SQL)
             .andWhere('t."slaStartedAt" IS NOT NULL')
             .andWhere('t."slaTarget" <= :now', { now })
             .andWhere(isSlaTicketSql('t'));
@@ -149,6 +157,7 @@ export class ManagerDashboardService {
                 .addSelect(`COUNT(*) FILTER (WHERE t.priority = :criticalPriority AND t.status IN (:...openStatuses))`, 'criticalTickets')
                 .addSelect(`COUNT(*) FILTER (WHERE t.status IN (:...openStatuses) AND t."slaStartedAt" IS NOT NULL AND t."slaTarget" <= :now AND ${isSlaTicketSql('t')})`, 'slaBreach')
                 .where('t.siteId IN (:...siteIds)', { siteIds })
+                .andWhere(SUBMITTED_SQL)
                 .setParameters({
                     openStatuses,
                     resolvedStatuses: TICKET_DONE_STATUSES,
@@ -180,6 +189,7 @@ export class ManagerDashboardService {
         // Recent critical tickets
         const recentCritical = await this.ticketRepo.find({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 priority: TicketPriority.CRITICAL,
             },
@@ -231,6 +241,7 @@ export class ManagerDashboardService {
                 .addSelect(`COALESCE(AVG(EXTRACT(EPOCH FROM (t."resolvedAt" - t."createdAt"))) FILTER (WHERE t.status IN (:...resolvedStatuses)) / 3600, 0)`, 'avgResolutionHours')
                 .where('t.assignedToId IS NOT NULL')
                 .andWhere('t.siteId IN (:...siteIds)', { siteIds })
+                .andWhere(SUBMITTED_SQL)
                 .setParameters({ openStatuses, resolvedStatuses, today })
                 .groupBy('t.assignedToId')
                 .orderBy(`COUNT(*) FILTER (WHERE t.status IN (:...resolvedStatuses) AND t."resolvedAt" >= :today)`, 'DESC')
@@ -273,6 +284,7 @@ export class ManagerDashboardService {
                 .addSelect('COUNT(*)', 'created')
                 .addSelect(`COUNT(*) FILTER (WHERE t.status IN (:...resolvedStatuses) AND t."resolvedAt" IS NOT NULL)`, 'resolved')
                 .where('t.siteId IN (:...siteIds)', { siteIds })
+                .andWhere(SUBMITTED_SQL)
                 .andWhere('t."createdAt" >= :start', { start })
                 .andWhere('t."createdAt" < :endPlus', { endPlus: new Date(end.getTime() + 24 * 60 * 60 * 1000) })
                 .setParameters({ resolvedStatuses: TICKET_DONE_STATUSES })

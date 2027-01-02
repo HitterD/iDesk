@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import type { EffectReceipts } from '../../ticketing/events/effect-receipts';
 import type { TicketRepliedEvent } from '../../ticketing/events/ticket-replied.event';
 import { User } from '../../users/entities/user.entity';
 import { WebhookOutbox } from './entities/webhook-outbox.entity';
@@ -12,7 +13,7 @@ import { ChangeContext, PerTicketQueue, TicketWebhookReporter, changeContextOf }
 export { CHAT_PREVIEW_LENGTH as IPOP_PREVIEW_LENGTH, attachmentKinds, chatPreview } from '../shared/ticket-webhook-reporter';
 
 /** Any ticket change event; the actor travels as `userId` (updated, cancelled) or `assignerId` (assigned). */
-type TicketIdPayload = { ticketId?: string; ticket?: { id?: string }; userId?: string; assignerId?: string; closedReason?: string; reason?: string };
+type TicketIdPayload = { ticketId?: string; ticket?: { id?: string }; userId?: string; assignerId?: string; closedReason?: string; reason?: string; receipts?: EffectReceipts };
 
 /** Turns iDesk ticket events into iPop callbacks (logic shared with connected apps in TicketWebhookReporter). */
 @Injectable()
@@ -32,19 +33,19 @@ export class IpopTicketEventsListener {
 
     // `promisify`: an emitter that waits (`emitAsync`) knows the callback is queued in the database.
     @OnEvent('ticket.created', { async: true, promisify: true })
-    async onCreated(event: { ticketId: string; status?: string }): Promise<void> {
-        await this.safely(event.ticketId, (view) => this.reporter.created(view, event.status));
+    async onCreated(event: { ticketId: string; status?: string; receipts?: EffectReceipts }): Promise<void> {
+        await this.safely(event.ticketId, (view) => this.reporter.created(view, event.status), event.receipts, 'created/webhook:ipop');
     }
 
     @OnEvent('ticket.updated', { async: true })
     @OnEvent('ticket.assigned', { async: true })
-    @OnEvent('ticket.auto-assigned', { async: true })
+    @OnEvent('ticket.auto-assigned', { async: true, promisify: true })
     @OnEvent('ticket.cancelled', { async: true })
     @OnEvent('ticket.merged', { async: true })
     async onChanged(event: TicketIdPayload): Promise<void> {
         const ticketId = event?.ticketId ?? event?.ticket?.id;
         if (!ticketId) return;
-        await this.safely(ticketId, (view) => this.reporter.reportChanges(view, changeContextOf(event)));
+        await this.safely(ticketId, (view) => this.reporter.reportChanges(view, changeContextOf(event)), event.receipts, 'assign/webhook:ipop');
     }
 
     @OnEvent('ticket.replied', { async: true })
@@ -64,16 +65,23 @@ export class IpopTicketEventsListener {
     }
 
     /** Only tickets iPop may see (iPop-filed, or a requester with a NIK); never breaks the iDesk flow. */
-    private safely(ticketId: string, run: (view: IpopTicketView) => Promise<void>): Promise<void> {
+    private safely(ticketId: string, run: (view: IpopTicketView) => Promise<void>, receipts?: EffectReceipts, key = ''): Promise<void> {
         if (!this.webhooks.isEnabled()) return Promise.resolve();
-        return this.queue.run(ticketId, () => this.handle(ticketId, run));
+        return this.queue.run(ticketId, async () => {
+            if (receipts) await receipts.once(key, () => this.report(ticketId, run));
+            else await this.handle(ticketId, run);
+        });
+    }
+
+    private async report(ticketId: string, run: (view: IpopTicketView) => Promise<void>): Promise<void> {
+        const ticket = await this.tickets.loadTicket(ticketId);
+        if (!ticket || !isIpopVisible(ticket)) return;
+        await run(this.tickets.toView(ticket));
     }
 
     private async handle(ticketId: string, run: (view: IpopTicketView) => Promise<void>): Promise<void> {
         try {
-            const ticket = await this.tickets.loadTicket(ticketId);
-            if (!ticket || !isIpopVisible(ticket)) return;
-            await run(this.tickets.toView(ticket));
+            await this.report(ticketId, run);
         } catch (error) {
             this.logger.error(`Could not queue iPop webhook for ticket ${ticketId}: ${(error as Error).message}`);
         }

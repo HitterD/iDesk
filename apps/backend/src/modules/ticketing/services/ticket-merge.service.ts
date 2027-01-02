@@ -17,7 +17,7 @@ import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { AuditService, AuditAction } from '../../audit';
 import { assertTicketRoleAccess } from './ticket-oracle-access';
 import { assertNoCancelOverRunningRequest } from './request-flow-status-guard';
-import { hasUnsubmittedDraft } from '../utils/draft-visibility.util';
+import { assertDraftVisible, hasUnsubmittedDraft } from '../utils/draft-visibility.util';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 
 const QUOTE_HEAD = /^(↩️?[^\r\n]*\r?\n(?:\r?\n)?)/;
@@ -104,14 +104,19 @@ export class TicketMergeService {
                 validateTicketSiteAccess(user.role as any, (user as any).siteId ?? null, (secondaryTicket as any).siteId ?? null);
             }
 
+            // The merged chat is returned to whoever merges, and people move along with it: a draft takes no part in a
+            // merge, on either side. The tickets are locked, so none of them becomes a draft meanwhile.
+            for (const ticket of [primaryTicket, ...secondaryTickets]) {
+                await assertDraftVisible(manager, ticket, user);
+                if (await hasUnsubmittedDraft(manager, ticket.id)) {
+                    throw new ConflictException(`Tiket #${ticket.ticketNumber} masih berupa draf E-Form yang menunggu pemohon dan tidak bisa digabungkan.`);
+                }
+            }
+
             // Pre-validate status before any writes
             for (const secondaryTicket of secondaryTickets) {
                 if (TICKET_INACTIVE_STATUSES.includes(secondaryTicket.status)) {
                     throw new BadRequestException(`Cannot merge resolved, closed or cancelled ticket: ${secondaryTicket.ticketNumber}`);
-                }
-                // Its chat would move to the other ticket and the requester would lose the draft they still have to sign.
-                if (await hasUnsubmittedDraft(manager, secondaryTicket.id)) {
-                    throw new ConflictException(`Tiket #${secondaryTicket.ticketNumber} masih berupa draf E-Form yang menunggu pemohon dan tidak bisa digabungkan.`);
                 }
                 // Merging cancels the secondary ticket, so the cancel rule applies; name the ticket that blocks.
                 await assertNoCancelOverRunningRequest(manager, secondaryTicket.id).catch((error: unknown) => {

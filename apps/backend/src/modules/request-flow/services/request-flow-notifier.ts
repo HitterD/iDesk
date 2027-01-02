@@ -13,6 +13,7 @@ import type { ApprovalStep } from '../domain/approval-phase';
 import { labelsOfFlow, usesVpnLabels } from '../domain/approver-labels';
 import type { RequestKind } from '../domain/request-kind';
 import { isVpn2027 } from '../domain/signer-policy';
+import { assertMailAccepted, type EffectReceipts } from '../../ticketing/events/effect-receipts';
 import type { FlowContext } from './request-flow-reader';
 
 const MAIL_TEMPLATE = 'hardware-request-status';
@@ -159,13 +160,14 @@ export class RequestFlowNotifier {
     }
 
     /** Notifies the assignee (or site ICT pool when unassigned) once the requester signed & submitted a NAS draft. */
-    async tellIctOnNasSubmitted(ctx: FlowContext, requesterId: string): Promise<void> {
+    async tellIctOnNasSubmitted(ctx: FlowContext, requesterId: string, receipts?: EffectReceipts): Promise<void> {
         await this.tellIct(
             ctx,
             requesterId,
             'Pengajuan Synology NAS dikirim pemohon',
             `${ctx.requesterName} telah memeriksa, menandatangani, dan mengirim pengajuan Synology NAS (${ctx.ticket.ticketNumber}). Silakan ditinjau.`,
             'nas-submitted',
+            receipts,
         );
     }
 
@@ -182,45 +184,56 @@ export class RequestFlowNotifier {
     }
 
     /** The ticket's assignee, or every site ICT when nobody holds it. */
-    private async tellIct(ctx: FlowContext, actorUserId: string, title: string, message: string, window: string): Promise<void> {
+    private async tellIct(ctx: FlowContext, actorUserId: string, title: string, message: string, window: string, receipts?: EffectReceipts): Promise<void> {
         if (ctx.ticket.assignedToId) {
             if (ctx.ticket.assignedToId !== actorUserId) {
-                await this.send(ctx.ticket.assignedToId, NotificationType.TICKET_UPDATED, title, message, ctx, window);
+                await this.send(ctx.ticket.assignedToId, NotificationType.TICKET_UPDATED, title, message, ctx, window, receipts);
             }
             return;
         }
         try {
             const staff = await this.notifications.findStaffAtSite(ICT_ROLES, ctx.ticket.siteId ?? null, [actorUserId]);
             for (const u of staff) {
-                await this.send(u.id, NotificationType.TICKET_UPDATED, title, message, ctx, window);
+                await this.send(u.id, NotificationType.TICKET_UPDATED, title, message, ctx, window, receipts);
             }
         } catch (err: any) {
+            if (receipts) throw err;
             this.logger.warn(`Failed notifying ICT pool for ${ctx.ticket.id}: ${err?.message ?? err}`);
         }
     }
 
-    private async send(userId: string, type: NotificationType, title: string, message: string, ctx: FlowContext, window = ''): Promise<void> {
+    private async send(userId: string, type: NotificationType, title: string, message: string, ctx: FlowContext, window = '', receipts?: EffectReceipts): Promise<void> {
         const link = `/tickets/${ctx.ticket.id}`;
         const id = noticeId(ctx, userId, type, title, window);
-        let repeat = false;
-        try {
-            repeat = await this.users.manager.exists(Notification, { where: { id } });
-            if (!repeat) await this.notifications.send({
-                id, userId, type, title, message, ticketId: ctx.ticket.id, referenceId: `${ctx.flow.id}_${ctx.flow.documentVersion}_${type}${window ? `_${window}` : ''}`, link,
-            });
-        } catch (err: any) {
-            this.logger.error(`In-app notice for ticket ${ctx.ticket.id} failed: ${err?.message ?? err}`);
-        }
-        if (repeat) return;
-        try {
+        const notice = () => this.notifications.send({
+            id, userId, type, title, message, ticketId: ctx.ticket.id, referenceId: `${ctx.flow.id}_${ctx.flow.documentVersion}_${type}${window ? `_${window}` : ''}`, link,
+        });
+        const email = async () => {
             const user = await this.users.findOne({ where: { id: userId }, select: ['id', 'email'] });
-            if (!user?.email) return;
-            await this.mail.send({
+            if (!user?.email) return undefined;
+            return this.mail.send({
                 to: user.email,
                 subject: `${title} - ${ctx.ticket.ticketNumber}`,
                 template: MAIL_TEMPLATE,
                 context: { requestNumber: ctx.number || ctx.ticket.ticketNumber, title, status: ctx.ticket.ticketNumber, message, link: buildAppUrl(link) },
             });
+        };
+        if (receipts) {
+            // The notice has its own id, so sending it again changes nothing; the mail is tried until it is accepted.
+            await receipts.once(`${window}/notice:${userId}`, notice);
+            await receipts.once(`${window}/mail:${userId}`, async () => assertMailAccepted(await email()));
+            return;
+        }
+        let repeat = false;
+        try {
+            repeat = await this.users.manager.exists(Notification, { where: { id } });
+            if (!repeat) await notice();
+        } catch (err: any) {
+            this.logger.error(`In-app notice for ticket ${ctx.ticket.id} failed: ${err?.message ?? err}`);
+        }
+        if (repeat) return;
+        try {
+            await email();
         } catch (err: any) {
             this.logger.warn(`Email for ticket ${ctx.ticket.id} failed: ${err?.message ?? err}`);
         }
