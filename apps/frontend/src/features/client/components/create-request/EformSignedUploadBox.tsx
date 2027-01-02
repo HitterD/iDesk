@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CloudUpload, FileText, Image as ImageIcon, Upload, X } from 'lucide-react';
+import { PdfCanvasViewer } from '@/lib/pdf/PdfCanvasViewer';
 
 export const SIGNED_FORM_MAX_FILES = 3;
 export const SIGNED_FORM_MAX_BYTES = 10 * 1024 * 1024;
@@ -9,6 +10,7 @@ export interface EformSignedUploadBoxProps {
     files: File[];
     onChange: (files: File[]) => void;
     hint?: string;
+    showPreview?: boolean;
     onValidationError?: (msg: string) => void;
 }
 
@@ -20,19 +22,49 @@ const fileExt = (name: string): string => {
     return dot >= 0 ? name.slice(dot).toLowerCase() : '';
 };
 
+type PreviewState =
+    | { file: File; kind: 'pdf'; data: ArrayBuffer }
+    | { file: File; kind: 'image'; url: string }
+    | null;
+
 /**
- * Shared dropzone + file list for attaching 1-3 wet-signed E-Form files (PDF/JPG/PNG <= 10 MB).
- * Used both in Create E-Form Step 7 and in the ticket/list Upload dialog.
+ * Shared dropzone + file list + first-file preview for attaching 1-3 signed E-Form files (PDF/JPG/PNG <= 10 MB).
+ * Used both in Create E-Form Step 7 and in UploadSignedFormDialog.
  */
 export function EformSignedUploadBox({
     files,
     onChange,
     hint,
+    showPreview = true,
     onValidationError,
 }: EformSignedUploadBoxProps) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
     const [localError, setLocalError] = useState('');
+    const [preview, setPreview] = useState<PreviewState>(null);
+    const firstFile = showPreview ? files[0] ?? null : null;
+
+    useEffect(() => {
+        if (!firstFile) return undefined;
+        let cancelled = false;
+        let objectUrl: string | null = null;
+        if (firstFile.type === 'application/pdf' || fileExt(firstFile.name) === '.pdf') {
+            void firstFile.arrayBuffer().then((data) => {
+                if (!cancelled) setPreview({ file: firstFile, kind: 'pdf', data });
+            });
+        } else if (firstFile.type.startsWith('image/') || ['.jpg', '.jpeg', '.png'].includes(fileExt(firstFile.name))) {
+            objectUrl = URL.createObjectURL(firstFile);
+            queueMicrotask(() => {
+                if (!cancelled && objectUrl) setPreview({ file: firstFile, kind: 'image', url: objectUrl });
+            });
+        }
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [firstFile]);
+
+    const activePreview = firstFile && preview?.file === firstFile ? preview : null;
 
     const reportError = (msg: string) => {
         setLocalError(msg);
@@ -133,6 +165,19 @@ export function EformSignedUploadBox({
                         );
                     })}
                 </ul>
+            )}
+
+            {activePreview && (
+                <div className="up-prev" style={{ marginTop: 10 }}>
+                    <b className="up-prev__cap" style={{ display: 'block', fontSize: 12.5, marginBottom: 6 }}>
+                        Pratinjau · {activePreview.file.name}
+                    </b>
+                    <div className="pv-frame" style={{ maxHeight: 300 }}>
+                        {activePreview.kind === 'pdf'
+                            ? <PdfCanvasViewer data={activePreview.data} label={`Pratinjau ${activePreview.file.name}`} maxWidth={480} />
+                            : <img src={activePreview.url} alt={`Pratinjau ${activePreview.file.name}`} style={{ maxWidth: '100%', maxHeight: 270, objectFit: 'contain' }} />}
+                    </div>
+                </div>
             )}
         </div>
     );

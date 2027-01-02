@@ -168,6 +168,7 @@ describe('DevicesAccessService.approvals', () => {
         expect(result.map((r) => r.ticketId)).toEqual(['t-1']);
         expect(result[0]).toMatchObject({ ticketNumber: 'A', flowPhaseLabel: 'Menunggu Atasan', requestKind: 'EFORM' });
         expect(String(query.mock.calls[0][0])).toContain('e."currentApproverId"::text = $1');
+        expect(String(query.mock.calls[0][0])).toContain('f."kadivId"::text = $1');
     });
 });
 
@@ -181,6 +182,7 @@ describe('DevicesAccessService.approvalHistory', () => {
         expect(sql).toContain('APPROVAL_HISTORY');
         expect(sql).toContain("'signerId' = $1");
         expect(sql).toContain('s."signerId"::text = $1');
+        expect(sql).toContain("'KADIV'");
         expect(sql).toMatch(/ORDER BY "signedAt" DESC LIMIT 200/);
         expect(params).toEqual(['mgr-1']);
     });

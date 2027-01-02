@@ -55,7 +55,7 @@ interface ReviewDialogProps {
     /** The ticket under review: approvers are listed from its own site only. */
     ticketId?: string;
     onEditItems?: () => void;
-    labels?: { manager: string; gm: string };
+    labels?: { manager: string; kadiv?: string; gm: string };
     /** Names the requester typed by hand (no account yet): IT must pick a registered approver, this only reminds who was meant. */
     requesterPicks?: { manager?: string; gm?: string };
     onSubmit: (payload: Record<string, string>) => Promise<unknown>;
@@ -152,7 +152,7 @@ export function ReviewDialog({
                 )
             )}
             <label className="req-dialog__field">
-                <span>Pesan untuk penyetuju (opsional)</span>
+                <span>Pesan untuk penyetuju (tidak wajib)</span>
                 <textarea value={message} onChange={(event) => setMessage(event.target.value)} aria-label="Pesan" />
             </label>
         </FlowDialog>

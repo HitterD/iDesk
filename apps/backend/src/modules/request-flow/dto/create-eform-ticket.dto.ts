@@ -19,11 +19,15 @@ export class CreateEformTicketDto extends OmitType(CreateEFormRequestDto, ['gmAp
     @IsISO8601({ strict: true }, { message: DATE_MESSAGE })
     startDate: string;
 
-    /** Slot 1 (VPN: Atasan; others: Atasan langsung). Required for every type except Synology NAS (checked in the service). */
+    /** Slot 1 (VPN_2027: Kadep; legacy VPN: Atasan; others: Atasan langsung). */
     @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
     manager?: ApproverPickDto;
 
-    /** Slot 2 (VPN: GM; others: Atasan tidak langsung). */
+    /** Kadiv (Kepala Divisi) slot — VPN_2027 only; rejected on non-VPN forms. */
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    kadiv?: ApproverPickDto;
+
+    /** Slot GM (VPN: GM; others: Atasan tidak langsung). */
     @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
     gm?: ApproverPickDto;
 

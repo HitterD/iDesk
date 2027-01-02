@@ -1,5 +1,7 @@
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
-import { needsNoSignedForm, omittedSigners, requiredSigners, routeOfSigners, signerPolicyOf, titleLevel, unknownFieldsOf } from './signer-policy';
+import {
+    isVpn2027, needsNoSignedForm, omittedSigners, requiredSigners, routeOfSigners, signerPolicyOf, titleLevel, unknownFieldsOf, VPN_2027_RULE_VERSION,
+} from './signer-policy';
 
 const BOTH = { manager: true, gm: true };
 
@@ -10,6 +12,7 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         'STRATEGY & OPERATIONAL EXCELLENCE GENERAL MANAGER', 'DAFT GENERAL MANAGER', 'FINANCE & ADMIN GM', 'Admin & Finance General Manager', 'GM Finance dan Admin',
         'OPERATIONAL GM', 'supply   chain  general   manager', 'general manager (Jakarta)', 'GENERAL MGR', 'Legal/Tax GM', 'Senior GM Produksi', 'Executive Director', 'General Manajer Produksi',
         'Direktur', 'Direktur Utama', 'Direktur Keuangan', 'Presiden Direktur', 'PRESIDENT DIRECTOR', 'Managing Director', 'Director of Operation', 'FINANCE DIRECTOR', 'Sales & Export Director', 'R&D DIRECTOR',
+        'GM ICT', 'General Manager Plant', 'Direktur Operasional',
         'BOD', 'Board of Directors', 'Komisaris', 'Komisaris Utama', 'Presiden Komisaris', 'CEO', 'CFO', 'COO', 'Chief Executive Officer',
     ])('%s is GM or above', (title) => expect(titleLevel(title)).toBe('GM_AND_ABOVE'));
 
@@ -17,13 +20,30 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         'Manager', 'MANAGER', 'MGR', 'Mgr.', 'Financial Manager', 'FINANCIAL MANAGER', 'FINANCE MGR', 'Plant Manager', 'Senior Manager', 'HC Services Manager', 'General Affairs Manager',
         'PROJECT MANAGEMENT OFFICE MANAGER', 'FTA MANAGER', 'FINANCE & ADMIN MANAGER', 'OFFICE MANAGER', 'Project Manager', 'Shift Manager', 'SECURITY MANAGER', 'Key Account Manager', 'Head Office Manager', 'Coffee Roasting Manager', 'Sales Administration Manager',
         'S&PM MANAGER', 'R & D Manager', 'Quality Control/Assurance Manager', 'Export-Import Manager', 'project  management   office  manager', 'Brand Manager (Kapal Api)', 'Warehouse Manager (SJA 1)', 'Plant Manager SJA 2', 'PRODUCTION MANAGER - 3 IN 1', 'PRODUCTION MANAGER - R&G', 'Coffee Shop Manager',
-        'Manager Produksi', 'Manajer Keuangan', 'Manager - Financial Management', 'Manager (Finance & Tax)', 'Manajer Produksi', 'Produksi Manajer', 'Manager Finance, Tax, Accounting',
+        'Manager Produksi', 'Mgr. Finance', 'Manajer Keuangan', 'Manager - Financial Management', 'Manager (Finance & Tax)', 'Manajer Produksi', 'Produksi Manajer', 'Manager Finance, Tax, Accounting',
+        // Kadep, Kadiv and their equivalents (owner, 2027-01-01): treated like Manager for VPN.
+        'Kadep', 'Kadep ICT', 'Kadep Produksi', 'KADEP FINANCE', 'Kepala Departemen', 'Kepala Departemen Produksi', 'Kepala Departemen ICT', 'Kepala Dept. Warehouse',
+        'Department Head', 'Department Head GA', 'Dept Head Warehouse', 'Dept. Head Produksi', 'Head of Department ICT', 'Head of Dept Finance',
+        'Kadiv', 'Kadiv ICT', 'KADIV OPERASIONAL', 'Kepala Divisi', 'Kepala Divisi Operasional', 'Kepala Divisi Produksi', 'Kepala Div. Logistics',
+        'Division Head', 'Division Head ICT', 'Div Head Finance', 'Div. Head Supply Chain', 'Head of Division Operations', 'Head of Div Sales',
+        'Kadep & Manager Produksi', 'Finance & Admin Kadep', 'GM / Kadiv Operasional',
         // Two levels in one title: the lower one counts.
         'General Manager / Manager',
     ])('%s is a manager', (title) => expect(titleLevel(title)).toBe('MANAGER'));
 
     it.each([
-        null, undefined, '', '   ', 'Staff', 'Supervisor', 'Kepala Departemen', 'General Affairs',
+        null, undefined, '', '   ', 'Staff', 'Supervisor', 'General Affairs', 'Section Head', 'Head of ICT', 'Head of Section QC',
+        // False-positive guards for Kadep / Kadiv equivalents.
+        'Notulis Kadep', 'Notulis Kadiv', 'Notulis Kepala Departemen', 'Notulis Manager', 'Kadep (Notulis)',
+        'Pembantu Kadiv', 'Pembantu Kadep', 'Pembantu Kepala Divisi', 'Pembantu GM',
+        'Staf Kadiv', 'Staff Kadep', 'Staf Kadep Produksi',
+        'Asisten Kadep', 'Asisten Kadiv', 'Assistant Kadep', 'Assistant Department Head',
+        'Wakil Kadep', 'Wakil Kadiv', 'Koordinator Kadep', 'Koordinator Kadiv', 'Coordinator Division Head',
+        'Foo Kadep', 'Bar Kadiv', 'Tukang Ketik Kadep', 'Project Kadiv', 'Penghubung Kadep',
+        'Sekretaris Kadiv', 'Sekretaris Kadep', 'Admin Kadep', 'Admin Kadiv', 'ADMIN & KADEP', 'Asst. Kadep', 'Asisten Kepala Departemen',
+        'Wakil Kepala Divisi', 'Deputy Division Head', 'Deputy Department Head', 'Dep. Head Warehouse', 'PJS Kadiv', 'Plt. Department Head',
+        'Staff of Kadep', 'Staff of Division Head', 'Office of Dept Head', 'Assistant to Kepala Divisi', 'Driver Kadiv',
+        'Kadep Testing', 'Kadiv Xyz', 'Kepala Divisi FooBar', 'Kepala Departemen FooBar', 'Department Head FooBar',
         // The word comes from the department, not from the job.
         'MANAGEMENT', 'FINANCIAL MANAGEMENT', 'PROJECT MANAGEMENT OFFICE', 'STAFF FINANCIAL MANAGEMENT', 'Financial Management - Operation & Finance', 'General Management', 'Management Trainee', 'GMP Officer', 'Direktorat Keuangan',
         // A lower level.
@@ -91,5 +111,32 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         expect(omittedSigners({ signerPolicy: 'GM_ONLY', gmName: 'SARI' })).toEqual(['MANAGER']);
         expect(needsNoSignedForm({ signerPolicy: 'OPTIONAL', managerName: 'BUDI' })).toBe(false);
         expect(needsNoSignedForm({ signerPolicy: 'OPTIONAL' })).toBe(true);
+    });
+
+    it('VPN_2027 requires Kadep or Kadiv plus GM for STANDARD, GM only for GM_ONLY, none for OPTIONAL', () => {
+        expect(VPN_2027_RULE_VERSION).toBe('VPN_2027');
+        expect(isVpn2027({ signerRuleVersion: 'VPN_2027' })).toBe(true);
+        expect(isVpn2027({ signerRuleVersion: null })).toBe(false);
+        expect(isVpn2027({})).toBe(false);
+
+        expect(requiredSigners('STANDARD', EFormType.VPN, VPN_2027_RULE_VERSION)).toEqual({
+            manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: true,
+        });
+        expect(requiredSigners('GM_ONLY', EFormType.VPN, VPN_2027_RULE_VERSION)).toEqual({
+            manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: false,
+        });
+        expect(requiredSigners('OPTIONAL', EFormType.VPN, VPN_2027_RULE_VERSION)).toEqual({
+            manager: false, kadiv: false, gm: false, oneOfManagerOrKadiv: false,
+        });
+        // Non-VPN ignores VPN_2027 rules even if accidentally passed.
+        expect(requiredSigners('GM_ONLY', EFormType.WEBSITE, VPN_2027_RULE_VERSION)).toEqual(BOTH);
+        // routeOfSigners counts kadiv alone or with gm.
+        expect(routeOfSigners({ manager: null, kadiv: 1, gm: 1 })).toBe('MANAGER_GM');
+        expect(routeOfSigners({ manager: null, kadiv: 1, gm: null })).toBe('MANAGER');
+        expect(routeOfSigners({ manager: null, kadiv: null, gm: null })).toBe('NONE');
+        // needsNoSignedForm on VPN_2027 treats kadiv as a named signer.
+        expect(needsNoSignedForm({ signerRuleVersion: VPN_2027_RULE_VERSION, signerPolicy: 'OPTIONAL', kadivName: 'Raka' })).toBe(false);
+        expect(needsNoSignedForm({ signerRuleVersion: VPN_2027_RULE_VERSION, signerPolicy: 'OPTIONAL', kadivId: 'k-1' })).toBe(false);
+        expect(needsNoSignedForm({ signerRuleVersion: VPN_2027_RULE_VERSION, signerPolicy: 'OPTIONAL' })).toBe(true);
     });
 });

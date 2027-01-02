@@ -15,7 +15,6 @@ const ICT_ROLES = [UserRole.ADMIN, UserRole.AGENT_ADMIN, UserRole.AGENT_OPERATIO
 const NON_ICT_ROLES = [UserRole.USER, UserRole.AGENT, UserRole.AGENT_ORACLE];
 
 const MANAGER_TYPES = [
-  EFormType.VPN,
   EFormType.WEBSITE,
   EFormType.NETWORK,
   EFormType.FLASHDISK,
@@ -167,9 +166,15 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
       expect(approvalRepo.save).toHaveBeenCalled();
     });
 
-    it.each([EFormType.VPN, EFormType.WEBSITE, EFormType.EMAIL])('%s sent here without a GM still waits for one', async (formType) => {
-      await service.createRequest('u-requester', 'Requester', { ...(formType === EFormType.VPN ? vpnDto : baseDto), formType, managerId: 'u-manager' } as any);
+    it.each([EFormType.WEBSITE, EFormType.EMAIL])('%s sent here without a GM still waits for one', async (formType) => {
+      await service.createRequest('u-requester', 'Requester', { ...baseDto, formType, managerId: 'u-manager' } as any);
       expect(eformRepo.save.mock.calls[0][0]).toMatchObject({ requiresGm: true, gmApproverId: null });
+    });
+
+    it('refuses new VPN requests on legacy createRequest and directs callers to POST /request-flow/eform', async () => {
+      await expect(service.createRequest('u-requester', 'Requester', { ...vpnDto, formType: EFormType.VPN, managerId: 'u-manager' } as any))
+        .rejects.toThrow(new BadRequestException('Pengajuan VPN baru melalui jalur lama tidak lagi diterima karena wajib mengikuti ketentuan TTD 2027. Gunakan alur pengajuan E-Form terbaru (POST /request-flow/eform).'));
+      expect(eformRepo.save).not.toHaveBeenCalled();
     });
 
     it('turns the GM step on for any type when the requester picks a GM', async () => {
@@ -180,7 +185,7 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
 
     it('refuses a GM who is not an active user', async () => {
       userRepo.exists = jest.fn(async () => false);
-      await expect(service.createRequest('u-requester', 'Requester', { ...vpnDto, formType: EFormType.VPN, managerId: 'u-manager', gmApproverId: 'u-gone' } as any))
+      await expect(service.createRequest('u-requester', 'Requester', { ...baseDto, formType: EFormType.WEBSITE, managerId: 'u-manager', gmApproverId: 'u-gone' } as any))
         .rejects.toBeInstanceOf(BadRequestException);
       expect(eformRepo.save).not.toHaveBeenCalled();
     });

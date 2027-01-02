@@ -8,10 +8,13 @@ import { emptyApprover } from '../eformRules';
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn() } }));
 import api from '@/lib/api';
 
-const PEOPLE = [{ id: 'p1', fullName: 'Budi Santoso', jobTitle: 'Kepala QC', department: 'QC' }];
+const PEOPLE = [
+    { id: 'p1', fullName: 'Budi Santoso', jobTitle: 'Kepala QC', department: 'QC', site: 'Bandung' },
+    { id: 'p2', fullName: 'Raka Putra', jobTitle: 'Kepala Divisi', department: 'Operasional', site: 'Surabaya' },
+];
 const render = (ui: ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
-beforeEach(() => { vi.mocked(api.get).mockResolvedValue({ data: PEOPLE }); });
+beforeEach(() => { vi.mocked(api.get).mockResolvedValue({ data: PEOPLE, headers: { 'x-approver-truncated': 'false' } }); });
 afterEach(cleanup);
 
 const open = async () => {
@@ -74,5 +77,65 @@ describe('ApproverPicker chosen person', () => {
     it('invites the requester to type a title when the account has none', () => {
         render(<ApproverPicker label="GM" value={{ ...BUDI, jobTitle: '' }} onChange={vi.fn()} />);
         expect(screen.getByRole('textbox', { name: 'Jabatan GM' })).toHaveAttribute('placeholder', 'Jabatan belum tercatat, isi di sini');
+    });
+});
+
+describe('ApproverPicker VPN 2027 search and keyboard UX', () => {
+    it('shows jobTitle, department, and site in dropdown rows, plus "Site pemohon ditampilkan lebih dulu."', async () => {
+        render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={vi.fn()} />);
+        fireEvent.focus(screen.getByRole('combobox', { name: /^Kadep \*$/ }));
+        expect(await screen.findByText('Kepala QC · QC · Bandung')).toBeInTheDocument();
+        expect(screen.getByText('Kepala Divisi · Operasional · Surabaya')).toBeInTheDocument();
+        expect(screen.getByText('Site pemohon ditampilkan lebih dulu.')).toBeInTheDocument();
+    });
+
+    it('reads X-Approver-Truncated header and warns when results are truncated', async () => {
+        vi.mocked(api.get).mockResolvedValue({ data: PEOPLE, headers: { 'x-approver-truncated': 'true' } });
+        render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={vi.fn()} />);
+        fireEvent.focus(screen.getByRole('combobox', { name: /^Kadep \*$/ }));
+        expect(await screen.findByText(/30 hasil pertama/i)).toBeInTheDocument();
+    });
+
+    it('renders "Tidak wajib" badge instead of "Opsional" when optional, and supports custom badgeText', () => {
+        render(
+            <div>
+                <ApproverPicker label="Kadep" optional value={emptyApprover()} onChange={vi.fn()} />
+                <ApproverPicker label="Kadiv" badgeText="Pilih salah satu" value={emptyApprover()} onChange={vi.fn()} />
+            </div>,
+        );
+        expect(screen.getByText('Tidak wajib')).toBeInTheDocument();
+        expect(screen.queryByText('Opsional')).toBeNull();
+        expect(screen.getByText('Pilih salah satu')).toBeInTheDocument();
+    });
+
+    it('supports ArrowDown, ArrowUp, Enter selection, and Escape does not reopen on ArrowDown', async () => {
+        const onChange = vi.fn();
+        render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={onChange} />);
+        const combo = screen.getByRole('combobox', { name: /^Kadep \*$/ });
+        fireEvent.focus(combo);
+        await screen.findByText('Budi Santoso');
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
+        fireEvent.keyDown(combo, { key: 'Enter' });
+        expect(onChange).toHaveBeenCalledWith({ userId: 'p2', name: 'Raka Putra', jobTitle: 'Kepala Divisi', manual: false });
+
+        // Reopen, Escape closes, pressing ArrowDown must NOT reopen dropdown
+        fireEvent.focus(combo);
+        await screen.findByRole('listbox');
+        fireEvent.keyDown(combo, { key: 'Escape' });
+        expect(screen.queryByRole('listbox')).toBeNull();
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
+        expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('scrolls active option into view on ArrowDown navigation', async () => {
+        const scrollMock = vi.fn();
+        Element.prototype.scrollIntoView = scrollMock;
+        render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={vi.fn()} />);
+        const combo = screen.getByRole('combobox', { name: /^Kadep \*$/ });
+        fireEvent.focus(combo);
+        await screen.findByText('Budi Santoso');
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
+        expect(scrollMock).toHaveBeenCalledWith({ block: 'nearest' });
     });
 });

@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useCsiMemoSettings, useCsiPeriods, useExportCsiMemo } from '../../hooks/useCsi';
 import { blobErrorMessage, downloadBlob } from '../../lib/csiAdmin';
-import { defaultOpening, memoDefaults, MEMO_PERIOD_MAX, validMemo } from '../../lib/memo';
+import { followSurveys, memoDefaults, MEMO_PERIOD_MAX, validMemo } from '../../lib/memo';
 import type { CsiMemoHeader, CsiPeriodListItem, CsiScopeParam } from '../../types';
 import { MemoHeaderFields } from './MemoHeaderFields';
 
@@ -16,11 +16,12 @@ function MemoForm({ scope, onDone }: { scope: CsiScopeParam; onDone: () => void 
     const [selected, setSelected] = useState<string[]>([]);
     const [edited, setEdited] = useState<CsiMemoHeader | null>(null);
     const available = [...periods].filter((period) => period.publishStatus === 'PUBLISHED').sort((a, b) => b.endDate.localeCompare(a.endDate));
-    const chosen = selected.flatMap((id) => available.filter((period) => period.id === id));
+    const periodsOf = (ids: string[]) => ids.flatMap((id) => available.filter((period) => period.id === id));
+    const chosen = periodsOf(selected);
     const header = edited ?? memoDefaults(saved, chosen);
     const toggle = (period: CsiPeriodListItem, checked: boolean) => {
         const next = checked ? [...selected, period.id] : selected.filter((id) => id !== period.id);
-        if (edited && edited.opening === defaultOpening(chosen)) setEdited({ ...edited, opening: defaultOpening(next.flatMap((id) => available.filter((row) => row.id === id))) });
+        if (edited) setEdited(followSurveys(edited, chosen, periodsOf(next)));
         setSelected(next);
     };
     const run = async () => {

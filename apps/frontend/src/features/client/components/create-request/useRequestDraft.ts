@@ -9,13 +9,15 @@ export function hasRequestDraft(key: string): boolean {
     try { return localStorage.getItem(key) !== null; } catch { return false; }
 }
 
-function read<T>(key: string, initial: T): T {
+function read<T>(key: string, initial: T, sanitize?: (saved: Record<string, unknown>, initial: T) => T): T {
     try {
         const raw = localStorage.getItem(key);
         if (!raw) return initial;
         const saved = JSON.parse(raw) as T;
-        // An older draft may lack fields added since: fill them from the initial value.
-        return saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...initial, ...saved } : saved;
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+            return sanitize ? sanitize(saved as Record<string, unknown>, initial) : { ...initial, ...saved };
+        }
+        return saved;
     } catch {
         return initial;
     }
@@ -26,8 +28,12 @@ function read<T>(key: string, initial: T): T {
  * last change; storage that is blocked or holds garbage never breaks the form (it just forgets).
  * Returns [value, set, clear].
  */
-export function useRequestDraft<T>(key: string, initial: T): [T, (next: T) => void, () => void] {
-    const [value, setValue] = useState<T>(() => read(key, initial));
+export function useRequestDraft<T>(
+    key: string,
+    initial: T,
+    sanitize?: (saved: Record<string, unknown>, initial: T) => T,
+): [T, (next: T) => void, () => void] {
+    const [value, setValue] = useState<T>(() => read(key, initial, sanitize));
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const initialRef = useRef(initial);
 

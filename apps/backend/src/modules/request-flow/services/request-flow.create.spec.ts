@@ -13,9 +13,11 @@ import { RequestFlowService } from './request-flow.service';
 
 const SIGNATURE = 'data:image/png;base64,iVBORw0KGgo=';
 const MANAGER_ID = '6f0c1a8e-2b3d-4c5e-8f90-1a2b3c4d5e6f';
+const KADIV_ID = '8b2e3ca0-4d5f-4e60-ab12-3c4d5e6f7081';
 const GM_ID = '7a1d2b9f-3c4e-4d5f-9a01-2b3c4d5e6f70';
 const PEOPLE: Record<string, object> = {
     [MANAGER_ID]: { id: MANAGER_ID, fullName: 'Budi Santoso', jobTitle: 'Kepala QC', siteId: 'site-1' },
+    [KADIV_ID]: { id: KADIV_ID, fullName: 'Raka Putra', jobTitle: 'Kepala Divisi Operasional', siteId: 'site-2' },
     [GM_ID]: { id: GM_ID, fullName: 'Sari Dewi', jobTitle: 'GM Operasional', siteId: 'site-1' },
     'u-1': { id: 'u-1', fullName: 'Leony Rustandy', siteId: 'site-1' },
 };
@@ -210,11 +212,12 @@ describe('RequestFlowService.createEform', () => {
             alasan: 'Kerja remote saat dinas', kebutuhanAkses: 'Remote PC Kantor', dariTanggal: '2026-12-01', sampaiTanggal: '2027-02-28',
         });
         expect(saved.flows).toEqual([expect.objectContaining({
-            kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID,
-            managerName: 'Budi Santoso', managerJobTitle: 'Kepala QC', gmName: 'Sari Dewi', gmJobTitle: 'GM Operasional',
+            kind: 'EFORM', eformRequestId: 'ef-1', hardwareRequestId: null, route: 'MANAGER_GM', managerId: MANAGER_ID, kadivId: null, gmId: GM_ID,
+            signerRuleVersion: 'VPN_2027',
+            managerName: 'Budi Santoso', managerJobTitle: 'Kepala QC', kadivName: null, kadivJobTitle: null, gmName: 'Sari Dewi', gmJobTitle: 'GM Operasional',
         })]);
         expect(saved.revisions).toEqual([expect.objectContaining({
-            version: 1, kind: 'GEN', label: 'Dibuat dari pengajuan · menunggu TTD basah',
+            version: 1, kind: 'GEN', label: 'Dibuat dari pengajuan · menunggu form ber-TTD',
         })]);
         expect(saved.messages).toEqual([expect.objectContaining({
             content: 'System: Leony Rustandy membuat E-Form Request',
@@ -224,17 +227,36 @@ describe('RequestFlowService.createEform', () => {
         })]);
     });
 
-    it('uses legacy IN_APP approval flow when useAppApproval is true', async () => {
-        const { service, eform, saved } = setup();
+    it('uses legacy IN_APP approval flow when useAppApproval is true on non-VPN, and forces VPN_2027 PAPER_UPLOAD on VPN', async () => {
+        const nonVpn = setup();
+        await nonVpn.service.createEform(actor, eformBody({ formType: EFormType.WEBSITE, endDate: undefined, useAppApproval: true }));
+        const nonVpnDto = (nonVpn.eform.createForTicket.mock.calls[0] as any[])[3];
+        expect(nonVpnDto.approvalMode).toBe('IN_APP');
+        expect(nonVpnDto.managerId).toBe(MANAGER_ID);
+        expect(nonVpnDto.signatureData).toBe(SIGNATURE);
+        expect(nonVpn.saved.flows[0]).toEqual(expect.objectContaining({ signerRuleVersion: null, route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID }));
+        expect(nonVpn.saved.revisions[0].label).toBe('Dibuat dari pengajuan · TTD pemohon');
 
-        await service.createEform(actor, eformBody({ useAppApproval: true }));
+        const vpn = setup();
+        await vpn.service.createEform(actor, eformBody({ useAppApproval: true, managerId: MANAGER_ID } as never));
+        const vpnDto = (vpn.eform.createForTicket.mock.calls[0] as any[])[3];
+        expect(vpnDto.approvalMode).toBe('PAPER_UPLOAD');
+        expect(vpn.saved.flows[0]).toEqual(expect.objectContaining({ signerRuleVersion: 'VPN_2027', route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID }));
+    });
 
-        const dto = (eform.createForTicket.mock.calls[0] as any[])[3];
-        expect(dto.approvalMode).toBe('IN_APP');
-        expect(dto.managerId).toBe(MANAGER_ID);
-        expect(dto.signatureData).toBe(SIGNATURE);
-        expect(saved.flows[0]).toEqual(expect.objectContaining({ route: 'MANAGER_GM', managerId: MANAGER_ID, gmId: GM_ID }));
-        expect(saved.revisions[0].label).toBe('Dibuat dari pengajuan · TTD pemohon');
+    it('accepts VPN_2027 with Kadiv+GM only and keeps non-VPN requests on legacy signerRuleVersion=null', async () => {
+        const vpn = setup();
+        await vpn.service.createEform(actor, eformBody({ manager: undefined, kadiv: { userId: KADIV_ID }, signatureData: undefined }));
+        expect(vpn.saved.flows[0]).toMatchObject({
+            signerRuleVersion: 'VPN_2027', route: 'MANAGER_GM', managerId: null, kadivId: KADIV_ID, kadivName: 'Raka Putra', gmId: GM_ID,
+        });
+        expect((vpn.eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ approvalMode: 'PAPER_UPLOAD', withoutSignedForm: false });
+
+        const web = setup();
+        await web.service.createEform(actor, eformBody({ formType: EFormType.WEBSITE, endDate: undefined, signatureData: undefined }));
+        expect(web.saved.flows[0]).toMatchObject({ signerRuleVersion: null, kadivId: null });
+        await expect(setup().service.createEform(actor, eformBody({ formType: EFormType.SYNOLOGY_NAS, endDate: undefined, kadiv: { userId: KADIV_ID } })))
+            .rejects.toThrow(/Kolom Kadiv hanya berlaku untuk E-Form VPN 2027/i);
     });
 
     it('keeps SYNOLOGY_NAS on legacy IN_APP flow by default', async () => {
@@ -286,9 +308,11 @@ describe('RequestFlowService.createEform', () => {
 
         it.each([
             ['staff', { employeeId: '1', jobTitle: 'Staff' }, NONE],
-            ['assistant manager without Atasan', { employeeId: '1', jobTitle: 'Assistant Manager' }, { manager: undefined }],
+            ['assistant manager without Kadep or Kadiv', { employeeId: '1', jobTitle: 'Assistant Manager' }, { manager: undefined }],
             ['staff who types a GM title on the form', { employeeId: '1', jobTitle: 'Staff' }, { ...NONE, requesterJobTitle: 'General Manager' }],
             ['manager without GM', { employeeId: '1', jobTitle: 'Financial Manager' }, { gm: undefined }],
+            ['kadep without GM', { employeeId: '1', jobTitle: 'Kepala Departemen Produksi' }, { gm: undefined }],
+            ['kadiv without GM', { employeeId: '1', jobTitle: 'Division Head ICT' }, { gm: undefined }],
             ['manager without Atasan on another form', { employeeId: '1', jobTitle: 'Financial Manager' }, { formType: EFormType.WEBSITE, manager: undefined }],
             ['account without NIK that calls itself manager', { employeeId: '', jobTitle: 'Manager' }, { manager: undefined }],
             ['GM the admin set to both signers', { ...NIK_GM, eformSignerMode: 'STANDARD' }, NONE],
@@ -296,7 +320,7 @@ describe('RequestFlowService.createEform', () => {
             ['deputy GM', { employeeId: '1', jobTitle: 'Deputy General Manager' }, NONE],
             ['excepted account without GM', { eformSignerMode: 'GM_ONLY' }, { gm: undefined }],
             ['excepted account on another form', { eformSignerMode: 'GM_ONLY' }, { formType: EFormType.WEBSITE, manager: undefined }],
-            ['GM asking for the hidden app approval', NIK_GM, { ...NONE, useAppApproval: true, signatureData: SIGNATURE }],
+            ['GM asking for the hidden app approval on non-VPN', NIK_GM, { ...NONE, formType: EFormType.WEBSITE, useAppApproval: true, signatureData: SIGNATURE }],
         ])('refuses a %s that leaves a required signer out', async (_who, profile, over) => {
             const { result, ticketCreate } = await as(profile, over);
             expect(result).toBeInstanceOf(BadRequestException);
@@ -305,11 +329,13 @@ describe('RequestFlowService.createEform', () => {
 
         it.each([
             ['a manager', { employeeId: '1', jobTitle: 'FINANCIAL MANAGER' }],
+            ['a Kadep', { employeeId: '1', jobTitle: 'Kepala Departemen Produksi' }],
+            ['a Kadiv', { employeeId: '1', jobTitle: 'Kepala Divisi Operasional' }],
             ['an account set by the admin', { eformSignerMode: 'GM_ONLY' }],
         ])('%s files a VPN with the GM only', async (_who, profile) => {
             const { result, saved, eform } = await as(profile, { manager: undefined });
             expect(result).toBeNull();
-            expect(saved.flows[0]).toMatchObject({ signerPolicy: 'GM_ONLY', route: 'MANAGER_GM', managerId: null, managerName: null, gmId: GM_ID, gmName: 'Sari Dewi' });
+            expect(saved.flows[0]).toMatchObject({ signerPolicy: 'GM_ONLY', signerRuleVersion: 'VPN_2027', route: 'MANAGER_GM', managerId: null, kadivId: null, managerName: null, gmId: GM_ID, gmName: 'Sari Dewi' });
             expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: true, withoutSignedForm: false });
         });
 
@@ -326,10 +352,21 @@ describe('RequestFlowService.createEform', () => {
             expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: false, withoutSignedForm: false });
         });
 
-        it('tells the form the same rule', async () => {
+        it('tells the form the same rule with additive VPN_2027 metadata', async () => {
             const { service, userRepo } = setup();
             userRepo.findOne.mockResolvedValue({ id: 'u-1', ...NIK_GM });
-            await expect(service.signerPolicy(actor)).resolves.toEqual({ policy: 'OPTIONAL' });
+            await expect(service.signerPolicy(actor)).resolves.toEqual({
+                policy: 'OPTIONAL',
+                vpnRuleVersion: 'VPN_2027',
+                vpnRequired: { manager: false, kadiv: false, gm: false, oneOfManagerOrKadiv: false },
+                slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+            });
+        });
+
+        it('a GM who names only Kadiv on VPN_2027 still uses print, sign and upload', async () => {
+            const { saved, eform } = await as(NIK_GM, { manager: undefined, kadiv: { userId: KADIV_ID }, gm: undefined });
+            expect(saved.flows[0]).toMatchObject({ signerRuleVersion: 'VPN_2027', route: 'MANAGER', kadivId: KADIV_ID, kadivName: 'Raka Putra', managerName: null, gmName: null });
+            expect((eform.createForTicket.mock.calls[0] as any[])[3]).toMatchObject({ requiresGm: false, withoutSignedForm: false });
         });
     });
 

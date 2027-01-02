@@ -33,6 +33,7 @@ export interface MyTicketItem {
     needsMyAction?: boolean;
     eformApprovalMode?: 'PAPER_UPLOAD' | 'IN_APP' | null;
     eformFormType?: string | null;
+    signerRuleVersion?: 'VPN_2027' | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean | null;
     /** The answers changed after the form was signed: a new one is needed. */

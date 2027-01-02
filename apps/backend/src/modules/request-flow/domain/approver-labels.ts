@@ -2,14 +2,18 @@ import type { ApprovalRoute } from './approval-route';
 import type { ApprovalStep } from './approval-phase';
 import type { RequestKind } from './request-kind';
 
+import { isVpn2027 } from './signer-policy';
+
 /**
  * The single source of approver labels (chat, notifications, e-mail, PDF, phase chip). Only the text changes: the stored
- * values stay MANAGER / GM. VPN keeps its paper form's wording; every other e-form and hardware request uses
- * "Atasan langsung / Atasan tidak langsung".
+ * values stay MANAGER / GM (plus KADIV slot for VPN_2027). VPN_2027 uses "Kadep / Kadiv / GM"; legacy VPN keeps its
+ * paper form's wording ("Atasan / GM"); every other e-form and hardware request uses "Atasan langsung / Atasan tidak langsung".
  */
 export interface ApproverLabels {
-    /** Step names, e.g. "Atasan langsung". */
+    /** Step names, e.g. "Atasan langsung" or "Kadep". */
     step: Record<ApprovalStep, string>;
+    /** Third column label on VPN_2027 requests ("Kadiv"). */
+    kadiv?: string;
     /** Route names as IT picks them in the review dialog. */
     route: Record<ApprovalRoute, string>;
     /** Phase chip while a step waits, e.g. "Menunggu Atasan langsung". */
@@ -22,6 +26,8 @@ export interface LabelSubject {
     kind: RequestKind;
     /** E-form type (VPN, WEBSITE, …); ignored for hardware. */
     formType?: string | null;
+    /** Per-request rule version (`'VPN_2027'` uses Kadep / Kadiv / GM). */
+    signerRuleVersion?: string | null;
 }
 
 const VPN_FORM_TYPE = 'VPN';
@@ -30,6 +36,14 @@ const VPN_LABELS: ApproverLabels = {
     step: { MANAGER: 'Atasan', GM: 'GM' },
     route: { NONE: 'Tanpa persetujuan', MANAGER: 'Atasan saja', MANAGER_GM: 'Atasan + GM' },
     waiting: { MANAGER: 'Menunggu Atasan', GM: 'Menunggu GM' },
+    fallbackTitle: { MANAGER: 'Kepala Departemen', GM: 'General Manager' },
+};
+
+const VPN_2027_LABELS: ApproverLabels = {
+    step: { MANAGER: 'Kadep', GM: 'GM' },
+    kadiv: 'Kadiv',
+    route: { NONE: 'Tanpa persetujuan', MANAGER: 'Kadep/Kadiv saja', MANAGER_GM: 'Kadep/Kadiv + GM' },
+    waiting: { MANAGER: 'Menunggu Kadep', GM: 'Menunggu GM' },
     fallbackTitle: { MANAGER: 'Kepala Departemen', GM: 'General Manager' },
 };
 
@@ -45,12 +59,21 @@ export function usesVpnLabels(subject: LabelSubject): boolean {
 }
 
 export function approverLabels(subject: LabelSubject): ApproverLabels {
-    return usesVpnLabels(subject) ? VPN_LABELS : DIRECT_LABELS;
+    if (!usesVpnLabels(subject)) return DIRECT_LABELS;
+    return isVpn2027(subject) ? VPN_2027_LABELS : VPN_LABELS;
 }
 
 /** Labels for a loaded flow (hardware request or e-form). */
-export function labelsOfFlow(ctx: { kind: RequestKind; eform?: { formType?: string | null } | null }): ApproverLabels {
-    return approverLabels({ kind: ctx.kind, formType: ctx.eform?.formType ?? null });
+export function labelsOfFlow(ctx: {
+    kind: RequestKind;
+    eform?: { formType?: string | null } | null;
+    flow?: { signerRuleVersion?: string | null } | null;
+}): ApproverLabels {
+    return approverLabels({
+        kind: ctx.kind,
+        formType: ctx.eform?.formType ?? null,
+        signerRuleVersion: ctx.flow?.signerRuleVersion ?? null,
+    });
 }
 
 /** Review-time validation messages that name the approvers. */

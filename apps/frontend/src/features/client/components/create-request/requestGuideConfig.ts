@@ -1,11 +1,12 @@
 import { CalendarDays, CircleCheck, Download, FileSignature, Package, PenLine, ShieldCheck, Truck, Upload, type LucideIcon } from 'lucide-react';
-import { MAX12_KINDS, PERMANENT_KINDS, periodPresets, requiredSigners, type EformKind, type SignerPolicy } from './eformRules';
+import { MAX12_KINDS, PERMANENT_KINDS, VPN_2027_RULE_VERSION, periodPresets, requiredSigners, type EformKind, type RequiredSigners, type SignerPolicy, type SignerRuleVersion } from './eformRules';
 import { SIGNED_FORM_MAX_BYTES, SIGNED_FORM_MAX_FILES } from './EformSignedUploadBox';
 
 export type GuideKind = EformKind | 'HARDWARE';
 
 export interface GuideStep { icon: LucideIcon; label: string; who: string }
-export interface RequestGuide { label: string; steps: GuideStep[]; terms: string[]; summary: string }
+export interface GuideMethod { title: string; body: string }
+export interface RequestGuide { label: string; steps: GuideStep[]; methods?: GuideMethod[]; terms: string[]; summary: string }
 
 const MB = SIGNED_FORM_MAX_BYTES / (1024 * 1024);
 const SIG_VPN = 'pemohon, atasan & GM';
@@ -16,10 +17,81 @@ const TERM_MAX12 = 'Maksimal 12 bulan. Bisa diperpanjang nanti.';
 const TERM_PERMANENT = 'Boleh permanen.';
 const TERM_USE = 'Akses hanya untuk keperluan kerja, tidak boleh dipindahtangankan, dan aktivitasnya dapat diaudit.';
 
-/** Duration rule from the same lists the form validates with. */
+/** Always lead with digital signing (no print), followed by wet-ink print & scan (section 9). */
+export const SIGNING_METHODS_VPN_2027: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke Kadep atau Kadiv dan GM. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani, teruskan ke Kadep atau Kadiv dan GM. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+export const SIGNING_METHODS_VPN_LEGACY: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke Atasan dan GM. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani, teruskan ke Atasan dan GM. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+export const SIGNING_METHODS_VPN_GM_ONLY: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke GM. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani, teruskan ke GM. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+export const SIGNING_METHODS_VPN_OPTIONAL: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Tidak wajib untuk langsung ke ICT. Bila ingin menandatangani sendiri atau memilih penandatangan, unduh PDF lalu unggah hasilnya.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Tidak wajib untuk langsung ke ICT. Bila diperlukan, cetak, tanda tangani, lalu unggah foto atau hasil pindai form.',
+    },
+];
+
+export const SIGNING_METHODS_OTHER: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke penandatangan. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani bersama penandatangan. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+/** Returns digital-first signing instructions matching the request rule version and required signers. */
+export function signingMethodsFor(
+    formType?: string | null,
+    ruleVersion?: SignerRuleVersion | null,
+    required?: RequiredSigners | null,
+): GuideMethod[] {
+    if (formType === 'VPN') {
+        if (ruleVersion === VPN_2027_RULE_VERSION) {
+            if (required && !required.oneOfManagerOrKadiv && !required.gm) return SIGNING_METHODS_VPN_OPTIONAL;
+            if (required && !required.oneOfManagerOrKadiv && required.gm) return SIGNING_METHODS_VPN_GM_ONLY;
+            return SIGNING_METHODS_VPN_2027;
+        }
+        return SIGNING_METHODS_VPN_LEGACY;
+    }
+    return SIGNING_METHODS_OTHER;
+}
+
 const duration = (kind: EformKind): string => (PERMANENT_KINDS.includes(kind) ? TERM_PERMANENT : TERM_MAX12);
 
-/** Flashdisk short-period presets, read from the period picker's own presets. */
 const flashdiskShort = (): string => {
     const labels = periodPresets('FLASHDISK').filter(([, code]) => code === 'd1' || code === 'd7').map(([label]) => label);
     return `Flashdisk boleh singkat: ${labels.join(' atau ')}.`;
@@ -30,11 +102,12 @@ function paperGuide(kind: EformKind, label: string, sig: string, summarySig: str
         label,
         steps: [
             { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
-            { icon: Download, label: 'Cetak form', who: 'Pemohon' },
-            { icon: FileSignature, label: `TTD ${sig}`, who: 'Di form kertas' },
+            { icon: Download, label: 'Unduh PDF atau cetak', who: 'Pemohon' },
+            { icon: FileSignature, label: `TTD ${sig}`, who: 'Digital atau kertas' },
             { icon: Upload, label: 'Upload form ber-TTD', who: 'Pemohon, boleh menyusul' },
             { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
         ],
+        methods: signingMethodsFor(kind, null),
         terms: [
             duration(kind),
             `Form ber-TTD: PDF, JPG atau PNG · maksimal ${SIGNED_FORM_MAX_FILES} file, masing-masing ${MB} MB.`,
@@ -42,7 +115,7 @@ function paperGuide(kind: EformKind, label: string, sig: string, summarySig: str
             TERM_USE,
             ...extra,
         ],
-        summary: `5 langkah · TTD ${summarySig} di kertas · upload boleh menyusul`,
+        summary: `5 langkah · TTD ${summarySig} (digital atau kertas) · upload boleh menyusul`,
     };
 }
 
@@ -90,16 +163,59 @@ export const REQUEST_GUIDES: Record<GuideKind, RequestGuide> = {
 };
 
 const STANDARD_VPN_TTD = `TTD ${SIG_VPN}`;
+
 /** The same guide with the signers this requester has to name (see `SignerPolicy`). */
-export function guideFor(kind: GuideKind, policy: SignerPolicy = 'STANDARD'): RequestGuide {
+export function guideFor(
+    kind: GuideKind,
+    policy: SignerPolicy = 'STANDARD',
+    ruleVersion?: SignerRuleVersion | null,
+    vpnRequiredOverride?: RequiredSigners | null,
+): RequestGuide {
     const guide = REQUEST_GUIDES[kind];
     if (kind === 'HARDWARE' || kind === 'SYNOLOGY_NAS') return guide;
-    const required = requiredSigners(policy, kind);
+    const isVpn2027 = kind === 'VPN' && ruleVersion === VPN_2027_RULE_VERSION;
+    const required = requiredSigners(policy, kind, ruleVersion, vpnRequiredOverride);
+
+    if (isVpn2027) {
+        const methods = signingMethodsFor('VPN', VPN_2027_RULE_VERSION, required);
+        if (required.oneOfManagerOrKadiv && required.gm) {
+            return {
+                ...guide,
+                methods,
+                steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD
+                    ? { ...step, label: 'Tanda tangan', who: 'Pemohon, Kadep atau Kadiv, dan GM' }
+                    : step)),
+                summary: '5 langkah · TTD Kadep/Kadiv & GM (digital atau kertas) · upload boleh menyusul',
+            };
+        }
+        if (required.gm) {
+            return {
+                ...guide,
+                methods,
+                steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD
+                    ? { ...step, label: 'TTD pemohon & GM', who: 'Kadep dan Kadiv tidak wajib' }
+                    : step)),
+                summary: '5 langkah · TTD GM (digital atau kertas) · upload boleh menyusul',
+            };
+        }
+        return {
+            ...guide,
+            methods,
+            steps: [
+                { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
+                { icon: FileSignature, label: 'TTD tidak wajib', who: 'Bila memilih penandatangan: unduh/cetak, TTD, upload' },
+                { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
+            ],
+            terms: ['Tanpa penandatangan, permintaan langsung ke ICT.', ...guide.terms.filter((term) => !term.startsWith('Isian berubah'))],
+            summary: '3 langkah · TTD tidak wajib',
+        };
+    }
+
     if (required.manager && required.gm) return guide;
     if (required.gm) {
         return {
             ...guide,
-            steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD ? { ...step, label: 'TTD pemohon & GM', who: 'Di form kertas, atasan opsional' } : step)),
+            steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD ? { ...step, label: 'TTD pemohon & GM', who: 'Digital atau kertas, atasan tidak wajib' } : step)),
             summary: guide.summary.replace(SUMMARY_SIG_VPN, 'GM'),
         };
     }
@@ -107,10 +223,10 @@ export function guideFor(kind: GuideKind, policy: SignerPolicy = 'STANDARD'): Re
         ...guide,
         steps: [
             { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
-            { icon: FileSignature, label: 'TTD opsional', who: 'Bila memilih penandatangan: cetak, TTD, upload' },
+            { icon: FileSignature, label: 'TTD tidak wajib', who: 'Bila memilih penandatangan: unduh/cetak, TTD, upload' },
             { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
         ],
         terms: ['Tanpa penandatangan, permintaan langsung ke ICT.', ...guide.terms.filter((term) => !term.startsWith('Isian berubah'))],
-        summary: '3 langkah · TTD opsional',
+        summary: '3 langkah · TTD tidak wajib',
     };
 }
