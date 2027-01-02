@@ -1,4 +1,4 @@
-import { APPROVER_BLOCK_HEIGHT, drawApproverBlock, needsApproverBlock, wetSignatureNote, type ApproverSnapshots } from './eform-approver-pdf';
+import { APPROVER_BLOCK_HEIGHT, drawApproverBlock, needsApproverBlock, signaturePageNote, type ApproverSnapshots } from './eform-approver-pdf';
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
@@ -447,7 +447,7 @@ export class EFormPdfService {
 
         if (scan && !requesterSig?.signatureData?.startsWith('data:image')) {
           doc.font('Helvetica-Oblique').fontSize(7).fillColor('#334155')
-            .text(wetSignatureNote(scan.page), startX + sigColW * 2, curY + 26, { width: sigColW, align: 'center' });
+            .text(signaturePageNote(scan.page, approvers?.layout === 'VPN_2027'), startX + sigColW * 2, curY + 26, { width: sigColW, align: 'center' });
         }
 
         const sigLineY = curY + 44;

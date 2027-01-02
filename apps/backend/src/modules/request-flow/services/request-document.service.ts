@@ -183,7 +183,7 @@ export class RequestDocumentService {
 
     private assertCanView(viewer: DocumentViewer, ctx: FlowContext): void {
         const { userId } = viewer;
-        if (userId === ctx.requesterId || userId === ctx.flow.managerId || userId === ctx.flow.gmId) return;
+        if (userId === ctx.requesterId || userId === ctx.flow.managerId || (Boolean(ctx.flow.kadivId) && userId === ctx.flow.kadivId) || userId === ctx.flow.gmId) return;
         if (!REQUEST_DOCUMENT_VIEWER_ROLES.includes(viewer.role)) throw new ForbiddenException('Tidak berhak membuka dokumen ini');
         assertSiteAccess(viewer, ctx.ticket.siteId);
     }

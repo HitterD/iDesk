@@ -258,10 +258,21 @@ describe('nextStep: PAPER_UPLOAD simple E-Form flow', () => {
         },
     });
 
-    it('requester on upload phase can upload and print the form, also when ICT asked for another one', () => {
-        expect(as(paperView('upload'), 'REQUESTER')).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' }, second: { act: 'printForm' } });
+    it('requester on upload phase can upload, download PDF, and print the form, also when ICT asked for another one', () => {
+        const initial = as(paperView('upload'), 'REQUESTER');
+        expect(initial).toMatchObject({
+            mine: true,
+            primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' },
+            second: { act: 'downloadForm', label: 'Unduh PDF' },
+        });
+        expect(initial.more).toContainEqual(expect.objectContaining({ act: 'printForm', label: 'Cetak form' }));
         const withRev = as(paperView('upload', 'Kurang TTD GM'), 'REQUESTER');
-        expect(withRev).toMatchObject({ mine: true, primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' }, second: { act: 'printForm' } });
+        expect(withRev).toMatchObject({
+            mine: true,
+            primary: { act: 'uploadSigned', label: 'Upload form ber-TTD' },
+            second: { act: 'downloadForm', label: 'Unduh PDF' },
+        });
+        expect(withRev.more).toContainEqual(expect.objectContaining({ act: 'printForm', label: 'Cetak form' }));
         expect(withRev.sub).toContain('Kurang TTD GM');
     });
 
@@ -379,8 +390,9 @@ describe('nextStep: a resolved e-form and what can follow', () => {
     it('answers changed after the upload: the requester prints and uploads again', () => {
         expect(as(upload('STALE'), 'REQUESTER')).toMatchObject({
             mine: true, title: 'Isian berubah, upload form ber-TTD yang baru', sub: 'Periode akses diubah. Form yang lama tidak berlaku.',
-            primary: { act: 'uploadSigned' }, second: { act: 'printForm' },
+            primary: { act: 'uploadSigned' }, second: { act: 'downloadForm', label: 'Unduh PDF' },
         });
+        expect(as(upload('STALE'), 'REQUESTER').more).toContainEqual(expect.objectContaining({ act: 'printForm', label: 'Cetak form' }));
         expect(as(upload('STALE'), 'ICT').sub).toContain('Periode akses diubah');
     });
 });

@@ -39,9 +39,10 @@ describe('RequestFlowLegacyService.ticketOf', () => {
         expect(query).not.toHaveBeenCalled();
     });
 
-    it('opens for the requester, a named approver, and IT of the same site; refuses everyone else', async () => {
-        const { service } = setup(row);
+    it('opens for the requester, a named approver (including kadivId), and IT of the same site; refuses everyone else', async () => {
+        const { service } = setup({ ...row, kadivId: 'kadiv-1' } as never);
         await expect(service.ticketOf(viewer('mgr-1'), 'hardware', LEGACY)).resolves.toBeDefined();
+        await expect(service.ticketOf(viewer('kadiv-1', UserRole.USER, 'site-9'), 'eform', LEGACY)).resolves.toBeDefined();
         await expect(service.ticketOf(viewer('it-1', UserRole.AGENT_OPERATIONAL_SUPPORT), 'hardware', LEGACY)).resolves.toBeDefined();
         await expect(service.ticketOf(viewer('x'), 'hardware', LEGACY)).rejects.toBeInstanceOf(ForbiddenException);
         await expect(service.ticketOf(viewer('it-2', UserRole.AGENT, 'site-2'), 'hardware', LEGACY)).rejects.toBeInstanceOf(ForbiddenException);

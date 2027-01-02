@@ -83,8 +83,10 @@ export interface RequestFlowView {
     installScheduledAt?: string | null;
     installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
+    signerRuleVersion?: 'VPN_2027' | null;
     managerId: string | null;
-    approvals?: { role: 'MANAGER' | 'GM'; label: string; name: string; jobTitle?: string | null; signed: boolean; signedAt: string | null }[];
+    kadivId?: string | null;
+    approvals?: { role: 'MANAGER' | 'KADIV' | 'GM'; label: string; name: string; jobTitle?: string | null; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;

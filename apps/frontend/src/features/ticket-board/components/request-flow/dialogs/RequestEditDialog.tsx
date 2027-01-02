@@ -45,7 +45,7 @@ export function RequestEditDialog({ view, ticketId, ticketNumber, ticketTitle, c
                     recipients: view.hardware.recipients, managerId: view.managerId ?? '', signature: null,
                     lines: basketFromItems(view.hardware.items),
                 } }} />}
-                {view.eform && eformInitial && <EformRequestForm {...formProps} today={view.eform.startDate} edit={{ ticketId, initial: eformInitial }} />}
+                {view.eform && eformInitial && <EformRequestForm {...formProps} signerRuleVersion={view.signerRuleVersion ?? null} today={view.eform.startDate} edit={{ ticketId, initial: eformInitial }} />}
             </div>
         </TicketActionDialog>
         {payload && <FlowDialog open onClose={() => setPayload(null)} title="Simpan perubahan?" submitLabel="Simpan perubahan" canSubmit={reason.trim().length >= 5}
