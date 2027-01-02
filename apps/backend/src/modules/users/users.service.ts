@@ -123,7 +123,7 @@ export class UsersService {
         return this.userCrudService.getAllUsers();
     }
 
-    async getApprovers(excludeId?: string): Promise<User[]> {
+    async getApprovers(excludeId?: string): ReturnType<UserCrudService['getApprovers']> {
         return this.userCrudService.getApprovers(excludeId);
     }
 

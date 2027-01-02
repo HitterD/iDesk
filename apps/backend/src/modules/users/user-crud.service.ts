@@ -508,10 +508,26 @@ export class UserCrudService implements OnModuleInit {
         });
     }
 
-    async getApprovers(excludeId?: string): Promise<User[]> {
+    async getApprovers(excludeId?: string): Promise<Array<{
+        id: string;
+        fullName: string;
+        email: string;
+        jobTitle: string | null;
+        avatarUrl: string | null;
+        department: { id: string; name: string } | null;
+    }>> {
         const qb = this.userRepo
             .createQueryBuilder('user')
-            .leftJoinAndSelect('user.department', 'department')
+            .leftJoin('user.department', 'department')
+            .select([
+                'user.id',
+                'user.fullName',
+                'user.email',
+                'user.jobTitle',
+                'user.avatarUrl',
+                'department.id',
+                'department.name',
+            ])
             .where('user.isActive = :active', { active: true })
             .orderBy('user.fullName', 'ASC');
 
@@ -519,7 +535,17 @@ export class UserCrudService implements OnModuleInit {
             qb.andWhere('user.id != :excludeId', { excludeId });
         }
 
-        return qb.getMany();
+        const users = await qb.getMany();
+        return users.map((user) => ({
+            id: user.id,
+            fullName: user.fullName,
+            email: user.email,
+            jobTitle: user.jobTitle ?? null,
+            avatarUrl: user.avatarUrl ?? null,
+            department: user.department
+                ? { id: user.department.id, name: user.department.name }
+                : null,
+        }));
     }
 
     async deleteUser(userId: string, adminId: string): Promise<{ success: boolean; message: string }> {
