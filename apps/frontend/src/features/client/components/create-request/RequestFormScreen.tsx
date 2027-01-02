@@ -12,7 +12,7 @@ import { RequesterSelector, type RequesterOption } from '../RequesterSelector';
 import type { RequestTicketType } from '../create-ticket/createTicketConfig';
 import { EformRequestForm } from './EformRequestForm';
 import { HardwareRequestForm } from './HardwareRequestForm';
-import { VPN_2027_RULE_VERSION, type ServerSignerPolicyResponse } from './eformRules';
+import { NAS_SELF_ONLY_NOTE, VPN_2027_RULE_VERSION, type ServerSignerPolicyResponse } from './eformRules';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import type { RenewSource } from './eformPrefill';
 
@@ -40,6 +40,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
     const canDelegateEform = Boolean(newEform && user && EFORM_DELEGATION_ROLES.has(user.role));
     const [selectedRequesterId, setSelectedRequesterId] = useState<string | null>(null);
     const [selectedRequesterOption, setSelectedRequesterOption] = useState<RequesterOption | null>(null);
+    const [forOther, setForOther] = useState(false);
     const delegatedId = canDelegateEform ? selectedRequesterId : null;
 
     // The profile carries the department name (the auth store only has its id).
@@ -141,7 +142,9 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                             if (!nextId) setSelectedRequesterOption(null);
                         }}
                         onSelectOption={setSelectedRequesterOption}
+                        onForOtherChange={setForOther}
                     />
+                    {forOther && !delegatedId && <p className="req-note">Pilih pemohon terlebih dahulu untuk mengisi form. {NAS_SELF_ONLY_NOTE}</p>}
                     {targetRequester && (
                         <div className="ef-delegate-summary" role="status">
                             <b>{targetRequester.fullName || 'Memuat data pemohon…'}</b>
@@ -159,7 +162,7 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                 </section>
             )}
             {type === 'hardware' && <RequestGuidePanel kind="HARDWARE" userId={user.id} />}
-            {waiting ? <p aria-busy="true">Memuat…</p> : delegatedId && signers.isError ? null : type === 'hardware' ? (
+            {waiting ? <p aria-busy="true">Memuat…</p> : (forOther && !delegatedId) || (delegatedId && signers.isError) ? null : type === 'hardware' ? (
                 <HardwareRequestForm userId={user.id} userName={user.fullName} userDepartment={department} catalog={catalog.data ?? []} onSubmit={create} onCancel={onBack} />
             ) : (
                 <EformRequestForm

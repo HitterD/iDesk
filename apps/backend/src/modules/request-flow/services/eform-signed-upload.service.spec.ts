@@ -415,7 +415,7 @@ describe('EformSignedUploadService.previewDraftPdf delegation (PR 3)', () => {
         expect(eformPdf.generatePdf).not.toHaveBeenCalled();
     });
 
-    it('uses target requester identity/policy, also for a Synology NAS draft, and never attaches creator signature', async () => {
+    it('uses target requester identity/policy and never attaches creator signature', async () => {
         const { service, eformPdf, userRepo } = setup(makeCtx());
         const target = {
             id: TARGET_ID, fullName: 'Rina Kirana', email: 'rina@example.test', isActive: true,
@@ -425,15 +425,14 @@ describe('EformSignedUploadService.previewDraftPdf delegation (PR 3)', () => {
         const userSignatures = { prepareSigningSnapshot: jest.fn() };
         Object.assign(service, { userSignatures });
 
-        const nas = await service.previewDraftPdf({ userId: 'it-1', role: UserRole.ADMIN, siteId: 'site-1', fullName: 'Nadia' } as any, {
+        await expect(service.previewDraftPdf({ userId: 'it-1', role: UserRole.ADMIN, siteId: 'site-1', fullName: 'Nadia' } as any, {
             formType: EFormType.SYNOLOGY_NAS,
             requesterId: TARGET_ID,
             startDate: '2027-01-02',
             useSavedSignature: true,
             signatureData: 'data:image/png;base64,CREATOR_SIG',
-        });
-        expect(nas.fileName).toBe('F-ICT-04_SYNOLOGY-NAS_DRAFT_RINA-KIRANA_v1.pdf');
-        expect((eformPdf.generatePdf.mock.calls[0] as unknown as [any])[0].signatures).toEqual([]);
+        })).rejects.toThrow('diajukan langsung oleh user sendiri');
+        expect(eformPdf.generatePdf).not.toHaveBeenCalled();
 
         const res = await service.previewDraftPdf({ userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Nadia' } as any, {
             formType: EFormType.WEBSITE,
@@ -444,7 +443,7 @@ describe('EformSignedUploadService.previewDraftPdf delegation (PR 3)', () => {
         });
 
         expect(userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
-        const [draftReq] = eformPdf.generatePdf.mock.calls[1] as unknown as [any];
+        const [draftReq] = eformPdf.generatePdf.mock.calls[0] as unknown as [any];
         expect(draftReq.requesterId).toBe(TARGET_ID);
         expect(draftReq.requesterName).toBe('Rina Kirana');
         expect(draftReq.requesterDepartment).toBe('Penjualan');

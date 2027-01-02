@@ -1,11 +1,12 @@
 import 'reflect-metadata';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { ExecutionContext, RequestMethod } from '@nestjs/common';
+import { ExecutionContext, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
 import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
 import { TicketEFormService } from './ticket-link/ticket-eform.service';
+import { CreateEFormRequestDto } from './dto/create-eform-request.dto';
 import { EFormRequestController } from './eform-request.controller';
 import { EFormDocumentController } from './eform-document.controller';
 import { TicketEFormController } from './ticket-link/ticket-eform.controller';
@@ -33,6 +34,14 @@ describe('legacy e-form routes and the request flow', () => {
     it.each(MUST_REFUSE)('%s refuses an e-form that lives on a ticket', (route) => {
         expect(all.has(route)).toBe(true);
         expect(all.get(route)).toBe(true);
+    });
+
+    it.each(['requesterId', 'onBehalfOfUserId', 'proposedById'])('POST /eform-request refuses %s, so it can only file Synology NAS for the caller', async (field) => {
+        const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+        const own = { formType: 'SYNOLOGY_NAS', formData: { alasan: 'Akses folder' }, termsAccepted: true, signatureData: 'data:image/png;base64,AAAA' };
+        const meta = { type: 'body' as const, metatype: CreateEFormRequestDto };
+        await expect(pipe.transform(own, meta)).resolves.toMatchObject({ formType: 'SYNOLOGY_NAS' });
+        await expect(pipe.transform({ ...own, [field]: '22222222-3333-4444-8555-666666666666' }, meta)).rejects.toThrow('Bad Request');
     });
 
     it.each([[true, 409], [false, 201]])('cancel-proposal over HTTP with the draft on a flow = %s answers %i', async (onFlow, status) => {

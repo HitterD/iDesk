@@ -13,11 +13,11 @@ import { EformApplicantSigCard } from './EformApplicantSigCard';
 import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
-import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
+import { draftKey, dropDraftOfKind, hasRequestDraft, useRequestDraft } from './useRequestDraft';
 import { signingMethodsFor } from './requestGuideConfig';
 import {
     approverConflict, approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform,
-    isIncompleteReasonStarter, isLegacyEform, isVpn2027Form, needsApprovers, REASON_STARTERS, requiredSigners,
+    isIncompleteReasonStarter, isLegacyEform, isVpn2027Form, NAS_SELF_ONLY_NOTE, needsApprovers, REASON_STARTERS, requiredSigners,
     sanitizeEformDraft, toEformPayload, toPreviewPdfPayload, withoutSigners,
     type EformForm, type EformKind, type RequiredSigners, type SignerPolicy, type SignerRuleVersion,
 } from './eformRules';
@@ -97,7 +97,10 @@ export function EformRequestForm({
     const formDraftKey = edit
         ? `idesk:req-edit:${userId}:${edit.ticketId}`
         : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : delegatedId ? `eform-for-${delegatedId}` : 'eform');
-    const [restored] = useState(() => hasRequestDraft(formDraftKey));
+    const [restored] = useState(() => {
+        if (delegatedId) dropDraftOfKind(formDraftKey, 'SYNOLOGY_NAS');
+        return hasRequestDraft(formDraftKey);
+    });
     const [legacyDraftNotice] = useState(() => {
         if (edit || delegatedId || !signerRuleVersion) return false;
         try {
@@ -250,9 +253,10 @@ export function EformRequestForm({
                     <div key={group}><small>{group}</small><div className="req-kindgrid">{kinds.map(kindButton)}</div></div>
                 )) : (
                     <div className="req-kindgrid req-kindgrid--create" role="group" aria-label="Jenis akses">
-                        {EFORM_KINDS.flatMap(({ kinds }) => kinds.map(kindButton))}
+                        {EFORM_KINDS.flatMap(({ kinds }) => kinds.filter(({ kind }) => !delegatedId || kind !== 'SYNOLOGY_NAS').map(kindButton))}
                     </div>
                 )}
+                {delegatedId && <p className="req-note">{NAS_SELF_ONLY_NOTE}</p>}
                 {isDelegatedNasDraft && (
                     <div className="req-banner" role="status">
                         ICT mengisi draf Synology NAS ini. Setelah dikirim, pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri (tanpa TTD pembuat).

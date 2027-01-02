@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DELEGATION_MESSAGES, NAS_HANDOVER } from '../domain/eform-delegation';
 import { NasDraftService } from './nas-draft.service';
 import type { FlowContext } from './request-flow-reader';
 
@@ -78,7 +79,31 @@ function setup(ctx = makeCtx(), lockedCtx: FlowContext = ctx) {
 
 const actor = (userId: string, role: UserRole) => ({ userId, role, siteId: 'site-1', fullName: 'Actor' });
 
-describe('NasDraftService.submit', () => {
+describe('NasDraftService.submit while the handover is switched off', () => {
+    const body = { termsAccepted: true, documentVersion: 1, signatureData: SIG };
+
+    it.each([['own site', 'site-1'], ['another site', 'site-2']])('refuses the requester (%s) before reading a signature or writing', async (_label, siteId) => {
+        const env = setup();
+        await expect(env.service.submit({ ...actor(REQ_ID, UserRole.USER), siteId }, TID, body))
+            .rejects.toThrow(new BadRequestException(DELEGATION_MESSAGES.nasDraftClosed));
+        expect(env.userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
+        expect(env.manager.update).not.toHaveBeenCalled();
+        expect(env.manager.save).not.toHaveBeenCalled();
+        expect(env.tickets.releaseDeferred).not.toHaveBeenCalled();
+    });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('refuses the %s who prepared it, and one who is the requester', async (role) => {
+        const env = setup();
+        await expect(env.service.submit(actor(CREATOR_ID, role), TID, body)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(env.service.submit(actor(REQ_ID, role), TID, body)).rejects.toBeInstanceOf(BadRequestException);
+        expect(env.manager.update).not.toHaveBeenCalled();
+    });
+});
+
+describe('NasDraftService.submit with the handover switched on', () => {
+    beforeEach(() => { jest.replaceProperty(NAS_HANDOVER, 'enabled', true); });
+    afterEach(() => { jest.restoreAllMocks(); });
+
     it('lets the requester accept terms, sign, and submit the draft into normal PENDING_REVIEW flow', async () => {
         const env = setup();
         const result = await env.service.submit(

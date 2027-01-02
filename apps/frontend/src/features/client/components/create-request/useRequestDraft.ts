@@ -9,6 +9,14 @@ export function hasRequestDraft(key: string): boolean {
     try { return localStorage.getItem(key) !== null; } catch { return false; }
 }
 
+/** Forgets a saved draft of a kind that may not be filed under this key, so the form starts clean. */
+export function dropDraftOfKind(key: string, kind: string): void {
+    try {
+        const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as { kind?: unknown } | null;
+        if (saved?.kind === kind) localStorage.removeItem(key);
+    } catch { /* blocked or broken storage: `read` already falls back to the initial values */ }
+}
+
 function read<T>(key: string, initial: T, sanitize?: (saved: Record<string, unknown>, initial: T) => T): T {
     try {
         const raw = localStorage.getItem(key);
