@@ -37,6 +37,9 @@ const JOB = new RegExp(`\\b(?:${[
 ].join('|')})\\b`, 'g');
 const MANAGER_JOB_RE = new RegExp(`^(?:${MANAGER_LEVEL_TOKENS.join('|')})$`);
 const isManagerJob = (job: string): boolean => MANAGER_JOB_RE.test(job);
+const KADEP_KADIV_TOKENS = MANAGER_LEVEL_TOKENS.filter((token) => token !== 'MANAGER');
+const KADEP_KADIV_RE = new RegExp(`^(?:${KADEP_KADIV_TOKENS.join('|')})$`);
+const isKadepOrKadivJob = (job: string): boolean => KADEP_KADIV_RE.test(job);
 /** Only as the whole title: "BOD HELPER" works for them. */
 const BOARD = /^(?:BOD|BOARD OF DIRECTORS?)$/;
 
@@ -45,7 +48,7 @@ const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
     'ASS?IS?T\\w*', 'ASST', 'ASS', 'AST', 'ASSOC', 'ASSOCIATE', 'DEPUTY', 'DPTY', 'DEP', 'VICE', 'VP', 'WAKIL', 'WK', 'SUB', 'JUNIOR', 'JR', 'TRAINEE', 'INTERN', 'MAGANG', 'CALON', 'CANDIDATE',
     'ACTING', 'ACT', 'INTERIM', 'PEJABAT', 'SEMENTARA', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'EX', 'MANTAN', 'FORMER', 'STAFF?', 'SUPERVISOR', 'SPV', 'COORDINATOR', 'KOORDINATOR', 'LEADER', 'FOREMAN', 'OPERATOR', 'CLERK', 'TECHNICIAN', 'TEKNISI',
     'ANALYST', 'SPECIALIST', 'SECR\\w*', 'SEC', 'SEKR\\w*', 'SEKPRI', 'SPRI', 'ASPRI', 'ADM', 'ADMIN', 'ADMINISTRASI', 'ADMINISTRATOR', 'PA', 'TO', 'HELPER', 'AIDE', 'AJUDAN', 'DRIVER', 'SOPIR', 'SUPIR', 'PENGEMUDI', 'BOY', 'OB', 'KURIR', 'COURIER', 'MESSENGER',
-    'PENGAWAL', 'BODYGUARD', 'RESEPSIONIS', 'RECEPTIONIST', 'KANTOR', 'TIM', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING',
+    'PENGAWAL', 'BODYGUARD', 'RESEPSIONIS', 'RECEPTIONIST', 'KANTOR', 'TIM', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING', 'NOTULIS', 'PEMBANTU',
 ].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|KADEP|KADIV|KEPALA (?:DEPARTEMEN|DEPT|DIVISI|DIV)|(?:DEPARTMENT|DEPT|DIVISION|DIV) HEAD|DIRECTOR|DIREKTUR)\\b|\\bOFFICE OF\\b`);
 
 /**
@@ -105,8 +108,12 @@ export function titleLevel(jobTitle: string | null | undefined): TitleLevel {
     }
     // For a manager/Kadep/Kadiv, what stands in brackets only explains the job: "WAREHOUSE MANAGER (HEAD OFFICE)".
     const title = normalized((jobTitle ?? '').replace(/\([^)]*\)?/g, ' '));
-    const job = [...title.matchAll(JOB)].at(-1);
-    return job && wordsOf(title.slice(job.index! + job[0].length)).every(isField) ? 'MANAGER' : 'OTHER';
+    const titleJobs = [...title.matchAll(JOB)];
+    const job = titleJobs.at(-1);
+    if (!job || !wordsOf(title.slice(job.index! + job[0].length)).every(isField)) return 'OTHER';
+    // Unlike plain MANAGER, Kadep/Kadiv titles must not carry unknown words before the title either.
+    if (titleJobs.some(([match]) => isKadepOrKadivJob(match)) && strangersBeside(title).length > 0) return 'OTHER';
+    return 'MANAGER';
 }
 
 const POLICY_OF_LEVEL: Record<TitleLevel, SignerPolicy> = { GM_AND_ABOVE: 'OPTIONAL', MANAGER: 'GM_ONLY', OTHER: 'STANDARD' };
