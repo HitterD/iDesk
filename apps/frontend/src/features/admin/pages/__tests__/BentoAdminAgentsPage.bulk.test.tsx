@@ -10,7 +10,7 @@ import { BentoAdminAgentsPage } from '../BentoAdminAgentsPage';
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/stores/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'ADMIN', siteId: null } }) }));
-vi.mock('@/components/ui/PresenceDot', () => ({ PresenceDot: () => null, PresenceBadge: () => null }));
+vi.mock('@/components/ui/PresenceDot', () => ({ PresenceDot: () => null }));
 vi.mock('../../components/OnboardingTutorial', () => ({ OnboardingTutorial: () => null, shouldShowOnboarding: () => false }));
 
 interface ToastOptions { action: { label: string; onClick: () => void } }
@@ -51,7 +51,7 @@ describe('bulk actions on the user list', () => {
     it('keeps a selection across pages and names the people who are not on screen before changing them', async () => {
         renderPage();
         await check('CONTOH SATU');
-        await click('Next page');
+        await click('Halaman berikutnya');
         await check('CONTOH TIGA');
         expect(screen.getByText('2 dipilih')).toBeInTheDocument();
 
@@ -89,7 +89,8 @@ describe('bulk actions on the user list', () => {
         renderPage();
         await check('CONTOH SATU');
         await check('CONTOH DUA');
-        await click('Site');
+        // The column head has the same name, so look in the bar.
+        await userEvent.click(within(screen.getByRole('region', { name: 'Aksi untuk user yang dipilih' })).getByRole('button', { name: 'Site' }));
         await userEvent.selectOptions(screen.getByLabelText('Site baru'), 's-2');
         await click('Pindahkan 2 user');
         await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith('1 berhasil, 1 gagal: CONTOH DUA. Terlalu banyak permintaan', expect.anything()));

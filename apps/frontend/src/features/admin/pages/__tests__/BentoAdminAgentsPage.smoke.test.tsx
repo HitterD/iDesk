@@ -44,8 +44,9 @@ describe('BentoAdminAgentsPage (characterization)', () => {
 
     it('renders header and primary actions', async () => {
         renderPage();
-        expect(await screen.findByText('Agent Management')).toBeInTheDocument();
-        expect(screen.getByText('Add User')).toBeInTheDocument();
+        expect(await screen.findByText('Pengguna & Agent')).toBeInTheDocument();
+        expect(screen.getAllByText('Tambah user').length).toBeGreaterThan(0);
+        expect(screen.getByRole('button', { name: 'Kelola data' })).toBeInTheDocument();
     });
 
     it('renders stat cards on the Kinerja Agent tab', async () => {
@@ -57,7 +58,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
 
     it('renders empty state when no users', async () => {
         renderPage();
-        expect(await screen.findByText('Tidak ada user')).toBeInTheDocument();
+        expect(await screen.findByText('Tidak ada user di tampilan ini')).toBeInTheDocument();
     });
 
     it('renders performance panel when agents exist', async () => {
@@ -89,14 +90,14 @@ describe('BentoAdminAgentsPage (characterization)', () => {
 
     it('opens on the Pengguna tab with one search box for name, email or NIK', async () => {
         renderPage();
-        expect(await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK...' })).toBeInTheDocument();
+        expect(await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK' })).toBeInTheDocument();
         expect(screen.queryByText('Total Agents')).toBeNull();
     });
 
     it('sends a NIK search with the active status filter after typing stops', async () => {
         const get = api.get as ReturnType<typeof vi.fn>;
         renderPage();
-        const box = await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK...' });
+        const box = await screen.findByRole('searchbox', { name: 'Cari nama, email, atau NIK' });
         get.mockClear();
         fireEvent.change(box, { target: { value: '00000024' } });
         await waitFor(() => {
@@ -108,7 +109,7 @@ describe('BentoAdminAgentsPage (characterization)', () => {
     it('hides account buttons on the Kinerja Agent tab', async () => {
         renderPage('/?tab=kinerja');
         expect(await screen.findByText('Total Agents')).toBeInTheDocument();
-        expect(screen.queryByText('Add User')).toBeNull();
-        expect(screen.queryByRole('searchbox', { name: 'Cari nama, email, atau NIK...' })).toBeNull();
+        expect(screen.queryByText('Tambah user')).toBeNull();
+        expect(screen.queryByRole('searchbox', { name: 'Cari nama, email, atau NIK' })).toBeNull();
     });
 });

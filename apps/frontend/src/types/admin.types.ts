@@ -74,6 +74,8 @@ export interface PaginationMeta {
     hasPrevPage: boolean;
     roleCounts?: Partial<Record<UserRole, number>>;
     siteCounts?: Record<string, number>;
+    /** Accounts per group (quick views), sent when the list asks with `withSegmentCounts`. */
+    segmentCounts?: Record<string, number>;
 }
 
 export interface PaginatedResponse<T> {

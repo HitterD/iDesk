@@ -2,7 +2,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { shouldShowOnboarding } from '../components/OnboardingTutorial';
 // C1+C2: Import extracted components to eliminate duplicates
 import {
-    AgentPaginationBar,
+    QuickViews,
+    UserFilterSheet,
+    UserListPager,
+    UserListSummary,
     AgentStatsDashboard,
     AgentManagementHeader,
     AgentFiltersToolbar,
@@ -10,7 +13,7 @@ import {
     AgentPerformancePanel,
     AgentManagementDialogs,
 } from '../components/agent-management';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { SyncSjatrDialog, type HrisSyncSummary } from '../components/SyncSjatrDialog';
 import { HrisAccountCheckDialog } from '../components/HrisAccountCheckDialog';
@@ -31,13 +34,17 @@ import {
     useAgentPageParams,
     type AgentPageTab,
 } from '../components/agent-management/useAgentPageParams';
-import { format as formatDate } from 'date-fns';
+import { FIRST_DIRECTION, USER_VIEWS, userFilterParams, type UserListFilters, type UserSortKey } from '../components/agent-management/user-views';
+import type { ExportTarget } from '../components/ExportUsersDialog';
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DEBOUNCE_MS = 300;
 
 /** One empty list while loading: the selection compares lists by identity. */
 const NO_USERS: User[] = [];
+
+/** Box that `/` jumps to, per tab. */
+const SEARCH_ID: Record<AgentPageTab, string> = { pengguna: 'agent-mgmt-user-search', kinerja: 'agent-mgmt-agent-search' };
 
 const PAGE_TABS = [
     { value: 'pengguna', label: 'Pengguna' },
@@ -57,7 +64,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [isEditUserOpen, setIsEditUserOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
     const {
-        tab, search: searchQuery, agentSearch, site: selectedSite, role: selectedRole, status: selectedStatus,
+        tab, search: searchQuery, agentSearch, site: selectedSite, role: selectedRole, group: selectedView, sort, sortDirection,
         page: currentPage, pageSize, viewMode, update: updateParams, resetListFilters,
     } = useAgentPageParams();
     // Site isolation: AGENT is locked to their own site
@@ -74,7 +81,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
     /** Agents checked on the Kinerja Agent tab, kept apart from the users checked for a bulk change. */
     const [comparedIds, setComparedIds] = useState<Set<string>>(new Set());
     const [isPresetManageOpen, setIsPresetManageOpen] = useState(false);
-    const [isExportPreviewOpen, setIsExportPreviewOpen] = useState(false);
+    const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
+    const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
     const [isComparisonOpen, setIsComparisonOpen] = useState(false);
     const [isPdfExportOpen, setIsPdfExportOpen] = useState(false);
     const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -107,7 +115,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [sortConfig, setSortConfig] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'resolvedThisMonth', dir: 'desc' });
 
     // E3: Handle column sort
-    const handleSort = (key: SortKey) => {
+    const handleAgentSort = (key: SortKey) => {
         setSortConfig(prev => ({
             key,
             dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc'
@@ -124,21 +132,25 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const debouncedAgentSearch = useDebounce(agentSearch.trim(), SEARCH_DEBOUNCE_MS);
     const isUsersTab = tab === 'pengguna';
 
-    // Paginated users query with server-side filtering
-    const { data: usersResponse, isLoading, isError, error, refetch } = useQuery<PaginatedResponse<User>>({
-        queryKey: ['users', currentPage, pageSize, selectedSite, debouncedSearch, selectedRole, selectedStatus],
+    const listFilters: UserListFilters = { search: debouncedSearch, site: selectedSite, role: selectedRole, view: selectedView };
+
+    // Paginated users query with server-side filtering. The old rows stay while new ones load.
+    const { data: usersResponse, isLoading, isError, error, refetch, isPlaceholderData } = useQuery<PaginatedResponse<User>>({
+        queryKey: ['users', currentPage, pageSize, listFilters, sort, sortDirection],
         queryFn: async () => {
-            const params = new URLSearchParams();
-            params.set('page', currentPage.toString());
-            params.set('limit', pageSize.toString());
-            params.set('status', selectedStatus);
-            if (selectedSite !== 'ALL') params.set('siteCode', selectedSite);
-            if (debouncedSearch) params.set('search', debouncedSearch);
-            if (selectedRole !== 'ALL') params.set('role', selectedRole);
+            const params = new URLSearchParams({
+                page: String(currentPage),
+                limit: String(pageSize),
+                sortBy: sort,
+                sortOrder: sortDirection,
+                withSegmentCounts: 'true',
+                ...userFilterParams(listFilters, 'siteCode'),
+            });
             const res = await api.get(`/users?${params.toString()}`);
             return res.data;
         },
         enabled: isUsersTab,
+        placeholderData: keepPreviousData,
         staleTime: 30_000,      // 30s — prevents unnecessary refetch on every mount
         refetchOnMount: 'always',
     });
@@ -146,6 +158,15 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const users = usersResponse?.data ?? NO_USERS;
     const selection = useUserSelection(users);
     const paginationMeta = usersResponse?.meta;
+    const segmentCounts = paginationMeta?.segmentCounts;
+    const total = paginationMeta?.total ?? 0;
+
+    // The last page can disappear under an open list, for example after its users were deactivated.
+    const lastPage = Math.max(1, paginationMeta?.totalPages ?? 1);
+    const isPastLastPage = !isPlaceholderData && paginationMeta !== undefined && currentPage > lastPage;
+    useEffect(() => {
+        if (isPastLastPage) updateParams({ page: lastPage });
+    }, [isPastLastPage, lastPage, updateParams]);
 
     // Fetch sites from backend API
     const { data: sitesData = [] } = useQuery<Site[]>({
@@ -201,13 +222,17 @@ export const BentoAdminAgentsPage: React.FC = () => {
     });
     const agentUsers = agentUsersResponse?.data ?? [];
 
-    // Users are already filtered by server, just use them directly
-    const filteredUsers = users;
-
     // Filters write to the URL, which also sends the list back to page 1.
     const handleSiteChange = (newSite: string) => updateParams({ site: newSite });
-    const hasActiveFilters = Boolean(searchQuery) || selectedRole !== 'ALL' || selectedStatus !== 'active'
-        || (!isAgentRole && selectedSite !== 'ALL');
+    const isSiteFiltered = !isAgentRole && selectedSite !== 'ALL';
+    const menuFilterCount = Number(isSiteFiltered) + Number(selectedRole !== 'ALL');
+    const hasActiveFilters = Boolean(searchQuery) || menuFilterCount > 0 || selectedView !== 'active';
+    const handleSort = (key: UserSortKey) => updateParams({
+        sort: key,
+        dir: key !== sort ? FIRST_DIRECTION[key] : sortDirection === 'ASC' ? 'DESC' : 'ASC',
+    });
+    const inactiveMatches = segmentCounts?.[USER_VIEWS.inactive.countKey] ?? 0;
+    const showInactive = () => updateParams({ group: 'inactive' });
 
     // Dashboard stats - use agentStats directly
     const dashboardStats = useMemo(() => {
@@ -254,11 +279,11 @@ export const BentoAdminAgentsPage: React.FC = () => {
         });
     }, [agentStats, statsFilter, sortConfig]);
 
-    // Site counts for tabs
+    // "Semua" has no count while one site is picked: the server then counts that site only.
     const siteCounts = useMemo(() => ({
-        ALL: paginationMeta?.total ?? 0,
+        ...(selectedSite === 'ALL' && { ALL: paginationMeta?.total ?? 0 }),
         ...(paginationMeta?.siteCounts ?? {}),
-    }), [paginationMeta]);
+    }), [paginationMeta, selectedSite]);
 
     const handleDeleteUser = (user: User) => setBulkDialog({ kind: 'action', action: 'delete', users: [user], isSelection: false });
     const handleSetActive = (user: User, isActive: boolean) => void runBulk({ action: isActive ? 'activate' : 'deactivate' }, [user]);
@@ -266,36 +291,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const handleEditUser = (user: User) => {
         setEditingUser(user);
         setIsEditUserOpen(true);
-    };
-
-    const handleExportUsers = async (format: 'csv' | 'xlsx' = 'xlsx') => {
-        try {
-            const res = await api.get(`/users/export?format=${format}&site=${selectedSite}`, {
-                responseType: format === 'xlsx' ? 'blob' : 'json'
-            });
-
-            if (format === 'xlsx') {
-                const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `users_${selectedSite}_${formatDate(new Date(), 'yyyy-MM-dd')}.xlsx`;
-                a.click();
-                window.URL.revokeObjectURL(url);
-            } else {
-                const { data, filename } = res.data;
-                const blob = new Blob([data], { type: 'text/csv' });
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                a.click();
-                window.URL.revokeObjectURL(url);
-            }
-            toast.success('Data pengguna berhasil diekspor');
-        } catch (error) {
-            toast.error('Gagal mengekspor pengguna');
-        }
     };
 
     const toggleCompared = (agentId: string) => setComparedIds((prev) => (prev.has(agentId)
@@ -307,7 +302,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
             {/* Header */}
             <AgentManagementHeader
                 showAccountActions={isUsersTab}
-                onExport={() => setIsExportPreviewOpen(true)}
+                onExport={() => setExportTarget({ kind: 'list', filters: listFilters, total })}
                 onImport={() => setIsImportModalOpen(true)}
                 onSyncSjatr={() => {
                     setSyncSummary(null);
@@ -329,8 +324,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
             {isUsersTab ? (
                 <>
                     <AgentFiltersToolbar
-                        searchId="agent-mgmt-user-search"
-                        searchPlaceholder="Cari nama, email, atau NIK..."
+                        searchId={SEARCH_ID.pengguna}
+                        searchPlaceholder="Cari nama, email, atau NIK"
                         searchQuery={searchQuery}
                         isSearchPending={searchQuery.trim() !== debouncedSearch}
                         onSearchChange={(value) => updateParams({ q: value })}
@@ -340,26 +335,39 @@ export const BentoAdminAgentsPage: React.FC = () => {
                         onSiteChange={handleSiteChange}
                         siteCounts={siteCounts}
                         role={{ selected: selectedRole, onChange: (role) => updateParams({ role }), meta: paginationMeta }}
-                        status={{ selected: selectedStatus, onChange: (status) => updateParams({ status }) }}
+                        sheet={{ activeCount: menuFilterCount, onOpen: () => setIsFilterSheetOpen(true) }}
                     />
+
+                    <QuickViews value={selectedView} counts={segmentCounts} onChange={(group) => updateParams({ group })} />
+
+                    {paginationMeta && (
+                        <UserListSummary total={total} filters={listFilters} inactiveMatches={inactiveMatches} hasFilters={hasActiveFilters}
+                            onReset={resetListFilters} onShowInactive={showInactive} />
+                    )}
 
                     <UsersByRoleSection
                         isLoading={isLoading}
                         isError={isError}
                         error={error}
                         onRetry={() => refetch()}
-                        filteredUsers={filteredUsers}
-                        searchQuery={debouncedSearch}
+                        users={users}
+                        filters={listFilters}
+                        isStale={isPlaceholderData}
                         hasActiveFilters={hasActiveFilters}
-                        selectedUserIds={selection.ids}
+                        inactiveMatches={inactiveMatches}
                         onResetFilters={resetListFilters}
+                        onShowInactive={showInactive}
                         onAddUser={() => setIsAddUserModalOpen(true)}
                         onEdit={handleEditUser}
                         onDelete={handleDeleteUser}
                         onSetActive={handleSetActive}
                         onResetPassword={handleResetPassword}
+                        selectedIds={selection.ids}
                         onToggleSelection={selection.toggle}
                         onSelectAll={selection.toggleVisible}
+                        sort={sort}
+                        sortDirection={sortDirection}
+                        onSort={handleSort}
                         access={canChangeAccess ? {
                             presets,
                             currentUserId: authUser?.id,
@@ -368,6 +376,15 @@ export const BentoAdminAgentsPage: React.FC = () => {
                             onChangePreset: changePreset,
                             onManagePresets: () => setIsPresetManageOpen(true),
                         } : undefined}
+                        foot={paginationMeta && (
+                            <UserListPager
+                                meta={paginationMeta}
+                                pageSize={pageSize}
+                                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                                onPageSizeChange={(size) => updateParams({ size })}
+                                onPageChange={(page) => updateParams({ page })}
+                            />
+                        )}
                     />
 
                     <div className="mg-u-dock">
@@ -381,20 +398,25 @@ export const BentoAdminAgentsPage: React.FC = () => {
                                 dialog={bulkDialog}
                                 onDialogChange={setBulkDialog}
                                 isSaving={isBulkSaving}
+                                onExport={(selected) => setExportTarget({ kind: 'selected', users: selected })}
                                 onRun={runBulk}
                             />
                         )}
-                        {paginationMeta && (
-                            <AgentPaginationBar
-                                meta={paginationMeta}
-                                pageSize={pageSize}
-                                pageSizeOptions={PAGE_SIZE_OPTIONS}
-                                onPageSizeChange={(size) => updateParams({ size: String(size) })}
-                                onPrev={() => updateParams({ page: String(Math.max(1, currentPage - 1)) })}
-                                onNext={() => updateParams({ page: String(currentPage + 1) })}
-                            />
-                        )}
                     </div>
+
+                    <UserFilterSheet
+                        open={isFilterSheetOpen}
+                        onClose={() => setIsFilterSheetOpen(false)}
+                        sites={SITES}
+                        site={selectedSite}
+                        isSiteLocked={isAgentRole}
+                        role={selectedRole}
+                        sort={sort}
+                        sortDirection={sortDirection}
+                        total={total}
+                        onChange={updateParams}
+                        onReset={resetListFilters}
+                    />
                 </>
             ) : (
                 <>
@@ -405,8 +427,8 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     />
 
                     <AgentFiltersToolbar
-                        searchId="agent-mgmt-agent-search"
-                        searchPlaceholder="Cari nama atau email agent..."
+                        searchId={SEARCH_ID.kinerja}
+                        searchPlaceholder="Cari nama atau email agent"
                         searchQuery={agentSearch}
                         isSearchPending={agentSearch.trim() !== debouncedAgentSearch}
                         onSearchChange={(value) => updateParams({ aq: value })}
@@ -427,7 +449,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
                         users={agentUsers}
                         selectedUserIds={comparedIds}
                         sortConfig={sortConfig}
-                        onSort={handleSort}
+                        onSort={handleAgentSort}
                         onToggleSelection={toggleCompared}
                         onViewDetail={setSelectedAgentDetail}
                         onEditUser={handleEditUser}
@@ -465,10 +487,9 @@ export const BentoAdminAgentsPage: React.FC = () => {
                 agentStats={agentStats}
                 presetManageOpen={isPresetManageOpen}
                 onPresetManageClose={() => setIsPresetManageOpen(false)}
-                exportPreviewOpen={isExportPreviewOpen}
-                onExportPreviewClose={() => setIsExportPreviewOpen(false)}
+                exportTarget={exportTarget}
+                onExportClose={() => setExportTarget(null)}
                 selectedSite={selectedSite}
-                selectedRole={selectedRole}
                 comparisonOpen={isComparisonOpen}
                 onComparisonClose={() => setIsComparisonOpen(false)}
                 comparisonAgents={agentStats.filter((agent) => comparedIds.has(agent.id))}

@@ -1,21 +1,25 @@
-import React from 'react';
-import { Pencil, KeyRound, Power, Trash2, CheckSquare, Square, MoreHorizontal, Copy } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, KeyRound, Minus, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { User } from '@/types/admin.types';
-import { getRoleLabel, highlightText, formatLastActive, type UserRoleKey } from './agent-utils';
-import { RolePicker } from './RolePicker';
-import { PresetPicker } from './PresetPicker';
-import type { PermissionPreset } from '@/hooks/usePermissions';
-import { PresenceDot, PresenceBadge } from '@/components/ui/PresenceDot';
-import { DashAvatar } from '@/features/dashboard/components/DashboardParts';
-import { ResBub, ResRow, ResTable } from '@/components/resources/ResourceParts';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { PresenceDot } from '@/components/ui/PresenceDot';
+import { ResRow, ResTable } from '@/components/resources/ResourceParts';
+import { DashAvatar } from '@/features/dashboard/components/DashboardParts';
+import type { PermissionPreset } from '@/hooks/usePermissions';
+import { useIsUserOnline } from '@/hooks/usePresence';
+import { cn } from '@/lib/utils';
+import type { User } from '@/types/admin.types';
+import { PresetPicker } from './PresetPicker';
+import { RolePicker } from './RolePicker';
+import { describeLastLogin, getRoleLabel, highlightText, type UserRoleKey } from './agent-utils';
+import { isActiveUser } from './bulk-plan';
+import type { SortDirection, UserSortKey } from './user-views';
 import '@/components/management/management.css';
 
-/** Mockup agents.html `.table.d` columns: user, role, site, status, presence, preset, actions, select. */
-const USER_COLS = 'minmax(240px,1.6fr) 160px 64px 92px 120px 180px 112px 40px';
-/** Card rows (<=860px): name and checkbox, then role beside preset, then the buttons (`.mg-u-*`). */
-const USER_COLS_MOBILE = 'minmax(0,1fr) minmax(0,1fr) 40px';
+/** Checkbox, user, role, preset, site, last login, buttons. */
+const USER_COLS = '36px minmax(200px,1.7fr) minmax(140px,.9fr) minmax(150px,1fr) 52px 118px 76px';
+/** Cards on a phone: checkbox, name, menu; then site and last login; then role beside preset (`.mg-u-*`). */
+const USER_COLS_MOBILE = '40px minmax(0,1fr) minmax(0,1fr) 44px';
 
 /** Changing role and preset from the row. Admins only: the server refuses everyone else. */
 export interface RowAccessControls {
@@ -27,6 +31,128 @@ export interface RowAccessControls {
     onManagePresets: () => void;
 }
 
+export interface UserRowActions {
+    onEdit: (user: User) => void;
+    onDelete: (user: User) => void;
+    onSetActive: (user: User, isActive: boolean) => void;
+    onResetPassword: (user: User) => void;
+}
+
+interface UnifiedUserTableProps extends UserRowActions {
+    users: User[];
+    searchQuery: string;
+    selectedIds: ReadonlySet<string>;
+    onToggleSelection: (id: string) => void;
+    onSelectAll: () => void;
+    sort: UserSortKey;
+    sortDirection: SortDirection;
+    onSort: (key: UserSortKey) => void;
+    /** Omitted: role and preset are shown as text. */
+    access?: RowAccessControls;
+    /** Pager. */
+    foot?: ReactNode;
+}
+
+export function UnifiedUserTable({ users, searchQuery, selectedIds, onToggleSelection, onSelectAll, sort, sortDirection, onSort, access, foot, ...actions }: UnifiedUserTableProps) {
+    const checked = users.filter((user) => selectedIds.has(user.id)).length;
+    const allState = checked === 0 ? false : checked === users.length ? true : 'mixed';
+    const sortProps = { sort, direction: sortDirection, onSort };
+
+    return (
+        <ResTable label="Daftar user" cols={USER_COLS} colsMobile={USER_COLS_MOBILE} className="mg-u-list" foot={foot}
+            head={(
+                <>
+                    <span><CheckBox checked={allState} onClick={onSelectAll} label={allState === true ? 'Batalkan pilih semua user' : 'Pilih semua user di halaman ini'} /></span>
+                    <span aria-sort={ariaSort('fullName', sort, sortDirection)}><SortButton column="fullName" {...sortProps}>Pengguna</SortButton></span>
+                    <span aria-sort={ariaSort('access', sort, sortDirection)}><SortButton column="access" {...sortProps}>Role</SortButton></span>
+                    <span>Preset</span>
+                    <span aria-sort={ariaSort('site', sort, sortDirection)}><SortButton column="site" {...sortProps}>Site</SortButton></span>
+                    <span aria-sort={ariaSort('lastActiveAt', sort, sortDirection)}><SortButton column="lastActiveAt" {...sortProps}>Login terakhir</SortButton></span>
+                    <span><span className="sr-only">Aksi</span></span>
+                </>
+            )}>
+            {users.map((user) => {
+                const isSelected = selectedIds.has(user.id);
+                const checkedCount = isSelected ? selectedIds.size : 0;
+                const isSelf = access !== undefined && user.id === access.currentUserId;
+                return (
+                    <ResRow key={user.id} className={cn('is-static', isSelected && 'is-selected')}>
+                        <span className="mg-u-pick"><CheckBox checked={isSelected} onClick={() => onToggleSelection(user.id)} label={`Pilih ${user.fullName}`} /></span>
+                        <div className="queue-person mg-u-person"><Person user={user} searchQuery={searchQuery} isSelf={isSelf} onOpen={() => actions.onEdit(user)} /></div>
+                        <span className="mg-u-role min-w-0">
+                            <small className="mg-u-label" aria-hidden="true">Role</small>
+                            {access
+                                ? <RolePicker user={user} presets={access.presets} isSelf={isSelf} isSaving={access.savingIds.has(user.id)}
+                                    selectedCount={checkedCount} onChange={(role) => access.onChangeRole(user, role)} />
+                                : getRoleLabel(user.role)}
+                        </span>
+                        <span className="mg-u-preset min-w-0">
+                            <small className="mg-u-label" aria-hidden="true">Preset</small>
+                            {access
+                                ? <PresetPicker user={user} presets={access.presets} isSaving={access.savingIds.has(user.id)} selectedCount={checkedCount}
+                                    onChange={(preset) => access.onChangePreset(user, preset)} onManagePresets={access.onManagePresets} />
+                                : user.appliedPresetName ?? 'Tanpa preset'}
+                        </span>
+                        <span className="res-hide-m mg-u-site">{user.site?.code ?? <span className="res-muted">–</span>}</span>
+                        <span className="mg-u-last"><LastLogin user={user} /></span>
+                        <span className="res-acts mg-u-acts"><RowActions user={user} isSelf={isSelf} {...actions} /></span>
+                    </ResRow>
+                );
+            })}
+        </ResTable>
+    );
+}
+
+const ariaSort = (column: UserSortKey, sort: UserSortKey, direction: SortDirection) =>
+    column !== sort ? 'none' : direction === 'ASC' ? 'ascending' : 'descending';
+
+function SortButton({ column, sort, direction, onSort, children }: { column: UserSortKey; sort: UserSortKey; direction: SortDirection; onSort: (key: UserSortKey) => void; children: string }) {
+    const isCurrent = column === sort;
+    const Icon = !isCurrent ? ChevronsUpDown : direction === 'ASC' ? ArrowUp : ArrowDown;
+    return <button type="button" className={cn('mg-u-sort', isCurrent && 'is-on')} onClick={() => onSort(column)}>{children}<Icon aria-hidden="true" /></button>;
+}
+
+function CheckBox({ checked, onClick, label }: { checked: boolean | 'mixed'; onClick: () => void; label: string }) {
+    return (
+        <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className="mg-u-check" onClick={onClick}>
+            <span aria-hidden="true">{checked === 'mixed' ? <Minus /> : checked && <Check />}</span>
+        </button>
+    );
+}
+
+function Person({ user, searchQuery, isSelf, onOpen }: { user: User; searchQuery: string; isSelf: boolean; onOpen: () => void }) {
+    return (
+        <>
+            <span className="relative flex-none res-hide-m">
+                <DashAvatar name={user.fullName || '?'} />
+                {/* The last login column states this in words for screen readers. */}
+                <PresenceDot userId={user.id} size="sm" ringed decorative className="absolute -bottom-0.5 -right-0.5" />
+            </span>
+            <div className="min-w-0">
+                <span className="mg-u-name">
+                    <button type="button" onClick={onOpen} title={`Buka ${user.fullName}`}>{highlightText(user.fullName, searchQuery)}</button>
+                    {isSelf && <span className="mg-access-tag">Kamu</span>}
+                    {!isActiveUser(user) && <span className="mg-u-tag-off">Nonaktif</span>}
+                </span>
+                <small className="block truncate">{user.employeeId ? <>NIK {highlightText(user.employeeId, searchQuery)}</> : 'Tanpa NIK'} · {highlightText(user.email, searchQuery)}</small>
+            </div>
+        </>
+    );
+}
+
+function LastLogin({ user }: { user: User }) {
+    const isOnline = useIsUserOnline(user.id);
+    const { text, isStale, isNever } = describeLastLogin(user.lastActiveAt);
+    return (
+        <span className={cn(isOnline && 'is-online', !isOnline && isStale && 'is-stale', !isOnline && isNever && 'res-muted')}>
+            {/* A card has no Site column and no column heads, so it spells both out. */}
+            <span className="mg-u-only-m">{user.site?.code ?? 'Tanpa site'} · {!isOnline && !isNever && 'login '}</span>
+            {isOnline ? 'Online' : text}
+            {!isOnline && isNever && <span className="mg-u-only-m"> login</span>}
+        </span>
+    );
+}
+
 const copyNik = async (nik: string) => {
     try {
         await navigator.clipboard.writeText(nik);
@@ -36,121 +162,30 @@ const copyNik = async (nik: string) => {
     }
 };
 
-/** NIK with a one-click copy, or a plain note for accounts made by hand. */
-const NikLine: React.FC<{ user: User; searchQuery: string }> = ({ user, searchQuery }) => {
-    if (!user.employeeId) {
-        return <span className="res-muted">Tanpa NIK</span>;
-    }
+function RowActions({ user, isSelf, onEdit, onResetPassword, onSetActive, onDelete }: UserRowActions & { user: User; isSelf: boolean }) {
+    const active = isActiveUser(user);
     const nik = user.employeeId;
     return (
-        <button type="button" onClick={() => copyNik(nik)} className="inline-flex items-center gap-1 tabular-nums hover:text-[hsl(var(--idesk-sapphire))]"
-            title="Salin NIK" aria-label={`Salin NIK ${nik}`}>
-            NIK {highlightText(nik, searchQuery)}<Copy className="w-3 h-3" aria-hidden="true" />
-        </button>
+        <>
+            <button type="button" onClick={() => onResetPassword(user)} className="res-icon-btn res-hide-m" title="Reset password" aria-label={`Reset password ${user.fullName}`}><KeyRound aria-hidden="true" /></button>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <button type="button" className="res-icon-btn" title="Aksi lain" aria-label={`Aksi lain untuk ${user.fullName}`}><MoreHorizontal aria-hidden="true" /></button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onEdit(user)}><Pencil aria-hidden="true" />Edit profil</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onResetPassword(user)}><KeyRound aria-hidden="true" />Reset password</DropdownMenuItem>
+                    {nik && <DropdownMenuItem onSelect={() => void copyNik(nik)}><Copy aria-hidden="true" />Salin NIK</DropdownMenuItem>}
+                    {/* Your own account: one click here would lock you out. */}
+                    {!isSelf && (
+                        <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => onSetActive(user, !active)}><Power aria-hidden="true" />{active ? 'Nonaktifkan' : 'Aktifkan'}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => onDelete(user)} variant="destructive"><Trash2 aria-hidden="true" />Hapus permanen…</DropdownMenuItem>
+                        </>
+                    )}
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </>
     );
-};
-
-export const UnifiedUserTable: React.FC<{
-    users: User[];
-    searchQuery: string;
-    onEdit: (user: User) => void;
-    onDelete: (user: User) => void;
-    onSetActive: (user: User, isActive: boolean) => void;
-    onResetPassword: (user: User) => void;
-    selectedIds: ReadonlySet<string>;
-    onToggleSelection: (id: string) => void;
-    onSelectAll: () => void;
-    /** Omitted: role and preset are shown as text. */
-    access?: RowAccessControls;
-}> = ({ users, searchQuery, onEdit, onDelete, onSetActive, onResetPassword, selectedIds, onToggleSelection, onSelectAll, access }) => {
-    const allSelected = users.length > 0 && users.every(u => selectedIds.has(u.id));
-
-    return (
-        <ResTable label="Daftar user" cols={USER_COLS} colsMobile={USER_COLS_MOBILE}
-            head={(
-                <>
-                    <span>User</span><span>Role</span><span>Site</span><span>Status</span><span>Presence</span><span>Preset</span>
-                    <span className="is-right">Aksi</span>
-                    <span className="flex justify-center">
-                        <button type="button" onClick={onSelectAll} role="checkbox" aria-checked={allSelected}
-                            aria-label={allSelected ? 'Batalkan pilih semua user' : 'Pilih semua user di halaman ini'} className="res-icon-btn">
-                            {allSelected ? <CheckSquare className="text-[hsl(var(--idesk-sapphire))]" aria-hidden="true" /> : <Square aria-hidden="true" />}
-                        </button>
-                    </span>
-                </>
-            )}
-            foot={<><span>Menampilkan {users.length} user</span><span className="res-muted">{access ? 'Klik Role atau Preset untuk menggantinya' : 'Hanya Admin yang bisa mengganti role dan preset'}</span></>}>
-            {users.map((user) => {
-                const active = user.isActive !== false;
-                const isSelf = access !== undefined && user.id === access.currentUserId;
-                const checkedCount = selectedIds.has(user.id) ? selectedIds.size : 0;
-                return (
-                    <ResRow key={user.id} className="is-static">
-                        <div className="queue-person mg-u-person">
-                            <span className="relative flex-none">
-                                <DashAvatar name={user.fullName || '?'} />
-                                {/* The Presence column states this in words for screen readers. */}
-                                <PresenceDot userId={user.id} size="sm" ringed decorative className="absolute -bottom-0.5 -right-0.5" />
-                            </span>
-                            <div className="min-w-0">
-                                <b>{highlightText(user.fullName, searchQuery)}</b>
-                                <small className="flex flex-wrap items-center gap-x-1.5">
-                                    <NikLine user={user} searchQuery={searchQuery} />
-                                    <span aria-hidden="true">·</span>
-                                    <span className="truncate">{highlightText(user.email, searchQuery)}</span>
-                                </small>
-                            </div>
-                        </div>
-                        <span className="mg-u-role min-w-0">
-                            <small className="mg-u-label" aria-hidden="true">Role</small>
-                            {access
-                                ? <RolePicker user={user} presets={access.presets} isSelf={isSelf} isSaving={access.savingIds.has(user.id)}
-                                    selectedCount={checkedCount} onChange={(role) => access.onChangeRole(user, role)} />
-                                : <ResBub color="var(--dash-gray)" plain>{getRoleLabel(user.role)}</ResBub>}
-                        </span>
-                        <span className="res-hide-m">{user.site ? <ResBub color="var(--dash-gray)" mono plain>{user.site.code}</ResBub> : <span className="res-muted">—</span>}</span>
-                        <span className="res-hide-m">
-                            <ResBub color={active ? 'var(--dash-green)' : 'var(--dash-red)'} ink={active ? 'var(--dash-ink-green)' : 'var(--dash-ink-red)'}>{active ? 'Aktif' : 'Nonaktif'}</ResBub>
-                        </span>
-                        <span className="res-hide-m text-xs min-w-0">
-                            <PresenceBadge userId={user.id} />
-                            <span className="block mt-0.5 res-muted truncate">{formatLastActive(user.lastActiveAt)}</span>
-                        </span>
-                        <span className="mg-u-preset min-w-0">
-                            <small className="mg-u-label" aria-hidden="true">Preset</small>
-                            {access ? (
-                                <PresetPicker user={user} presets={access.presets} isSaving={access.savingIds.has(user.id)} selectedCount={checkedCount}
-                                    onChange={(preset) => access.onChangePreset(user, preset)} onManagePresets={access.onManagePresets} />
-                            ) : user.appliedPresetName ? <ResBub color="var(--dash-gray)" plain>{user.appliedPresetName}</ResBub> : <span className="res-muted text-xs">Tanpa preset</span>}
-                        </span>
-                        <span className="res-acts mg-u-acts" role="group" aria-label={`Aksi ${user.fullName}`}>
-                            <button type="button" onClick={() => onEdit(user)} className="res-icon-btn" title="Edit" aria-label={`Edit ${user.fullName}`}><Pencil aria-hidden="true" /></button>
-                            <button type="button" onClick={() => onResetPassword(user)} className="res-icon-btn" title="Reset password" aria-label={`Reset password ${user.fullName}`}><KeyRound aria-hidden="true" /></button>
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <button type="button" className="res-icon-btn" title="Lainnya" aria-label={`Aksi lain untuk ${user.fullName}`}><MoreHorizontal aria-hidden="true" /></button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                    {/* Your own account: one click here would lock you out. */}
-                                    <DropdownMenuItem onSelect={() => onSetActive(user, !active)} disabled={isSelf}>
-                                        <Power aria-hidden="true" />{active ? 'Nonaktifkan' : 'Aktifkan'}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem onSelect={() => onDelete(user)} disabled={isSelf} variant="destructive">
-                                        <Trash2 aria-hidden="true" />Hapus permanen…
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        </span>
-                        <span className="flex justify-center mg-u-pick">
-                            <button type="button" onClick={() => onToggleSelection(user.id)} role="checkbox" aria-checked={selectedIds.has(user.id)}
-                                aria-label={`Pilih ${user.fullName}`} className="res-icon-btn">
-                                {selectedIds.has(user.id) ? <CheckSquare className="text-[hsl(var(--idesk-sapphire))]" aria-hidden="true" /> : <Square aria-hidden="true" />}
-                            </button>
-                        </span>
-                    </ResRow>
-                );
-            })}
-        </ResTable>
-    );
-};
+}

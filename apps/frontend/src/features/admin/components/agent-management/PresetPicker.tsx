@@ -39,6 +39,8 @@ export function PresetPicker({ user, presets, isSaving, selectedCount, onChange,
     const current = presets.find((p) => p.id === user.appliedPresetId);
     const isMismatch = current !== undefined && !options.includes(current);
     const name = user.appliedPresetName ?? 'Tanpa preset';
+    /** What almost every row holds; only the exceptions get a box. */
+    const isUsual = !isMismatch && (name === DEFAULT_PRESET_NAME[user.role] || !user.appliedPresetName);
     const pick = (preset: PermissionPreset) => {
         setOpen(false);
         if (preset.id !== user.appliedPresetId) onChange(preset);
@@ -47,7 +49,7 @@ export function PresetPicker({ user, presets, isSaving, selectedCount, onChange,
     return (
         <AccessPopover open={open} onOpenChange={setOpen} title="Ganti preset" person={personLine(user)}
             trigger={(
-                <button type="button" className={cn('dash-bub is-btn mg-role-bub', isMismatch && 'is-warn')} title={name}
+                <button type="button" className={cn('dash-bub is-btn mg-role-bub', isMismatch && 'is-warn', isUsual && 'is-quiet')} title={name}
                     aria-label={`Preset ${user.fullName}: ${name}${isMismatch ? ', tidak cocok dengan role' : ''}. Ganti`}>
                     {isMismatch && <TriangleAlert aria-hidden="true" />}
                     <span className="truncate">{name}</span>
