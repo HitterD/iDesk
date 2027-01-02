@@ -10,6 +10,7 @@ import { SignedFormChat } from '../UseAsSignedForm';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: api, API_URL: '' }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('@/lib/pdf/PdfCanvasViewer', () => ({ PdfCanvasViewer: ({ label }: { label: string }) => <div data-testid="pdf-preview">{label}</div> }));
 
 const PATH = '/uploads/tickets/t-1/form.pdf';
 const upload = (over: Partial<SignedUploadVersion> = {}): SignedUploadVersion => ({
@@ -25,9 +26,15 @@ let ticket = 0;
 let ticketId = '';
 const wrap = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 const card = (v: RequestFlowView) => wrap(<SignedFormCard view={v} ticketId={ticketId} onPrint={vi.fn()} />);
-const pick = (...files: File[]) => fireEvent.change(screen.getByLabelText('File form ber-TTD'), { target: { files } });
+const pickInDialog = (...files: File[]) => fireEvent.change(screen.getByLabelText('Pilih file form ber-TTD'), { target: { files } });
 
-beforeEach(() => { ticketId = `t-${ticket++}`; api.get.mockReset(); api.post.mockReset(); });
+beforeEach(() => {
+    ticketId = `t-${ticket++}`;
+    api.get.mockReset();
+    api.post.mockReset();
+    URL.createObjectURL = vi.fn(() => 'blob:sf-preview');
+    URL.revokeObjectURL = vi.fn();
+});
 afterEach(cleanup);
 
 describe('the card: the one place of the signed form', () => {
@@ -74,24 +81,50 @@ describe('the card: the one place of the signed form', () => {
         expect(screen.getByRole('button', { name: 'Lihat form ttd.pdf' })).toBeInTheDocument();
     });
 
-    it('sends the picked files at once, and shows a failure with a retry', async () => {
+    it('Upload opens preview dialog before sending, stays open on error with file intact, and closes after retry succeeds', async () => {
         let fail: (reason: unknown) => void = () => undefined;
-        api.post.mockReturnValue(new Promise((_ok, no) => { fail = no; }));
-        card(view([]));
-        pick(new File(['x'], 'scan.pdf', { type: 'application/pdf' }));
-        expect(await screen.findByText('scan.pdf')).toBeInTheDocument();
+        api.post
+            .mockReturnValueOnce(new Promise((_ok, no) => { fail = no; }))
+            .mockResolvedValueOnce({ data: {} });
+        card(view([], { signerRuleVersion: 'VPN_2027', signerPolicy: 'GM_ONLY' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Upload form ber-TTD' });
+        expect(within(dialog).getAllByText(/teruskan ke GM\./i).length).toBeGreaterThanOrEqual(1);
+        expect(within(dialog).queryByText(/Kadep atau Kadiv dan GM/i)).toBeNull();
+        expect(api.post).not.toHaveBeenCalled();
+
+        pickInDialog(new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' }));
+        expect(await within(dialog).findByTestId('pdf-preview')).toHaveTextContent('Pratinjau scan.pdf');
+        expect(api.post).not.toHaveBeenCalled();
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kirim form ber-TTD' }));
         expect(api.post).toHaveBeenCalledWith(`/request-flow/${ticketId}/signed-form`, expect.any(FormData), expect.objectContaining({ skipToast: true }));
-        await act(async () => { fail(new Error('x')); });
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument();
+        await act(async () => { fail({ response: { data: { message: 'Jaringan terputus' } } }); });
+
+        expect(screen.getByRole('dialog', { name: 'Upload form ber-TTD' })).toBeInTheDocument();
+        expect(within(dialog).getByText('scan.pdf')).toBeInTheDocument();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Jaringan terputus');
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kirim form ber-TTD' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Upload form ber-TTD' })).not.toBeInTheDocument());
     });
 
-    it('refuses other kinds of files, and more than three, before sending', () => {
+    it('Ganti opens re-upload preview dialog before sending', async () => {
+        card(view([upload()]));
+        fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
+        expect(await screen.findByRole('dialog', { name: 'Upload ulang form ber-TTD' })).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+    });
+
+    it('refuses other kinds of files, and more than three, before sending', async () => {
         card(view([]));
-        pick(new File(['x'], 'form.docx'));
-        expect(screen.getByRole('alert')).toHaveTextContent('form.docx tidak bisa dipakai');
-        pick(...['a', 'b', 'c', 'd'].map((n) => new File(['x'], `${n}.pdf`)));
-        expect(screen.getByRole('alert')).toHaveTextContent('Maksimal 3 file');
+        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Upload form ber-TTD' });
+        pickInDialog(new File(['x'], 'form.docx'));
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('tidak didukung');
+        pickInDialog(...['a', 'b', 'c', 'd'].map((n) => new File(['x'], `${n}.pdf`)));
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Maksimal 3 file');
         expect(api.post).not.toHaveBeenCalled();
     });
 });

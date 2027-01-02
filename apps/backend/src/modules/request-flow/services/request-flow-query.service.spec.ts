@@ -442,18 +442,44 @@ describe('RequestFlowQueryService.view', () => {
             expect((await setup(none).service.view(viewer('req-1'), TID)).eform?.needsSignedForm).toBe(false);
         });
 
-        it('exposes createdBy when filed for another user, exposes uploadedById, and blocks cross-site creator from reading flow/ictNote', async () => {
-            const delegated = vpn2027Ctx();
-            Object.assign(delegated.ticket, { createdById: 'it-other' });
+        it('exposes signerPolicy on the flow view for VPN_2027 and legacy requests', async () => {
+            expect((await setup(vpn2027Ctx({ signerPolicy: 'GM_ONLY' })).service.view(viewer('req-1'), TID)).signerPolicy).toBe('GM_ONLY');
+            expect((await setup(vpn2027Ctx({ signerPolicy: 'OPTIONAL' })).service.view(viewer('req-1'), TID)).signerPolicy).toBe('OPTIONAL');
+            expect((await setup(vpn2027Ctx({ signerPolicy: 'STANDARD' })).service.view(viewer('req-1'), TID)).signerPolicy).toBe('STANDARD');
+            expect((await setup(context('EFORM')).service.view(viewer('req-1'), TID)).signerPolicy).toBeNull();
+        });
+
+        it('exposes createdBy, grants cross-site OPS creator scoped view/upload (no ictNote/DISCARDED/repair), and blocks others or demoted creators', async () => {
+            const delegated = vpn2027Ctx({}, { status: EFormStatus.AWAITING_SIGNED_UPLOAD });
+            Object.assign(delegated.ticket, { createdById: 'ops-creator' });
             const env = setup(delegated, {
-                uploads: [{ id: 'u1', version: 1, status: 'VALIDATED', uploadedById: 'it-other', createdAt: new Date(0), files: [{ id: 'f1', fileName: 'form.pdf' }] }],
+                uploads: [
+                    { id: 'u2', version: 2, status: 'DISCARDED', uploadedById: 'it-1', createdAt: new Date(0), files: [{ id: 'f2', fileName: 'discarded.pdf' }] },
+                    { id: 'u1', version: 1, status: 'PENDING_REVIEW', uploadedById: 'ops-creator', createdAt: new Date(0), files: [{ id: 'f1', fileName: 'form.pdf' }] },
+                ],
             });
             const reqView = await env.service.view(viewer('req-1', UserRole.USER, 'site-1'), TID);
-            expect(reqView.createdBy).toEqual({ id: 'it-other', fullName: '' });
-            expect(reqView.eform?.signedUploads[0]).toMatchObject({ uploadedById: 'it-other', uploadedByName: '' });
+            expect(reqView.createdBy).toEqual({ id: 'ops-creator', fullName: '' });
+            expect(reqView.eform?.signedUploads.map((u) => u.id)).toEqual(['u1']);
+            expect(reqView.eform?.signedUploads[0]).toMatchObject({ uploadedById: 'ops-creator', uploadedByName: '' });
 
-            await expect(env.service.view(viewer('it-other', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID))
+            const creatorView = await env.service.view(viewer('ops-creator', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID);
+            expect(creatorView.viewerRoleInFlow).toBe('OBSERVER');
+            expect(creatorView.canCancel).toBe(false);
+            expect(creatorView.eform?.canChangeSignedForm).toBe(true);
+            expect(creatorView.eform?.canRepairDocument).toBe(false);
+            expect(creatorView.eform?.ictNote).toBeUndefined();
+            expect(creatorView.eform?.signedUploads.map((u) => u.id)).toEqual(['u1']);
+
+            // Another OPS in a different site (not createdById): still 403.
+            await expect(env.service.view(viewer('ops-other', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID))
                 .rejects.toBeInstanceOf(ForbiddenException);
+
+            // Creator whose role is no longer ADMIN / AGENT_OPERATIONAL_SUPPORT: revoked (403).
+            for (const revokedRole of [UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN]) {
+                await expect(env.service.view(viewer('ops-creator', revokedRole, 'site-2'), TID))
+                    .rejects.toBeInstanceOf(ForbiddenException);
+            }
         });
     });
 });

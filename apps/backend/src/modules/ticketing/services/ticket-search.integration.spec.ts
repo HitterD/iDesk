@@ -61,6 +61,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
                 "kadivId" uuid,
                 "gmId" uuid,
                 "signerRuleVersion" varchar(16),
+                "signerPolicy" varchar(16),
                 "hardwareRequestId" uuid,
                 "eformRequestId" uuid,
                 "reviewedAt" timestamptz,

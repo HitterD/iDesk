@@ -64,27 +64,28 @@ export function useSignedFormUpload(ticketId: string) {
             const message = getApiErrorMessage(err, UPLOAD_FAILED);
             put(ticketId, { sending: null, error: message });
             toast.error(message);
+            throw err;
         }
     }, [queryClient, ticketId]);
 
-    const uploadFiles = useCallback((files: File[]) => {
+    const uploadFiles = useCallback(async (files: File[]): Promise<void> => {
         if (files.length === 0) return;
         const problem = filesProblem(files);
         if (problem) {
             useUploadState.getState().put(ticketId, { sending: null, error: problem });
             toast.error(problem);
-            return;
+            throw new Error(problem);
         }
         const body = new FormData();
         files.forEach((file) => body.append('files', file));
-        void send({ name: files.map((f) => f.name).join(', '), percent: 0 }, body);
+        await send({ name: files.map((f) => f.name).join(', '), percent: 0 }, body);
     }, [send, ticketId]);
 
     const takeFromChat = useCallback((file: ChatFile) => {
         const body = new FormData();
         body.append('messageId', file.messageId);
         body.append('attachmentPath', file.path);
-        void send({ name: file.name, percent: null, chatPath: file.path }, body);
+        void send({ name: file.name, percent: null, chatPath: file.path }, body).catch(() => undefined);
     }, [send]);
 
     /** Older requests signed in the app: ICT takes a wrong file back; the forms before it count again. */

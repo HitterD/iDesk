@@ -1,7 +1,8 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import { AlertTriangle, ChevronRight, Download, FileCheck, FileText, Image as ImageIcon, Loader2, Printer, RefreshCw, Trash2, Upload, Wrench } from 'lucide-react';
 import { SignedFormViewerDialog } from '../ticket-eform/SignedFormViewerDialog';
 import { versionState } from '../ticket-eform/eformCardState';
+import { UploadSignedFormDialog } from './dialogs/UploadSignedFormDialog';
 import { needsNoSignedForm, type FlowRevision, type RequestFlowView, type SignedUploadVersion } from './flowTypes';
 import { formOrigin, signedFormName, storedSources, whenText } from './formSources';
 import { SIGNED_FORM_ACCEPT, signedFormInUse, useSignedFormUpload } from './signedForm';
@@ -14,13 +15,13 @@ const counted = (view: RequestFlowView): SignedUploadVersion[] => (view.eform?.s
 export const latestFinal = (revisions: FlowRevision[]): FlowRevision | undefined =>
     [...revisions].sort((a, b) => b.version - a.version).find((r) => r.kind === 'FIN');
 
-function FormRow({ upload, off, label, onOpen }: { upload: SignedUploadVersion; off?: boolean; label?: string; onOpen: () => void }) {
+function FormRow({ upload, requesterId, off, label, onOpen }: { upload: SignedUploadVersion; requesterId?: string; off?: boolean; label?: string; onOpen: () => void }) {
     const Icon = upload.files[0]?.mimeType.startsWith('image/') ? ImageIcon : FileText;
     const name = signedFormName(upload);
     return (
         <button type="button" className={`sf-file ${off ? 'is-off' : ''}`} onClick={onOpen} aria-label={`Lihat ${name}`}>
             <span className="sf-ic"><Icon aria-hidden="true" /></span>
-            <span className="sf-t"><b title={name}>{name}</b><small>{formOrigin(upload)}, {whenText(upload.createdAt)}{label ? ` · ${label}` : ''}</small></span>
+            <span className="sf-t"><b title={name}>{name}</b><small>{formOrigin(upload, requesterId)}, {whenText(upload.createdAt)}{label ? ` · ${label}` : ''}</small></span>
             <ChevronRight aria-hidden="true" />
         </button>
     );
@@ -30,11 +31,11 @@ const Viewer = ({ ticketId, upload, onClose }: { ticketId: string; upload: Signe
     <SignedFormViewerDialog ticketId={ticketId} uploadId={upload.id} files={upload.files} title="Form ber-TTD" onClose={onClose} />
 );
 
-interface CardProps { view: RequestFlowView; ticketId: string; onDownload?: () => void; onPrint: () => void }
+interface CardProps { view: RequestFlowView; ticketId: string; requesterId?: string; onDownload?: () => void; onPrint: () => void }
 
 /** The one place of the signed form: empty, being sent, in use, or to be sent again. Files from the chat land here too. */
-export function SignedFormCard({ view, ticketId, onDownload, onPrint }: CardProps) {
-    const input = useRef<HTMLInputElement>(null);
+export function SignedFormCard({ view, ticketId, requesterId, onDownload, onPrint }: CardProps) {
+    const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
     const [viewing, setViewing] = useState(false);
     const { sending, error, uploadFiles, discard } = useSignedFormUpload(ticketId);
     const latest = counted(view)[0] ?? null;
@@ -56,21 +57,31 @@ export function SignedFormCard({ view, ticketId, onDownload, onPrint }: CardProp
                     <span className="sf-ic"><Loader2 className="sfr-spin" aria-hidden="true" /></span>
                     <span className="sf-t"><b title={sending.name}>{sending.name}</b>{sending.percent === null ? <small>Mengambil dari chat</small> : <progress className="sf-bar" max={100} value={sending.percent} aria-label="Upload" />}</span>
                 </div>
-            ) : shown ? <FormRow upload={shown} off={redo} onOpen={() => setViewing(true)} />
+            ) : shown ? <FormRow upload={shown} requesterId={requesterId} off={redo} onOpen={() => setViewing(true)} />
                 : <div className="sf-empty"><span className="sf-ic"><Upload aria-hidden="true" /></span><b>{optional ? 'Tidak wajib untuk permintaan ini' : 'Belum ada form'}</b></div>}
-            {error && !sending && <p className="req-dialog__error" role="alert">{error}</p>}
+            {error && !sending && !uploadDialogOpen && <p className="req-dialog__error" role="alert">{error}</p>}
             {view.eform?.canChangeSignedForm && !sending && (
                 <div className="sf-acts">
                     {!inUse && onDownload && <button type="button" className="req-btn req-btn--sm" onClick={onDownload}><Download aria-hidden="true" />Unduh PDF</button>}
                     {!inUse && <button type="button" className="req-btn req-btn--sm" onClick={onPrint}><Printer aria-hidden="true" />Cetak form</button>}
-                    <button type="button" className={`req-btn req-btn--sm ${inUse || optional ? '' : 'req-btn--primary req-btn--efb'}`} onClick={() => input.current?.click()}>
+                    <button type="button" className={`req-btn req-btn--sm ${inUse || optional ? '' : 'req-btn--primary req-btn--efb'}`} onClick={() => setUploadDialogOpen(true)}>
                         {inUse && !error ? <RefreshCw aria-hidden="true" /> : <Upload aria-hidden="true" />}{error ? 'Coba lagi' : inUse ? 'Ganti' : 'Upload'}
                     </button>
                     {inUse && view.eform.approvalMode === 'IN_APP' && (
                         <button type="button" className="req-btn req-btn--sm" title="Buang file yang salah" onClick={() => void discard(shown!.id)}><Trash2 aria-hidden="true" />Buang</button>
                     )}
-                    <SignedFormInput inputRef={input} label="File form ber-TTD" onFiles={uploadFiles} />
                 </div>
+            )}
+            {uploadDialogOpen && (
+                <UploadSignedFormDialog
+                    open
+                    isReupload={inUse || redo}
+                    formType={view.eform?.formType}
+                    signerRuleVersion={view.signerRuleVersion ?? null}
+                    signerPolicy={view.signerPolicy ?? null}
+                    onClose={() => setUploadDialogOpen(false)}
+                    onSubmit={uploadFiles}
+                />
             )}
             {viewing && shown && <Viewer ticketId={ticketId} upload={shown} onClose={() => setViewing(false)} />}
         </section>
@@ -86,14 +97,14 @@ export function SignedFormInput({ inputRef, label, onFiles }: { inputRef: RefObj
 }
 
 interface FinalCardProps {
-    view: RequestFlowView; ticketId: string; canPrint: boolean;
+    view: RequestFlowView; ticketId: string; requesterId?: string; canPrint: boolean;
     onDownload: (version: number) => void; onPrint: () => void; onViewScan: (version: number) => void;
     /** ICT, while the access has not ended. */
     onRepair?: () => void;
 }
 
 /** The locked document and the signed form it was made from. */
-export function FinalDocumentCard({ view, ticketId, canPrint, onDownload, onPrint, onViewScan, onRepair }: FinalCardProps) {
+export function FinalDocumentCard({ view, ticketId, requesterId, canPrint, onDownload, onPrint, onViewScan, onRepair }: FinalCardProps) {
     const [viewing, setViewing] = useState(false);
     const final = latestFinal(view.revisions);
     if (!final) return null;
@@ -107,7 +118,7 @@ export function FinalDocumentCard({ view, ticketId, canPrint, onDownload, onPrin
                     <span className="sf-ic"><FileText aria-hidden="true" /></span>
                     <span className="sf-t">
                         <b title={upload && signedFormName(upload)}>{upload ? signedFormName(upload) : `Scan dokumen v${from.version}`}</b>
-                        <small>{upload ? `${formOrigin(upload)}, ` : ''}{whenText(from.receivedAt)}</small>
+                        <small>{upload ? `${formOrigin(upload, requesterId)}, ` : ''}{whenText(from.receivedAt)}</small>
                     </span>
                     <button type="button" className="req-btn req-btn--sm" onClick={() => (upload ? setViewing(true) : onViewScan(from.version))}>Lihat scan asli</button>
                 </div>
@@ -139,7 +150,7 @@ export function FinalDocumentMini({ view, onOpen }: { view: RequestFlowView; onO
 }
 
 /** Every other signed form of the ticket, newest first: uploaded, taken from the chat, or imported with a signature. */
-export function OtherSignedForms({ view, ticketId, onViewScan }: { view: RequestFlowView; ticketId: string; onViewScan: (version: number) => void }) {
+export function OtherSignedForms({ view, ticketId, requesterId, onViewScan }: { view: RequestFlowView; ticketId: string; requesterId?: string; onViewScan: (version: number) => void }) {
     const [viewing, setViewing] = useState<SignedUploadVersion | null>(null);
     const uploads = view.eform?.signedUploads ?? [];
     const final = view.phase === 'done' ? latestFinal(view.revisions)?.signedForm : undefined;
@@ -147,7 +158,7 @@ export function OtherSignedForms({ view, ticketId, onViewScan }: { view: Request
     const redo = latest && NEEDS_NEW.includes(latest.status);
     const shownId = final?.uploadId ?? (redo ? latest.id : signedFormInUse(view)?.id);
     const others = uploads.filter((u) => u.id !== shownId);
-    const scan = storedSources(view).find((s) => s.kind === 'scan' && s.version !== (final?.kind === 'SCAN' ? final.version : undefined));
+    const scan = storedSources(view, requesterId).find((s) => s.kind === 'scan' && s.version !== (final?.kind === 'SCAN' ? final.version : undefined));
     if (others.length === 0 && !scan) return null;
     return (
         <section className="req-card sf" aria-label="Form ber-TTD lainnya">
@@ -159,7 +170,7 @@ export function OtherSignedForms({ view, ticketId, onViewScan }: { view: Request
                 </button>
             )}
             {others.map((upload) => (
-                <FormRow key={upload.id} upload={upload} off={upload.status === 'DISCARDED' || NEEDS_NEW.includes(upload.status)} label={versionState(upload, false).label} onOpen={() => setViewing(upload)} />
+                <FormRow key={upload.id} upload={upload} requesterId={requesterId} off={upload.status === 'DISCARDED' || NEEDS_NEW.includes(upload.status)} label={versionState(upload, false).label} onOpen={() => setViewing(upload)} />
             ))}
             {viewing && <Viewer ticketId={ticketId} upload={viewing} onClose={() => setViewing(null)} />}
         </section>

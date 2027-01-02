@@ -449,3 +449,54 @@ describe('EformSignedUploadService.previewDraftPdf delegation (PR 3)', () => {
         expect(res.fileName).toBe('F-ICT-04_WEBSITE_DRAFT_RINA-KIRANA_v1.pdf');
     });
 });
+
+describe('EformSignedUploadService cross-site OPS creator access', () => {
+    const OPS_CREATOR: FlowActor = { userId: 'ops-creator', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2', fullName: 'Nadia OPS' };
+    const OPS_OTHER: FlowActor = { userId: 'ops-other', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2', fullName: 'Bima OPS' };
+    const makeDelegatedCtx = (over: Parameters<typeof makeCtx>[0] = {}) => {
+        const ctx = makeCtx(over);
+        Object.assign(ctx.ticket, { createdById: OPS_CREATOR.userId });
+        return ctx;
+    };
+
+    it('lets cross-site OPS creator upload and read non-DISCARDED signed forms, while blocking DISCARDED, revise, discard, and repair', async () => {
+        const uploadEnv = setup(makeDelegatedCtx(), null);
+        const saved = await uploadEnv.service.upload(OPS_CREATOR, TID, [pdfFile()]);
+        expect(saved.version).toBe(1);
+
+        const row = {
+            id: UPID,
+            status: 'PENDING_REVIEW' as const,
+            files: [{ id: FID, storedName: '11111111-1111-4111-8111-111111111111.pdf', fileName: 'ttd.pdf', mimeType: 'application/pdf', sizeBytes: 100 }],
+        };
+        await expect(setup(makeDelegatedCtx(), row).service.getFile(OPS_CREATOR, TID, UPID, FID)).resolves.toMatchObject({ fileName: 'ttd.pdf' });
+        await expect(setup(makeDelegatedCtx(), { ...row, status: 'DISCARDED' as const }).service.getFile(OPS_CREATOR, TID, UPID, FID)).rejects.toBeInstanceOf(NotFoundException);
+
+        const unlinkSpy = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        await expect(setup(makeDelegatedCtx({ status: EFormStatus.CONFIRMED })).service.upload(OPS_CREATOR, TID, [pdfFile()], { repair: true }))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        unlinkSpy.mockRestore();
+        await expect(setup(makeDelegatedCtx({ status: EFormStatus.PENDING_ICT }), row as any).service.revise(OPS_CREATOR, TID, 'TTD kurang jelas'))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(makeDelegatedCtx({ approvalMode: 'IN_APP', status: EFormStatus.PENDING_ICT }), row as any).service.discard(OPS_CREATOR, TID, UPID))
+            .rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('keeps cross-site non-creator OPS and demoted creators blocked (403) on upload and getFile', async () => {
+        const unlinkSpy = jest.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+        const row = {
+            id: UPID,
+            status: 'PENDING_REVIEW' as const,
+            files: [{ id: FID, storedName: '11111111-1111-4111-8111-111111111111.pdf', fileName: 'ttd.pdf', mimeType: 'application/pdf', sizeBytes: 100 }],
+        };
+        await expect(setup(makeDelegatedCtx()).service.upload(OPS_OTHER, TID, [pdfFile()])).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(setup(makeDelegatedCtx(), row).service.getFile(OPS_OTHER, TID, UPID, FID)).rejects.toBeInstanceOf(ForbiddenException);
+
+        for (const revokedRole of [UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN]) {
+            const demoted: FlowActor = { ...OPS_CREATOR, role: revokedRole };
+            await expect(setup(makeDelegatedCtx()).service.upload(demoted, TID, [pdfFile()])).rejects.toBeInstanceOf(ForbiddenException);
+            await expect(setup(makeDelegatedCtx(), row).service.getFile(demoted, TID, UPID, FID)).rejects.toBeInstanceOf(ForbiddenException);
+        }
+        unlinkSpy.mockRestore();
+    });
+});

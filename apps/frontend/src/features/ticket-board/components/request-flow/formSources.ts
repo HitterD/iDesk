@@ -28,28 +28,36 @@ export const signedFormName = ({ files }: Pick<SignedUploadVersion, 'files'>): s
     `${files[0]?.fileName ?? 'Form ber-TTD'}${files.length > 1 ? ` (${files.length} file)` : ''}`;
 
 /** Where the form came from: the chat (and who sent/attached it) or an upload. */
-export const formOrigin = (upload: Pick<SignedUploadVersion, 'files' | 'uploadedByName'>): string => {
+export const formOrigin = (
+    upload: Pick<SignedUploadVersion, 'files' | 'uploadedByName'> & Partial<Pick<SignedUploadVersion, 'uploadedById'>>,
+    requesterId?: string,
+): string => {
     const chatSender = upload.files[0]?.chat?.senderName;
     if (chatSender) {
         return upload.uploadedByName && upload.uploadedByName !== chatSender
             ? `Chat ${chatSender} · diunggah ${upload.uploadedByName}`
             : `Chat ${chatSender}`;
     }
-    return `Upload ${upload.uploadedByName || 'pemohon'}`;
+    const fallback = requesterId && upload.uploadedById && upload.uploadedById !== requesterId ? 'ICT' : 'pemohon';
+    return `Upload ${upload.uploadedByName || fallback}`;
 };
 
-export function uploadSource(upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files' | 'uploadedByName'>, uploaderName: string): StoredSource {
+export function uploadSource(
+    upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files' | 'uploadedByName' | 'uploadedById'>,
+    uploaderName: string,
+    requesterId?: string,
+): StoredSource {
     const [first] = upload.files;
     return {
         kind: 'upload', key: upload.id, uploadId: upload.id, name: signedFormName(upload), image: Boolean(first?.mimeType.startsWith('image/')),
-        meta: `${formOrigin({ ...upload, uploadedByName: uploaderName })}, ${whenText(upload.createdAt)}`, files: upload.files.map((f) => ({ id: f.id, mimeType: f.mimeType })),
+        meta: `${formOrigin({ ...upload, uploadedByName: uploaderName }, requesterId)}, ${whenText(upload.createdAt)}`, files: upload.files.map((f) => ({ id: f.id, mimeType: f.mimeType })),
     };
 }
 
 /** Forms ICT can make the final document from right away, newest first. */
-export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>): StoredSource[] {
+export function storedSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, requesterId?: string): StoredSource[] {
     const uploads = usableUploads(view.eform?.signedUploads);
-    const forms = uploads.map((u) => uploadSource(u, u.uploadedByName ?? 'pemohon'));
+    const forms = uploads.map((u) => uploadSource(u, u.uploadedByName ?? '', requesterId));
     const newestFirst = [...view.revisions].sort((a, b) => b.version - a.version);
     const lastEdit = newestFirst.find((r) => r.label.startsWith(EDIT_LABEL))?.version ?? 0;
     const scan = newestFirst.find((r) => r.hasScan && r.version > lastEdit);
@@ -73,7 +81,7 @@ export function formSources(view: Pick<RequestFlowView, 'eform' | 'revisions'>, 
             kind: 'chat', key: candidate.path, candidate, name: candidate.name, image: candidate.kind === 'image',
             meta: `Chat ${candidate.senderName}, ${whenText(candidate.createdAt)}`,
         }));
-    return [...storedSources(view), ...(needsNoSignedForm(view) ? [SYSTEM_FORM] : []), ...chat];
+    return [...storedSources(view, requesterId), ...(needsNoSignedForm(view) ? [SYSTEM_FORM] : []), ...chat];
 }
 
 /** What the QR on the paper says about whose form it is; null when there is nothing to warn about. */

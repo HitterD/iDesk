@@ -54,7 +54,7 @@ interface EFormRequestCardProps {
 }
 
 const PHASE: Record<Exclude<EFormTicketPhase, 'PROPOSED'>, PhaseLineMeta> = {
-    SUBMITTED: { icon: ThumbsUp, text: 'ditandatangani dan diajukan pemohon', tone: 'ok' },
+    SUBMITTED: { icon: ThumbsUp, text: 'diajukan', tone: 'ok' },
     UPLOADED: { icon: Upload, text: 'mengunggah form ber-TTD', tone: 'info' },
     REVISION_REQUESTED: { icon: Undo2, text: 'meminta revisi form ber-TTD', tone: 'warn' },
     DECLINED: { icon: CircleSlash, text: 'ditolak pemohon', tone: 'bad' },
@@ -98,7 +98,14 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
     const meta = isWithoutRequester ? { icon: CheckCircle2, text: `Diselesaikan ICT tanpa respons pemohon: ${notes}`, tone: 'ok' as const } : (known ?? FALLBACK_PHASE);
     // The message itself says which closing it was: an access given earlier is not "not given".
     const keptAccess = event.phase === 'CLOSED_WITHOUT_ACCESS' && Boolean(content?.startsWith(CLOSED_KEEPING_ACCESS_LABEL));
-    const text = isWithoutRequester ? meta.text : keptAccess ? 'ditutup tanpa form ber-TTD baru' : phaseLineText(event.phase, known?.text, content);
+    const delegatedSubmitted = event.phase === 'SUBMITTED' && Boolean(content && /\bmembuat\b.+\buntuk\b/i.test(content));
+    const text = isWithoutRequester
+        ? meta.text
+        : keptAccess
+            ? 'ditutup tanpa form ber-TTD baru'
+            : delegatedSubmitted
+                ? content!.replace(/^System:\s*/i, '').trim()
+                : phaseLineText(event.phase, known?.text, content);
     const moveText = ticketMove
         ? (event.phase === 'CLOSED_WITHOUT_ACCESS' && ticketMove === 'closed' ? 'Tiket ditutup' : TICKET_MOVE_TEXT[ticketMove])
         : null;
@@ -109,7 +116,7 @@ function PhaseLine({ event, actorName, reason, content, signatureSource, savedFo
             <span className="thw-line-text">
                 <Link to={`${eformBasePath}/${event.id}`}><b>{getTypeConfig(event.formType).label} {event.code}</b></Link> {text}{moveText && `. ${moveText}`}
                 {signatureSource && <> · <b>{SIGNATURE_SOURCE_LABEL[signatureSource]}</b></>}
-                {actorName && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
+                {actorName && !delegatedSubmitted && <span className="thw-line-by"> · {toDisplayName(actorName)}</span>}
                 {reason && !isWithoutRequester && <span className="thw-line-reason">“{reason}”</span>}
                 {savedForNext && <span className="block text-[11.5px] text-slate-500">TTD disimpan untuk berikutnya (Settings › Tanda tangan saya)</span>}
             </span>

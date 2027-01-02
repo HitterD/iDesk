@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -388,6 +388,51 @@ describe('EformRequestForm VPN 2027', () => {
         click('Bekerja dari rumah untuk …');
         expect(screen.getByLabelText('Keperluan')).toHaveValue('Bekerja dari rumah untuk ');
         expect(screen.getByText('Lengkapi contoh dengan pekerjaan Anda sebelum mengirim.')).toBeInTheDocument();
+
+        // Switching to another chip while still exact starter text replaces directly without confirmation.
+        click('Dinas luar kota untuk …');
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Dinas luar kota untuk ');
+        expect(screen.queryByRole('button', { name: 'Ganti teks' })).toBeNull();
+    });
+
+    it('starter reason chip does not overwrite custom user text without explicit confirmation', () => {
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Perlu cek server produksi malam ini' } });
+        click('Bekerja dari rumah untuk …');
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Perlu cek server produksi malam ini');
+        expect(screen.getByRole('button', { name: 'Ganti teks' })).toBeInTheDocument();
+
+        const confirmBox = screen.getByRole('status', { name: 'Konfirmasi ganti teks keperluan' });
+        fireEvent.click(within(confirmBox).getByRole('button', { name: 'Batal' }));
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Perlu cek server produksi malam ini');
+        expect(screen.queryByRole('button', { name: 'Ganti teks' })).toBeNull();
+
+        click('Dinas luar kota untuk …');
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Perlu cek server produksi malam ini');
+        fireEvent.click(within(screen.getByRole('status', { name: 'Konfirmasi ganti teks keperluan' })).getByRole('button', { name: 'Ganti teks' }));
+        expect(screen.getByLabelText('Keperluan')).toHaveValue('Dinas luar kota untuk ');
+    });
+
+    it('highlights kind button when a delegated draft (eform-for-<id>) is restored from localStorage', () => {
+        localStorage.setItem(
+            draftKey('target-1', 'eform-for-target-1'),
+            JSON.stringify({ ...emptyEform('SYNOLOGY_NAS', '2026-11-23'), dept: 'Penjualan' }),
+        );
+        render(
+            <EformRequestForm
+                {...props2027}
+                userId="target-1"
+                userName="Rina Kirana"
+                userDepartment="Penjualan"
+                requesterId="target-1"
+                isDelegated
+                creatorName="Nadia Kusuma"
+                onSubmit={vi.fn()}
+                onCancel={vi.fn()}
+            />,
+        );
+        expect(screen.getByRole('button', { name: 'Synology NAS' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText(/memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon/i)).toBeInTheDocument();
     });
 
     it('guides user to manual input when server returns 400 PDF text-fit error', async () => {

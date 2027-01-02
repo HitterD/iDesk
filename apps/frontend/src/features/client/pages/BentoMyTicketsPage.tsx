@@ -523,6 +523,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                     open
                     formType={uploadTarget.eformFormType ?? undefined}
                     signerRuleVersion={uploadTarget.signerRuleVersion ?? null}
+                    signerPolicy={uploadTarget.signerPolicy ?? null}
                     onClose={() => setUploadTarget(null)}
                     isReupload={Boolean(uploadTarget.eformRevisionRequested || uploadTarget.eformSignedFormStale)}
                     onSubmit={async (files) => {

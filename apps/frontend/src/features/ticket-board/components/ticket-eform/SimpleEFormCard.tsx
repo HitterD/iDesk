@@ -223,6 +223,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                     open
                     formType={flowView?.eform?.formType ?? event.formType}
                     signerRuleVersion={flowView?.signerRuleVersion ?? null}
+                    signerPolicy={flowView?.signerPolicy ?? null}
                     onClose={() => setDlg(null)}
                     isReupload={uploads.length > 0}
                     onSubmit={async (files) => {

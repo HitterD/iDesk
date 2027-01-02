@@ -34,6 +34,7 @@ export interface MyTicketItem {
     eformApprovalMode?: 'PAPER_UPLOAD' | 'IN_APP' | null;
     eformFormType?: string | null;
     signerRuleVersion?: 'VPN_2027' | null;
+    signerPolicy?: 'STANDARD' | 'GM_ONLY' | 'OPTIONAL' | null;
     eformDocumentNumber?: string | null;
     eformRevisionRequested?: boolean | null;
     /** The answers changed after the form was signed: a new one is needed. */

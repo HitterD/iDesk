@@ -14,6 +14,7 @@ import { EFormRequest } from '../../eform-request/entities/eform-request.entity'
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
 import { assertSiteAccess, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import { copyForViewer, type DocumentCopy } from '../domain/document-copy';
+import { isDelegatedCreator } from '../domain/eform-delegation';
 import { REQUEST_DOCUMENT_VIEWER_ROLES } from '../domain/request-roles';
 import { SOURCE_LABEL } from '../domain/approval-phase';
 import { labelsOfFlow } from '../domain/approver-labels';
@@ -184,6 +185,7 @@ export class RequestDocumentService {
     private assertCanView(viewer: DocumentViewer, ctx: FlowContext): void {
         const { userId } = viewer;
         if (userId === ctx.requesterId || userId === ctx.flow.managerId || (Boolean(ctx.flow.kadivId) && userId === ctx.flow.kadivId) || userId === ctx.flow.gmId) return;
+        if (ctx.kind === 'EFORM' && isDelegatedCreator(viewer, ctx.ticket.createdById)) return;
         if (!REQUEST_DOCUMENT_VIEWER_ROLES.includes(viewer.role)) throw new ForbiddenException('Tidak berhak membuka dokumen ini');
         assertSiteAccess(viewer, ctx.ticket.siteId);
     }

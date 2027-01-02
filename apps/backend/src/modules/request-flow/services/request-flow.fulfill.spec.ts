@@ -557,12 +557,16 @@ describe('RequestFulfillFlowService.fulfill withoutRequester mode (BIGIS #42)', 
         expect(notifier.tellRequester).not.toHaveBeenCalled();
     });
 
-    it('never leaks credentials to a cross-site AGENT_OPERATIONAL_SUPPORT who filed the ticket (createdById)', async () => {
+    it('never leaks credentials or allows fulfill for a cross-site AGENT_OPERATIONAL_SUPPORT who filed the ticket (createdById)', async () => {
         const ctx = context({ status: EFormStatus.CONFIRMED, approvalMode: 'PAPER_UPLOAD' });
         Object.assign(ctx.ticket, { createdById: 'it-creator', siteId: 'site-bdg' });
+        const creatorActor: FlowActor = { userId: 'it-creator', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-spj', fullName: 'Nadia' };
         const { service, credentials } = setup(ctx, { id: 'c-1', encryptedUsername: 'enc(u)', encryptedPassword: 'enc(p)' });
-        await expect(service.credentials({ userId: 'it-creator', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-spj', fullName: 'Nadia' }, TID))
-            .rejects.toBeInstanceOf(ForbiddenException);
+        await expect(service.credentials(creatorActor, TID)).rejects.toBeInstanceOf(ForbiddenException);
         expect(credentials.decrypt).not.toHaveBeenCalled();
+
+        const pendingCtx = context({ status: EFormStatus.PENDING_ICT, approvalMode: 'PAPER_UPLOAD' });
+        Object.assign(pendingCtx.ticket, { createdById: 'it-creator', siteId: 'site-bdg' });
+        await expect(setup(pendingCtx).service.fulfill(creatorActor, TID, dto())).rejects.toBeInstanceOf(ForbiddenException);
     });
 });

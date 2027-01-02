@@ -34,7 +34,7 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
         });
         await ds.initialize();
         await ds.query(`CREATE TABLE "${schemaName}".request_flows ("id" uuid PRIMARY KEY, "ticketId" uuid, "kind" text, "route" text,
-            "returnedReason" text, "managerId" uuid, "kadivId" uuid, "gmId" uuid, "signerRuleVersion" varchar(16), "hardwareRequestId" uuid, "eformRequestId" uuid,
+            "returnedReason" text, "managerId" uuid, "kadivId" uuid, "gmId" uuid, "signerRuleVersion" varchar(16), "signerPolicy" varchar(16), "hardwareRequestId" uuid, "eformRequestId" uuid,
             "reviewedAt" timestamptz, "createdAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".hardware_requests ("id" uuid PRIMARY KEY, "status" text, "requesterId" uuid, "submittedAt" timestamptz, "approvedAt" timestamptz, "procuredAt" timestamptz, "install_marked_done_at" timestamptz, "completedAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".hardware_request_activities ("id" uuid PRIMARY KEY, "requestId" uuid, "action" text, "metadata" jsonb, "createdAt" timestamptz);
