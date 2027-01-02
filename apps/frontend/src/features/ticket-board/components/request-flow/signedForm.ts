@@ -11,6 +11,7 @@ import { usableUploads } from './formSources';
 export const SIGNED_FORM_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const ALLOWED_NAME = /\.(pdf|jpe?g|png)$/i;
 const UPLOAD_FAILED = 'File belum terkirim. Coba lagi.';
+const UPLOAD_BUSY = 'Upload lain masih berlangsung. Tunggu sampai selesai lalu coba lagi.';
 
 /** A file already in the ticket's chat. */
 export interface ChatFile { messageId: string; path: string; name: string }
@@ -48,7 +49,10 @@ export function useSignedFormUpload(ticketId: string) {
 
     const send = useCallback(async (first: Sending, body: FormData) => {
         const { byTicket, put } = useUploadState.getState();
-        if (byTicket[ticketId]?.sending) return;
+        if (byTicket[ticketId]?.sending) {
+            toast.error(UPLOAD_BUSY);
+            throw new Error(UPLOAD_BUSY);
+        }
         put(ticketId, { sending: first, error: null });
         try {
             await api.post(`/request-flow/${ticketId}/signed-form`, body, {

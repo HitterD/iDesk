@@ -117,6 +117,35 @@ describe('the card: the one place of the signed form', () => {
         expect(api.post).not.toHaveBeenCalled();
     });
 
+    it('keeps dialog open with an error if another upload is already running instead of silently closing', async () => {
+        let resolveFirst: (value: unknown) => void = () => undefined;
+        api.post.mockReturnValueOnce(new Promise((ok) => { resolveFirst = ok; }));
+        const v = view([]);
+        api.get.mockResolvedValue({ data: v });
+        card(v);
+
+        // Open the dialog first, pick a file, then start another upload on the same ticket via the chat hook.
+        const { unmount } = wrap(
+            <SignedFormChat ticketId={ticketId} onOpenDocument={vi.fn()}>
+                <MessageAttachments attachments={[PATH]} attachmentInfo={[{ path: PATH, name: 'form.pdf' }] as never} messageId="m1" onImageClick={vi.fn()} isRequester />
+            </SignedFormChat>,
+        );
+        const chatBtn = await screen.findByRole('button', { name: 'Jadikan form.pdf form ber-TTD' });
+        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Upload form ber-TTD' });
+        pickInDialog(new File(['%PDF-1.4'], 'baru.pdf', { type: 'application/pdf' }));
+        fireEvent.click(chatBtn);
+
+        // Trying to send from the dialog while chat upload is still running must NOT close the dialog.
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kirim form ber-TTD' }));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('Upload lain masih berlangsung');
+        expect(screen.getByRole('dialog', { name: 'Upload form ber-TTD' })).toBeInTheDocument();
+        expect(api.post).toHaveBeenCalledTimes(1);
+
+        await act(async () => { resolveFirst({ data: {} }); });
+        unmount();
+    });
+
     it('refuses other kinds of files, and more than three, before sending', async () => {
         card(view([]));
         fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
