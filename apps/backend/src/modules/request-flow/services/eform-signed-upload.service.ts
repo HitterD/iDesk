@@ -27,7 +27,7 @@ import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/s
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { DELEGATION_MESSAGES, isDelegatedCreator, resolveTargetRequester } from '../domain/eform-delegation';
+import { isDelegatedCreator, resolveTargetRequester } from '../domain/eform-delegation';
 import { periodError } from '../domain/eform-period';
 import { REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
@@ -135,9 +135,6 @@ export class EformSignedUploadService {
     /** Renders an unsaved draft E-Form PDF for inline preview or download prior to submission. */
     async previewDraftPdf(actor: AuthenticatedUser, dto: PreviewEformPdfDto): Promise<{ buffer: Buffer; fileName: string }> {
         const target = await resolveTargetRequester(actor, dto.requesterId, this.userRepo);
-        if (target.isDelegated && dto.formType === EFormType.SYNOLOGY_NAS) {
-            throw new BadRequestException(DELEGATION_MESSAGES.nasDeferred);
-        }
         if (dto.formType !== EFormType.VPN && dto.kadiv) {
             throw new BadRequestException(KADIV_VPN_ONLY_MESSAGE);
         }

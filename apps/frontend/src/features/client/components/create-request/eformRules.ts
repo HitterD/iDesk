@@ -185,14 +185,15 @@ export function efSectionProblems(
     requesterId = '',
     policy: SignerPolicy = 'STANDARD',
     vpnRequiredOverride?: RequiredSigners | null,
+    delegatedNasDraft = false,
 ): Array<[EformSection, string]> {
     return [
         ['detail', detailProblem(form)],
         ['period', periodProblem(form)],
         ['reason', reasonProblem(form)],
-        ['terms', !editing && !form.terms ? 'Setujui syarat penggunaan' : ''],
+        ['terms', !editing && !delegatedNasDraft && !form.terms ? 'Setujui syarat penggunaan' : ''],
         ['approvers', editing ? '' : approverProblem(form, requesterName, requesterId, policy, vpnRequiredOverride)],
-        ['signature', !editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature ? 'Tanda tangan dulu' : ''],
+        ['signature', !editing && !delegatedNasDraft && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature ? 'Tanda tangan dulu' : ''],
     ];
 }
 
@@ -204,8 +205,9 @@ export function efFirstMissing(
     requesterId = '',
     policy: SignerPolicy = 'STANDARD',
     vpnRequiredOverride?: RequiredSigners | null,
+    delegatedNasDraft = false,
 ): { section: EformSection; problem: string } | null {
-    const hit = efSectionProblems(form, editing, requesterName, requesterId, policy, vpnRequiredOverride).find(([, problem]) => problem);
+    const hit = efSectionProblems(form, editing, requesterName, requesterId, policy, vpnRequiredOverride, delegatedNasDraft).find(([, problem]) => problem);
     return hit ? { section: hit[0], problem: hit[1] } : null;
 }
 
@@ -217,8 +219,9 @@ export function efMissing(
     requesterId = '',
     policy: SignerPolicy = 'STANDARD',
     vpnRequiredOverride?: RequiredSigners | null,
+    delegatedNasDraft = false,
 ): string {
-    return efFirstMissing(form, editing, requesterName, requesterId, policy, vpnRequiredOverride)?.problem ?? '';
+    return efFirstMissing(form, editing, requesterName, requesterId, policy, vpnRequiredOverride, delegatedNasDraft)?.problem ?? '';
 }
 
 /** Adds a folder unless it is empty or the same path is already asked on that server (any letter case). */
@@ -282,6 +285,7 @@ export function toPreviewPdfPayload(form: EformForm, requesterId?: string): Reco
 
 /** The body of POST /request-flow/eform. */
 export function toEformPayload(form: EformForm, requesterName: string, editing = false, requesterId?: string): Record<string, unknown> {
+    const delegatedNasDraft = Boolean(requesterId && !editing && form.kind === 'SYNOLOGY_NAS');
     const legacy = isLegacyEform(form);
     const sigPayload = requesterId
         ? {}
@@ -315,7 +319,7 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
             ...(form.acct === 'EXISTING' ? { synologyAccountName: form.acctName.trim() } : {}),
             selectedNasServers: form.servers,
         } : {}),
-        termsAccepted: form.terms,
+        termsAccepted: delegatedNasDraft ? false : form.terms,
         ...(!editing ? { useAppApproval: requesterId ? false : Boolean(form.useAppApproval) } : {}),
         ...(!needsApprovers(form.kind) && legacy && form.managerId ? { managerId: form.managerId } : {}),
         ...(editing ? {} : approversPayload(form)),

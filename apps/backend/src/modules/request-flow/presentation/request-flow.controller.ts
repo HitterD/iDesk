@@ -33,6 +33,7 @@ import { RejectDto } from '../dto/reject.dto';
 import { RepairDocumentDto } from '../dto/repair-document.dto';
 import { ReviewDto } from '../dto/review.dto';
 import { ReviseSignedFormDto } from '../dto/revise-signed-form.dto';
+import { SubmitNasDraftDto } from '../dto/submit-nas-draft.dto';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import {
     EformSignedUploadService,
@@ -46,6 +47,7 @@ import { RequestFlowLegacyService, type LegacyKind } from '../services/request-f
 import { DevicesAccessService } from '../services/devices-access.service';
 import { RequestFlowQueryService, type RequestFlowView } from '../services/request-flow-query.service';
 import { FinalDocumentService } from '../services/final-document.service';
+import { NasDraftService } from '../services/nas-draft.service';
 import { RequestDocumentService } from '../services/request-document.service';
 import { RequestItemsService } from '../services/request-items.service';
 import { RequestInstallFlowService } from '../services/request-install-flow.service';
@@ -105,6 +107,7 @@ export class RequestFlowController {
         private readonly approverDirectory: ApproverDirectoryService,
         private readonly finals: FinalDocumentService,
         private readonly repairs: RequestDocumentRepairService,
+        private readonly nasDrafts: NasDraftService,
     ) {}
 
     @Post('hardware')
@@ -349,6 +352,18 @@ export class RequestFlowController {
     @ApiOperation({ summary: 'IT reports the installation: one asset code per unit and the technician signature' })
     installDone(@Request() req: any, @Param('ticketId', ParseUUIDPipe) ticketId: string, @Body() dto: InstallDoneDto) {
         return this.installs.installDone(actorOf(req), ticketId, dto, req);
+    }
+
+    @Post(':ticketId/nas-draft/submit')
+    @HttpCode(200)
+    @Roles(...REQUESTER_ROLES)
+    @ApiOperation({ summary: 'Requester reviews, signs, and submits a delegated Synology NAS draft' })
+    submitNasDraft(
+        @Request() req: any,
+        @Param('ticketId', ParseUUIDPipe) ticketId: string,
+        @Body() dto: SubmitNasDraftDto,
+    ) {
+        return this.nasDrafts.submit(actorOf(req), ticketId, dto, req);
     }
 
     @Post(':ticketId/fulfill')

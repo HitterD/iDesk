@@ -6,6 +6,7 @@ export const REQUEST_FLOW_FINAL_STEP_CODE = 'REQUEST_FLOW_FINAL_STEP_REQUIRED';
 const HTTP_CONFLICT = 409;
 
 const PHASE_NEXT_STEP_MESSAGES: Partial<Record<FlowPhase, string>> = {
+    draft: 'Menunggu pemohon memeriksa, TTD, dan mengirim draf',
     review: 'Tinjau permintaan terlebih dahulu',
     upload: 'Menunggu form ber-TTD',
     appr_mgr: 'Menunggu persetujuan atasan',

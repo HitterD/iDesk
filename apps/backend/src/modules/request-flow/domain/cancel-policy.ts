@@ -24,6 +24,7 @@ export const HARDWARE_IT_CANCEL_STATES: readonly RequestStatus[] = [
 ];
 
 export const EFORM_REQUESTER_CANCEL_STATES: readonly EFormStatus[] = [
+    EFormStatus.DRAFT,
     EFormStatus.PENDING_REVIEW,
     EFormStatus.PENDING_MANAGER,
     EFormStatus.PENDING_GM,

@@ -106,7 +106,12 @@ export function RequestFormScreen({ type, onBack, renewFrom }: RequestFormScreen
                     toast.warning(`Tiket ${created.ticketNumber} dibuat, namun form ber-TTD gagal diunggah. Pemohon atau ICT site terkait dapat mengunggahnya di halaman tiket.`);
                 }
             }
-            toast.success(`Tiket ${created.ticketNumber} dibuat`);
+            const isNasDraft = payload.formType === 'SYNOLOGY_NAS' && Boolean(payload.requesterId);
+            toast.success(
+                isNasDraft
+                    ? `Draf Synology NAS ${created.ticketNumber} dikirim ke pemohon untuk diperiksa & TTD`
+                    : `Tiket ${created.ticketNumber} dibuat`,
+            );
             navigate(`${user.role === 'USER' ? '/client' : ''}/tickets/${created.ticketId}`);
         } catch (err) {
             throw new Error(getApiErrorMessage(err, 'Gagal mengirim permintaan. Coba lagi.'));

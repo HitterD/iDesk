@@ -9,6 +9,7 @@ import { ApproverDirectoryService } from '../services/approver-directory.service
 import { DevicesAccessService } from '../services/devices-access.service';
 import { EformSignedUploadService } from '../services/eform-signed-upload.service';
 import { FinalDocumentService } from '../services/final-document.service';
+import { NasDraftService } from '../services/nas-draft.service';
 import { RequestConfirmFlowService } from '../services/request-confirm-flow.service';
 import { RequestDetailsEditService } from '../services/request-details-edit.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
@@ -43,6 +44,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
     let eformPdf: { generatePdf: jest.Mock };
     let ticketCreate: { createTicketWithin: jest.Mock };
     let eformCreate: { createForTicket: jest.Mock };
+    let nasDraftSubmit: jest.Mock;
 
     beforeAll(async () => {
         const qb: Record<string, jest.Mock> = {};
@@ -92,6 +94,37 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
         const flows = new RequestFlowService(ticketCreate as never, {} as never, eformCreate as never, userRepo as never);
         const approverDirectory = new ApproverDirectoryService(userRepo as never, {} as never);
         const signedUploads = new EformSignedUploadService({} as never, {} as never, {} as never, {} as never, eformPdf as never, userRepo as never);
+        const nasDraftCtx = {
+            flow: { id: 'flow-nas', ticketId: TARGET_ID, kind: 'EFORM', eformRequestId: 'ef-nas', route: 'NONE', documentVersion: 1 },
+            ticket: { id: TARGET_ID, ticketNumber: '020127-SLS-0009', siteId: 'site-bdg', createdById: ACTOR_ID, status: 'IN_PROGRESS' },
+            kind: 'EFORM',
+            requesterId: TARGET_ID,
+            requesterName: 'Rina Kirana',
+            number: '',
+            hardware: null,
+            eform: { id: 'ef-nas', formType: EFormType.SYNOLOGY_NAS, status: 'DRAFT', approvalMode: 'IN_APP', requesterId: TARGET_ID, requesterName: 'Rina Kirana', proposedById: ACTOR_ID, sourceTicketId: TARGET_ID, termsAccepted: false, documentNumber: null },
+            signed: { manager: false, gm: false },
+            phase: 'other',
+            step: null,
+            approverId: null,
+        };
+        const nasTxMgr = {
+            query: jest.fn(async () => [{ maxSeq: null }]),
+            update: jest.fn(async () => undefined),
+            create: jest.fn((_e: unknown, v: any) => ({ ...v })),
+            save: jest.fn(async (_e: unknown, v: any) => ({ id: 'sig-1', ...v })),
+        };
+        const nasDrafts = new NasDraftService(
+            { transaction: jest.fn(async (cb: any) => cb(nasTxMgr)) } as never,
+            { load: jest.fn(async () => nasDraftCtx) } as never,
+            { bump: jest.fn(async () => 2) } as never,
+            { tellWithin: jest.fn(async () => async () => undefined) } as never,
+            { tellIctOnNasSubmitted: jest.fn(async () => undefined) } as never,
+            { releaseDeferred: jest.fn(async () => undefined) } as never,
+            { emitActionItemsRefresh: jest.fn() } as never,
+            { prepareSigningSnapshot: jest.fn(async () => ({ signatureData: 'data:image/png;base64,AAAA', source: 'draw', shouldSaveForNext: false })), commitSavedSignatureIfRequested: jest.fn(async () => false) } as never,
+        );
+        nasDraftSubmit = jest.spyOn(nasDrafts, 'submit') as unknown as jest.Mock;
 
         const mod = await Test.createTestingModule({
             controllers: [RequestFlowController],
@@ -99,6 +132,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
                 { provide: RequestFlowService, useValue: flows },
                 { provide: ApproverDirectoryService, useValue: approverDirectory },
                 { provide: EformSignedUploadService, useValue: signedUploads },
+                { provide: NasDraftService, useValue: nasDrafts },
                 ...([
                     RequestFlowReviewService, RequestDocumentService, RequestFlowQueryService,
                     RequestItemsService, RequestProcurementFlowService, RequestInstallFlowService,
@@ -180,7 +214,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
         expect(eformPdf.generatePdf).not.toHaveBeenCalled();
     });
 
-    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('allows %s across all 4 delegated endpoints and blocks delegated Synology NAS', async (role) => {
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('allows %s across all 4 delegated endpoints and creates delegated Synology NAS as a draft without terms', async (role) => {
         actor = { userId: ACTOR_ID, role, siteId: 'site-spj', fullName: 'Nadia Kusuma' };
 
         const policyRes = await request(app.getHttpServer())
@@ -213,9 +247,16 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
                 requesterDepartment: 'Penjualan',
                 startDate: '2027-01-02',
                 formData: { alasan: 'Akses folder' },
-                termsAccepted: true,
+                termsAccepted: false,
             })
-            .expect(400);
+            .expect(201);
+
+        expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith(
+            ACTOR_ID,
+            expect.objectContaining({ requesterId: TARGET_ID, category: 'E-Form/Synology NAS' }),
+            expect.any(Function),
+            { deferRouting: true },
+        );
 
         await request(app.getHttpServer())
             .post('/request-flow/eform')
@@ -235,8 +276,27 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
 
         expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith(
             ACTOR_ID,
-            expect.objectContaining({ requesterId: TARGET_ID }),
+            expect.objectContaining({ requesterId: TARGET_ID, category: 'E-Form/VPN' }),
             expect.any(Function),
         );
+    });
+
+    it('enforces requester-only HTTP access on POST /request-flow/:ticketId/nas-draft/submit (403 for creator/ICT/others)', async () => {
+        const body = { termsAccepted: true, documentVersion: 1, signatureData: 'data:image/png;base64,AAAA', signatureSource: 'draw' };
+        for (const role of [UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN, UserRole.MANAGER, UserRole.USER]) {
+            actor = { userId: ACTOR_ID, role, siteId: 'site-bdg', fullName: 'Not Requester' };
+            await request(app.getHttpServer())
+                .post(`/request-flow/${TARGET_ID}/nas-draft/submit`)
+                .send(body)
+                .expect(403);
+        }
+
+        actor = { userId: TARGET_ID, role: UserRole.USER, siteId: 'site-bdg', fullName: 'Rina Kirana' };
+        const res = await request(app.getHttpServer())
+            .post(`/request-flow/${TARGET_ID}/nas-draft/submit`)
+            .send(body)
+            .expect(200);
+        expect(res.body).toEqual({ status: 'PENDING_REVIEW', documentNumber: 'F/ICT/04-NAS/0001', version: 2 });
+        expect(nasDraftSubmit).toHaveBeenCalledTimes(7);
     });
 });

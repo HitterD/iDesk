@@ -100,6 +100,64 @@ export class RequestFlowNotifier {
         await this.send(userId, NotificationType.TICKET_UPDATED, title, message, ctx);
     }
 
+    /** Notifies the target requester (in-app, email, action center) when ICT prepares a delegated Synology NAS draft. */
+    async tellNasDraftReady(params: {
+        ticketId: string;
+        ticketNumber: string;
+        eformRequestId: string;
+        requesterId: string;
+        requesterRole: UserRole;
+        creatorName: string;
+    }): Promise<void> {
+        const title = 'Draf Synology NAS menunggu Anda';
+        const message = `${params.creatorName} menyiapkan draf E-Form Synology NAS (${params.ticketNumber}) untuk Anda. Silakan periksa isian, setujui syarat, tanda tangani, lalu kirim.`;
+        const link = params.requesterRole === UserRole.USER ? `/client/tickets/${params.ticketId}` : `/tickets/${params.ticketId}`;
+        const h = createHash('sha256').update(['nas-draft-ready', params.ticketId, params.requesterId].join('|')).digest('hex');
+        const notifId = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+        try {
+            await this.notifications.send({
+                id: notifId,
+                userId: params.requesterId,
+                type: NotificationType.TICKET_UPDATED,
+                title,
+                message,
+                ticketId: params.ticketId,
+                referenceId: `nas_draft_${params.ticketId}`,
+                link,
+            });
+        } catch (err: any) {
+            this.logger.warn(`In-app NAS draft notice for ticket ${params.ticketId} failed: ${err?.message ?? err}`);
+        }
+        try {
+            this.notifications.emitActionItemsRefresh?.(params.requesterId, 'EFORM', params.eformRequestId);
+        } catch (err: any) {
+            this.logger.warn(`Action-items refresh for NAS draft ${params.eformRequestId} failed: ${err?.message ?? err}`);
+        }
+        try {
+            const user = await this.users.findOne({ where: { id: params.requesterId }, select: ['id', 'email'] });
+            if (!user?.email) return;
+            await this.mail.send({
+                to: user.email,
+                subject: `${title} - ${params.ticketNumber}`,
+                template: MAIL_TEMPLATE,
+                context: { requestNumber: params.ticketNumber, title, status: params.ticketNumber, message, link: buildAppUrl(link) },
+            });
+        } catch (err: any) {
+            this.logger.warn(`Email for NAS draft ${params.ticketId} failed: ${err?.message ?? err}`);
+        }
+    }
+
+    /** Notifies the assignee (or site ICT pool when unassigned) once the requester signed & submitted a NAS draft. */
+    async tellIctOnNasSubmitted(ctx: FlowContext, requesterId: string): Promise<void> {
+        await this.tellIct(
+            ctx,
+            requesterId,
+            'Pengajuan Synology NAS dikirim pemohon',
+            `${ctx.requesterName} telah memeriksa, menandatangani, dan mengirim pengajuan Synology NAS (${ctx.ticket.ticketNumber}). Silakan ditinjau.`,
+            'nas-submitted',
+        );
+    }
+
     /** Notifies the ticket's assignee (or site ICT pool when unassigned) that the signed E-Form was uploaded/re-uploaded. */
     async tellIctOnUpload(ctx: FlowContext, actorUserId: string, version: number, isReupload: boolean): Promise<void> {
         const title = isReupload ? 'Form ber-TTD diunggah ulang' : 'Form ber-TTD diunggah';

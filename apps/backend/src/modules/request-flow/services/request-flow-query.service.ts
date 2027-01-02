@@ -130,6 +130,8 @@ export interface RequestFlowView {
         needsSignedForm: boolean;
         /** The viewer may bring in or replace the signed form now (from the computer or the chat). */
         canChangeSignedForm: boolean;
+        /** The viewer is the requester of a draft ICT prepared: only they check, sign and submit it, also when they are ICT. */
+        canSubmitDraft: boolean;
         /** The viewer may correct the final document now ("Perbaiki dokumen"). */
         canRepairDocument: boolean;
         /** Every version of the signed form, newest first, wherever it came from. */
@@ -455,6 +457,7 @@ export class RequestFlowQueryService {
                 isIct: role === 'ICT',
                 isDelegatedCreator: isDelegatedCreator(viewer, ctx.ticket.createdById),
             }),
+            canSubmitDraft: eform.status === EFormStatus.DRAFT && viewer.userId === ctx.requesterId,
             canRepairDocument: !repairRefusal(eform, role === 'ICT', localDateKey(this.now(), DEFAULT_TIMEZONE)),
             signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName, ctx.requesterId)),
         };

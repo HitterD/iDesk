@@ -141,13 +141,11 @@ export class RequestFlowService {
     async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto, request?: Request): Promise<CreatedRequestTicket> {
         const target = await resolveTargetRequester(actor, dto.requesterId, this.userRepo);
         const isDelegated = target.isDelegated;
-        if (isDelegated && dto.formType === EFormType.SYNOLOGY_NAS) {
-            throw new BadRequestException(DELEGATION_MESSAGES.nasDeferred);
-        }
+        const isDelegatedNasDraft = isDelegated && dto.formType === EFormType.SYNOLOGY_NAS;
         if (isDelegated && dto.useAppApproval === true && dto.formType !== EFormType.VPN) {
             throw new BadRequestException(DELEGATION_MESSAGES.inAppDeferred);
         }
-        if (!dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
+        if (!isDelegatedNasDraft && !dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
         const invalidPeriod = periodError(dto.formType, dto.startDate, dto.endDate);
         if (invalidPeriod) throw new BadRequestException(invalidPeriod);
 
@@ -155,7 +153,7 @@ export class RequestFlowService {
         if (!isVpn && dto.kadiv) throw new BadRequestException(KADIV_VPN_ONLY_MESSAGE);
         // Every new VPN filed via POST /request-flow/eform always uses VPN_2027 PAPER_UPLOAD (ignore legacy toggles/fields).
         const signerRuleVersion: SignerRuleVersion | null = isVpn ? VPN_2027_RULE_VERSION : null;
-        const isLegacyFlow = !isDelegated && !isVpn && (dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS);
+        const isLegacyFlow = isDelegatedNasDraft || (!isDelegated && !isVpn && (dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS));
         if (!isDelegated && isLegacyFlow && !dto.signatureData && !dto.useSavedSignature) {
             throw new BadRequestException('Tanda tangan wajib diisi');
         }
@@ -182,7 +180,7 @@ export class RequestFlowService {
                 signerRuleVersion,
             )
             : null;
-        if (!needsSigners && isLegacyFlow) await this.assertProposedManager(requesterId, dto.managerId);
+        if (!needsSigners && isLegacyFlow && !isDelegatedNasDraft) await this.assertProposedManager(requesterId, dto.managerId);
 
         // When filing for another user, NEVER read, attach, or save the creator's signature as REQUESTER.
         const wantsSignature = !isDelegated && (isLegacyFlow || Boolean(dto.signatureData || dto.useSavedSignature));
@@ -206,36 +204,58 @@ export class RequestFlowService {
         const title = EFORM_TITLE[dto.formType];
         const category = `E-Form/${EFORM_CATEGORY_SUFFIX[dto.formType]}`;
         const withoutSignedForm = approvers ? !approvers.manager && !approvers.kadiv && !approvers.gm : false;
-        const ticket = await this.tickets.createTicketWithin(actor.userId, {
+        let createdEformId = '';
+        const ticketDto = {
             title,
             description: String(dto.formData?.alasan ?? '').trim() || title,
             category,
             priority: TicketPriority.MEDIUM,
             ticketType: ticketTypeOf('EFORM'),
             ...(isDelegated ? { requesterId: target.requester.id } : {}),
-        }, async (manager, saved, requester) => {
-            const eform = await this.eforms.createForTicket(
-                manager,
-                requester.id,
-                requester.fullName,
-                {
-                    ...reqPayload,
-                    requesterName: isDelegated ? requester.fullName : reqPayload.requesterName,
-                    managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
-                    signatureData: sig?.signatureData,
-                    approvalMode,
-                    ...(approvers ? { requiresGm: Boolean(approvers.gm), withoutSignedForm } : {}),
-                    formData,
-                },
-                saved.id,
-                approvers?.gm?.userId ?? null,
-            );
+        };
+        const fill = async (manager: EntityManager, saved: Ticket, requester: User) => {
+            const eform = isDelegatedNasDraft
+                ? await this.eforms.createForTicket(
+                    manager,
+                    requester.id,
+                    requester.fullName,
+                    {
+                        ...reqPayload,
+                        requesterName: requester.fullName,
+                        managerId: undefined,
+                        signatureData: undefined,
+                        termsAccepted: false,
+                        approvalMode: 'IN_APP',
+                        requiresGm: false,
+                        formData,
+                    },
+                    saved.id,
+                    null,
+                    { draft: true, proposedById: actor.userId },
+                )
+                : await this.eforms.createForTicket(
+                    manager,
+                    requester.id,
+                    requester.fullName,
+                    {
+                        ...reqPayload,
+                        requesterName: isDelegated ? requester.fullName : reqPayload.requesterName,
+                        managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
+                        signatureData: sig?.signatureData,
+                        approvalMode,
+                        ...(approvers ? { requiresGm: Boolean(approvers.gm), withoutSignedForm } : {}),
+                        formData,
+                    },
+                    saved.id,
+                    approvers?.gm?.userId ?? null,
+                );
+            createdEformId = eform.id;
             await this.openFlow(manager, saved, requester, {
                 kind: 'EFORM',
                 eformRequestId: eform.id,
                 formType: dto.formType,
                 approvalMode,
-                managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
+                managerId: isDelegatedNasDraft ? undefined : (approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId)),
                 approvers,
                 route: approvers ? routeOfSigners(approvers) : 'NONE',
                 signerPolicy: approvers ? policy : null,
@@ -243,8 +263,12 @@ export class RequestFlowService {
                 signatureSource: sig?.source,
                 savedForNext: sig?.shouldSaveForNext,
                 creator: isDelegated ? { id: actor.userId, fullName: actor.fullName } : undefined,
+                nasDraft: isDelegatedNasDraft,
             });
-        });
+        };
+        const ticket = isDelegatedNasDraft
+            ? await this.tickets.createTicketWithin(actor.userId, ticketDto, fill, { deferRouting: true })
+            : await this.tickets.createTicketWithin(actor.userId, ticketDto, fill);
         if (sig) {
             await persistSavedSignatureAfterCommit(this.userSignatures, {
                 userId: actor.userId,
@@ -253,7 +277,16 @@ export class RequestFlowService {
                 request,
             });
         }
-        if (isDelegated) {
+        if (isDelegatedNasDraft) {
+            await this.notifier?.tellNasDraftReady({
+                ticketId: ticket.id,
+                ticketNumber: ticket.ticketNumber,
+                eformRequestId: createdEformId,
+                requesterId: target.requester.id,
+                requesterRole: target.requester.role,
+                creatorName: actor.fullName,
+            });
+        } else if (isDelegated) {
             await this.notifier?.tellCreatedOnBehalf({
                 ticketId: ticket.id,
                 ticketNumber: ticket.ticketNumber,
@@ -293,6 +326,7 @@ export class RequestFlowService {
             signatureSource?: TicketSignatureSource;
             savedForNext?: boolean;
             creator?: { id: string; fullName: string };
+            nasDraft?: boolean;
         },
     ): Promise<void> {
         const saved = await manager.save(RequestFlow, manager.create(RequestFlow, {
@@ -318,9 +352,11 @@ export class RequestFlowService {
             ? flow.route === 'NONE' ? 'tanpa penandatangan' : (flow.signatureSource ? 'TTD pemohon ditempel' : awaitingLabel)
             : 'TTD pemohon';
         const actor = flow.creator ?? { id: requester.id, fullName: requester.fullName };
-        const revLabel = flow.creator
-            ? `Dibuat oleh ${flow.creator.fullName} untuk ${requester.fullName} · ${stateTail}`
-            : `Dibuat dari pengajuan · ${stateTail}`;
+        const revLabel = flow.nasDraft && flow.creator
+            ? `Draf disiapkan oleh ${flow.creator.fullName} untuk ${requester.fullName} · menunggu pemeriksaan & TTD pemohon`
+            : flow.creator
+                ? `Dibuat oleh ${flow.creator.fullName} untuk ${requester.fullName} · ${stateTail}`
+                : `Dibuat dari pengajuan · ${stateTail}`;
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
             flowId: saved.id, version: FIRST_REVISION.version, kind: FIRST_REVISION.kind, label: revLabel, actorId: actor.id,
         }));
@@ -333,15 +369,17 @@ export class RequestFlowService {
                     id: flow.eformRequestId,
                     code: eformCode(flow.eformRequestId),
                     formType: flow.formType,
-                    phase: 'SUBMITTED',
+                    phase: flow.nasDraft ? 'PROPOSED' : 'SUBMITTED',
                 },
             } : {}),
             ...(flow.signatureSource ? { signatureSource: flow.signatureSource } : {}),
             ...(flow.savedForNext ? { savedForNext: true } : {}),
         };
-        const content = flow.creator
-            ? `System: ${flow.creator.fullName} membuat ${KIND_LABEL[flow.kind]} untuk ${requester.fullName}`
-            : `System: ${requester.fullName} membuat ${KIND_LABEL[flow.kind]}`;
+        const content = flow.nasDraft && flow.creator
+            ? `System: ${flow.creator.fullName} menyiapkan draf E-Form Synology NAS untuk ${requester.fullName} (menunggu pemeriksaan, TTD, dan pengiriman pemohon)`
+            : flow.creator
+                ? `System: ${flow.creator.fullName} membuat ${KIND_LABEL[flow.kind]} untuk ${requester.fullName}`
+                : `System: ${requester.fullName} membuat ${KIND_LABEL[flow.kind]}`;
         await manager.save(TicketMessage, manager.create(TicketMessage, {
             ticketId: ticket.id,
             senderId: actor.id,

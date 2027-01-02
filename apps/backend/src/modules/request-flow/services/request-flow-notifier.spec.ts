@@ -170,3 +170,39 @@ describe('RequestFlowNotifier.tellCreatedOnBehalf', () => {
         }));
     });
 });
+
+describe('RequestFlowNotifier NAS draft handover', () => {
+    it('tellNasDraftReady sends in-app notice, email, and refreshes requester action items', async () => {
+        const { notifier, notifications, mail } = setup();
+        const emitActionItemsRefresh = jest.fn();
+        Object.assign(notifications, { emitActionItemsRefresh });
+        await notifier.tellNasDraftReady({
+            ticketId: 't-nas',
+            ticketNumber: '020127-QC-0010',
+            eformRequestId: 'ef-nas',
+            requesterId: 'req-target',
+            requesterRole: UserRole.USER,
+            creatorName: 'Nadia Kusuma',
+        });
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'req-target',
+            type: 'TICKET_UPDATED',
+            title: 'Draf Synology NAS menunggu Anda',
+            message: expect.stringContaining('Nadia Kusuma'),
+            ticketId: 't-nas',
+            link: '/client/tickets/t-nas',
+        }));
+        expect(mail.send).toHaveBeenCalledTimes(1);
+        expect(emitActionItemsRefresh).toHaveBeenCalledWith('req-target', 'EFORM', 'ef-nas');
+    });
+
+    it('tellIctOnNasSubmitted notifies site ICT staff when unassigned and excludes requester', async () => {
+        const { notifier, notifications } = setup();
+        const findStaffAtSite = jest.fn(async () => [{ id: 'it-1' }, { id: 'it-2' }]);
+        Object.assign(notifications, { findStaffAtSite });
+        const nasCtx = { ...ctx(), ticket: { id: 't-nas', ticketNumber: '020127-QC-0010', siteId: 'site-1', assignedToId: null } } as unknown as FlowContext;
+        await notifier.tellIctOnNasSubmitted(nasCtx, 'req-1');
+        expect(findStaffAtSite).toHaveBeenCalledWith(expect.any(Array), 'site-1', ['req-1']);
+        expect(notifications.send).toHaveBeenCalledTimes(2);
+    });
+});

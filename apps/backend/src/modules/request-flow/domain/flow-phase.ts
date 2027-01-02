@@ -8,9 +8,10 @@ import { approverLabels, type LabelSubject } from './approver-labels';
 
 /** The stage a request ticket is in, as the ticket page and lists show it (mockups/ticket-unify.js `PHASE_SUB`). */
 export type FlowPhase =
-    | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
+    | 'draft' | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
 
 export const PHASE_LABEL: Record<FlowPhase, string> = {
+    draft: 'Menunggu TTD pemohon',
     review: 'Review IT',
     upload: 'Menunggu form ber-TTD',
     appr_mgr: 'Menunggu Atasan',
@@ -71,6 +72,7 @@ const HARDWARE_PHASE: Partial<Record<string, FlowPhase>> = {
 };
 
 const EFORM_PHASE: Partial<Record<string, FlowPhase>> = {
+    [EFormStatus.DRAFT]: 'draft',
     [EFormStatus.AWAITING_SIGNED_UPLOAD]: 'upload',
     [EFormStatus.PENDING_REVIEW]: 'review',
     [EFormStatus.PENDING_MANAGER]: 'appr_mgr',
@@ -141,6 +143,8 @@ function firstIso(...values: Array<Date | string | null | undefined>): string | 
 /** Timestamp when the request entered its current stage (used for neutral age/wait indicator). */
 export function phaseSinceOf(phase: FlowPhase, ts: PhaseTimestamps): string | null {
     switch (phase) {
+        case 'draft':
+            return firstIso(ts.flowCreatedAt, ts.ticketCreatedAt, ts.updatedAt);
         case 'review':
         case 'upload':
             return firstIso(ts.submittedAt, ts.flowCreatedAt, ts.ticketCreatedAt);

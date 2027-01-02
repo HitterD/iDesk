@@ -134,7 +134,7 @@ export class EFormRequest {
   currentApprover: User;
 
   @Column({ type: 'timestamp', nullable: true })
-  submittedAt: Date;
+  submittedAt: Date | null;
 
   @Column({ type: 'timestamp', nullable: true })
   resolvedAt: Date;

@@ -69,7 +69,7 @@ const STALE_FORM_LABEL = 'Menunggu form ber-TTD baru';
 const IT_PHASES: readonly FlowPhase[] = ['review', 'procure', 'delivery', 'schedule', 'install', 'fulfill'];
 
 function needsAction(row: FlowListRow, phase: FlowPhase, viewer: ListViewer): boolean {
-    if (phase === 'upload') return viewer.userId === row.requesterId;
+    if (phase === 'draft' || phase === 'upload') return viewer.userId === row.requesterId;
     if (phase === 'appr_mgr') return viewer.userId === row.managerId;
     if (phase === 'appr_gm') return viewer.userId === row.gmId;
     if (phase === 'confirm') return viewer.userId === row.requesterId;

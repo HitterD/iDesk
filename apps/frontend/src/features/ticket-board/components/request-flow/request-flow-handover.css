@@ -28,3 +28,121 @@ ul.ho-why { margin: 0 0 8px; padding-left: 18px; color: var(--req-danger, #b4530
     background: hsl(var(--card));
     border-bottom: 1px solid hsl(var(--border));
 }
+
+.nas-draft {
+    margin: 10px 12px;
+    padding: 14px;
+    border-radius: 14px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    display: grid;
+    gap: 12px;
+}
+.nas-draft--review { border-color: hsl(var(--req-ef) / .45); }
+.nas-draft--waiting { background: hsl(var(--muted) / .35); }
+.nas-draft__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.nas-draft__ic {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: hsl(var(--req-ef-bg));
+    color: hsl(var(--req-ef-ink));
+}
+.nas-draft__ic--wait { background: hsl(var(--req-navy-bg)); color: hsl(var(--foreground)); }
+.nas-draft__ic svg { width: 17px; height: 17px; }
+.nas-draft__ht { flex: 1; min-width: 180px; }
+.nas-draft__title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nas-draft__ht h4 { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.3; }
+.nas-draft__ht p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+.nas-draft__badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: hsl(var(--req-ef-bg));
+    color: hsl(var(--req-ef-ink));
+}
+.nas-draft__kv {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--background) / .6);
+    font-size: 12.5px;
+}
+.nas-draft__kv > div { min-width: 0; }
+.nas-draft__kv dt { font-size: 11px; font-weight: 600; color: hsl(var(--muted-foreground)); margin-bottom: 2px; }
+.nas-draft__kv dd { margin: 0; overflow-wrap: anywhere; }
+.nas-draft__full { grid-column: 1 / -1; }
+.nas-draft__folders {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+}
+.nas-draft__folders li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--card));
+}
+.nas-draft__folders code { font-size: 12px; overflow-wrap: anywhere; }
+.nas-draft__rights { margin-left: auto; font-size: 11.5px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.nas-draft__shots { display: flex; flex-wrap: wrap; gap: 8px; }
+.nas-draft__shots a { color: hsl(var(--req-ef-ink)); text-decoration: underline; font-size: 12.5px; }
+.nas-draft__sign { display: grid; gap: 10px; }
+.nas-draft__terms {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    cursor: pointer;
+}
+.nas-draft__terms input { margin-top: 2px; width: 16px; height: 16px; flex: none; }
+.nas-draft__sigbox {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--background) / .5);
+}
+.nas-draft__sighead { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.nas-draft__sighead svg { width: 15px; height: 15px; }
+.nas-draft__err { margin: 0; }
+.nas-draft__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.nas-draft__hint { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.nas-draft__hint svg { width: 14px; height: 14px; color: hsl(var(--req-ef-ink)); }
+.nas-draft__submit { min-height: 40px; }
+.nas-draft__submit:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 640px) {
+    .nas-draft { margin: 8px; padding: 12px; }
+    .nas-draft__kv { grid-template-columns: 1fr; }
+    .nas-draft__rights { margin-left: 0; }
+    .nas-draft__foot { flex-direction: column; align-items: stretch; }
+    .nas-draft__submit { width: 100%; justify-content: center; }
+}

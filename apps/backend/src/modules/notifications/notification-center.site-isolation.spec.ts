@@ -155,5 +155,24 @@ describe('NotificationCenterService site isolation (no global fanout)', () => {
       expect(hwCall[0]).not.toMatch(/siteId/);
       expect(hwCall[1]).toEqual([]);
     });
+
+    it('surfaces delegated Synology NAS drafts in the requester action center without adding them to ICT triage', async () => {
+      (entityManager.query as jest.Mock).mockImplementation(async (sql: string) => {
+        if (typeof sql === 'string' && sql.includes("ef.status = 'DRAFT'") && sql.includes("'SYNOLOGY_NAS'")) {
+          return [{ id: 'ef-nas-1', formType: 'SYNOLOGY_NAS', createdAt: new Date('2027-01-02T03:00:00Z'), ticketId: 't-nas-1', proposedByName: 'Nadia Kusuma' }];
+        }
+        return [];
+      });
+
+      const res = await service.getActionItems('req-1', UserRole.USER, 'site-spj');
+      expect(res.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          id: 'ef-nas-draft-ef-nas-1',
+          entityType: 'EFORM',
+          title: 'Draf Synology NAS Menunggu TTD',
+          link: '/client/tickets/t-nas-1',
+        }),
+      ]));
+    });
   });
 });

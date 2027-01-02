@@ -16,6 +16,10 @@ describe('RequestFlowController roles', () => {
         expect(rolesOf(method)).toEqual([...REQUEST_PROCESSOR_ROLES]);
     });
 
+    it('submitNasDraft is open to every signed-in role; ownership is enforced in NasDraftService', () => {
+        expect(rolesOf('submitNasDraft')).toEqual(Object.values(UserRole));
+    });
+
     it('confirm and credentials are open to every signed-in role; the service decides', () => {
         expect(rolesOf('confirm')).toEqual(Object.values(UserRole));
         expect(rolesOf('credentials')).toEqual(Object.values(UserRole));
@@ -66,7 +70,7 @@ describe('RequestFlowController roles', () => {
         const ctrl = new RequestFlowController(
             null as never, null as never, null as never, null as never, null as never,
             null as never, null as never, null as never, null as never, null as never,
-            null as never, null as never, null as never, { getFile } as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, { getFile } as never, null as never, null as never, null as never, null as never,
         );
         const res = { set: jest.fn(), sendFile: jest.fn(), headersSent: false };
         const req = { user: { userId: 'u-1', role: UserRole.USER, siteId: 's-1' } as any };
@@ -98,7 +102,7 @@ describe('RequestFlowController roles', () => {
         const ctrl = new RequestFlowController(
             null as never, null as never, null as never, null as never, null as never,
             null as never, null as never, null as never, null as never, null as never,
-            null as never, null as never, null as never, null as never, approverDirectory as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, approverDirectory as never, null as never, null as never, null as never,
         );
         const res = { setHeader: jest.fn() };
         const req = { user: { userId: 'u-me', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-krw' } as any };
@@ -118,7 +122,7 @@ describe('RequestFlowController roles', () => {
         const ctrl = new RequestFlowController(
             flows as never, null as never, null as never, null as never, null as never,
             null as never, null as never, null as never, null as never, null as never,
-            null as never, null as never, null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never, null as never, null as never, null as never,
         );
         const req = { user: { userId: 'u-me', role: UserRole.ADMIN, siteId: 'site-1' } as any };
         await ctrl.signerPolicy(req, '22222222-3333-4444-8555-666666666666');

@@ -65,6 +65,7 @@ export interface ActionItemQueryData {
     agentHwInstallation: any[];
     pendingEform: any[];
     pendingIctEform: any[];
+    nasDrafts: any[];
     flowApprovals: FlowApprovalRow[];
     renewals: any[];
     zoomBookings: any[];
@@ -153,6 +154,7 @@ export async function fetchActionItemData(
         agentHwInstallation,
         pendingEform,
         pendingIctEform,
+        nasDrafts,
         rawFlowApprovals,
         renewals,
         zoomBookings,
@@ -227,6 +229,20 @@ export async function fetchActionItemData(
             siteId ? [userId, siteId] : [userId],
         ).catch(() => []) : Promise.resolve([]),
         entityManager.query(
+            `SELECT ef.id, ef."formType", ef."createdAt", rf."ticketId" AS "ticketId", u."fullName" AS "proposedByName"
+             FROM eform_requests ef
+             INNER JOIN request_flows rf ON rf."eformRequestId" = ef.id
+             LEFT JOIN tickets t ON t.id = rf."ticketId"
+             LEFT JOIN users u ON u.id = ef."proposedById"
+             WHERE ef."requesterId" = $1
+               AND ef.status = 'DRAFT'
+               AND ef."formType" = 'SYNOLOGY_NAS'
+               AND ef."proposedById" IS NOT NULL
+               AND (t.id IS NULL OR (t."deletedAt" IS NULL AND t.status NOT IN ('RESOLVED', 'CLOSED', 'CANCELLED')))
+             ORDER BY ef."createdAt" DESC LIMIT 50`,
+            [userId],
+        ).catch(() => []),
+        entityManager.query(
             `SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId", f."gmId", f."signerRuleVersion",
                  COALESCE(h."id"::text, e."id"::text) AS "id",
                  COALESCE(h."requestNumber", e."documentNumber") AS "number",
@@ -279,6 +295,7 @@ export async function fetchActionItemData(
         agentHwInstallation,
         pendingEform,
         pendingIctEform,
+        nasDrafts,
         flowApprovals,
         renewals,
         zoomBookings,
@@ -358,6 +375,20 @@ export function mapQueriesToActionItems(data: ActionItemQueryData, now: Date): A
         title: ef.status === 'PENDING_ICT' ? 'E-Form Provisioning Pending' : 'E-Form Review Pending',
         description: `${ef.formType} Request`, urgency: ActionItemUrgency.HIGH, entityId: ef.id,
         link: ticketLink(data.role, ef.ticketId) ?? `/eform-access/${ef.id}`, createdAt: ef.createdAt, isSnoozed: false,
+    }));
+
+    data.nasDrafts?.forEach((ef: any) => items.push({
+        id: `ef-nas-draft-${ef.id}`,
+        entityType: ActionItemEntityType.EFORM,
+        title: 'Draf Synology NAS Menunggu TTD',
+        description: ef.proposedByName
+            ? `Disiapkan oleh ${ef.proposedByName} · periksa, tanda tangani, dan kirim`
+            : 'Periksa, tanda tangani, dan kirim pengajuan Synology NAS Anda',
+        urgency: ActionItemUrgency.HIGH,
+        entityId: ef.id,
+        link: ticketLink(data.role, ef.ticketId) ?? `/eform-access/${ef.id}`,
+        createdAt: ef.createdAt,
+        isSnoozed: false,
     }));
 
     data.renewals?.forEach((r: any) => {
