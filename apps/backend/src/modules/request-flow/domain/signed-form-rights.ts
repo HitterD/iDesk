@@ -13,11 +13,12 @@ export const isSignedInApp = (eform: Pick<EFormRequest, 'approvalMode'>): boolea
  * chat. The server's check and the button on the ticket page both come from here. Null = allowed.
  */
 export function signedFormRefusal(
-    eform: Pick<EFormRequest, 'approvalMode' | 'formType' | 'status'>, who: { isRequester: boolean; isIct: boolean },
+    eform: Pick<EFormRequest, 'approvalMode' | 'formType' | 'status'>,
+    who: { isRequester: boolean; isIct: boolean; isDelegatedCreator?: boolean },
 ): SignedFormRefusal | null {
     const inApp = isSignedInApp(eform);
     if (inApp && eform.formType === EFormType.SYNOLOGY_NAS) return 'NOT_SIGNED_FLOW';
-    if (!who.isRequester && !who.isIct) return 'DENIED';
+    if (!who.isRequester && !who.isIct && !who.isDelegatedCreator) return 'DENIED';
     // Signed in the app: only IT brings in a paper form, to finish with it. The approval goes on untouched until then.
     if (inApp && !who.isIct) return 'NOT_SIGNED_FLOW';
     return (inApp ? IN_APP_STATUSES : PAPER_STATUSES).includes(eform.status) ? null : 'WRONG_STATE';

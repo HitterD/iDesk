@@ -26,4 +26,14 @@ describe('who may bring in the signed form, and when', () => {
     it('Synology NAS never takes one', () => {
         expect(signedFormRefusal(eform(EFormStatus.PENDING_ICT, 'IN_APP', EFormType.SYNOLOGY_NAS), ICT)).toBe('NOT_SIGNED_FLOW');
     });
+
+    it('delegated creator may upload only on PAPER_UPLOAD while open, never on IN_APP or finished requests', () => {
+        const creator = { isRequester: false, isIct: false, isDelegatedCreator: true };
+        expect(signedFormRefusal(eform(EFormStatus.AWAITING_SIGNED_UPLOAD), creator)).toBeNull();
+        expect(signedFormRefusal(eform(EFormStatus.PENDING_ICT), creator)).toBeNull();
+        expect(signedFormRefusal(eform(EFormStatus.CONFIRMED), creator)).toBe('WRONG_STATE');
+        expect(signedFormRefusal(eform(EFormStatus.CANCELLED), creator)).toBe('WRONG_STATE');
+        expect(signedFormRefusal(eform(EFormStatus.PENDING_GM, 'IN_APP'), creator)).toBe('NOT_SIGNED_FLOW');
+        expect(signedFormRefusal(eform(EFormStatus.PENDING_ICT, 'IN_APP', EFormType.SYNOLOGY_NAS), creator)).toBe('NOT_SIGNED_FLOW');
+    });
 });

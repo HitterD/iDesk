@@ -27,7 +27,7 @@ import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/s
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { DELEGATION_MESSAGES, resolveTargetRequester } from '../domain/eform-delegation';
+import { DELEGATION_MESSAGES, isDelegatedCreator, resolveTargetRequester } from '../domain/eform-delegation';
 import { periodError } from '../domain/eform-period';
 import { REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
@@ -284,7 +284,13 @@ export class EformSignedUploadService {
                 const isIct = this.isSiteIct(actor, ctx.ticket.siteId);
                 const repair = Boolean(options?.repair);
                 if (repair) this.assertMayRepair(ctx, isIct);
-                const refusal = repair ? null : signedFormRefusal(ctx.eform, { isRequester: actor.userId === ctx.requesterId, isIct });
+                const refusal = repair
+                    ? null
+                    : signedFormRefusal(ctx.eform, {
+                        isRequester: actor.userId === ctx.requesterId,
+                        isIct,
+                        isDelegatedCreator: isDelegatedCreator(actor, ctx.ticket.createdById),
+                    });
                 if (refusal) throw refusalError(refusal);
                 // The requester cannot see internal notes, so a file in one does not exist for them.
                 if (source?.internal && !isIct) throw new BadRequestException(CHAT_FILE_MESSAGES.missing);
@@ -480,7 +486,7 @@ export class EformSignedUploadService {
     ): Promise<{ path: string; fileName: string; mimeType: string }> {
         const ctx = await this.reader.load(ticketId);
         if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
-        this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.kadivId ?? null, ctx.flow.gmId, ctx.ticket.siteId);
+        this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.kadivId ?? null, ctx.flow.gmId, ctx.ticket.siteId, ctx.ticket.createdById);
 
         const upload = await this.dataSource.manager.findOne(EFormSignedUpload, {
             where: { id: uploadId, eformRequestId: ctx.eform.id },
@@ -583,8 +589,10 @@ export class EformSignedUploadService {
         kadivId: string | null,
         gmId: string | null,
         siteId: string | null,
+        ticketCreatedById: string | null | undefined,
     ): void {
         if (viewer.userId === requesterId || viewer.userId === managerId || viewer.userId === kadivId || viewer.userId === gmId) return;
+        if (isDelegatedCreator(viewer, ticketCreatedById)) return;
         if (!REQUEST_DOCUMENT_VIEWER_ROLES.includes(viewer.role)) {
             throw new ForbiddenException('Tidak berhak membuka berkas form ini');
         }

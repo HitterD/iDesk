@@ -24,7 +24,8 @@ import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { isAssetTracked, mayHaveNoAssetCode } from '../domain/asset-tracking';
-import { isVpn2027, needsNoSignedForm, type SignerRuleVersion } from '../domain/signer-policy';
+import { isVpn2027, needsNoSignedForm, type SignerPolicy, type SignerRuleVersion } from '../domain/signer-policy';
+import { isDelegatedCreator } from '../domain/eform-delegation';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -81,6 +82,7 @@ export interface RequestFlowView {
     installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
     signerRuleVersion: SignerRuleVersion | null;
+    signerPolicy: SignerPolicy | null;
     managerId: string | null;
     kadivId: string | null;
     approvals: { role: 'MANAGER' | 'KADIV' | 'GM'; label: string; name: string; jobTitle: string | null; signed: boolean; signedAt: string | null }[];
@@ -241,6 +243,7 @@ export class RequestFlowQueryService {
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
             signerRuleVersion: flow.signerRuleVersion ?? null,
+            signerPolicy: flow.signerPolicy ?? null,
             managerId: flow.managerId,
             kadivId: flow.kadivId ?? null,
             approvals: this.approvals(ctx, people, titles, gmApproverId),
@@ -277,6 +280,7 @@ export class RequestFlowQueryService {
             return userId === ctx.approverId ? 'APPROVER_CURRENT' : 'APPROVER';
         }
         if (userId === ctx.requesterId) return 'REQUESTER';
+        if (ctx.kind === 'EFORM' && isDelegatedCreator(viewer, ctx.ticket.createdById)) return 'OBSERVER';
         if (isProcessor) {
             assertSiteAccess(viewer, ctx.ticket.siteId);
         }
@@ -446,7 +450,11 @@ export class RequestFlowQueryService {
             hasCredentials: credentials > 0,
             requiresGm: ctx.flow.route ? ctx.flow.route === 'MANAGER_GM' : eform.requiresGm,
             needsSignedForm: eform.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(ctx.flow),
-            canChangeSignedForm: !signedFormRefusal(eform, { isRequester: viewer.userId === ctx.requesterId, isIct: role === 'ICT' }),
+            canChangeSignedForm: !signedFormRefusal(eform, {
+                isRequester: viewer.userId === ctx.requesterId,
+                isIct: role === 'ICT',
+                isDelegatedCreator: isDelegatedCreator(viewer, ctx.ticket.createdById),
+            }),
             canRepairDocument: !repairRefusal(eform, role === 'ICT', localDateKey(this.now(), DEFAULT_TIMEZONE)),
             signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName, ctx.requesterId)),
         };

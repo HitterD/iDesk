@@ -6,7 +6,7 @@ import type { ApprovalRoute } from '../domain/approval-route';
 import { ACCESS_KEPT_KEY } from '../domain/access-issue';
 import { phaseLabelOf, isSlaPausedPhase, phaseOf, phaseSinceOf, type FlowPhase, type PhaseTimestamps } from '../domain/flow-phase';
 import type { RequestKind } from '../domain/request-kind';
-import type { SignerRuleVersion } from '../domain/signer-policy';
+import type { SignerPolicy, SignerRuleVersion } from '../domain/signer-policy';
 
 /** What a ticket list row needs to show the type tag, the phase chip and the "your turn" marker. */
 export interface FlowListFields {
@@ -23,6 +23,7 @@ export interface FlowListFields {
     eformFormType?: string | null;
     eformDocumentNumber?: string | null;
     signerRuleVersion?: SignerRuleVersion | null;
+    signerPolicy?: SignerPolicy | null;
     eformRevisionRequested?: boolean;
     /** The answers changed after the form was signed: the requester has to upload a new one. */
     eformSignedFormStale?: boolean;
@@ -35,6 +36,7 @@ export interface FlowListRow {
     /** E-form type, for the approver labels; null for hardware. */
     formType?: string | null;
     signerRuleVersion?: SignerRuleVersion | null;
+    signerPolicy?: SignerPolicy | null;
     status: string;
     administrativeClosureReason?: string | null;
     /** Closed without a new signed form while an access given earlier still stands. */
@@ -115,7 +117,7 @@ export function listFieldsOf(row: FlowListRow, viewer: ListViewer, now: Date = n
 
 /** One query for the whole page, and none when the page has no request ticket. */
 const FLOW_LIST_SQL = `
-    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId", f."signerRuleVersion",
+    SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId", f."signerRuleVersion", f."signerPolicy",
         (SELECT gu."id"::text FROM users gu
          WHERE gu."id"::text = COALESCE(f."gmId"::text, e."gmApproverId"::text, e."currentApproverId"::text)
            AND gu."isActive" = true
@@ -210,6 +212,7 @@ export async function loadFlowListFields(
             route: r.route, returnedReason: r.returnedReason,
             managerId: r.managerId, kadivId: r.kadivId ?? null, gmId: r.gmId, requesterId: r.requesterId,
             signerRuleVersion: r.signerRuleVersion ?? null,
+            signerPolicy: r.signerPolicy ?? null,
             signed: { manager: r.managerSigned, gm: r.gmSigned },
             hasOpenSchedule: r.hasOpenSchedule,
             hasProposedSchedule: Boolean(r.hasProposedSchedule),
@@ -224,6 +227,7 @@ export async function loadFlowListFields(
             eformFormType: r.formType ?? null,
             eformDocumentNumber: r.eformDocumentNumber ?? null,
             ...(r.signerRuleVersion ? { signerRuleVersion: r.signerRuleVersion } : {}),
+            ...(r.signerPolicy ? { signerPolicy: r.signerPolicy } : {}),
             eformRevisionRequested: Boolean(r.eformRevisionRequested),
             eformSignedFormStale: Boolean(r.signedFormStale),
         } : base);

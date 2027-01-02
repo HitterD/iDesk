@@ -76,4 +76,10 @@ describe('formOrigin uploader attribution', () => {
         expect(formOrigin({ uploadedByName: 'Nadia Kusuma', files: [{ id: 'f2', fileName: 'b.pdf', mimeType: 'application/pdf', sizeBytes: 10, chat: { path: '/x.pdf', senderName: 'Rina Kirana' } }] })).toBe('Chat Rina Kirana · diunggah Nadia Kusuma');
         expect(formOrigin({ uploadedByName: 'Rina Kirana', files: [{ id: 'f3', fileName: 'c.pdf', mimeType: 'application/pdf', sizeBytes: 10, chat: { path: '/y.pdf', senderName: 'Rina Kirana' } }] })).toBe('Chat Rina Kirana');
     });
+
+    it('falls back to "Upload ICT" when uploader is not the requester and name is missing', () => {
+        expect(formOrigin({ uploadedById: 'it-1', uploadedByName: '', files: [{ id: 'f1', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 }] }, 'req-1')).toBe('Upload ICT');
+        expect(formOrigin({ uploadedById: 'req-1', uploadedByName: '', files: [{ id: 'f1', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 }] }, 'req-1')).toBe('Upload pemohon');
+        expect(formOrigin({ uploadedById: 'it-1', uploadedByName: null, files: [{ id: 'f1', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 }] })).toBe('Upload pemohon');
+    });
 });

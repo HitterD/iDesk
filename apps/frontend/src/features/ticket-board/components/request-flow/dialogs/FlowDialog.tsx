@@ -44,8 +44,8 @@ export function FlowDialog({ open, onClose, title, intro, children, submitLabel,
                 <div><h2>{title}</h2>{intro && <p className="req-dialog__intro">{intro}</p>}</div>
                 <div className="req-dialog__body">
                     {children}
-                    {error && <p role="alert" className="req-dialog__error">{error}</p>}
                 </div>
+                {error && <p role="alert" className="req-dialog__error">{error}</p>}
                 <div className="req-dialog__foot">
                     {missing && <p className="access-missing" role="status">{missing}</p>}
                     <button type="button" className="req-btn" onClick={onClose} disabled={busy}>Batal</button>

@@ -20,6 +20,12 @@ export const DELEGATION_MESSAGES = {
 
 export const canDelegateEform = (role: UserRole): boolean => EFORM_DELEGATION_ROLES.includes(role);
 
+/** Creator who filed a delegated E-Form and STILL holds a delegation role (ADMIN / AGENT_OPERATIONAL_SUPPORT). */
+export const isDelegatedCreator = (
+    actor: { userId: string; role: UserRole },
+    ticketCreatedById: string | null | undefined,
+): boolean => Boolean(ticketCreatedById) && ticketCreatedById === actor.userId && canDelegateEform(actor.role);
+
 export interface TargetRequesterSummary {
     id: string;
     fullName: string;

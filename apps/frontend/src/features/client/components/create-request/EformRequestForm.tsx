@@ -99,7 +99,7 @@ export function EformRequestForm({
     const formDraftKey = edit
         ? `idesk:req-edit:${userId}:${edit.ticketId}`
         : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : delegatedId ? `eform-for-${delegatedId}` : 'eform');
-    const [restored] = useState(() => !delegatedId && hasRequestDraft(formDraftKey));
+    const [restored] = useState(() => hasRequestDraft(formDraftKey));
     const [legacyDraftNotice] = useState(() => {
         if (edit || delegatedId || !signerRuleVersion) return false;
         try {
@@ -121,6 +121,7 @@ export function EformRequestForm({
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [submitAttempted, setSubmitAttempted] = useState(false);
+    const [pendingStarter, setPendingStarter] = useState<{ label: string; prefix: string } | null>(null);
     const savedSig = useSavedSignature();
     const reasonRef = useRef<HTMLTextAreaElement>(null);
 
@@ -142,6 +143,7 @@ export function EformRequestForm({
     const chooseKind = (kind: EformKind) => {
         setSignedFiles([]);
         setSubmitAttempted(false);
+        setPendingStarter(null);
         patch({
             ...emptyEform(kind, form.from, kind === 'VPN' ? signerRuleVersion : null),
             dept: form.dept, division: form.division, jobTitle: form.jobTitle,
@@ -291,13 +293,47 @@ export function EformRequestForm({
                                 className={activeForm.reason.startsWith(prefix) ? 'is-on' : ''}
                                 aria-pressed={activeForm.reason.startsWith(prefix)}
                                 onClick={() => {
-                                    patch({ reason: prefix });
-                                    reasonRef.current?.focus();
+                                    const current = activeForm.reason;
+                                    if (!current.trim() || isIncompleteReasonStarter(current)) {
+                                        setPendingStarter(null);
+                                        patch({ reason: prefix });
+                                        reasonRef.current?.focus();
+                                        return;
+                                    }
+                                    setPendingStarter({ label, prefix });
                                 }}
                             >
                                 {label}
                             </button>
                         ))}
+                    </div>
+                )}
+                {pendingStarter && (
+                    <div className="ef-starter-confirm" role="status" aria-label="Konfirmasi ganti teks keperluan">
+                        <span>Teks keperluan yang sudah Anda tulis tidak langsung ditimpa. Ganti dengan contoh &ldquo;{pendingStarter.label}&rdquo;?</span>
+                        <div className="ef-starter-confirm__btns">
+                            <button
+                                type="button"
+                                className="req-btn req-btn--sm"
+                                onClick={() => {
+                                    patch({ reason: pendingStarter.prefix });
+                                    setPendingStarter(null);
+                                    reasonRef.current?.focus();
+                                }}
+                            >
+                                Ganti teks
+                            </button>
+                            <button
+                                type="button"
+                                className="req-btn req-btn--sm"
+                                onClick={() => {
+                                    setPendingStarter(null);
+                                    reasonRef.current?.focus();
+                                }}
+                            >
+                                Batal
+                            </button>
+                        </div>
                     </div>
                 )}
                 <textarea

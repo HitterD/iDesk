@@ -176,4 +176,30 @@ describe('RequestDocumentService.scanFile', () => {
         (dataSource.manager.findOne as jest.Mock).mockResolvedValueOnce({ version: 2, kind: 'IMP', scanPath: `request-scans/${name}` });
         await expect(service.scanFile({ userId: 'kadiv-1', role: UserRole.USER, siteId: 'site-9' }, 't-1', 2)).resolves.toBeDefined();
     });
+
+    it('lets cross-site OPS creator download MASKED PDF only, and blocks non-creator OPS or demoted creator', async () => {
+        const { service, ctx, dataSource } = setup();
+        Object.assign(ctx, {
+            kind: 'EFORM',
+            hardware: null,
+            eform: { id: 'ef-1', formType: 'VPN', requesterName: 'Leony', documentNumber: 'F/ICT/04/1' },
+            ticket: { ...ctx.ticket, createdById: 'ops-creator' },
+        });
+        const maskedBytes = Buffer.from('%PDF-masked-creator');
+        jest.mocked(readFinalPdf).mockResolvedValueOnce(maskedBytes);
+        dataSource.manager.findOne.mockResolvedValueOnce({ version: 3, finalPdfName: 'masked.pdf', fullPdfName: 'full.pdf.enc' } as never);
+        const decryptSpy = jest.fn();
+        (service as never as { credentialCrypto: unknown }).credentialCrypto = { decryptBytes: decryptSpy };
+
+        const res = await service.renderPdf({ userId: 'ops-creator', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2' }, 't-1');
+        expect(res.buffer).toEqual(maskedBytes);
+        expect(decryptSpy).not.toHaveBeenCalled();
+
+        await expect(service.renderPdf({ userId: 'ops-other', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2' }, 't-1'))
+            .rejects.toBeInstanceOf(ForbiddenException);
+        for (const revokedRole of [UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN]) {
+            await expect(service.renderPdf({ userId: 'ops-creator', role: revokedRole, siteId: 'site-2' }, 't-1'))
+                .rejects.toBeInstanceOf(ForbiddenException);
+        }
+    });
 });

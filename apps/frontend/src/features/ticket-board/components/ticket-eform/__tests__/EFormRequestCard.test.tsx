@@ -78,6 +78,24 @@ describe('EFormRequestCard', () => {
         expect(screen.getByText(/disetujui GM/)).toBeInTheDocument();
     });
 
+    it('renders delegated SUBMITTED fallback line accurately using creator/requester content', () => {
+        const { unmount } = renderCard({
+            event: { ...proposed, phase: 'SUBMITTED' },
+            actorName: 'Nadia Kusuma',
+            content: 'System: Nadia Kusuma membuat Akses VPN untuk Rina Kirana',
+        });
+        expect(screen.getByText(/Nadia Kusuma membuat Akses VPN untuk Rina Kirana/)).toBeInTheDocument();
+        expect(screen.queryByText(/ditandatangani dan diajukan pemohon/i)).toBeNull();
+        unmount();
+
+        renderCard({
+            event: { ...proposed, phase: 'SUBMITTED' },
+            actorName: 'Nadia Kusuma',
+        });
+        expect(screen.getByText(/diajukan/)).toBeInTheDocument();
+        expect(screen.queryByText(/ditandatangani dan diajukan pemohon/i)).toBeNull();
+    });
+
     it('keeps the step labels out of the narrow sidebar bar but available to screen readers', () => {
         const { container } = render(<EFormProgress request={{ formType: 'VPN', status: 'PENDING_GM' }} compact />);
         const bar = container.querySelector('ol')!;

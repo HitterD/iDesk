@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EformSignedUploadBox } from '@/features/client/components/create-request/EformSignedUploadBox';
-import type { SignerRuleVersion } from '@/features/client/components/create-request/eformRules';
+import { requiredSigners, type SignerPolicy, type SignerRuleVersion } from '@/features/client/components/create-request/eformRules';
 import { signingMethodsFor } from '@/features/client/components/create-request/requestGuideConfig';
 import '@/features/client/components/create-request/request-guide.css';
 import { FlowDialog } from './FlowDialog';
@@ -11,12 +11,13 @@ interface UploadSignedFormDialogProps {
     isReupload?: boolean;
     formType?: string;
     signerRuleVersion?: SignerRuleVersion | null;
-    onSubmit: (files: File[]) => Promise<unknown> | void;
+    signerPolicy?: SignerPolicy | null;
+    onSubmit: (files: File[]) => Promise<unknown>;
 }
 
 /**
  * Requester (or ICT on their behalf) uploads 1-3 signed E-Form files (PDF/JPG/PNG <= 10 MB).
- * Leads with digital signing (no print), then wet-ink print & scan, matching the ticket's rule version.
+ * Leads with digital signing (no print), then wet-ink print & scan, matching the ticket's rule version and signer policy.
  */
 export function UploadSignedFormDialog({
     open,
@@ -24,10 +25,14 @@ export function UploadSignedFormDialog({
     isReupload = false,
     formType,
     signerRuleVersion = null,
+    signerPolicy = null,
     onSubmit,
 }: UploadSignedFormDialogProps) {
     const [files, setFiles] = useState<File[]>([]);
-    const methods = signingMethodsFor(formType, signerRuleVersion);
+    const required = formType === 'VPN' && signerRuleVersion === 'VPN_2027' && signerPolicy
+        ? requiredSigners(signerPolicy, 'VPN', signerRuleVersion)
+        : undefined;
+    const methods = signingMethodsFor(formType, signerRuleVersion, required);
 
     return (
         <FlowDialog

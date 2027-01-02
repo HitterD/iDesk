@@ -11,6 +11,7 @@ import { usableUploads } from './formSources';
 export const SIGNED_FORM_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const ALLOWED_NAME = /\.(pdf|jpe?g|png)$/i;
 const UPLOAD_FAILED = 'File belum terkirim. Coba lagi.';
+const UPLOAD_BUSY = 'Upload lain masih berlangsung. Tunggu sampai selesai lalu coba lagi.';
 
 /** A file already in the ticket's chat. */
 export interface ChatFile { messageId: string; path: string; name: string }
@@ -48,7 +49,10 @@ export function useSignedFormUpload(ticketId: string) {
 
     const send = useCallback(async (first: Sending, body: FormData) => {
         const { byTicket, put } = useUploadState.getState();
-        if (byTicket[ticketId]?.sending) return;
+        if (byTicket[ticketId]?.sending) {
+            toast.error(UPLOAD_BUSY);
+            throw new Error(UPLOAD_BUSY);
+        }
         put(ticketId, { sending: first, error: null });
         try {
             await api.post(`/request-flow/${ticketId}/signed-form`, body, {
@@ -64,27 +68,28 @@ export function useSignedFormUpload(ticketId: string) {
             const message = getApiErrorMessage(err, UPLOAD_FAILED);
             put(ticketId, { sending: null, error: message });
             toast.error(message);
+            throw err;
         }
     }, [queryClient, ticketId]);
 
-    const uploadFiles = useCallback((files: File[]) => {
+    const uploadFiles = useCallback(async (files: File[]): Promise<void> => {
         if (files.length === 0) return;
         const problem = filesProblem(files);
         if (problem) {
             useUploadState.getState().put(ticketId, { sending: null, error: problem });
             toast.error(problem);
-            return;
+            throw new Error(problem);
         }
         const body = new FormData();
         files.forEach((file) => body.append('files', file));
-        void send({ name: files.map((f) => f.name).join(', '), percent: 0 }, body);
+        await send({ name: files.map((f) => f.name).join(', '), percent: 0 }, body);
     }, [send, ticketId]);
 
     const takeFromChat = useCallback((file: ChatFile) => {
         const body = new FormData();
         body.append('messageId', file.messageId);
         body.append('attachmentPath', file.path);
-        void send({ name: file.name, percent: null, chatPath: file.path }, body);
+        void send({ name: file.name, percent: null, chatPath: file.path }, body).catch(() => undefined);
     }, [send]);
 
     /** Older requests signed in the app: ICT takes a wrong file back; the forms before it count again. */
