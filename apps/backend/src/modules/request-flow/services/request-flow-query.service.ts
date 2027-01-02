@@ -24,7 +24,7 @@ import { canCancelFlow } from '../domain/cancel-policy';
 import { phaseLabelOf, phaseOf, phaseSinceOf, type FlowPhase } from '../domain/flow-phase';
 import type { HardwareSource, RequestKind } from '../domain/request-kind';
 import { isAssetTracked, mayHaveNoAssetCode } from '../domain/asset-tracking';
-import { needsNoSignedForm } from '../domain/signer-policy';
+import { isVpn2027, needsNoSignedForm, type SignerRuleVersion } from '../domain/signer-policy';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -80,8 +80,10 @@ export interface RequestFlowView {
     installScheduledAt: string | null;
     installScheduleMissed?: boolean;
     route: ApprovalRoute | null;
+    signerRuleVersion: SignerRuleVersion | null;
     managerId: string | null;
-    approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; jobTitle: string | null; signed: boolean; signedAt: string | null }[];
+    kadivId: string | null;
+    approvals: { role: 'MANAGER' | 'KADIV' | 'GM'; label: string; name: string; jobTitle: string | null; signed: boolean; signedAt: string | null }[];
     gmId: string | null;
     hardwareSource: HardwareSource | null;
     returnedReason: string | null;
@@ -174,7 +176,7 @@ export class RequestFlowQueryService {
         const rawGmApproverId = ctx.kind === 'EFORM'
             ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
             : ctx.flow.gmId;
-        const { names: people, inactive, titles } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, rawGmApproverId]);
+        const { names: people, inactive, titles } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.kadivId, rawGmApproverId]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const waitingOnGm = (ctx.kind === 'EFORM' && status === EFormStatus.PENDING_GM)
@@ -235,7 +237,9 @@ export class RequestFlowQueryService {
             installScheduledAt,
             ...(installScheduleMissed ? { installScheduleMissed: true } : {}),
             route: flow.route,
+            signerRuleVersion: flow.signerRuleVersion ?? null,
             managerId: flow.managerId,
+            kadivId: flow.kadivId ?? null,
             approvals: this.approvals(ctx, people, titles, gmApproverId),
             gmId: gmApproverId,
             hardwareSource: flow.hardwareSource,
@@ -265,7 +269,7 @@ export class RequestFlowQueryService {
         if (isProcessor && this.canProcessSite(viewer, ctx.ticket.siteId)) {
             return 'ICT';
         }
-        if (userId === ctx.flow.managerId || (activeGmId !== null && userId === activeGmId)) {
+        if (userId === ctx.flow.managerId || (Boolean(ctx.flow.kadivId) && userId === ctx.flow.kadivId) || (activeGmId !== null && userId === activeGmId)) {
             return userId === ctx.approverId ? 'APPROVER_CURRENT' : 'APPROVER';
         }
         if (userId === ctx.requesterId) return 'REQUESTER';
@@ -283,18 +287,22 @@ export class RequestFlowQueryService {
     }
 
     private approvals(ctx: FlowContext, people: Map<string, string>, titles: Map<string, string>, activeGmId: string | null): RequestFlowView['approvals'] {
-        const { route, managerId } = ctx.flow;
+        const { route, managerId, kadivId } = ctx.flow;
         const gmId = activeGmId ?? (ctx.signed.gm ? ctx.flow.gmId : null);
-        const labels = labelsOfFlow(ctx).step;
-        const rows = [];
+        const allLabels = labelsOfFlow(ctx);
+        const labels = allLabels.step;
+        const rows: RequestFlowView['approvals'] = [];
         // A signer typed by hand has no account (no id): the name saved on the flow stands in for it.
         const managerName = managerId ? people.get(managerId) ?? '' : ctx.flow.managerName ?? '';
+        const kadivName = kadivId ? people.get(kadivId) ?? ctx.flow.kadivName ?? '' : ctx.flow.kadivName ?? '';
         const gmName = gmId ? people.get(gmId) ?? '' : (!ctx.flow.gmId ? ctx.flow.gmName ?? '' : '');
         // The title saved with the flow wins (it is what the printed form says); an older ticket falls back to the account's current title.
         const managerTitle = ctx.flow.managerJobTitle?.trim() || (managerId ? titles.get(managerId) : undefined) || null;
+        const kadivTitle = ctx.flow.kadivJobTitle?.trim() || (kadivId ? titles.get(kadivId) : undefined) || null;
         const gmTitle = ctx.flow.gmJobTitle?.trim() || (gmId ? titles.get(gmId) : undefined) || null;
-        if ((managerId || managerName) && route && route !== 'NONE') rows.push({ role: 'MANAGER' as const, label: labels.MANAGER, name: managerName, jobTitle: managerTitle, signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
-        if ((gmId || gmName) && route === 'MANAGER_GM') rows.push({ role: 'GM' as const, label: labels.GM, name: gmName, jobTitle: gmTitle, signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
+        if ((managerId || managerName) && route && route !== 'NONE') rows.push({ role: 'MANAGER', label: labels.MANAGER, name: managerName, jobTitle: managerTitle, signed: ctx.signed.manager, signedAt: ctx.managerApprovedAt?.toISOString() ?? null });
+        if ((kadivId || kadivName) && isVpn2027(ctx.flow)) rows.push({ role: 'KADIV', label: allLabels.kadiv ?? 'Kadiv', name: kadivName, jobTitle: kadivTitle, signed: Boolean(ctx.signed.kadiv), signedAt: null });
+        if ((gmId || gmName) && route === 'MANAGER_GM') rows.push({ role: 'GM', label: labels.GM, name: gmName, jobTitle: gmTitle, signed: ctx.signed.gm, signedAt: (ctx.gmApprovedAt ?? ctx.eform?.gmApprovedAt)?.toISOString() ?? null });
         return rows;
     }
 

@@ -35,20 +35,21 @@ const NORMALIZED_HAYSTACK =
 
 const ALIAS_GROUPS: readonly (readonly SearchAlt[])[] = [
     [
-        { value: 'kadep', wholeWord: false },
-        { value: 'kepala departemen', wholeWord: false },
-        { value: 'department head', wholeWord: false },
-        { value: 'dept head', wholeWord: false },
-    ],
+        'kadep',
+        'kepala departemen', 'departemen kepala', 'kepala dept', 'dept kepala',
+        'department head', 'head department', 'head of department',
+        'dept head', 'head dept', 'head of dept',
+    ].map((value) => ({ value, wholeWord: false })),
     [
-        { value: 'kadiv', wholeWord: false },
-        { value: 'kepala divisi', wholeWord: false },
-        { value: 'division head', wholeWord: false },
-        { value: 'div head', wholeWord: false },
-    ],
+        'kadiv',
+        'kepala divisi', 'divisi kepala', 'kepala div', 'div kepala',
+        'division head', 'head division', 'head of division',
+        'div head', 'head div', 'head of div',
+    ].map((value) => ({ value, wholeWord: false })),
     [
         { value: 'gm', wholeWord: true },
         { value: 'general manager', wholeWord: false },
+        { value: 'manager general', wholeWord: false },
     ],
     ['muhammad', 'muhamad', 'mohammad', 'mohamad', 'mochammad', 'mochamad'].map((value) => ({ value, wholeWord: false })),
 ];

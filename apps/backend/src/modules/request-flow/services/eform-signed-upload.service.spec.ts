@@ -127,22 +127,38 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         } as any);
         expect((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3]).toEqual({
             manager: { name: 'Alphin Santoso', jobTitle: 'Section Head QC' },
+            kadiv: null,
             gm: { name: 'Yohanes', jobTitle: 'OPERATIONAL SUPPORT' },
             omitted: [],
+            layout: 'VPN_2027',
         });
     });
 
-    it('a signer not picked yet keeps an empty column, one this requester does not need has none', async () => {
+    it('for VPN preview always uses VPN_2027 3-column layout with no omitted columns; non-VPN keeps legacy omitted rules', async () => {
         const omitted = async (account: object, formType = EFormType.VPN) => {
             const { service, eformPdf, userRepo } = setup(makeCtx());
             (userRepo.findOne as jest.Mock).mockResolvedValue({ fullName: 'Leony', siteId: 'site-1', ...account });
             await service.previewDraftPdf(REQUESTER as any, { formType, startDate: '2026-12-01', formData: {} } as any);
-            return ((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3] as { omitted: string[] }).omitted;
+            return ((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3] as { omitted: string[]; layout?: string });
         };
-        expect(await omitted({ jobTitle: 'Staff', employeeId: '1' })).toEqual([]);
-        expect(await omitted({ eformSignerMode: 'GM_ONLY' })).toEqual(['MANAGER']);
-        expect(await omitted({ eformSignerMode: 'GM_ONLY' }, EFormType.WEBSITE)).toEqual([]);
-        expect(await omitted({ jobTitle: 'GENERAL MANAGER', employeeId: '1' })).toEqual(['MANAGER', 'GM']);
+        expect(await omitted({ jobTitle: 'Staff', employeeId: '1' })).toMatchObject({ omitted: [], layout: 'VPN_2027' });
+        expect(await omitted({ eformSignerMode: 'GM_ONLY' })).toMatchObject({ omitted: [], layout: 'VPN_2027' });
+        expect(await omitted({ jobTitle: 'GENERAL MANAGER', employeeId: '1' })).toMatchObject({ omitted: [], layout: 'VPN_2027' });
+        expect((await omitted({ eformSignerMode: 'GM_ONLY' }, EFormType.WEBSITE)).omitted).toEqual([]);
+        expect((await omitted({ jobTitle: 'GENERAL MANAGER', employeeId: '1' }, EFormType.WEBSITE)).omitted).toEqual(['MANAGER', 'GM']);
+    });
+
+    it('rejects VPN preview when a signer name or job title cannot fit in 6 pt x 2 lines, and rejects kadiv on non-VPN', async () => {
+        const { service } = setup(makeCtx());
+        const tooLong = 'Kepala Divisi Pengembangan Infrastruktur Sistem Informasi Teknologi Korporat Regional';
+        await expect(service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.VPN, startDate: '2026-12-01', endDate: '2027-02-28',
+            kadiv: { name: 'Raka Putra', jobTitle: tooLong },
+        } as any)).rejects.toThrow(/Kadiv:.*jabatan.*terlalu panjang/i);
+        await expect(service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.WEBSITE, startDate: '2026-12-01',
+            kadiv: { name: 'Raka Putra', jobTitle: 'Kadiv' },
+        } as any)).rejects.toThrow(/Kolom Kadiv hanya berlaku untuk E-Form VPN 2027/i);
     });
 
     it('includes active cross-site signers in draft preview and works when requester has no siteId', async () => {
@@ -158,8 +174,10 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         } as any);
         expect((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3]).toEqual({
             manager: { name: 'Alphin Santoso', jobTitle: 'Kepala QC' },
+            kadiv: null,
             gm: { name: 'Willy Hartono', jobTitle: 'GM ICT' },
             omitted: [],
+            layout: 'VPN_2027',
         });
     });
 
@@ -335,6 +353,14 @@ describe('EformSignedUploadService.revise & getFile', () => {
         await expect(service.getFile({ userId: 'it-other', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-2' }, TID, UPID, FID))
             .rejects.toBeInstanceOf(ForbiddenException);
         await expect(setup(makeCtx(), null).service.getFile({ userId: 'req-1', role: UserRole.USER, siteId: 'site-1' }, TID, UPID, FID))
+            .rejects.toBeInstanceOf(NotFoundException);
+
+        // kadivId (including cross-site ICT) can open normal uploads, never DISCARDED ones.
+        const kadivCtx = makeCtx();
+        Object.assign(kadivCtx.flow, { kadivId: 'kadiv-1' });
+        await expect(setup(kadivCtx, row).service.getFile({ userId: 'kadiv-1', role: UserRole.USER, siteId: 'site-9' }, TID, UPID, FID))
+            .resolves.toMatchObject({ fileName: 'ttd.pdf' });
+        await expect(setup(kadivCtx, { ...row, status: 'DISCARDED' }).service.getFile({ userId: 'kadiv-1', role: UserRole.AGENT, siteId: 'site-2' }, TID, UPID, FID))
             .rejects.toBeInstanceOf(NotFoundException);
     });
 });

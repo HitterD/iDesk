@@ -268,6 +268,39 @@ describe('FinalDocumentService', () => {
             expect(made).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'TEXT_TOO_LONG' });
             expect(await readText(made.shared)).toHaveLength(2);
         });
+
+        it('VPN_2027 digitally signed upload produces TWO_PAGE / DIGITALLY_SIGNED with 3 columns, neutral note, and keeps the original file untouched', async () => {
+            const { readFileSync } = require('fs');
+            const { createHash } = require('crypto');
+            const { stampDocumentNumber } = require('../../eform-request/signed-form-number-stamp');
+            const digitalBytes = Buffer.concat([form.pdf, Buffer.from('\n% /Type /Sig /ByteRange [0 100 200 300] ')]);
+            const fileName = `${STORED.slice(0, -3)}dig.pdf`;
+            const fullPath = join(SIGNED_FORM_UPLOAD_PATH, fileName);
+            put(SIGNED_FORM_UPLOAD_PATH, fileName, digitalBytes);
+            upload.files![0].storedName = fileName;
+            const shaBefore = createHash('sha256').update(digitalBytes).digest('hex');
+
+            // Renumber refuses digitally signed PDF so original stays untouched.
+            await expect(stampDocumentNumber(digitalBytes, 'F/ICT/04/9999', 'F/ICT/04/8888')).resolves.toEqual({ ok: false, reason: 'DIGITALLY_SIGNED' });
+
+            const ctx2027 = () => ({
+                ...ctx(),
+                flow: { id: 'flow-1', documentVersion: 4, signerRuleVersion: 'VPN_2027', signerPolicy: 'STANDARD', managerName: 'Wulan', managerJobTitle: 'Kadep', kadivName: 'Raka', kadivJobTitle: 'Kadiv', gmName: 'Bimo', gmJobTitle: 'GM' },
+            });
+            const made = await service().build(ctx2027() as never, 5, input(), manager as never);
+            expect(made).toMatchObject({ form: 'TWO_PAGE', twoPageReason: 'DIGITALLY_SIGNED', source: { kind: 'UPLOAD', uploadId: UPLOAD_ID } });
+            const page1 = (await readText(made.full!))[0].map((t) => t.str).join('|');
+            expect(page1).toContain('Kadep');
+            expect(page1).toContain('Kadiv');
+            expect(page1).toContain('GM');
+            expect(page1).not.toContain('TTD basah');
+            expect(page1.match(/TTD: lihat halaman 2/g)).toHaveLength(4);
+
+            // Original bytes on disk are completely unchanged and still contain signature markers.
+            const diskBytes = readFileSync(fullPath);
+            expect(createHash('sha256').update(diskBytes).digest('hex')).toBe(shaBefore);
+            expect(diskBytes.toString('latin1')).toContain('/ByteRange');
+        });
     });
 
     describe('the signed end date (Q21)', () => {

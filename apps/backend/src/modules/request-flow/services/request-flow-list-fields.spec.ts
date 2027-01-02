@@ -118,5 +118,29 @@ describe('loadFlowListFields', () => {
             flowPhaseLabel: 'Ditutup tanpa pemberian akses',
             administrativeClosureReason: 'Bukti belum masuk',
         });
+        expect(String(manager.query.mock.calls[0][0])).toContain('f."kadivId"');
+        expect(String(manager.query.mock.calls[0][0])).toContain('f."signerRuleVersion"');
+    });
+
+    it('propagates signerRuleVersion for VPN_2027 E-Form rows and omits it on legacy rows', async () => {
+        const manager = {
+            query: jest.fn(async () => [
+                {
+                    ticketId: 't-new', kind: 'EFORM', formType: 'VPN', signerRuleVersion: 'VPN_2027',
+                    status: 'AWAITING_SIGNED_UPLOAD', route: 'MANAGER_GM', returnedReason: null,
+                    managerId: null, kadivId: 'k-1', gmId: 'g-1', requesterId: 'r',
+                    managerSigned: false, gmSigned: false, hasOpenSchedule: false,
+                },
+                {
+                    ticketId: 't-old', kind: 'EFORM', formType: 'VPN', signerRuleVersion: null,
+                    status: 'AWAITING_SIGNED_UPLOAD', route: 'MANAGER_GM', returnedReason: null,
+                    managerId: 'm-1', kadivId: null, gmId: 'g-1', requesterId: 'r',
+                    managerSigned: false, gmSigned: false, hasOpenSchedule: false,
+                },
+            ]),
+        };
+        const map = await loadFlowListFields(manager as never, [{ id: 't-new' }, { id: 't-old' }], IT);
+        expect(map.get('t-new')?.signerRuleVersion).toBe('VPN_2027');
+        expect(map.get('t-old')?.signerRuleVersion).toBeUndefined();
     });
 });

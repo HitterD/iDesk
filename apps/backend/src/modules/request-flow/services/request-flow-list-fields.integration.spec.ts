@@ -49,7 +49,7 @@ maybeDescribe('RequestFlow SQL list & approvals (integration, real Postgres)', (
             await runner.query(`CREATE TEMP TABLE eform_approvals ("id" uuid, "eformRequestId" uuid, "role" text, "action" text, "actionAt" timestamptz) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE eform_signed_uploads ("id" uuid, "eformRequestId" uuid, "status" text, "version" int) ON COMMIT DROP`);
             await runner.query(`CREATE TEMP TABLE installation_schedules ("id" uuid, "requestId" uuid, "status" text, "scheduledStart" timestamptz, "scheduledEnd" timestamptz, "startedAt" timestamptz, "createdAt" timestamptz) ON COMMIT DROP`);
-            await runner.query(`CREATE TEMP TABLE request_flows ("id" uuid, "ticketId" uuid, "kind" text, "route" text, "returnedReason" text, "managerId" uuid, "gmId" uuid, "hardwareRequestId" uuid, "eformRequestId" uuid, "reviewedAt" timestamptz, "createdAt" timestamptz, "updatedAt" timestamptz) ON COMMIT DROP`);
+            await runner.query(`CREATE TEMP TABLE request_flows ("id" uuid, "ticketId" uuid, "kind" text, "route" text, "returnedReason" text, "managerId" uuid, "kadivId" uuid, "gmId" uuid, "signerRuleVersion" varchar(16), "hardwareRequestId" uuid, "eformRequestId" uuid, "reviewedAt" timestamptz, "createdAt" timestamptz, "updatedAt" timestamptz) ON COMMIT DROP`);
 
             await runner.query(`INSERT INTO users ("id", "fullName", "isActive") VALUES
                 ($1, 'Pemohon', true), ($2, 'GM Aktif', true), ($3, 'GM Nonaktif', false), ($4, 'ICT Agent', true)`,
