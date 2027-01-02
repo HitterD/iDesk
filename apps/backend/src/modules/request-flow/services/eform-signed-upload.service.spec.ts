@@ -145,6 +145,24 @@ describe('EformSignedUploadService.previewDraftPdf', () => {
         expect(await omitted({ jobTitle: 'GENERAL MANAGER', employeeId: '1' })).toEqual(['MANAGER', 'GM']);
     });
 
+    it('includes active cross-site signers in draft preview and works when requester has no siteId', async () => {
+        const { service, eformPdf, userRepo } = setup(makeCtx());
+        (userRepo.findOne as jest.Mock).mockImplementation(async (opts: { where: { id?: string } }) => {
+            if (opts.where.id === 'gm-other') return { id: 'gm-other', fullName: 'Willy Hartono', jobTitle: 'GM ICT', siteId: 'site-2' };
+            if (opts.where.id === 'boss-same') return { id: 'boss-same', fullName: 'Alphin Santoso', jobTitle: 'Kepala QC', siteId: 'site-1' };
+            return { fullName: 'Leony Rustandy', jobTitle: 'QA', siteId: null, department: { name: 'QC' } };
+        });
+        await service.previewDraftPdf(REQUESTER as any, {
+            formType: EFormType.VPN, startDate: '2026-12-01', endDate: '2027-02-28', formData: { alasan: 'Dinas' },
+            manager: { userId: 'boss-same' }, gm: { userId: 'gm-other' },
+        } as any);
+        expect((eformPdf.generatePdf.mock.calls.at(-1) as unknown[])[3]).toEqual({
+            manager: { name: 'Alphin Santoso', jobTitle: 'Kepala QC' },
+            gm: { name: 'Willy Hartono', jobTitle: 'GM ICT' },
+            omitted: [],
+        });
+    });
+
     it('keeps IN_APP mode for SYNOLOGY_NAS or useAppApproval=true', async () => {
         const { service, eformPdf } = setup(makeCtx());
         await service.previewDraftPdf(REQUESTER as any, {

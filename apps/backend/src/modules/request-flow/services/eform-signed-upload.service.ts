@@ -198,13 +198,13 @@ export class EformSignedUploadService {
         return { buffer, fileName };
     }
 
-    /** Draft picks may be half filled: print what is known; a registered pick must be an active user of the requester's site. */
+    /** Draft picks may be half filled: print what is known; a registered pick must be an active user. */
     private async previewApprovers(requester: User | null, dto: PreviewEformPdfDto): Promise<ApproverSnapshots> {
         const snapshot = async (pick?: ApproverPickDto): Promise<ApproverSnapshot | null> => {
             if (!pick) return null;
             if (!pick.userId) return { name: pick.name, jobTitle: pick.jobTitle };
-            const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
-            if (!person || !requester?.siteId || person.siteId !== requester.siteId) return null;
+            const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle'] });
+            if (!person) return null;
             return { name: person.fullName, jobTitle: pick.jobTitle?.trim() || person.jobTitle };
         };
         // A signer still missing prints an empty column, but not one this requester does not need.
