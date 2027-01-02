@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const SAVE_DELAY_MS = 500;
 
-export const draftKey = (userId: string, kind: 'hardware' | 'eform' | `eform-renew-${string}`): string => `idesk:req-draft:${userId}:${kind}`;
+export const draftKey = (userId: string, kind: 'hardware' | 'eform' | `eform-renew-${string}` | `eform-for-${string}`): string => `idesk:req-draft:${userId}:${kind}`;
 
 /** True when a saved draft exists for this key (storage errors count as none). */
 export function hasRequestDraft(key: string): boolean {

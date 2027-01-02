@@ -1,3 +1,4 @@
+import { UserRole } from '../../users/enums/user-role.enum';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import type { FlowContext } from './request-flow-reader';
 
@@ -129,5 +130,43 @@ describe('RequestFlowNotifier.tellIctOnIssue', () => {
         notifications.send.mockClear();
         await notifier.tellIctOnIssue(withTicket({ assignedToId: 'it-1' }), 'it-1', 'Password salah');
         expect(notifications.send).not.toHaveBeenCalled();
+    });
+});
+
+describe('RequestFlowNotifier.tellCreatedOnBehalf', () => {
+    it('sends an in-app notification to the target requester with their portal link', async () => {
+        const { notifier, notifications } = setup();
+        await notifier.tellCreatedOnBehalf({
+            ticketId: 't-del',
+            ticketNumber: '020127-SLS-0001',
+            title: 'Akses VPN',
+            requesterId: 'req-target',
+            requesterRole: UserRole.USER,
+            creatorName: 'Nadia Kusuma',
+            needsSignedForm: true,
+        });
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'req-target',
+            type: 'TICKET_UPDATED',
+            title: 'E-Form dibuatkan untuk Anda',
+            message: expect.stringContaining('Nadia Kusuma'),
+            ticketId: 't-del',
+            link: '/client/tickets/t-del',
+        }));
+
+        notifications.send.mockClear();
+        await notifier.tellCreatedOnBehalf({
+            ticketId: 't-del-2',
+            ticketNumber: '020127-SLS-0002',
+            title: 'Akses VPN',
+            requesterId: 'mgr-target',
+            requesterRole: UserRole.MANAGER,
+            creatorName: 'Nadia Kusuma',
+            needsSignedForm: false,
+        });
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'mgr-target',
+            link: '/tickets/t-del-2',
+        }));
     });
 });

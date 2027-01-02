@@ -441,5 +441,19 @@ describe('RequestFlowQueryService.view', () => {
             const none = vpn2027Ctx({ managerId: null, managerName: null, kadivId: null, kadivName: null, gmId: null, gmName: null, route: 'NONE', signerPolicy: 'OPTIONAL' });
             expect((await setup(none).service.view(viewer('req-1'), TID)).eform?.needsSignedForm).toBe(false);
         });
+
+        it('exposes createdBy when filed for another user, exposes uploadedById, and blocks cross-site creator from reading flow/ictNote', async () => {
+            const delegated = vpn2027Ctx();
+            Object.assign(delegated.ticket, { createdById: 'it-other' });
+            const env = setup(delegated, {
+                uploads: [{ id: 'u1', version: 1, status: 'VALIDATED', uploadedById: 'it-other', createdAt: new Date(0), files: [{ id: 'f1', fileName: 'form.pdf' }] }],
+            });
+            const reqView = await env.service.view(viewer('req-1', UserRole.USER, 'site-1'), TID);
+            expect(reqView.createdBy).toEqual({ id: 'it-other', fullName: '' });
+            expect(reqView.eform?.signedUploads[0]).toMatchObject({ uploadedById: 'it-other', uploadedByName: '' });
+
+            await expect(env.service.view(viewer('it-other', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID))
+                .rejects.toBeInstanceOf(ForbiddenException);
+        });
     });
 });

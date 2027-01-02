@@ -8,6 +8,7 @@ interface EformIdentityFieldsProps {
     onChange: (change: { dept?: string; division?: string; jobTitle?: string }) => void;
     /** Shown under the fields when the values were filled from the profile. */
     hint?: boolean;
+    hintText?: string;
 }
 
 /** Department names from the master list; the fields stay free text, so a name that is not listed can still be typed. */
@@ -29,7 +30,7 @@ function useDepartmentNames(): string[] {
 }
 
 /** Applicant fields printed on the form. Filled from the profile, editable; pick from the list or type your own. */
-export function EformIdentityFields({ dept, division, jobTitle, onChange, hint }: EformIdentityFieldsProps) {
+export function EformIdentityFields({ dept, division, jobTitle, onChange, hint, hintText }: EformIdentityFieldsProps) {
     const names = useDepartmentNames();
     return (
         <>
@@ -46,7 +47,7 @@ export function EformIdentityFields({ dept, division, jobTitle, onChange, hint }
                 <input aria-label="Jabatan" placeholder="Mis. Staff IT Infrastruktur" value={jobTitle} maxLength={120} onChange={(event) => onChange({ jobTitle: event.target.value })} />
             </label>
             <datalist id="eform-dept-options">{names.map((name) => <option key={name} value={name} />)}</datalist>
-            {hint && <small className="sp-hint">Terisi otomatis dari profil Anda. Pilih dari daftar atau ketik sendiri; keduanya bisa diubah.</small>}
+            {hint && <small className="sp-hint">{hintText ?? 'Terisi otomatis dari profil Anda. Pilih dari daftar atau ketik sendiri; keduanya bisa diubah.'}</small>}
         </>
     );
 }

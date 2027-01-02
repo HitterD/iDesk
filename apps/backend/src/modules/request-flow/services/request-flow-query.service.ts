@@ -92,6 +92,8 @@ export interface RequestFlowView {
     revisions: { version: number; kind: RequestDocumentRevisionKind; label: string; actorName: string; createdAt: string; hasScan?: boolean; signedForm?: SignedFormSourceInfo; hasPdf?: boolean; correctionReason?: string }[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel: boolean;
+    /** Staff who filed this request on the requester's behalf; omitted when the requester filed it. */
+    createdBy?: { id: string; fullName: string };
     /** The access is given and the ticket is RESOLVED: until it closes by itself the requester can report an issue. */
     resolved?: { autoCloseAt: string | null };
     /** Who gave the access last, and when. */
@@ -176,7 +178,8 @@ export class RequestFlowQueryService {
         const rawGmApproverId = ctx.kind === 'EFORM'
             ? (ctx.flow.gmId ?? ctx.eform?.gmApproverId ?? ctx.eform?.currentApproverId ?? null)
             : ctx.flow.gmId;
-        const { names: people, inactive, titles } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.kadivId, rawGmApproverId]);
+        const createdById = ctx.ticket.createdById && ctx.ticket.createdById !== ctx.requesterId ? ctx.ticket.createdById : null;
+        const { names: people, inactive, titles } = await this.loadPeople([...revisions.map((r) => r.actorId), schedule?.technicianId, ctx.flow.managerId, ctx.flow.kadivId, rawGmApproverId, createdById]);
 
         const status = ctx.hardware?.status ?? ctx.eform!.status;
         const waitingOnGm = (ctx.kind === 'EFORM' && status === EFormStatus.PENDING_GM)
@@ -255,6 +258,7 @@ export class RequestFlowQueryService {
             })),
             viewerRoleInFlow: role,
             canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
+            ...(createdById ? { createdBy: { id: createdById, fullName: people.get(createdById) ?? '' } } : {}),
             ...(resolved ? { resolved: { autoCloseAt: isoOrNull(ctx.ticket.resolutionDeadlineAt) } } : {}),
             ...(grant ? { grantedBy: { name: (grant.actorId && people.get(grant.actorId)) || '', at: grant.createdAt.toISOString() } } : {}),
             ...(accessIssue ? { accessIssue } : {}),
@@ -444,7 +448,7 @@ export class RequestFlowQueryService {
             needsSignedForm: eform.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(ctx.flow),
             canChangeSignedForm: !signedFormRefusal(eform, { isRequester: viewer.userId === ctx.requesterId, isIct: role === 'ICT' }),
             canRepairDocument: !repairRefusal(eform, role === 'ICT', localDateKey(this.now(), DEFAULT_TIMEZONE)),
-            signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName)),
+            signedUploads: uploads.map((u) => signedUploadView(u, uploadPeople, ctx.requesterName, ctx.requesterId)),
         };
     }
 }

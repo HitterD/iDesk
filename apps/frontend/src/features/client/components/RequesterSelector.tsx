@@ -7,11 +7,12 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import api from '@/lib/api';
 
-interface RequesterOption {
+export interface RequesterOption {
     id: string;
     fullName: string;
     jobTitle?: string;
     department?: { name: string };
+    site?: { code?: string; name?: string };
 }
 
 interface RequesterSelectorProps {
@@ -19,14 +20,25 @@ interface RequesterSelectorProps {
     requesterId: string | null;
     onChange: (requesterId: string | null) => void;
     currentUserId?: string;
+    label?: string;
+    onSelectOption?: (option: RequesterOption | null) => void;
 }
+
+const subtitleOf = (u: RequesterOption): string =>
+    [u.jobTitle, u.department?.name, u.site?.code ?? u.site?.name].filter(Boolean).join(' • ');
 
 /**
  * Staff-only "Requester" field: file the ticket for yourself or on behalf of
  * another user. The ticket then shows in that user's portal and in the staff
- * member's "Tiket yang saya buat".
+ * member's "Tiket yang saya buat". Never displays NIK.
  */
-export const RequesterSelector: React.FC<RequesterSelectorProps> = ({ requesterId, onChange, currentUserId }) => {
+export const RequesterSelector: React.FC<RequesterSelectorProps> = ({
+    requesterId,
+    onChange,
+    currentUserId,
+    label = 'Requester',
+    onSelectOption,
+}) => {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [forOther, setForOther] = useState(requesterId !== null);
@@ -42,21 +54,24 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({ requesterI
     });
 
     const filtered = useMemo(
-        () => users.filter(u => `${u.fullName} ${u.jobTitle ?? ''} ${u.department?.name ?? ''}`.toLowerCase().includes(search.toLowerCase())),
+        () => users.filter(u => `${u.fullName} ${u.jobTitle ?? ''} ${u.department?.name ?? ''} ${u.site?.code ?? ''} ${u.site?.name ?? ''}`.toLowerCase().includes(search.toLowerCase())),
         [users, search],
     );
     const selected = users.find(u => u.id === requesterId);
 
     const choose = (other: boolean) => {
         setForOther(other);
-        if (!other) onChange(null);
+        if (!other) {
+            onSelectOption?.(null);
+            onChange(null);
+        }
     };
 
     return (
         <div className="space-y-2">
             <span id="requester-selector-label" className="text-xs font-bold text-foreground flex items-center gap-1.5 tracking-wide">
                 <Users className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                Requester
+                {label}
             </span>
             <div role="radiogroup" aria-labelledby="requester-selector-label" className="grid grid-cols-2 gap-2">
                 {[
@@ -95,8 +110,7 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({ requesterI
                                 <span className="flex flex-col items-start overflow-hidden">
                                     <span className="w-full truncate text-left text-sm font-bold text-foreground">{selected.fullName}</span>
                                     <span className="w-full truncate text-left text-xs text-muted-foreground">
-                                        {selected.jobTitle}
-                                        {selected.department?.name ? ` • ${selected.department.name}` : ''}
+                                        {subtitleOf(selected)}
                                     </span>
                                 </span>
                             ) : (
@@ -130,6 +144,7 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({ requesterI
                                     key={u.id}
                                     type="button"
                                     onClick={() => {
+                                        onSelectOption?.(u);
                                         onChange(u.id);
                                         setOpen(false);
                                         setSearch('');
@@ -142,8 +157,7 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({ requesterI
                                     <span className="flex flex-1 flex-col overflow-hidden">
                                         <span className="truncate text-sm font-bold text-foreground">{u.fullName}</span>
                                         <span className="truncate text-xs text-muted-foreground">
-                                            {u.jobTitle}
-                                            {u.department?.name ? ` • ${u.department.name}` : ''}
+                                            {subtitleOf(u)}
                                         </span>
                                     </span>
                                     <Check className={cn('ml-auto h-4 w-4 text-primary', requesterId === u.id ? 'opacity-100' : 'opacity-0')} />

@@ -128,18 +128,22 @@ export class RequestFlowController {
     async approverOptions(
         @Request() req: { user: AuthenticatedUser },
         @Query('q') q: string | undefined,
+        @Query('requesterId') requesterId: string | undefined,
         @Res({ passthrough: true }) res: Response,
     ) {
-        const { items, truncated } = await this.approverDirectory.search(req.user.userId, q?.slice(0, 80));
+        const { items, truncated } = await this.approverDirectory.searchForRequester(req.user, q?.slice(0, 80), requesterId);
         res.setHeader(APPROVER_TRUNCATED_HEADER, String(truncated));
         return items;
     }
 
     @Get('eform/signer-policy')
     @Roles(...REQUESTER_ROLES)
-    @ApiOperation({ summary: 'Which signers my own E-Form has to name, from my level as the server knows it' })
-    signerPolicy(@Request() req: { user: AuthenticatedUser }) {
-        return this.flows.signerPolicy(req.user);
+    @ApiOperation({ summary: 'Which signers my own E-Form (or target user for Admin/OPS) has to name, from server level' })
+    signerPolicy(
+        @Request() req: { user: AuthenticatedUser },
+        @Query('requesterId') requesterId?: string,
+    ) {
+        return this.flows.signerPolicy(req.user, requesterId);
     }
 
     @Get('eform/signer-policy/preview')

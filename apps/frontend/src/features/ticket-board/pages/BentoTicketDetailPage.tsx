@@ -364,7 +364,7 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         if (tab !== 'chat') setIsHeaderCompact(false);
     };
 
-    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, onOpenDocument: () => handleTabChange('document') };
+    const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, createdBy: ticket.createdBy ?? null, onOpenDocument: () => handleTabChange('document') };
     const requestKind = requestFlow?.kind ?? ticket.requestKind ?? (ticket.ticketType === 'HARDWARE_REQUEST' ? 'HARDWARE' : 'EFORM');
 
     const sidebarEl = (

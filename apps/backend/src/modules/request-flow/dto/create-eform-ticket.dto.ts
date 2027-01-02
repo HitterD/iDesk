@@ -1,6 +1,6 @@
 import { OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 import { ApproverPickDto } from './approver-pick.dto';
 import { CreateEFormRequestDto } from '../../eform-request/dto/create-eform-request.dto';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
@@ -31,14 +31,19 @@ export class CreateEformTicketDto extends OmitType(CreateEFormRequestDto, ['gmAp
     @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
     gm?: ApproverPickDto;
 
+    /** Optional target requester (ADMIN and AGENT_OPERATIONAL_SUPPORT only; enforced in RequestFlowService). */
+    @IsOptional()
+    @IsUUID()
+    requesterId?: string;
+
     /** Legacy toggle: true = in-app manager/GM approval; false/omitted = simple paper-upload flow (except NAS). */
     @IsOptional()
     @IsBoolean()
     useAppApproval?: boolean;
 
-    /** Requester signature PNG data URL: required in legacy/NAS flow (unless useSavedSignature), optional in simple flow. */
+    /** Requester signature PNG data URL: required in legacy/NAS flow (unless useSavedSignature or delegated for server auth check), optional in simple flow. */
     @ValidateIf((o: CreateEformTicketDto) =>
-        Boolean(o.signatureData) || ((o.useAppApproval === true || o.formType === EFormType.SYNOLOGY_NAS) && !o.useSavedSignature),
+        Boolean(o.signatureData) || (!o.requesterId && (o.useAppApproval === true || o.formType === EFormType.SYNOLOGY_NAS) && !o.useSavedSignature),
     )
     @IsString()
     @MaxLength(HARDWARE_TICKET_LIMITS.signatureMaxChars)

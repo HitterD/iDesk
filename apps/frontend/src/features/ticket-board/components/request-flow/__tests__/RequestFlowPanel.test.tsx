@@ -115,6 +115,32 @@ describe('RequestFlowPanel', () => {
         await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/remind`, {}));
     });
 
+    it('shows "Dibuat oleh <pembuat> untuk <pemohon>" and the signed-form uploader when delegated', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/request-flow/') ? view('fulfill', 'ICT', {
+                createdBy: { id: 'it-1', fullName: 'Nadia Kusuma' },
+                eform: {
+                    formType: 'VPN', approvalMode: 'PAPER_UPLOAD', documentNumber: 'F/ICT/04/0031',
+                    startDate: '2027-01-01', endDate: '2027-12-31', fields: {}, hasCredentials: false, requiresGm: true,
+                    signedUploads: [{
+                        id: 'u-1', version: 1, status: 'PENDING_REVIEW', revisionReason: null,
+                        uploadedById: 'it-1', uploadedByName: 'Nadia Kusuma', reviewedById: null, reviewedAt: null,
+                        createdAt: '2027-01-02T02:00:00.000Z',
+                        files: [{ id: 'f-1', fileName: 'form-vpn.pdf', mimeType: 'application/pdf', sizeBytes: 1200 }],
+                    }],
+                },
+            }) : [],
+        }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <RequestFlowPanel ticketId={TID} ticketNumber="020127-SLS-0001" requesterId="req-1" requesterName="Rina Kirana" />
+            </QueryClientProvider>,
+        );
+        expect(await screen.findByText(/Dibuat oleh Nadia Kusuma untuk Rina Kirana\./)).toBeInTheDocument();
+        expect(screen.getByText(/Form ber-TTD diunggah oleh Nadia Kusuma\./)).toBeInTheDocument();
+    });
+
     it('the install report asks an asset code only for the units that arrived', async () => {
         const item = (id: string, name: string, deliveryStatus: string) => ({ id, name, quantity: 1, note: null, recipient: 'Leony', deliveryStatus, procurementDecision: null, vendor: null, actualCost: null, invoiceNumber: null, invoiceDate: null });
         const schedule = { id: 's-1', slots: [{ start: '2026-11-25T02:00:00Z', end: '2026-11-25T03:00:00Z' }], chosen: 0, technicianName: 'Yudi', status: 'IN_PROGRESS', resched: 0, note: null };

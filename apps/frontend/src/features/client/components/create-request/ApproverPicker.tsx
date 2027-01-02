@@ -16,6 +16,8 @@ interface ApproverPickerProps {
     badgeText?: string;
     /** A short rule under the field (below it, so the fields stay on one line). */
     hint?: string;
+    /** When filing on behalf of another user (Admin/OPS Support only). */
+    requesterId?: string;
     value: ApproverPick;
     onChange: (next: ApproverPick) => void;
 }
@@ -26,7 +28,7 @@ const TRUNCATED_HINT = '30 hasil pertama. Perjelas nama atau jabatan.';
 const RANKING_HINT = 'Site pemohon ditampilkan lebih dulu.';
 
 /** Searchable cross-site employee list (requester's site ranked first); picking fills name and job title. */
-export function ApproverPicker({ label, optional = false, badgeText, hint, value, onChange }: ApproverPickerProps) {
+export function ApproverPicker({ label, optional = false, badgeText, hint, requesterId, value, onChange }: ApproverPickerProps) {
     const id = useId();
     const [open, setOpen] = useState(false);
     const [term, setTerm] = useState('');
@@ -50,10 +52,12 @@ export function ApproverPicker({ label, optional = false, badgeText, hint, value
     }, [term]);
 
     const { data, isLoading } = useQuery<ApproverSearchResult>({
-        queryKey: ['eform-approver-options', query],
+        queryKey: ['eform-approver-options', requesterId ?? 'self', query],
         enabled: open,
         queryFn: async () => {
-            const res = await api.get('/request-flow/eform/approver-options', { params: { q: query || undefined } });
+            const res = await api.get('/request-flow/eform/approver-options', {
+                params: { q: query || undefined, ...(requesterId ? { requesterId } : {}) },
+            });
             const items = Array.isArray(res?.data) ? (res.data as ApproverOption[]) : [];
             const truncated = headerOf(res?.headers, 'x-approver-truncated')?.toLowerCase() === 'true';
             return { items, truncated };

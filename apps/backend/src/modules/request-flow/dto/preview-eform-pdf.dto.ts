@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-    ValidateNested, IsArray, IsBoolean, IsEnum, IsIn, IsISO8601, IsObject, IsOptional, IsString, Matches, MaxLength, Validate,
+    ValidateNested, IsArray, IsBoolean, IsEnum, IsIn, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Validate,
     type ValidatorConstraintInterface, ValidatorConstraint,
 } from 'class-validator';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
@@ -30,6 +30,10 @@ class MaxFormDataBytesConstraint implements ValidatorConstraintInterface {
 
 /** Draft payload sent by the Create E-Form page to render a live inline/downloadable PDF before submission. */
 export class PreviewEformPdfDto {
+    /** Optional target requester (ADMIN and AGENT_OPERATIONAL_SUPPORT only; enforced in EformSignedUploadService). */
+    @IsOptional() @IsUUID()
+    requesterId?: string;
+
     @IsEnum(EFormType)
     formType: EFormType;
 

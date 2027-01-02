@@ -92,6 +92,7 @@ describe('RequestFlowController roles', () => {
         const items = [{ id: 'u-1', fullName: 'Willy Hartono', jobTitle: 'GM ICT', department: 'ICT', site: 'JTB' }];
         const approverDirectory = {
             search: jest.fn().mockResolvedValueOnce({ items, truncated: true }),
+            searchForRequester: jest.fn().mockResolvedValueOnce({ items, truncated: true }),
             searchForTicket: jest.fn().mockResolvedValueOnce({ items, truncated: false }),
         };
         const ctrl = new RequestFlowController(
@@ -102,12 +103,25 @@ describe('RequestFlowController roles', () => {
         const res = { setHeader: jest.fn() };
         const req = { user: { userId: 'u-me', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-krw' } as any };
 
-        const first = await ctrl.approverOptions(req, 'gm', res as any);
+        const first = await ctrl.approverOptions(req, 'gm', '22222222-3333-4444-8555-666666666666', res as any);
         expect(first).toEqual(items);
+        expect(approverDirectory.searchForRequester).toHaveBeenCalledWith(req.user, 'gm', '22222222-3333-4444-8555-666666666666');
         expect(res.setHeader).toHaveBeenNthCalledWith(1, 'X-Approver-Truncated', 'true');
 
         const second = await ctrl.ticketApproverOptions(req, 't-1', 'gm', res as any);
         expect(second).toEqual(items);
         expect(res.setHeader).toHaveBeenNthCalledWith(2, 'X-Approver-Truncated', 'false');
+    });
+
+    it('signerPolicy forwards req.user and optional requesterId to RequestFlowService', async () => {
+        const flows = { signerPolicy: jest.fn().mockResolvedValue({ policy: 'GM_ONLY' }) };
+        const ctrl = new RequestFlowController(
+            flows as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never, null as never, null as never,
+        );
+        const req = { user: { userId: 'u-me', role: UserRole.ADMIN, siteId: 'site-1' } as any };
+        await ctrl.signerPolicy(req, '22222222-3333-4444-8555-666666666666');
+        expect(flows.signerPolicy).toHaveBeenCalledWith(req.user, '22222222-3333-4444-8555-666666666666');
     });
 });

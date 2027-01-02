@@ -398,3 +398,54 @@ describe('EformSignedUploadService: older requests signed in the app', () => {
         await expect(setup(inApp(), null).service.discard(ICT, TID, UPID)).rejects.toBeInstanceOf(NotFoundException);
     });
 });
+
+describe('EformSignedUploadService.previewDraftPdf delegation (PR 3)', () => {
+    const TARGET_ID = '22222222-3333-4444-8555-666666666666';
+
+    it.each([
+        UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN, UserRole.AGENT_ORACLE, UserRole.AGENT_MOBILE_DEV, UserRole.MANAGER,
+    ])('rejects %s previewing a draft PDF for another user with 403', async (role) => {
+        const { service, eformPdf } = setup(makeCtx());
+        await expect(service.previewDraftPdf({ userId: 'it-1', role, siteId: 'site-1', fullName: 'Actor' } as any, {
+            formType: EFormType.VPN,
+            requesterId: TARGET_ID,
+            startDate: '2027-01-02',
+            endDate: '2027-02-02',
+        })).rejects.toBeInstanceOf(ForbiddenException);
+        expect(eformPdf.generatePdf).not.toHaveBeenCalled();
+    });
+
+    it('uses target requester identity/policy, rejects SYNOLOGY_NAS, and never attaches creator signature', async () => {
+        const { service, eformPdf, userRepo } = setup(makeCtx());
+        const target = {
+            id: TARGET_ID, fullName: 'Rina Kirana', email: 'rina@example.test', isActive: true,
+            jobTitle: 'Manager Penjualan', employeeId: '10999', department: { name: 'Penjualan' }, site: { code: 'BDG', name: 'Bandung' },
+        };
+        userRepo.findOne.mockResolvedValue(target as any);
+        const userSignatures = { prepareSigningSnapshot: jest.fn() };
+        Object.assign(service, { userSignatures });
+
+        await expect(service.previewDraftPdf({ userId: 'it-1', role: UserRole.ADMIN, siteId: 'site-1', fullName: 'Nadia' } as any, {
+            formType: EFormType.SYNOLOGY_NAS,
+            requesterId: TARGET_ID,
+            startDate: '2027-01-02',
+        })).rejects.toThrow(/Synology NAS/i);
+
+        const res = await service.previewDraftPdf({ userId: 'it-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-1', fullName: 'Nadia' } as any, {
+            formType: EFormType.WEBSITE,
+            requesterId: TARGET_ID,
+            startDate: '2027-01-02',
+            useSavedSignature: true,
+            signatureData: 'data:image/png;base64,CREATOR_SIG',
+        });
+
+        expect(userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
+        const [draftReq] = eformPdf.generatePdf.mock.calls[0] as unknown as [any];
+        expect(draftReq.requesterId).toBe(TARGET_ID);
+        expect(draftReq.requesterName).toBe('Rina Kirana');
+        expect(draftReq.requesterDepartment).toBe('Penjualan');
+        expect(draftReq.requesterJobTitle).toBe('Manager Penjualan');
+        expect(draftReq.signatures).toEqual([]);
+        expect(res.fileName).toBe('F-ICT-04_WEBSITE_DRAFT_RINA-KIRANA_v1.pdf');
+    });
+});

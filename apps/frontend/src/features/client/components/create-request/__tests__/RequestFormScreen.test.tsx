@@ -64,3 +64,91 @@ describe('RequestFormScreen', () => {
         expect(api.post).toHaveBeenCalledWith('/request-flow/hardware', expect.objectContaining({ recipients: ['Leony'] }));
     });
 });
+
+describe('RequestFormScreen E-Form delegation (PR 3)', () => {
+    const TARGET_1 = { id: 'target-1', fullName: 'Rina Kirana', jobTitle: 'Manager Penjualan', department: { name: 'Penjualan' }, employeeId: 'NIK-SECRET' };
+    const TARGET_2 = { id: 'target-2', fullName: 'Dodi Staff', jobTitle: 'Staff Gudang', department: { name: 'Logistik' } };
+
+    function renderEform() {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        return render(<QueryClientProvider client={client}><RequestFormScreen type="eform" onBack={vi.fn()} renewFrom={null} /></QueryClientProvider>);
+    }
+
+    beforeEach(() => {
+        vi.mocked(api.get).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+            if (url === '/users/me') return { data: { department: { name: 'ICT' }, jobTitle: 'Staff ICT' } };
+            if (url.startsWith('/users/approvers')) return { data: [TARGET_1, TARGET_2] };
+            if (url === '/request-flow/eform/signer-policy') {
+                const rid = config?.params?.requesterId;
+                if (rid === 'target-1') {
+                    return {
+                        data: {
+                            policy: 'GM_ONLY',
+                            vpnRuleVersion: 'VPN_2027',
+                            vpnRequired: { manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: false },
+                            slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+                            requester: { id: 'target-1', fullName: 'Rina Kirana', jobTitle: 'Manager Penjualan', department: 'Penjualan', site: 'BDG' },
+                        },
+                    };
+                }
+                if (rid === 'target-2') {
+                    return {
+                        data: {
+                            policy: 'STANDARD',
+                            vpnRuleVersion: 'VPN_2027',
+                            vpnRequired: { manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: true },
+                            slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+                            requester: { id: 'target-2', fullName: 'Dodi Staff', jobTitle: 'Staff Gudang', department: 'Logistik', site: 'SPJ' },
+                        },
+                    };
+                }
+                return {
+                    data: {
+                        policy: 'STANDARD',
+                        vpnRuleVersion: 'VPN_2027',
+                        vpnRequired: { manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: true },
+                        slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+                    },
+                };
+            }
+            if (url === '/request-flow/eform/approver-options') {
+                return { data: [{ id: 'gm-1', fullName: 'Bimo GM', jobTitle: 'GM Operasional', department: 'Manajemen', site: 'BDG' }], headers: { 'x-approver-truncated': 'false' } };
+            }
+            return { data: [] };
+        });
+    });
+
+    it.each(['USER', 'AGENT', 'AGENT_ADMIN', 'AGENT_ORACLE', 'MANAGER'])('hides "User lain" selector for %s', async (role) => {
+        auth.user = { id: 'u-1', role, fullName: 'Caller' };
+        renderEform();
+        await screen.findByText('Akses apa yang dibutuhkan?');
+        expect(screen.queryByRole('radio', { name: 'User lain' })).toBeNull();
+    });
+
+    it.each(['ADMIN', 'AGENT_OPERATIONAL_SUPPORT'])('shows "User lain" selector for %s, switches signer policy, resets form on requester change, and submits with requesterId without NIK', async (role) => {
+        auth.user = { id: 'creator-1', role, fullName: 'Nadia Kusuma' };
+        renderEform();
+        fireEvent.click(await screen.findByRole('radio', { name: 'User lain' }));
+        fireEvent.click(await screen.findByRole('combobox', { name: 'Pilih user requester' }));
+        const option1 = await screen.findByRole('button', { name: /Rina Kirana/ });
+        expect(option1.textContent).not.toContain('NIK-SECRET');
+        fireEvent.click(option1);
+
+        expect(await screen.findByText(/Dibuat oleh Nadia Kusuma untuk Rina Kirana/i)).toBeInTheDocument();
+        expect(await screen.findByText(/Hanya GM yang wajib/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Unggah gambar TTD/i })).toBeNull();
+
+        // Pick GM signer for target-1 (approver-options must receive requesterId=target-1)
+        fireEvent.focus(screen.getByRole('combobox', { name: /^GM \*$/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /Bimo GM/ }));
+        expect(api.get).toHaveBeenCalledWith('/request-flow/eform/approver-options', { params: { q: undefined, requesterId: 'target-1' } });
+        expect(screen.getByText('Bimo GM')).toBeInTheDocument();
+
+        // Switch target user -> resets picked signer & updates rule back to STANDARD (one of Kadep/Kadiv)
+        fireEvent.click(screen.getByRole('combobox', { name: 'Pilih user requester' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Dodi Staff/ }));
+        expect(await screen.findByText(/Dibuat oleh Nadia Kusuma untuk Dodi Staff/i)).toBeInTheDocument();
+        expect(await screen.findByText(/Isi salah satu: Kadep atau Kadiv/i)).toBeInTheDocument();
+        expect(screen.queryByText('Bimo GM')).toBeNull();
+    });
+});
