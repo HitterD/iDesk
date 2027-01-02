@@ -430,6 +430,7 @@ export class EFormRequestService {
     const draft = await this.eformRequestRepository.findOne({ where: { id: draftId } });
     if (!draft || draft.requesterId !== userId) throw new NotFoundException('Usulan akses tidak ditemukan');
     if (draft.status !== EFormStatus.DRAFT) throw new BadRequestException('Usulan ini sudah diajukan atau dibatalkan');
+    await this.assertNotInFlow(draft.id);
     return draft;
   }
 

@@ -232,6 +232,9 @@ export class TicketCreateService {
 
     /** Events, audit, real-time fan-out and auto-assign; only for a ticket that actually committed. */
     private async announce(userId: string, user: User, finalTicket: Ticket, deferRouting = false): Promise<void> {
+        // Delegated drafts (e.g. Synology NAS handover) wait for the requester to review, sign and submit before routing to ICT.
+        const createdEvent = deferRouting ? null : this.emitCreated(user, finalTicket);
+
         // Audit log for ticket creation
         this.auditService.logAsync({
             userId,
@@ -242,9 +245,7 @@ export class TicketCreateService {
             description: `Ticket #${finalTicket.ticketNumber} created: ${finalTicket.title}`,
         });
 
-        // Delegated drafts (e.g. Synology NAS handover) wait for the requester to review, sign and submit before routing to ICT.
-        if (deferRouting) return;
-        await this.route(user, finalTicket);
+        if (createdEvent) await this.route(user, finalTicket, createdEvent);
     }
 
     /** Runs the events, fan-out and auto-assign that `deferRouting` held back; call it once the requester has submitted. */
@@ -254,10 +255,10 @@ export class TicketCreateService {
             this.logger.warn(`Deferred ticket ${ticketId} could not be routed: ticket or requester not found`);
             return;
         }
-        await this.route(ticket.user, ticket);
+        await this.route(ticket.user, ticket, this.emitCreated(ticket.user, ticket));
     }
 
-    private async route(user: User, finalTicket: Ticket): Promise<void> {
+    private emitCreated(user: User, finalTicket: Ticket): TicketCreatedEvent {
         // Domain events fire AFTER commit: listeners must only react
         // to a ticket that actually persisted (no phantom notifications on rollback).
         const createdEvent = new TicketCreatedEvent(
@@ -276,7 +277,10 @@ export class TicketCreateService {
             finalTicket.createdById ?? null,
         );
         this.eventEmitter.emit('ticket.created', createdEvent);
+        return createdEvent;
+    }
 
+    private async route(user: User, finalTicket: Ticket, createdEvent: TicketCreatedEvent): Promise<void> {
         // Site-isolated real-time fan-out (outside transaction, after commit)
         this.eventsGateway.notifyDashboardStatsUpdate((finalTicket as any).siteId ?? null);
         this.eventsGateway.notifyNewTicket({

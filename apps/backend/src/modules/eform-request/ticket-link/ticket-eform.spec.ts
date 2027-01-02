@@ -174,6 +174,16 @@ describe('EFormRequestService.createRequest completing a proposal', () => {
         await expect(service.createRequest('u-req', 'Budi', dto as any)).rejects.toThrow(BadRequestException);
     });
 
+    it('refuses a draft that lives on a request ticket (delegated NAS), before anything is written', async () => {
+        const has = jest.fn(async () => true);
+        (service as any).flows = { has };
+        await expect(service.createRequest('u-req', 'Budi', { ...dto, formType: EFormType.SYNOLOGY_NAS, managerId: undefined } as any))
+            .rejects.toThrow('Pengajuan ini diproses lewat tiketnya');
+        expect(has).toHaveBeenCalledWith(EFORM_ID);
+        expect(repo.merge).not.toHaveBeenCalled();
+        expect(repo.save).not.toHaveBeenCalled();
+    });
+
     it('refuses a VPN draft on the legacy create route with BadRequestException', async () => {
         await expect(service.createRequest('u-req', 'Budi', { ...dto, formType: EFormType.VPN } as any))
             .rejects.toThrow(new BadRequestException('Pengajuan VPN baru melalui jalur lama tidak lagi diterima karena wajib mengikuti ketentuan TTD 2027. Gunakan alur pengajuan E-Form terbaru (POST /request-flow/eform).'));

@@ -1,5 +1,6 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/infrastructure/guards/jwt-auth.guard';
+import { NotInEformFlowGuard } from './not-in-eform-flow.guard';
 import { TicketEFormService } from './ticket-eform.service';
 
 /**
@@ -18,6 +19,7 @@ export class TicketEFormController {
     }
 
     @Post('eform-request/:id/cancel-proposal')
+    @UseGuards(NotInEformFlowGuard)
     async cancelProposal(@Req() req: any, @Param('id', new ParseUUIDPipe()) id: string) {
         return { success: true, data: await this.service.cancelProposal(req.user.userId, id) };
     }
