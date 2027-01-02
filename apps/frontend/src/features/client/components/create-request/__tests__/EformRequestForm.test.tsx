@@ -31,6 +31,7 @@ async function pickApprover(slot: string, name: string) {
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(name) }));
 }
 
+const NAS_SELF_ONLY = 'Akses Synology NAS diajukan langsung oleh user sendiri.';
 const baseProps = { userId: 'u-1', userName: 'Leony', userDepartment: 'QC', today: '2026-11-23' };
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
@@ -413,26 +414,29 @@ describe('EformRequestForm VPN 2027', () => {
         expect(screen.getByLabelText('Keperluan')).toHaveValue('Dinas luar kota untuk ');
     });
 
-    it('highlights kind button when a delegated draft (eform-for-<id>) is restored from localStorage', () => {
-        localStorage.setItem(
-            draftKey('target-1', 'eform-for-target-1'),
-            JSON.stringify({ ...emptyEform('SYNOLOGY_NAS', '2026-11-23'), dept: 'Penjualan' }),
+    it('highlights kind button when a delegated draft (eform-for-<id>) is restored, but drops a saved Synology NAS one', () => {
+        const key = draftKey('target-1', 'eform-for-target-1');
+        const open = () => render(
+            <EformRequestForm {...props2027} userId="target-1" userName="Rina Kirana" userDepartment="Penjualan" requesterId="target-1" isDelegated creatorName="Nadia Kusuma" onSubmit={vi.fn()} onCancel={vi.fn()} />,
         );
-        render(
-            <EformRequestForm
-                {...props2027}
-                userId="target-1"
-                userName="Rina Kirana"
-                userDepartment="Penjualan"
-                requesterId="target-1"
-                isDelegated
-                creatorName="Nadia Kusuma"
-                onSubmit={vi.fn()}
-                onCancel={vi.fn()}
-            />,
-        );
+        localStorage.setItem(key, JSON.stringify({ ...emptyEform('WEBSITE', '2026-11-23'), dept: 'Penjualan' }));
+        open();
+        expect(screen.getByRole('button', { name: 'Website' })).toHaveAttribute('aria-pressed', 'true');
+        cleanup();
+
+        localStorage.setItem(key, JSON.stringify({ ...emptyEform('SYNOLOGY_NAS', '2026-11-23'), dept: 'Penjualan' }));
+        open();
+        expect(screen.queryByRole('button', { name: 'Synology NAS' })).toBeNull();
+        expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+        expect(screen.getByText('Detail akses VPN')).toBeInTheDocument();
+        expect(localStorage.getItem(key)).toBeNull();
+    });
+
+    it('keeps the Synology NAS option and a saved Synology NAS draft when filing for oneself', () => {
+        localStorage.setItem(draftKey('u-1', 'eform'), JSON.stringify({ ...emptyEform('SYNOLOGY_NAS', '2026-11-23'), dept: 'QC' }));
+        render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
         expect(screen.getByRole('button', { name: 'Synology NAS' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByText(/pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri/i)).toBeInTheDocument();
+        expect(screen.queryByText(NAS_SELF_ONLY)).toBeNull();
     });
 
     it('guides user to manual input when server returns 400 PDF text-fit error', async () => {
@@ -498,7 +502,7 @@ describe('EformRequestForm VPN 2027', () => {
         }
     });
 
-    it('hides creator signature controls and allows submitting a delegated Synology NAS draft without creator terms/signature', async () => {
+    it('hides creator signature controls and the Synology NAS option when filing for another user', async () => {
         const onSubmit = vi.fn(async () => undefined);
         render(
             <EformRequestForm
@@ -520,27 +524,9 @@ describe('EformRequestForm VPN 2027', () => {
         expect(screen.queryByRole('button', { name: /Pakai TTD tersimpan/i })).toBeNull();
         expect(screen.getByText(/TTD pemohon tidak ditempel saat membuat E-Form untuk user lain/i)).toBeInTheDocument();
 
-        click('Synology NAS');
-        expect(screen.getByText(/pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri/i)).toBeInTheDocument();
-        expect(screen.queryByRole('checkbox')).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'SPJ' }));
-        fireEvent.change(screen.getByLabelText('Path folder'), { target: { value: '/QC/Laporan' } });
-        click('Tambah folder');
-        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Rekap bulanan QC' } });
+        expect(screen.queryByRole('button', { name: 'Synology NAS' })).toBeNull();
+        expect(screen.getByText(NAS_SELF_ONLY)).toBeInTheDocument();
 
-        const nasBtn = screen.getByRole('button', { name: 'Kirim draf ke pemohon' });
-        expect(nasBtn).toHaveAttribute('aria-disabled', 'false');
-        fireEvent.click(nasBtn);
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-        const nasSent = onSubmit.mock.calls[0][0] as unknown as Record<string, unknown>;
-        expect(nasSent.formType).toBe('SYNOLOGY_NAS');
-        expect(nasSent.requesterId).toBe('target-1');
-        expect(nasSent.requesterName).toBe('Rina Kirana');
-        expect(nasSent.termsAccepted).toBe(false);
-        expect(nasSent).not.toHaveProperty('signatureData');
-        expect(nasSent).not.toHaveProperty('useSavedSignature');
-
-        onSubmit.mockClear();
         click('VPN');
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         click('+1 bln');

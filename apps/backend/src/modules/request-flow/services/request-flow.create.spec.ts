@@ -5,6 +5,7 @@ import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { TicketPriority, TicketType } from '../../ticketing/entities/ticket.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DELEGATION_MESSAGES, NAS_HANDOVER } from '../domain/eform-delegation';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
 import { CreateHardwareTicketDto } from '../dto/create-hardware-ticket.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
@@ -485,6 +486,8 @@ describe('RequestFlowService delegated E-Form creation (PR 3)', () => {
     };
     const creator = (role: UserRole) => ({ userId: CREATOR_ID, username: 'nadia', role, fullName: 'Nadia Kusuma', siteId: 'site-spj' });
 
+    afterEach(() => { jest.restoreAllMocks(); });
+
     function delegatedSetup(targetOverride: Record<string, unknown> | null = targetUser) {
         const w = setup();
         const notifier = {
@@ -529,10 +532,38 @@ describe('RequestFlowService delegated E-Form creation (PR 3)', () => {
         }
     });
 
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('refuses a SYNOLOGY_NAS request %s files for another user (also of another site)', async (role) => {
+        for (const termsAccepted of [true, false]) {
+            const { svc, ticketCreate, eform, notifier } = delegatedSetup();
+            await expect(svc.createEform(creator(role), eformBody({
+                requesterId: TARGET_ID, formType: EFormType.SYNOLOGY_NAS, endDate: undefined, termsAccepted,
+            }))).rejects.toThrow(new BadRequestException(DELEGATION_MESSAGES.nasSelfOnly));
+            expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+            expect(eform.createForTicket).not.toHaveBeenCalled();
+            expect(notifier.tellNasDraftReady).not.toHaveBeenCalled();
+        }
+    });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.USER])('%s still files SYNOLOGY_NAS for themselves, routed at once and not as a draft', async (role) => {
+        for (const requesterId of [undefined, CREATOR_ID]) {
+            const { svc, ticketCreate, eform, notifier } = delegatedSetup();
+            await svc.createEform(creator(role), eformBody({ requesterId, formType: EFormType.SYNOLOGY_NAS, endDate: undefined }));
+            const call = ticketCreate.createTicketWithin.mock.calls[0] as any[];
+            expect(call[0]).toBe(CREATOR_ID);
+            expect(call[1]).not.toHaveProperty('requesterId');
+            expect(call[3]).toBeUndefined();
+            const filed = eform.createForTicket.mock.calls[0] as any[];
+            expect(filed[3]).toMatchObject({ approvalMode: 'IN_APP', termsAccepted: true, signatureData: SIGNATURE });
+            expect(filed[6]).toBeUndefined();
+            expect(notifier.tellNasDraftReady).not.toHaveBeenCalled();
+        }
+    });
+
     it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])(
-        '%s creates delegated SYNOLOGY_NAS as a draft for requester review/sign without creator signature or immediate routing',
+        'with the handover switched on, %s creates delegated SYNOLOGY_NAS as a draft for requester review/sign without creator signature or immediate routing',
         async (role) => {
             const { svc, ticketCreate, eform, saved, notifier, userSignatures } = delegatedSetup();
+            jest.replaceProperty(NAS_HANDOVER, 'enabled', true);
             const res = await svc.createEform(creator(role), eformBody({
                 requesterId: TARGET_ID,
                 formType: EFormType.SYNOLOGY_NAS,

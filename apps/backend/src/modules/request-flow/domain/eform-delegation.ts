@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import type { Repository } from 'typeorm';
+import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 
@@ -15,7 +16,19 @@ export const DELEGATION_MESSAGES = {
     invalidRequester: 'Pemohon yang dipilih tidak valid',
     inactiveRequester: 'Pemohon yang dipilih tidak ditemukan atau tidak aktif',
     inAppDeferred: 'Pengajuan dengan alur persetujuan aplikasi tidak dapat dibuatkan atas nama user lain',
+    nasSelfOnly: 'Akses Synology NAS diajukan langsung oleh user sendiri, tidak dapat dibuatkan atas nama user lain.',
+    nasDraftClosed: 'Akses Synology NAS diajukan langsung oleh user sendiri. Batalkan draf ini, lalu buat pengajuan Synology NAS baru dari akun Anda.',
 } as const;
+
+/** Handover of a Synology NAS draft from ICT to its requester. Switched off: everyone files Synology NAS for themselves. */
+export const NAS_HANDOVER: { enabled: boolean } = { enabled: false };
+
+/** Refuses a Synology NAS request filed for another user while the handover is switched off. */
+export function assertNasFiledForSelf(isDelegated: boolean, formType: EFormType): void {
+    if (isDelegated && formType === EFormType.SYNOLOGY_NAS && !NAS_HANDOVER.enabled) {
+        throw new BadRequestException(DELEGATION_MESSAGES.nasSelfOnly);
+    }
+}
 
 export const canDelegateEform = (role: UserRole): boolean => EFORM_DELEGATION_ROLES.includes(role);
 

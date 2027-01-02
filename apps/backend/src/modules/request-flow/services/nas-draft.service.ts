@@ -9,6 +9,7 @@ import { NotificationCenterService } from '../../notifications/notification-cent
 import { TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { TicketCreateService } from '../../ticketing/services/ticket-create.service';
 import { UserSignatureService } from '../../users/user-signature.service';
+import { DELEGATION_MESSAGES, NAS_HANDOVER } from '../domain/eform-delegation';
 import type { SubmitNasDraftDto } from '../dto/submit-nas-draft.dto';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
@@ -59,6 +60,7 @@ export class NasDraftService {
         // Check requester ownership BEFORE reading saved signatures or mutating state so non-requesters always get 403.
         const initial = await this.reader.load(ticketId);
         this.assertSubmittableDraft(actor, initial);
+        if (!NAS_HANDOVER.enabled) throw new BadRequestException(DELEGATION_MESSAGES.nasDraftClosed);
         if (!dto.termsAccepted) throw new BadRequestException(MESSAGES.termsRequired);
 
         const sig = await prepareSigningSnapshot(this.userSignatures, {

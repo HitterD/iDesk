@@ -22,6 +22,8 @@ interface RequesterSelectorProps {
     currentUserId?: string;
     label?: string;
     onSelectOption?: (option: RequesterOption | null) => void;
+    /** Called when "Saya sendiri" / "User lain" is picked, also before a person is chosen. */
+    onForOtherChange?: (forOther: boolean) => void;
 }
 
 const subtitleOf = (u: RequesterOption): string =>
@@ -38,6 +40,7 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({
     currentUserId,
     label = 'Requester',
     onSelectOption,
+    onForOtherChange,
 }) => {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
@@ -61,6 +64,7 @@ export const RequesterSelector: React.FC<RequesterSelectorProps> = ({
 
     const choose = (other: boolean) => {
         setForOther(other);
+        onForOtherChange?.(other);
         if (!other) {
             onSelectOption?.(null);
             onChange(null);

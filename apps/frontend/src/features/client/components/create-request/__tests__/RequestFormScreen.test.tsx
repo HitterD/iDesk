@@ -151,4 +151,26 @@ describe('RequestFormScreen E-Form delegation (PR 3)', () => {
         expect(await screen.findByText(/Isi salah satu: Kadep atau Kadiv/i)).toBeInTheDocument();
         expect(screen.queryByText('Bimo GM')).toBeNull();
     });
+
+    it('a Synology NAS choice made for oneself is not carried into "User lain", and is still there when going back', async () => {
+        auth.user = { id: 'creator-1', role: 'ADMIN', fullName: 'Nadia Kusuma' };
+        renderEform();
+        fireEvent.click(await screen.findByRole('button', { name: 'Synology NAS' }));
+        await waitFor(() => expect(localStorage.getItem('idesk:req-draft:creator-1:eform')).toContain('SYNOLOGY_NAS'), { timeout: 2000 });
+
+        fireEvent.click(screen.getByRole('radio', { name: 'User lain' }));
+        expect(screen.queryByRole('button', { name: 'Synology NAS' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Kirim permintaan' })).toBeNull();
+        expect(screen.getByText(/Pilih pemohon terlebih dahulu/)).toBeInTheDocument();
+        expect(screen.getByText(/Akses Synology NAS diajukan langsung oleh user sendiri\./)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('combobox', { name: 'Pilih user requester' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Rina Kirana/ }));
+        expect(await screen.findByText('Detail akses VPN')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Synology NAS' })).toBeNull();
+        expect(screen.getByText('Akses Synology NAS diajukan langsung oleh user sendiri.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('radio', { name: 'Saya sendiri' }));
+        expect(await screen.findByRole('button', { name: 'Synology NAS' })).toHaveAttribute('aria-pressed', 'true');
+    });
 });

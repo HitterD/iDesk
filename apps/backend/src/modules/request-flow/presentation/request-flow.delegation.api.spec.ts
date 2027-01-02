@@ -5,6 +5,7 @@ import * as request from 'supertest';
 import { JwtAuthGuard } from '../../auth/infrastructure/guards/jwt-auth.guard';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { DELEGATION_MESSAGES } from '../domain/eform-delegation';
 import { ApproverDirectoryService } from '../services/approver-directory.service';
 import { DevicesAccessService } from '../services/devices-access.service';
 import { EformSignedUploadService } from '../services/eform-signed-upload.service';
@@ -214,7 +215,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
         expect(eformPdf.generatePdf).not.toHaveBeenCalled();
     });
 
-    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('allows %s across all 4 delegated endpoints and creates delegated Synology NAS as a draft without terms', async (role) => {
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])('allows %s across all 4 delegated endpoints but refuses Synology NAS for another user', async (role) => {
         actor = { userId: ACTOR_ID, role, siteId: 'site-spj', fullName: 'Nadia Kusuma' };
 
         const policyRes = await request(app.getHttpServer())
@@ -238,24 +239,27 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
             .send({ formType: EFormType.VPN, requesterId: TARGET_ID, startDate: '2027-01-02', endDate: '2027-02-02', gm: { userId: GM_ID } })
             .expect(200);
 
+        const nas = { formType: EFormType.SYNOLOGY_NAS, requesterId: TARGET_ID, startDate: '2027-01-02' };
+        const refusedPreview = await request(app.getHttpServer()).post('/request-flow/eform/preview-pdf').send(nas).expect(400);
+        const refused = await request(app.getHttpServer())
+            .post('/request-flow/eform')
+            .send({ ...nas, requesterName: 'Rina Kirana', formData: { alasan: 'Akses folder' }, termsAccepted: false })
+            .expect(400);
+        expect([refusedPreview.body.message, refused.body.message]).toEqual([DELEGATION_MESSAGES.nasSelfOnly, DELEGATION_MESSAGES.nasSelfOnly]);
+        expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+
+        // The same person files it for themselves as before.
         await request(app.getHttpServer())
             .post('/request-flow/eform')
             .send({
-                formType: EFormType.SYNOLOGY_NAS,
-                requesterId: TARGET_ID,
-                requesterName: 'Rina Kirana',
-                requesterDepartment: 'Penjualan',
-                startDate: '2027-01-02',
-                formData: { alasan: 'Akses folder' },
-                termsAccepted: false,
+                formType: EFormType.SYNOLOGY_NAS, requesterName: 'Nadia Kusuma', startDate: '2027-01-02',
+                formData: { alasan: 'Akses folder' }, termsAccepted: true, signatureData: 'data:image/png;base64,AAAA',
             })
             .expect(201);
-
-        expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith(
+        expect(ticketCreate.createTicketWithin).toHaveBeenLastCalledWith(
             ACTOR_ID,
-            expect.objectContaining({ requesterId: TARGET_ID, category: 'E-Form/Synology NAS' }),
+            expect.not.objectContaining({ requesterId: expect.anything() }),
             expect.any(Function),
-            { deferRouting: true },
         );
 
         await request(app.getHttpServer())
@@ -281,7 +285,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
         );
     });
 
-    it('enforces requester-only HTTP access on POST /request-flow/:ticketId/nas-draft/submit (403 for creator/ICT/others)', async () => {
+    it('refuses POST /request-flow/:ticketId/nas-draft/submit for everyone: 403 for creator/ICT/others, 400 for the requester', async () => {
         const body = { termsAccepted: true, documentVersion: 1, signatureData: 'data:image/png;base64,AAAA', signatureSource: 'draw' };
         for (const role of [UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT, UserRole.AGENT, UserRole.AGENT_ADMIN, UserRole.MANAGER, UserRole.USER]) {
             actor = { userId: ACTOR_ID, role, siteId: 'site-bdg', fullName: 'Not Requester' };
@@ -295,8 +299,8 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
         const res = await request(app.getHttpServer())
             .post(`/request-flow/${TARGET_ID}/nas-draft/submit`)
             .send(body)
-            .expect(200);
-        expect(res.body).toEqual({ status: 'PENDING_REVIEW', documentNumber: 'F/ICT/04-NAS/0001', version: 2 });
+            .expect(400);
+        expect(res.body.message).toBe(DELEGATION_MESSAGES.nasDraftClosed);
         expect(nasDraftSubmit).toHaveBeenCalledTimes(7);
     });
 });

@@ -36,6 +36,8 @@ export type { ApproverPick, RequiredSigners, ServerSignerPolicyResponse, SignerP
 
 /** Rules of the unified E-Form request form: what each kind needs, how long it may last, and the payload it sends. */
 export type EformKind = 'VPN' | 'WEBSITE' | 'NETWORK' | 'FLASHDISK' | 'EMAIL' | 'SYNOLOGY_NAS';
+/** Synology NAS is filed by its own user; the option is not offered when filing for someone else. */
+export const NAS_SELF_ONLY_NOTE = 'Akses Synology NAS diajukan langsung oleh user sendiri.';
 export type NasServer = 'JKT' | 'KRW' | 'SMG' | 'SPJ';
 export type NasRights = 'RO' | 'RW';
 export interface NasFolder { srv: NasServer; path: string; rw: NasRights }

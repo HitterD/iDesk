@@ -25,7 +25,7 @@ import {
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
 import { CreateHardwareTicketDto, HardwareTicketItemDto } from '../dto/create-hardware-ticket.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
-import { DELEGATION_MESSAGES, resolveTargetRequester, toRequesterSummary, type TargetRequesterSummary } from '../domain/eform-delegation';
+import { assertNasFiledForSelf, DELEGATION_MESSAGES, resolveTargetRequester, toRequesterSummary, type TargetRequesterSummary } from '../domain/eform-delegation';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlow } from '../entities/request-flow.entity';
 
@@ -140,6 +140,7 @@ export class RequestFlowService {
 
     async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto, request?: Request): Promise<CreatedRequestTicket> {
         const target = await resolveTargetRequester(actor, dto.requesterId, this.userRepo);
+        assertNasFiledForSelf(target.isDelegated, dto.formType);
         const isDelegated = target.isDelegated;
         const isDelegatedNasDraft = isDelegated && dto.formType === EFormType.SYNOLOGY_NAS;
         if (isDelegated && dto.useAppApproval === true && dto.formType !== EFormType.VPN) {
