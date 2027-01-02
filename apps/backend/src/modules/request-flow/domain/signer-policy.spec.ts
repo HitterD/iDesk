@@ -12,6 +12,7 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         'STRATEGY & OPERATIONAL EXCELLENCE GENERAL MANAGER', 'DAFT GENERAL MANAGER', 'FINANCE & ADMIN GM', 'Admin & Finance General Manager', 'GM Finance dan Admin',
         'OPERATIONAL GM', 'supply   chain  general   manager', 'general manager (Jakarta)', 'GENERAL MGR', 'Legal/Tax GM', 'Senior GM Produksi', 'Executive Director', 'General Manajer Produksi',
         'Direktur', 'Direktur Utama', 'Direktur Keuangan', 'Presiden Direktur', 'PRESIDENT DIRECTOR', 'Managing Director', 'Director of Operation', 'FINANCE DIRECTOR', 'Sales & Export Director', 'R&D DIRECTOR',
+        'GM ICT', 'General Manager Plant', 'Direktur Operasional',
         'BOD', 'Board of Directors', 'Komisaris', 'Komisaris Utama', 'Presiden Komisaris', 'CEO', 'CFO', 'COO', 'Chief Executive Officer',
     ])('%s is GM or above', (title) => expect(titleLevel(title)).toBe('GM_AND_ABOVE'));
 
@@ -19,9 +20,9 @@ describe('signer policy (who has to sign follows the requester level)', () => {
         'Manager', 'MANAGER', 'MGR', 'Mgr.', 'Financial Manager', 'FINANCIAL MANAGER', 'FINANCE MGR', 'Plant Manager', 'Senior Manager', 'HC Services Manager', 'General Affairs Manager',
         'PROJECT MANAGEMENT OFFICE MANAGER', 'FTA MANAGER', 'FINANCE & ADMIN MANAGER', 'OFFICE MANAGER', 'Project Manager', 'Shift Manager', 'SECURITY MANAGER', 'Key Account Manager', 'Head Office Manager', 'Coffee Roasting Manager', 'Sales Administration Manager',
         'S&PM MANAGER', 'R & D Manager', 'Quality Control/Assurance Manager', 'Export-Import Manager', 'project  management   office  manager', 'Brand Manager (Kapal Api)', 'Warehouse Manager (SJA 1)', 'Plant Manager SJA 2', 'PRODUCTION MANAGER - 3 IN 1', 'PRODUCTION MANAGER - R&G', 'Coffee Shop Manager',
-        'Manager Produksi', 'Manajer Keuangan', 'Manager - Financial Management', 'Manager (Finance & Tax)', 'Manajer Produksi', 'Produksi Manajer', 'Manager Finance, Tax, Accounting',
+        'Manager Produksi', 'Mgr. Finance', 'Manajer Keuangan', 'Manager - Financial Management', 'Manager (Finance & Tax)', 'Manajer Produksi', 'Produksi Manajer', 'Manager Finance, Tax, Accounting',
         // Kadep, Kadiv and their equivalents (owner, 2027-01-01): treated like Manager for VPN.
-        'Kadep', 'Kadep Produksi', 'KADEP FINANCE', 'Kepala Departemen', 'Kepala Departemen Produksi', 'Kepala Departemen ICT', 'Kepala Dept. Warehouse',
+        'Kadep', 'Kadep ICT', 'Kadep Produksi', 'KADEP FINANCE', 'Kepala Departemen', 'Kepala Departemen Produksi', 'Kepala Departemen ICT', 'Kepala Dept. Warehouse',
         'Department Head', 'Department Head GA', 'Dept Head Warehouse', 'Dept. Head Produksi', 'Head of Department ICT', 'Head of Dept Finance',
         'Kadiv', 'Kadiv ICT', 'KADIV OPERASIONAL', 'Kepala Divisi', 'Kepala Divisi Operasional', 'Kepala Divisi Produksi', 'Kepala Div. Logistics',
         'Division Head', 'Division Head ICT', 'Div Head Finance', 'Div. Head Supply Chain', 'Head of Division Operations', 'Head of Div Sales',
@@ -33,6 +34,12 @@ describe('signer policy (who has to sign follows the requester level)', () => {
     it.each([
         null, undefined, '', '   ', 'Staff', 'Supervisor', 'General Affairs', 'Section Head', 'Head of ICT', 'Head of Section QC',
         // False-positive guards for Kadep / Kadiv equivalents.
+        'Notulis Kadep', 'Notulis Kadiv', 'Notulis Kepala Departemen', 'Notulis Manager', 'Kadep (Notulis)',
+        'Pembantu Kadiv', 'Pembantu Kadep', 'Pembantu Kepala Divisi', 'Pembantu GM',
+        'Staf Kadiv', 'Staff Kadep', 'Staf Kadep Produksi',
+        'Asisten Kadep', 'Asisten Kadiv', 'Assistant Kadep', 'Assistant Department Head',
+        'Wakil Kadep', 'Wakil Kadiv', 'Koordinator Kadep', 'Koordinator Kadiv', 'Coordinator Division Head',
+        'Foo Kadep', 'Bar Kadiv', 'Tukang Ketik Kadep', 'Project Kadiv', 'Penghubung Kadep',
         'Sekretaris Kadiv', 'Sekretaris Kadep', 'Admin Kadep', 'Admin Kadiv', 'ADMIN & KADEP', 'Asst. Kadep', 'Asisten Kepala Departemen',
         'Wakil Kepala Divisi', 'Deputy Division Head', 'Deputy Department Head', 'Dep. Head Warehouse', 'PJS Kadiv', 'Plt. Department Head',
         'Staff of Kadep', 'Staff of Division Head', 'Office of Dept Head', 'Assistant to Kepala Divisi', 'Driver Kadiv',

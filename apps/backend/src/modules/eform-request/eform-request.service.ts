@@ -102,6 +102,12 @@ export class EFormRequestService {
   }
 
   async createRequest(userId: string, userFullName: string, dto: CreateEFormRequestDto) {
+    if (dto.formType === EFormType.VPN) {
+      throw new BadRequestException(
+        'Pengajuan VPN baru melalui jalur lama tidak lagi diterima karena wajib mengikuti ketentuan TTD 2027. Gunakan alur pengajuan E-Form terbaru (POST /request-flow/eform).',
+      );
+    }
+
     const requester = await this.userRepo.findOne({ where: { id: userId } as any, relations: ['department'] });
     const requesterSiteId = await this.handlingSites.handlingSiteId(requester?.siteId ?? null);
     const requesterName = dto.requesterName?.trim() || userFullName;
@@ -111,9 +117,6 @@ export class EFormRequestService {
     if (!directToIct && !dto.managerId) {
       throw new BadRequestException('Atasan penyetuju wajib dipilih untuk jenis akses ini');
     }
-
-    const invalidPeriod = dto.formType === EFormType.VPN ? vpnPeriodError({ formData: dto.formData }) : null;
-    if (invalidPeriod) throw new BadRequestException(invalidPeriod);
 
     const gmApproverId = directToIct ? null : dto.gmApproverId ?? null;
     if (gmApproverId) await this.assertActiveUser(gmApproverId, userId);
