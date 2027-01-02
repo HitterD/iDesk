@@ -422,7 +422,7 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
                     <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                         <b>{tickets.filter((t) => t.flowPhase === 'upload').length} E-Form menunggu form ber-TTD.</b>{' '}
-                        Cetak, tanda tangani, lalu unggah dari baris di bawah. IT baru memproses setelah form diunggah. Pengingat dikirim bila belum diunggah dalam 2 hari kerja.
+                        Unduh PDF untuk TTD digital di HP/laptop, atau cetak dan tanda tangani, lalu unggah dari baris di bawah. IT baru memproses setelah form diunggah. Pengingat dikirim bila belum diunggah dalam 2 hari kerja.
                     </span>
                 </div>
             )}
@@ -521,6 +521,8 @@ const BentoMyTicketsContent: React.FC<{ initialSearch: string }> = ({ initialSea
             {uploadTarget && (
                 <UploadSignedFormDialog
                     open
+                    formType={uploadTarget.eformFormType ?? undefined}
+                    signerRuleVersion={uploadTarget.signerRuleVersion ?? null}
                     onClose={() => setUploadTarget(null)}
                     isReupload={Boolean(uploadTarget.eformRevisionRequested || uploadTarget.eformSignedFormStale)}
                     onSubmit={async (files) => {

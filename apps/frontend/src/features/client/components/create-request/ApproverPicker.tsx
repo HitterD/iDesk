@@ -67,6 +67,11 @@ export function ApproverPicker({ label, optional = false, badgeText, hint, value
         if (activeIdx >= totalCount) setActiveIdx(-1);
     }, [activeIdx, totalCount]);
 
+    useEffect(() => {
+        if (!open || activeIdx < 0) return;
+        document.getElementById(`${id}-opt-${activeIdx}`)?.scrollIntoView?.({ block: 'nearest' });
+    }, [open, activeIdx, id]);
+
     const picked = Boolean(value.userId);
     const select = (option: ApproverOption) => {
         onChange({ userId: option.id, name: option.fullName, jobTitle: option.jobTitle, manual: false });

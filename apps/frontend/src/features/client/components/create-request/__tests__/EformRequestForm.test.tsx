@@ -426,4 +426,30 @@ describe('EformRequestForm VPN 2027', () => {
         expect(screen.getByText('Atasan tidak langsung *')).toBeInTheDocument();
         expect(screen.queryByText('Kadiv')).toBeNull();
     });
+
+    it('GM_ONLY VPN_2027 step 7 instructs forwarding to GM only', () => {
+        render(<EformRequestForm {...props2027} signerPolicy="GM_ONLY" onSubmit={vi.fn()} onCancel={vi.fn()} />);
+        const uploadSec = document.querySelector('[data-sec="upload"]');
+        expect(uploadSec?.textContent).toMatch(/teruskan ke GM\./i);
+        expect(uploadSec?.textContent).not.toMatch(/teruskan ke Kadep atau Kadiv dan GM/i);
+    });
+
+    it('previews selected signed-form image in Step 7 and revokes URL when removed', async () => {
+        const origCreate = URL.createObjectURL;
+        const origRevoke = URL.revokeObjectURL;
+        URL.createObjectURL = vi.fn(() => 'blob:step7-preview');
+        URL.revokeObjectURL = vi.fn();
+        try {
+            render(<EformRequestForm {...props2027} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+            const file = new File(['png'], 'form-ttd.png', { type: 'image/png' });
+            fireEvent.change(screen.getByLabelText('Pilih file form ber-TTD'), { target: { files: [file] } });
+            expect(await screen.findByAltText('Pratinjau form-ttd.png')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Hapus form-ttd.png' }));
+            expect(screen.queryByAltText('Pratinjau form-ttd.png')).toBeNull();
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:step7-preview');
+        } finally {
+            URL.createObjectURL = origCreate;
+            URL.revokeObjectURL = origRevoke;
+        }
+    });
 });

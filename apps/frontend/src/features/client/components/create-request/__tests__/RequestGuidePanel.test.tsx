@@ -76,6 +76,13 @@ describe('RequestGuidePanel', () => {
     it('uses Tidak wajib instead of Opsional for OPTIONAL and GM_ONLY guides', () => {
         render(<RequestGuidePanel kind="VPN" userId="u-1" signerPolicy="OPTIONAL" signerRuleVersion="VPN_2027" />);
         expect(screen.queryByText(/opsional/i)).toBeNull();
+        expect(screen.queryByText(/Kadep atau Kadiv dan GM/i)).toBeNull();
         expect(screen.getAllByText(/tidak wajib/i).length).toBeGreaterThan(0);
+    });
+
+    it('for GM_ONLY VPN_2027 (Manager/Kadep/Kadiv), methods tell requester to forward only to GM', () => {
+        render(<RequestGuidePanel kind="VPN" userId="u-1" signerPolicy="GM_ONLY" signerRuleVersion="VPN_2027" />);
+        expect(screen.getAllByText(/teruskan ke GM\./i).length).toBe(2);
+        expect(screen.queryByText(/teruskan ke Kadep atau Kadiv dan GM/i)).toBeNull();
     });
 });

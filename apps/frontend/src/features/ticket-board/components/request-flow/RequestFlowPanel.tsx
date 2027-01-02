@@ -168,6 +168,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             return;
         }
         if (act === 'uploadSigned') { setUploadDialogOpen(true); return; }
+        if (act === 'downloadForm') { void openPdf(view.documentVersion); return; }
         if (act === 'printForm') {
             void api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: view.documentVersion }, responseType: 'arraybuffer' })
                 .then((res) => printPdfData(res.data as ArrayBuffer)).catch((err) => toast.error(getApiErrorMessage(err, 'Gagal mencetak form')));
@@ -212,7 +213,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                 <div className="req-panel__cards">
                     <ProgressCard view={view} />
                     {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
-                    {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                    {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                     {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
                     {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
                 </div>
@@ -222,7 +223,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     <div className="req-details-col">
                         {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
                         {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
-                        {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                        {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                         {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
                     </div>
                     <div className="req-details-col">
@@ -243,7 +244,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                             {isFinal
                                 ? <FinalDocumentCard view={view} ticketId={ticketId} canPrint={Boolean(preview.data)} onDownload={(v) => void openPdf(v)} onPrint={oldVersion === null ? printDocument : () => onAct('printForm')} onViewScan={setScanVersion}
                                     onRepair={view.eform?.canRepairDocument ? () => { setOldVersion(null); setDialog('repair'); } : undefined} />
-                                : <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                                : <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                             <OtherSignedForms view={view} ticketId={ticketId} onViewScan={setScanVersion} />
                         </>
                     )}
@@ -254,6 +255,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                 <UploadSignedFormDialog
                     open
                     formType={view.eform?.formType}
+                    signerRuleVersion={view.signerRuleVersion ?? null}
                     onClose={() => setUploadDialogOpen(false)}
                     onSubmit={uploadFiles}
                 />

@@ -119,7 +119,9 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
                 return step({
                     mine: true, icon: 'upload', title: 'Isian berubah, upload form ber-TTD yang baru',
                     sub: `${latest.revisionReason ?? 'Isian diubah'}. Form yang lama tidak berlaku.`,
-                    primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Cetak form', 'printer', ''),
+                    primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'),
+                    second: P('downloadForm', 'Unduh PDF', 'download', ''),
+                    more: [P('printForm', 'Cetak form', 'printer', '')],
                 });
             }
             const revReason = latest?.status === 'REVISION_REQUESTED' ? latest.revisionReason : null;
@@ -128,7 +130,9 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
                 icon: 'upload',
                 title: revReason ? 'ICT minta form diperbaiki' : 'TTD digital, tanpa cetak atau cetak dan TTD basah',
                 sub: revReason ? `Alasan: ${revReason}` : 'Unduh PDF untuk TTD digital di HP/laptop, atau cetak dan tanda tangani. PDF, JPG atau PNG, maksimal 3 file.',
-                primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'), second: P('printForm', 'Unduh / cetak form', 'printer', ''),
+                primary: P('uploadSigned', 'Upload form ber-TTD', 'upload', 'efb'),
+                second: P('downloadForm', 'Unduh PDF', 'download', ''),
+                more: [P('printForm', 'Cetak form', 'printer', '')],
             });
         }
         if (phase === 'schedule' && slotsOffered) {

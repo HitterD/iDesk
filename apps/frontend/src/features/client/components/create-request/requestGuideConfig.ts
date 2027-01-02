@@ -29,6 +29,39 @@ export const SIGNING_METHODS_VPN_2027: GuideMethod[] = [
     },
 ];
 
+export const SIGNING_METHODS_VPN_LEGACY: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke Atasan dan GM. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani, teruskan ke Atasan dan GM. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+export const SIGNING_METHODS_VPN_GM_ONLY: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Unduh PDF. Tanda tangani di HP atau laptop, teruskan ke GM. Unggah PDF yang sudah ditandatangani.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Cetak form. Tanda tangani, teruskan ke GM. Unggah foto atau hasil pindai form lengkap.',
+    },
+];
+
+export const SIGNING_METHODS_VPN_OPTIONAL: GuideMethod[] = [
+    {
+        title: 'TTD digital, tanpa cetak',
+        body: 'Tidak wajib untuk langsung ke ICT. Bila ingin menandatangani sendiri atau memilih penandatangan, unduh PDF lalu unggah hasilnya.',
+    },
+    {
+        title: 'Cetak dan TTD basah',
+        body: 'Tidak wajib untuk langsung ke ICT. Bila diperlukan, cetak, tanda tangani, lalu unggah foto atau hasil pindai form.',
+    },
+];
+
 export const SIGNING_METHODS_OTHER: GuideMethod[] = [
     {
         title: 'TTD digital, tanpa cetak',
@@ -39,6 +72,23 @@ export const SIGNING_METHODS_OTHER: GuideMethod[] = [
         body: 'Cetak form. Tanda tangani bersama penandatangan. Unggah foto atau hasil pindai form lengkap.',
     },
 ];
+
+/** Returns digital-first signing instructions matching the request rule version and required signers. */
+export function signingMethodsFor(
+    formType?: string | null,
+    ruleVersion?: SignerRuleVersion | null,
+    required?: RequiredSigners | null,
+): GuideMethod[] {
+    if (formType === 'VPN') {
+        if (ruleVersion === VPN_2027_RULE_VERSION) {
+            if (required && !required.oneOfManagerOrKadiv && !required.gm) return SIGNING_METHODS_VPN_OPTIONAL;
+            if (required && !required.oneOfManagerOrKadiv && required.gm) return SIGNING_METHODS_VPN_GM_ONLY;
+            return SIGNING_METHODS_VPN_2027;
+        }
+        return SIGNING_METHODS_VPN_LEGACY;
+    }
+    return SIGNING_METHODS_OTHER;
+}
 
 const duration = (kind: EformKind): string => (PERMANENT_KINDS.includes(kind) ? TERM_PERMANENT : TERM_MAX12);
 
@@ -57,7 +107,7 @@ function paperGuide(kind: EformKind, label: string, sig: string, summarySig: str
             { icon: Upload, label: 'Upload form ber-TTD', who: 'Pemohon, boleh menyusul' },
             { icon: ShieldCheck, label: 'Akses diberikan', who: 'Tim IT' },
         ],
-        methods: kind === 'VPN' ? SIGNING_METHODS_VPN_2027 : SIGNING_METHODS_OTHER,
+        methods: signingMethodsFor(kind, null),
         terms: [
             duration(kind),
             `Form ber-TTD: PDF, JPG atau PNG · maksimal ${SIGNED_FORM_MAX_FILES} file, masing-masing ${MB} MB.`,
@@ -127,9 +177,11 @@ export function guideFor(
     const required = requiredSigners(policy, kind, ruleVersion, vpnRequiredOverride);
 
     if (isVpn2027) {
+        const methods = signingMethodsFor('VPN', VPN_2027_RULE_VERSION, required);
         if (required.oneOfManagerOrKadiv && required.gm) {
             return {
                 ...guide,
+                methods,
                 steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD
                     ? { ...step, label: 'Tanda tangan', who: 'Pemohon, Kadep atau Kadiv, dan GM' }
                     : step)),
@@ -139,6 +191,7 @@ export function guideFor(
         if (required.gm) {
             return {
                 ...guide,
+                methods,
                 steps: guide.steps.map((step) => (step.label === STANDARD_VPN_TTD
                     ? { ...step, label: 'TTD pemohon & GM', who: 'Kadep dan Kadiv tidak wajib' }
                     : step)),
@@ -147,6 +200,7 @@ export function guideFor(
         }
         return {
             ...guide,
+            methods,
             steps: [
                 { icon: PenLine, label: 'Isi form', who: 'Pemohon' },
                 { icon: FileSignature, label: 'TTD tidak wajib', who: 'Bila memilih penandatangan: unduh/cetak, TTD, upload' },

@@ -127,4 +127,15 @@ describe('ApproverPicker VPN 2027 search and keyboard UX', () => {
         fireEvent.keyDown(combo, { key: 'ArrowDown' });
         expect(screen.queryByRole('listbox')).toBeNull();
     });
+
+    it('scrolls active option into view on ArrowDown navigation', async () => {
+        const scrollMock = vi.fn();
+        Element.prototype.scrollIntoView = scrollMock;
+        render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={vi.fn()} />);
+        const combo = screen.getByRole('combobox', { name: /^Kadep \*$/ });
+        fireEvent.focus(combo);
+        await screen.findByText('Budi Santoso');
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
+        expect(scrollMock).toHaveBeenCalledWith({ block: 'nearest' });
+    });
 });

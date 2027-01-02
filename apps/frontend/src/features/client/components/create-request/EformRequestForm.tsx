@@ -14,7 +14,7 @@ import { EformPdfPreviewCard } from './EformPdfPreviewCard';
 import { EformSignedUploadBox } from './EformSignedUploadBox';
 import { RequestGuidePanel } from './RequestGuidePanel';
 import { draftKey, hasRequestDraft, useRequestDraft } from './useRequestDraft';
-import { SIGNING_METHODS_OTHER, SIGNING_METHODS_VPN_2027 } from './requestGuideConfig';
+import { signingMethodsFor } from './requestGuideConfig';
 import {
     approverConflict, approverSlotLabels, efFirstMissing, efSectionProblems, emptyApprover, emptyEform,
     isIncompleteReasonStarter, isLegacyEform, isVpn2027Form, needsApprovers, REASON_STARTERS, requiredSigners,
@@ -223,7 +223,7 @@ export function EformRequestForm({
     const kadivBadge = oneOfActive ? (kadepFilled && !kadivFilled ? 'Tidak wajib' : 'Pilih salah satu') : undefined;
     const starterChips = REASON_STARTERS[activeForm.kind] ?? [];
     const incompleteStarter = isIncompleteReasonStarter(activeForm.reason);
-    const signingMethods = activeForm.kind === 'VPN' ? SIGNING_METHODS_VPN_2027 : SIGNING_METHODS_OTHER;
+    const signingMethods = signingMethodsFor(activeForm.kind, vpn2027 ? 'VPN_2027' : null, required);
 
     return (
         <div className="req-form req-form--ef" ref={rootRef}>
