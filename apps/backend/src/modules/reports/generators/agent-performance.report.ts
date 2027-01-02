@@ -1,3 +1,4 @@
+import { unsubmittedDraftSql } from '../../ticketing/utils/draft-visibility.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -78,6 +79,7 @@ export class AgentPerformanceReport {
             .innerJoin('ticket.assignedTo', 'user')
             .where('ticket.createdAt BETWEEN :startDate AND :endDate', dateRange)
             .andWhere('ticket.createdAt <= :asOf', { asOf })
+            .andWhere(`NOT ${unsubmittedDraftSql('ticket')}`)
             .andWhere('ticket.assignedToId IS NOT NULL')
             .andWhere(`ticket.status <> '${TicketStatus.CANCELLED}'`);
         if (options?.siteId) {

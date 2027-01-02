@@ -17,6 +17,7 @@ import { UserRole } from '../../../users/enums/user-role.enum';
 import { isUUID } from 'class-validator';
 import { Ticket } from '../../entities/ticket.entity';
 import { TicketRepository } from '../../repositories/ticket.repository';
+import { canAccessDraft } from '../../../request-flow/domain/eform-delegation';
 import { resolveTicketViewerAccess, TicketViewerAccess } from '../../services/ticket-oracle-access';
 import { isTicketRequesterSide } from '../../utils/oracle-ticket-access.util';
 import { extractClientIp } from '../../../../shared/security/client-ip';
@@ -237,15 +238,23 @@ export class EventsGateway
         const ticket = await this.ticketRepository.findById(ticketId, ['participants']);
         if (!ticket) return { status: 'error', message: 'Not found' };
         if (role === UserRole.USER && !isTicketRequesterSide(userId, ticket)) return { status: 'error', message: 'Forbidden' };
+        const viewer = { id: userId, role, siteId: (client.data.siteId as string | null) ?? null };
         let access: TicketViewerAccess;
         try {
-            access = resolveTicketViewerAccess(ticket, { id: userId, role, siteId: (client.data.siteId as string | null) ?? null });
+            access = resolveTicketViewerAccess(ticket, viewer);
         } catch {
             return { status: 'error', message: 'Forbidden' };
         }
+        if (await this.ticketRepository.isDraftHiddenFrom(ticket, viewer)) return { status: 'error', message: 'Forbidden' };
         client.join(`ticket:${ticketId}`);
         // Internal notes go to the staff room: handlers only.
         if (access === 'handler') client.join(ticketStaffRoom(ticketId));
+        // It may have become a draft between the check and the join, when `pruneDraftRoom` did not see this socket yet.
+        if (await this.ticketRepository.isDraftHiddenFrom(ticket, viewer)) {
+            client.leave(`ticket:${ticketId}`);
+            client.leave(ticketStaffRoom(ticketId));
+            return { status: 'error', message: 'Forbidden' };
+        }
         return { status: 'ok', room: `ticket:${ticketId}` };
     }
 
@@ -323,6 +332,20 @@ export class EventsGateway
                 s.leave(`ticket:${ticket.id}`);
                 s.leave(ticketStaffRoom(ticket.id));
             }
+        }
+    }
+
+    /**
+     * Takes everyone a draft is closed to out of its chat rooms. Called before a request step is published, because an
+     * edit can turn a request people were reading into a draft again.
+     */
+    async pruneDraftRoom(ticket: Pick<Ticket, 'id' | 'siteId' | 'userId' | 'createdById'>): Promise<void> {
+        if (!this.server?.in || !(await this.ticketRepository.hasUnsubmittedDraft(ticket.id))) return;
+        const draft = { requesterId: ticket.userId, createdById: ticket.createdById, siteId: ticket.siteId };
+        for (const s of await this.server.in(`ticket:${ticket.id}`).fetchSockets()) {
+            if (canAccessDraft({ userId: s.data?.userId, role: s.data?.role, siteId: s.data?.siteId ?? null }, draft)) continue;
+            s.leave(`ticket:${ticket.id}`);
+            s.leave(ticketStaffRoom(ticket.id));
         }
     }
 

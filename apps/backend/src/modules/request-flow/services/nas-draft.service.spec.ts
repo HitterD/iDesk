@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
+import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { NasDraftService } from './nas-draft.service';
 import type { FlowContext } from './request-flow-reader';
@@ -56,24 +57,22 @@ function setup(ctx = makeCtx(), lockedCtx: FlowContext = ctx) {
     const documents = { bump: jest.fn(async () => 2) };
     const publish = jest.fn(async () => undefined);
     const stepper = { tellWithin: jest.fn(async () => publish) };
-    const notifier = { tellIctOnNasSubmitted: jest.fn(async () => undefined) };
     const notifications = { emitActionItemsRefresh: jest.fn() };
     const userSignatures = {
         prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIG, source: 'draw' as const, shouldSaveForNext: true })),
         commitSavedSignatureIfRequested: jest.fn(async () => true),
     };
-    const tickets = { releaseDeferred: jest.fn(async () => undefined) };
+    const jobs = { enqueueWith: jest.fn(async () => 'job-1'), run: jest.fn(async () => undefined) };
     const service = new NasDraftService(
         dataSource as never,
         reader as never,
         documents as never,
         stepper as never,
-        notifier as never,
-        tickets as never,
+        jobs as never,
         notifications as never,
         userSignatures as never,
     );
-    return { service, tickets, manager, reader, documents, stepper, publish, notifier, notifications, userSignatures };
+    return { service, jobs, manager, reader, documents, stepper, publish, notifications, userSignatures };
 }
 
 const actor = (userId: string, role: UserRole) => ({ userId, role, siteId: 'site-1', fullName: 'Actor' });
@@ -116,16 +115,11 @@ describe('NasDraftService.submit', () => {
             shouldSaveForNext: true,
         }));
         expect(env.notifications.emitActionItemsRefresh).toHaveBeenCalledWith(REQ_ID, 'EFORM', 'ef-1');
-        expect(env.tickets.releaseDeferred).toHaveBeenCalledWith(TID);
-        // The routed ticket already tells the team (or its new PIC), so there is no second notice.
-        expect(env.notifier.tellIctOnNasSubmitted).not.toHaveBeenCalled();
-    });
-
-    it('tells the PIC when the ticket was already assigned while it was a draft', async () => {
-        const env = setup(makeCtx({}, { assignedToId: OTHER_ID }));
-        await env.service.submit(actor(REQ_ID, UserRole.USER), TID, { termsAccepted: true, documentVersion: 1, signatureData: SIG });
-        expect(env.tickets.releaseDeferred).toHaveBeenCalledWith(TID);
-        expect(env.notifier.tellIctOnNasSubmitted).toHaveBeenCalledWith(expect.anything(), REQ_ID);
+        // The job is stored with the submit's own manager (same transaction) and run after it.
+        expect(env.jobs.enqueueWith).toHaveBeenCalledWith(env.manager, expect.objectContaining({ requesterId: REQ_ID }));
+        expect(env.jobs.run).toHaveBeenCalledWith('job-1');
+        // Only now does the ticket itself carry the reason.
+        expect(env.manager.update).toHaveBeenCalledWith(Ticket, { id: TID }, { description: 'Akses folder QC' });
     });
 
     it('does not sign a draft that changed after the requester opened it', async () => {
@@ -133,7 +127,7 @@ describe('NasDraftService.submit', () => {
         await expect(env.service.submit(actor(REQ_ID, UserRole.USER), TID, { termsAccepted: true, documentVersion: 0, signatureData: SIG }))
             .rejects.toThrow('diubah');
         expect(env.manager.update).not.toHaveBeenCalled();
-        expect(env.tickets.releaseDeferred).not.toHaveBeenCalled();
+        expect(env.jobs.enqueueWith).not.toHaveBeenCalled();
     });
 
     it.each(['CANCELLED', 'RESOLVED', 'CLOSED'])('does not submit a draft on a %s ticket', async (status) => {
@@ -159,7 +153,7 @@ describe('NasDraftService.submit', () => {
         )).rejects.toBeInstanceOf(ForbiddenException);
         expect(env.userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
         expect(env.manager.update).not.toHaveBeenCalled();
-        expect(env.notifier.tellIctOnNasSubmitted).not.toHaveBeenCalled();
+        expect(env.jobs.run).not.toHaveBeenCalled();
     });
 
     it('rejects non-SYNOLOGY_NAS, non-DRAFT, non-delegated draft, and concurrent double-submit with 409', async () => {

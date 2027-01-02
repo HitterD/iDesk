@@ -7,6 +7,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { resolveTicketViewerAccess, TicketViewerAccess } from './ticket-oracle-access';
+import { isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
 import { presentMessage, summarizeReply } from '../utils/message-presenter.util';
@@ -167,7 +168,7 @@ export class TicketMessagePinService {
         if (!message || message.ticketId !== ticketId) throw new NotFoundException('Pesan tidak ditemukan');
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['participants'] });
         if (!ticket) throw new NotFoundException('Pesan tidak ditemukan');
-        const access = this.accessOf(ticket, viewer);
+        const access = await this.accessOf(ticket, viewer);
         if (!access) throw new ForbiddenException('Anda tidak bisa menyematkan pesan ini');
         if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
             throw new BadRequestException(TICKET_CLOSED_MESSAGE);
@@ -180,9 +181,10 @@ export class TicketMessagePinService {
         return { message, ticket, access };
     }
 
-    private accessOf(ticket: Ticket, viewer: MessageEditor): TicketViewerAccess | null {
+    private async accessOf(ticket: Ticket, viewer: MessageEditor): Promise<TicketViewerAccess | null> {
         // A USER must be on the ticket: the shared resolver checks it too, this keeps the intent explicit.
         if (viewer.role === UserRole.USER && !isTicketRequesterSide(viewer.id, ticket)) return null;
+        if (await isDraftHiddenFrom(this.ticketRepo.manager, ticket, viewer)) return null;
         try {
             return resolveTicketViewerAccess(ticket, viewer);
         } catch {

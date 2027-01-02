@@ -5,6 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Notification, NotificationType } from '../../notifications/entities/notification.entity';
 import { User } from '../../users/entities/user.entity';
+import { readersOf } from '../utils/draft-visibility.util';
 import { MailDispatchService } from '../../../shared/mail/mail-dispatch.service';
 import { buildAppUrl } from '../../../shared/mail/app-url.util';
 import { runOncePerPeriod } from '../../../shared/core/utils/run-exclusive';
@@ -69,6 +70,8 @@ export class TicketChatEmailDigestService {
             // Mark first, so a slow or failing mail server never makes the next run send it again.
             await this.notificationRepo.update({ id: notification.id }, { emailedAt: now });
             if (!user?.email || user.isActive === false) continue;
+            // The request became a draft again meanwhile: its chat is closed to this person.
+            if (!(await readersOf(this.notificationRepo.manager, notification.ticketId!, [user.id])).length) continue;
             // Email off (globally or for chat) or in quiet hours: the bell still has it.
             if (this.gate && !(await this.gate.allows(user.id, 'email', NotificationType.TICKET_REPLY, { at: now }))) continue;
             try {

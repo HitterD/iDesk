@@ -90,7 +90,7 @@ describe('a finished e-form after the backfill, on its ticket page', () => {
         const row = { ...db.eform[0], formData: { dariTanggal: '2026-10-07', sampaiTanggal: '2099-01-31' } };
         const ctx = { flow: { id: 'flow', documentVersion: revisions.length, route: 'MANAGER' }, ticket: { id: 't', siteId: 'site-2', status: TicketStatus.CLOSED }, kind: 'EFORM', requesterId: 'user-2', requesterName: 'X', eform: row, hardware: null, signed: { manager: true, gm: false } };
         const em = { find: async (entity: unknown) => (entity === RequestDocumentRevision ? revisions : []), count: async () => 0 };
-        return new RequestFlowQueryService({ manager: em } as never, { load: async () => ctx } as never).view({ userId: 'it-1', role: UserRole.AGENT, siteId: 'site-2' }, 't');
+        return new RequestFlowQueryService({ manager: em } as never, { load: async () => ctx, snapshot: (work: (m: unknown) => unknown) => work(em) } as never).view({ userId: 'it-1', role: UserRole.AGENT, siteId: 'site-2' }, 't');
     }
 
     it('its one version is the final document, so ICT can correct it (Q14)', async () => {

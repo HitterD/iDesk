@@ -7,12 +7,14 @@ import { EFormRequest } from '../eform-request/entities/eform-request.entity';
 import { EFormSignedUpload } from '../eform-request/entities/eform-signed-upload.entity';
 import { User } from '../users/entities/user.entity';
 import { RequestDocumentRevision } from './entities/request-document-revision.entity';
+import { NasSubmitJob } from './entities/nas-submit-job.entity';
 import { RequestFlow } from './entities/request-flow.entity';
 import { RequestFlowController } from './presentation/request-flow.controller';
 import { ApproverDirectoryService } from './services/approver-directory.service';
 import { EformSignedUploadService } from './services/eform-signed-upload.service';
 import { FinalDocumentService } from './services/final-document.service';
 import { NasDraftService } from './services/nas-draft.service';
+import { NasSubmitJobService } from './services/nas-submit-job.service';
 import { RequestDocumentService } from './services/request-document.service';
 import { RequestFlowNotifier } from './services/request-flow-notifier';
 import { RequestFlowQueryService } from './services/request-flow-query.service';
@@ -36,7 +38,7 @@ import { UsersModule } from '../users/users.module';
 
 @Module({
     imports: [
-        TypeOrmModule.forFeature([RequestFlow, RequestDocumentRevision, User, EFormRequest, EFormSignedUpload]),
+        TypeOrmModule.forFeature([RequestFlow, NasSubmitJob, RequestDocumentRevision, User, EFormRequest, EFormSignedUpload]),
         forwardRef(() => TicketingModule),
         HardwareRequestModule,
         EFormRequestModule,
@@ -47,7 +49,7 @@ import { UsersModule } from '../users/users.module';
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService, FinalDocumentService,
         RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
-        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestDocumentRepairService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService, NasDraftService,
+        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestDocumentRepairService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService, NasDraftService, NasSubmitJobService,
     ],
 })
 export class RequestFlowModule {}

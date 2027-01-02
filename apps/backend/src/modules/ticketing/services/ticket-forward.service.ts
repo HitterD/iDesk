@@ -12,6 +12,7 @@ import { Site } from '../../sites/entities/site.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { NotificationService } from '../../notifications/notification.service';
+import { assertDraftVisible } from '../utils/draft-visibility.util';
 import { validateTicketAccess } from '../utils/oracle-ticket-access.util';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 import { presentMessage } from '../utils/message-presenter.util';
@@ -66,6 +67,7 @@ export class TicketForwardService {
         if (actor.role) {
             validateTicketAccess({ role: actor.role }, ticket);
             validateTicketSiteAccess(actor.role as UserRole, actor.siteId ?? null, ticket.siteId);
+            await assertDraftVisible(this.ticketRepo.manager, ticket, { id: actor.userId, role: actor.role, siteId: actor.siteId });
         }
 
         if (TICKET_INACTIVE_STATUSES.includes(ticket.status)) {

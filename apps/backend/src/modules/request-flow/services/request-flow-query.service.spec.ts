@@ -49,7 +49,7 @@ function setup(ctx: FlowContext, rows: { schedules?: unknown[]; credentials?: nu
     });
     const count = jest.fn(async (entity: unknown) => (entity === EFormCredential ? rows.credentials ?? 0 : 0));
     const dataSource = { manager: { find, count } };
-    const reader = { load: jest.fn(async () => ctx) };
+    const reader = { load: jest.fn(async () => ctx), snapshot: (work: (m: unknown) => unknown) => work(dataSource.manager) };
     return { service: new RequestFlowQueryService(dataSource as never, reader as never), reader };
 }
 
@@ -496,7 +496,8 @@ describe('RequestFlowQueryService.view', () => {
 
             const creatorView = await setup(nasDraft).service.view(viewer('ops-creator', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID);
             expect(creatorView.viewerRoleInFlow).toBe('OBSERVER');
-            expect(creatorView.canCancel).toBe(false);
+            // Whoever prepared the draft may withdraw it, also from another site.
+            expect(creatorView.canCancel).toBe(true);
 
             const ictView = await setup(nasDraft).service.view(viewer('it-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1'), TID);
             expect(ictView.viewerRoleInFlow).toBe('ICT');

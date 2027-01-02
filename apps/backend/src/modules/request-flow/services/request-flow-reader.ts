@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
@@ -8,6 +8,7 @@ import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
 import { activeStep, approvalPhaseOf, type ApprovalStep, type FlowPhase } from '../domain/approval-phase';
 import { signedSlots, STEP_SIGNATURE_ACTION } from '../domain/hardware-signatures';
+import { canAccessDraft, isUnsubmittedDraft, type DraftViewer } from '../domain/eform-delegation';
 import type { RequestKind } from '../domain/request-kind';
 import { RequestFlow } from '../entities/request-flow.entity';
 
@@ -39,17 +40,35 @@ const MANAGER_ROLE = 'MANAGER';
 const GM_ROLE = 'GM';
 const APPROVED = 'APPROVED';
 
+/** Refuses a draft its requester has not submitted to everyone but the people of `canAccessDraft`. */
+export function assertDraftReadable(viewer: DraftViewer, ctx: FlowContext): void {
+    if (!ctx.eform || !isUnsubmittedDraft(ctx.eform)) return;
+    const draft = { requesterId: ctx.requesterId, createdById: ctx.ticket.createdById, siteId: ctx.ticket.siteId };
+    if (!canAccessDraft(viewer, draft)) throw new ForbiddenException('Tidak berhak membuka permintaan ini');
+}
+
 /** Loads a request ticket's flow, its hardware or e-form request, and where the approval stands. */
 @Injectable()
 export class RequestFlowReader {
     constructor(private readonly dataSource: DataSource) {}
 
-    /** `lock` row-locks the flow for the rest of the caller's transaction so two decisions cannot both pass. */
+    /**
+     * Reads everything `work` loads as of one moment, without blocking writers: an edit that commits in between can
+     * not pair the flow (version) of before with the answers and signatures of after.
+     */
+    snapshot<T>(work: (manager: EntityManager) => Promise<T>): Promise<T> {
+        return this.dataSource.transaction('REPEATABLE READ', work);
+    }
+
+    /**
+     * `lock` row-locks the flow, then its e-form, for the rest of the caller's transaction: two decisions cannot both
+     * pass, and what was read stays what is stored until the commit.
+     */
     async load(ticketId: string, manager: EntityManager = this.dataSource.manager, lock = false): Promise<FlowContext> {
         const flow = await manager.findOne(RequestFlow, { where: { ticketId }, ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}) });
         const ticket = flow ? await manager.findOne(Ticket, { where: { id: ticketId } }) : null;
         if (!flow || !ticket) throw new NotFoundException('Permintaan tidak ditemukan');
-        return flow.kind === 'HARDWARE' ? this.forHardware(manager, flow, ticket) : this.forEform(manager, flow, ticket);
+        return flow.kind === 'HARDWARE' ? this.forHardware(manager, flow, ticket) : this.forEform(manager, flow, ticket, lock);
     }
 
     private async forHardware(manager: EntityManager, flow: RequestFlow, ticket: Ticket): Promise<FlowContext> {
@@ -75,8 +94,10 @@ export class RequestFlowReader {
         });
     }
 
-    private async forEform(manager: EntityManager, flow: RequestFlow, ticket: Ticket): Promise<FlowContext> {
-        const eform = flow.eformRequestId ? await manager.findOne(EFormRequest, { where: { id: flow.eformRequestId } }) : null;
+    private async forEform(manager: EntityManager, flow: RequestFlow, ticket: Ticket, lock: boolean): Promise<FlowContext> {
+        const eform = flow.eformRequestId
+            ? await manager.findOne(EFormRequest, { where: { id: flow.eformRequestId }, ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}) })
+            : null;
         if (!eform) throw new NotFoundException('Pengajuan akses tidak ditemukan');
         const approvals = await manager.find(EFormApproval, { where: { eformRequestId: eform.id } });
         const signedBy = (role: string) => approvals.some((a) => a.role === role && a.action === APPROVED);

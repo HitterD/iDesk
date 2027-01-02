@@ -17,6 +17,7 @@ import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { AuditService, AuditAction } from '../../audit';
 import { assertTicketRoleAccess } from './ticket-oracle-access';
 import { assertNoCancelOverRunningRequest } from './request-flow-status-guard';
+import { assertDraftVisible, hasUnsubmittedDraft } from '../utils/draft-visibility.util';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 
 const QUOTE_HEAD = /^(↩️?[^\r\n]*\r?\n(?:\r?\n)?)/;
@@ -101,6 +102,15 @@ export class TicketMergeService {
             validateTicketSiteAccess(user.role as any, (user as any).siteId ?? null, (primaryTicket as any).siteId ?? null);
             for (const secondaryTicket of secondaryTickets) {
                 validateTicketSiteAccess(user.role as any, (user as any).siteId ?? null, (secondaryTicket as any).siteId ?? null);
+            }
+
+            // The merged chat is returned to whoever merges, and people move along with it: a draft takes no part in a
+            // merge, on either side. The tickets are locked, so none of them becomes a draft meanwhile.
+            for (const ticket of [primaryTicket, ...secondaryTickets]) {
+                await assertDraftVisible(manager, ticket, user);
+                if (await hasUnsubmittedDraft(manager, ticket.id)) {
+                    throw new ConflictException(`Tiket #${ticket.ticketNumber} masih berupa draf E-Form yang menunggu pemohon dan tidak bisa digabungkan.`);
+                }
             }
 
             // Pre-validate status before any writes

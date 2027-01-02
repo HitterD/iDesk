@@ -6,6 +6,7 @@ import { Ticket, TicketStatus } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { ITicketRepository } from './ticket.repository.interface';
 import { isSlaTicketSql } from '../utils/non-sla-ticket.util';
+import { hasUnsubmittedDraft, isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { applyTicketSearch } from '../utils/ticket-search.util';
 
 export interface PaginationOptions {
@@ -51,6 +52,15 @@ export class TicketRepository implements ITicketRepository {
             where: { id },
             relations: ['user', 'user.department', 'assignedTo', 'messages', 'messages.sender'],
         });
+    }
+
+    /** True when the ticket is an unsubmitted draft this viewer may not open. */
+    isDraftHiddenFrom(ticket: Ticket, viewer: { id: string; role: UserRole; siteId: string | null }): Promise<boolean> {
+        return isDraftHiddenFrom(this.repo.manager, ticket, viewer);
+    }
+
+    hasUnsubmittedDraft(ticketId: string): Promise<boolean> {
+        return hasUnsubmittedDraft(this.repo.manager, ticketId);
     }
 
     /**

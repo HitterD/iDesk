@@ -38,7 +38,7 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
             "reviewedAt" timestamptz, "createdAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".hardware_requests ("id" uuid PRIMARY KEY, "status" text, "requesterId" uuid, "submittedAt" timestamptz, "approvedAt" timestamptz, "procuredAt" timestamptz, "install_marked_done_at" timestamptz, "completedAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".hardware_request_activities ("id" uuid PRIMARY KEY, "requestId" uuid, "action" text, "metadata" jsonb, "createdAt" timestamptz);
-            CREATE TABLE "${schemaName}".eform_requests ("id" uuid PRIMARY KEY, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz);
+            CREATE TABLE "${schemaName}".eform_requests ("id" uuid PRIMARY KEY, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "proposedById" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".eform_approvals ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "role" text, "action" text, "actionAt" timestamptz);
             CREATE TABLE "${schemaName}".eform_signed_uploads ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "status" text, "version" int);
             CREATE TABLE "${schemaName}".installation_schedules ("id" uuid PRIMARY KEY, "ticketId" uuid, "requestId" uuid, "status" text, "scheduledStart" timestamptz, "scheduledEnd" timestamptz, "startedAt" timestamptz, "createdAt" timestamptz)`);
@@ -106,8 +106,8 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
 
     it('sorts the developer queue by SLA, nearest first, finished last, across pages', async () => {
         await withSeeded(async (service, siteId) => {
-            const first = await service.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'ASC', page: 1, limit: 4 });
-            const second = await service.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'ASC', page: 2, limit: 4 });
+            const first = await service.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'ASC', page: 1, limit: 4 });
+            const second = await service.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'ASC', page: 2, limit: 4 });
 
             expect(numbers(first)).toEqual(['OPEN-CRIT-LATE', 'RUN-LATE', 'RUN-AHEAD', 'OPEN-LOW-AHEAD']);
             expect(numbers(second)).toEqual(['VENDOR', 'DONE-NEW', 'DONE-OLD']);
@@ -117,7 +117,7 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
 
     it('flips to farthest first and keeps the groups in place', async () => {
         await withSeeded(async (service, siteId) => {
-            const page = await service.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'DESC', limit: 20 });
+            const page = await service.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteId, { sortBy: 'sla', sortOrder: 'DESC', limit: 20 });
 
             expect(numbers(page)).toEqual(['OPEN-LOW-AHEAD', 'RUN-AHEAD', 'RUN-LATE', 'OPEN-CRIT-LATE', 'VENDOR', 'DONE-NEW', 'DONE-OLD']);
         });
@@ -125,8 +125,8 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
 
     it('counts and lists open tickets whose projected deadline passed as overdue', async () => {
         await withSeeded(async (service, siteId) => {
-            const stats = await service.getQueueStats('oracle', 'dev-1', UserRole.AGENT_ORACLE, siteId);
-            const list = await service.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteId, { overdue: true, sortBy: 'sla', sortOrder: 'ASC' });
+            const stats = await service.getQueueStats('oracle', '99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteId);
+            const list = await service.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteId, { overdue: true, sortBy: 'sla', sortOrder: 'ASC' });
 
             expect(stats.overdue).toBe(2);
             expect(numbers(list)).toEqual(['OPEN-CRIT-LATE', 'RUN-LATE']);
@@ -136,8 +136,8 @@ maybeDescribe('Ticket SLA order and projected overdue (integration, real Postgre
 
     it('keeps the IT Support list in step with the same rules', async () => {
         await withSeeded(async (service, siteId) => {
-            const page = await service.findAllPaginated('mgr-1', UserRole.MANAGER, siteId, { allTeams: true, sortBy: 'sla', sortOrder: 'ASC', limit: 3 });
-            const overdue = await service.findAllPaginated('mgr-1', UserRole.MANAGER, siteId, { allTeams: true, overdue: true });
+            const page = await service.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.MANAGER, siteId, { allTeams: true, sortBy: 'sla', sortOrder: 'ASC', limit: 3 });
+            const overdue = await service.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.MANAGER, siteId, { allTeams: true, overdue: true });
 
             expect(numbers(page)).toEqual(['OPEN-CRIT-LATE', 'RUN-LATE', 'RUN-AHEAD']);
             expect(page.meta.total).toBe(7);

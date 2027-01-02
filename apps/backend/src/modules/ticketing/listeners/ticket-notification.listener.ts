@@ -4,6 +4,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { TICKET_ROUTED_EVENT, TicketCreatedEvent, TicketRoutedPayload } from '../events/ticket-created.event';
+import { assertMailAccepted, bestEffort, type EffectReceipts } from '../events/effect-receipts';
 import { TicketUpdatedEvent } from '../events/ticket-updated.event';
 import { TicketAssignedEvent } from '../events/ticket-assigned.event';
 import { TicketRepliedEvent } from '../events/ticket-replied.event';
@@ -23,6 +24,7 @@ import {
     isWebDevCategory,
     isOracleDevCategory,
 } from '../utils/oracle-ticket-access.util';
+import { readersOf } from '../utils/draft-visibility.util';
 import { formatResolutionDeadline } from '../utils/resolution-deadline.util';
 import { statusChangeOf } from '../../notifications/utils/notification-copy.util';
 import { forEachWithConcurrency } from '../../../shared/core/utils/concurrency.util';
@@ -38,6 +40,7 @@ const SYSTEM_ACTOR = 'system';
 @Injectable()
 export class TicketNotificationListener {
     private readonly logger = new Logger(TicketNotificationListener.name);
+    private readonly bestEffort = bestEffort(this.logger);
 
     constructor(
         private readonly notificationService: NotificationService,
@@ -50,6 +53,11 @@ export class TicketNotificationListener {
         @Optional() private readonly gate?: NotificationPreferenceGate,
     ) { }
 
+    /** Sends one mail; a refused one is an error for whoever keeps the receipt. */
+    private async mail(options: Parameters<MailDispatchService['send']>[0]): Promise<void> {
+        assertMailAccepted(await this.mailDispatch.send(options));
+    }
+
     /** The person's email switch (global and for this notification type) and quiet hours. */
     private emailAllowed(userId: string | null | undefined, type: NotificationType): Promise<boolean> {
         if (!userId || !this.gate) return Promise.resolve(true);
@@ -60,28 +68,24 @@ export class TicketNotificationListener {
     async handleTicketCreatedEvent(event: TicketCreatedEvent) {
         this.logger.log(`Handling ticket.created event for ticket ${event.ticketId}`);
         // The requester made it, so no in-app notice about their own action; an email keeps the number on record.
-        await this.emailRequesterConfirmation(event);
+        await (event.receipts ?? this.bestEffort).once('created/mail:requester', () => this.emailRequesterConfirmation(event));
     }
 
     /** Requester's receipt: the ticket number and a link, by email only. */
     private async emailRequesterConfirmation(event: TicketCreatedEvent): Promise<void> {
         if (!event.userEmail || !(await this.emailAllowed(event.userId, NotificationType.TICKET_CREATED))) return;
-        try {
-            await this.mailDispatch.send({
-                to: event.userEmail,
-                subject: `Tiket #${event.ticketNumber} diterima - ${event.title}`,
-                template: 'notification',
-                context: {
-                    title: 'Tiket Diterima',
-                    message: `Tiket Anda #${event.ticketNumber} (${event.title}) sudah diterima tim IT. Kami akan memberi kabar saat tiket mulai ditangani.`,
-                    ticketId: event.ticketNumber,
-                    link: buildAppUrl(`/client/tickets/${event.ticketId}`),
-                    year: new Date().getFullYear(),
-                },
-            });
-        } catch (error) {
-            this.logger.error(`Failed to send ticket confirmation email to ${event.userEmail}`, error);
-        }
+        await this.mail({
+            to: event.userEmail,
+            subject: `Tiket #${event.ticketNumber} diterima - ${event.title}`,
+            template: 'notification',
+            context: {
+                title: 'Tiket Diterima',
+                message: `Tiket Anda #${event.ticketNumber} (${event.title}) sudah diterima tim IT. Kami akan memberi kabar saat tiket mulai ditangani.`,
+                ticketId: event.ticketNumber,
+                link: buildAppUrl(`/client/tickets/${event.ticketId}`),
+                year: new Date().getFullYear(),
+            },
+        });
     }
 
     /**
@@ -91,14 +95,16 @@ export class TicketNotificationListener {
     @OnEvent(TICKET_ROUTED_EVENT)
     async handleTicketRoutedEvent({ created: event, assignedToId }: TicketRoutedPayload) {
         if (assignedToId) return;
-        try {
+        const receipts = event.receipts ?? this.bestEffort;
+        await receipts.once('routed/team', async () => {
             const { agents, subjectPrefix, teamName } = await this.resolveTeam(event);
             // Whoever filed it (requester or staff on their behalf) already knows.
             const targetAgents = agents.filter(a => a.id !== event.userId && a.id !== event.createdById);
             const agentIds = targetAgents.map(a => a.id);
 
+            const told: boolean[] = [];
             if (agentIds.length > 0) {
-                await this.notificationService.notifyNewTicketToAdmins(
+                told.push(await receipts.once('routed/notice', () => this.notificationService.notifyNewTicketToAdmins(
                     event.ticketId,
                     event.ticketNumber,
                     event.title,
@@ -106,29 +112,24 @@ export class TicketNotificationListener {
                     event.category,
                     event.userFullName,
                     agentIds,
-                );
+                )));
             }
 
-            const emailContext = {
+            const context = {
                 title: subjectPrefix,
                 message: `Tiket baru #${event.ticketNumber} (${event.title}) diajukan oleh ${event.userFullName} dan menunggu penanganan tim ${teamName}.`,
                 ticketId: event.ticketNumber,
                 link: buildAppUrl(`/tickets/${event.ticketId}`),
                 year: new Date().getFullYear(),
             };
-
-            const emailable: User[] = [];
-            for (const a of targetAgents) if (a.email && (await this.emailAllowed(a.id, NotificationType.TICKET_CREATED))) emailable.push(a);
-            await forEachWithConcurrency(emailable, NOTIFY_FANOUT_CONCURRENCY, a =>
-                this.mailDispatch.send({
-                    to: a.email,
-                    subject: `${subjectPrefix}: #${event.ticketNumber} - ${event.title}`,
-                    template: 'notification',
-                    context: emailContext,
-                }).then(() => undefined, err => this.logger.error(`Failed to send new ticket email to ${a.email}: ${err.message}`)));
-        } catch (error) {
-            this.logger.error('Failed to notify agents about new ticket', error);
-        }
+            const withEmail = targetAgents.filter(a => a.email);
+            await forEachWithConcurrency(withEmail, NOTIFY_FANOUT_CONCURRENCY, async a => { told.push(await receipts.once(`routed/mail:${a.id}`, async () => {
+                if (!(await this.emailAllowed(a.id, NotificationType.TICKET_CREATED))) return;
+                await this.mail({ to: a.email, subject: `${subjectPrefix}: #${event.ticketNumber} - ${event.title}`, template: 'notification', context });
+            })); });
+            // Those who were told keep their receipt; the others are why this has to run again.
+            if (told.includes(false)) throw new Error('not everyone in the team was told about the ticket');
+        });
     }
 
     /** The team that handles a new ticket. Developer teams serve every site; operational support is per site. */
@@ -344,7 +345,7 @@ export class TicketNotificationListener {
 
         // 1. Handle Mentions
         if (event.mentionedUserIds && event.mentionedUserIds.length > 0) {
-            for (const mentionedUserId of event.mentionedUserIds) {
+            for (const mentionedUserId of await readersOf(this.participantRepo.manager, event.ticketId, event.mentionedUserIds)) {
                 if (mentionedUserId === event.senderId) continue;
 
                 const mentionedUser = await this.userRepo.findOne({ where: { id: mentionedUserId } });
@@ -450,60 +451,55 @@ export class TicketNotificationListener {
         const participantRows = await this.participantRepo.find({ where: { ticketId: event.ticketId }, select: ['userId'] });
         const staffSide = [event.ticketAssignedToId, ...participantRows.map(row => row.userId)];
         const requesterSide = isInternalNote ? [] : [event.ticketOwnerId, event.ticketCreatorId];
-        const ids = [...new Set([...requesterSide, ...staffSide].filter((id): id is string => Boolean(id) && id !== event.senderId))];
+        const involved = [...new Set([...requesterSide, ...staffSide].filter((id): id is string => Boolean(id) && id !== event.senderId))];
+        const ids = await readersOf(this.participantRepo.manager, event.ticketId, involved);
         if (!isInternalNote || ids.length === 0) return ids;
         const users = await this.userRepo.find({ where: { id: In(ids) }, select: ['id', 'role'] });
         return users.filter(u => u.role !== UserRole.USER).map(u => u.id);
     }
 
     @OnEvent('ticket.auto-assigned')
-    async handleTicketAutoAssignedEvent(event: { ticket: any; agent: any; workloadPoints?: number }) {
+    async handleTicketAutoAssignedEvent(event: { ticket: any; agent: any; workloadPoints?: number; receipts?: EffectReceipts }) {
         this.logger.log(`Handling ticket.auto-assigned for ticket ${event.ticket?.id} -> agent ${event.agent?.id}`);
         // Reuse assignment flow: in-app + email (same preference honoring)
         const ticket = event.ticket;
         const agent = event.agent;
         if (!ticket || !agent) return;
-        try {
-            await this.notificationService.notifyTicketAssigned(
-                agent.id, ticket.id, ticket.ticketNumber || ticket.id.slice(0, 8), 'Auto-assign',
-                { title: ticket.title, requesterName: ticket.user?.fullName ?? null },
-            );
-        } catch (e) { this.logger.error('Auto-assign in-app notify failed', e); }
+        const receipts = event.receipts ?? this.bestEffort;
+        await receipts.once('assign/notice', () => this.notificationService.notifyTicketAssigned(
+            agent.id, ticket.id, ticket.ticketNumber || ticket.id.slice(0, 8), 'Auto-assign',
+            { title: ticket.title, requesterName: ticket.user?.fullName ?? null },
+        ));
         if (agent.email) {
-            try {
-                if (await this.emailAllowed(agent.id, NotificationType.TICKET_ASSIGNED)) {
-                    await this.mailDispatch.send({
-                        to: agent.email,
-                        subject: `[Auto] Ticket Assigned: #${ticket.ticketNumber || ticket.id.slice(0, 8)}`,
-                        template: 'ticket-assigned',
-                        context: {
-                            name: agent.fullName, ticketId: ticket.id, ticketNumber: ticket.ticketNumber || ticket.id.slice(0, 8),
-                            status: ticket.status, title: ticket.title, assigneeName: agent.fullName, assignerName: 'Auto-assign',
-                            link: buildAppUrl(`/tickets/${ticket.id}`), year: new Date().getFullYear(),
-                        },
-                    });
-                }
-            } catch (e) { this.logger.error(`Failed auto-assign email to ${agent.email}`, e); }
+            await receipts.once('assign/mail:pic', async () => {
+                if (!(await this.emailAllowed(agent.id, NotificationType.TICKET_ASSIGNED))) return;
+                await this.mail({
+                    to: agent.email,
+                    subject: `[Auto] Ticket Assigned: #${ticket.ticketNumber || ticket.id.slice(0, 8)}`,
+                    template: 'ticket-assigned',
+                    context: {
+                        name: agent.fullName, ticketId: ticket.id, ticketNumber: ticket.ticketNumber || ticket.id.slice(0, 8),
+                        status: ticket.status, title: ticket.title, assigneeName: agent.fullName, assignerName: 'Auto-assign',
+                        link: buildAppUrl(`/tickets/${ticket.id}`), year: new Date().getFullYear(),
+                    },
+                });
+            });
         }
 
         // Notify requester about auto-assignment
         if (ticket.user?.email && ticket.user.email !== agent.email) {
-            try {
-                await this.mailDispatch.send({
-                    to: ticket.user.email,
-                    subject: `Ticket Assigned: #${ticket.ticketNumber || ticket.id.slice(0, 8)} - ${ticket.title}`,
-                    template: 'notification',
-                    context: {
-                        title: 'Tiket Sedang Ditangani',
-                        message: `Tiket Anda #${ticket.ticketNumber || ticket.id.slice(0, 8)} (${ticket.title}) telah ditugaskan kepada ${agent.fullName} dan sedang dalam penanganan.`,
-                        ticketId: ticket.ticketNumber || ticket.id.slice(0, 8),
-                        link: buildAppUrl(`/tickets/${ticket.id}`),
-                        year: new Date().getFullYear(),
-                    },
-                });
-            } catch (e) {
-                this.logger.error(`Failed auto-assign email to requester ${ticket.user.email}`, e);
-            }
+            await receipts.once('assign/mail:requester', () => this.mail({
+                to: ticket.user.email,
+                subject: `Ticket Assigned: #${ticket.ticketNumber || ticket.id.slice(0, 8)} - ${ticket.title}`,
+                template: 'notification',
+                context: {
+                    title: 'Tiket Sedang Ditangani',
+                    message: `Tiket Anda #${ticket.ticketNumber || ticket.id.slice(0, 8)} (${ticket.title}) telah ditugaskan kepada ${agent.fullName} dan sedang dalam penanganan.`,
+                    ticketId: ticket.ticketNumber || ticket.id.slice(0, 8),
+                    link: buildAppUrl(`/tickets/${ticket.id}`),
+                    year: new Date().getFullYear(),
+                },
+            }));
         }
     }
 

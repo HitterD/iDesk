@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { Ticket, TicketStatus } from '../entities/ticket.entity';
 import { resolveTicketViewerAccess } from '../services/ticket-oracle-access';
+import { assertDraftVisible } from '../utils/draft-visibility.util';
 import { TicketNote } from './entities/ticket-note.entity';
 import { TicketNoteMember } from './entities/ticket-note-member.entity';
 
@@ -25,6 +26,7 @@ export class TicketNoteAccessService {
         if (!user?.isActive || !ticket) throw new NotFoundException();
         try {
             if (resolveTicketViewerAccess(ticket, user) !== 'handler') throw new NotFoundException();
+            await assertDraftVisible(manager, ticket, user);
         } catch {
             throw new NotFoundException();
         }

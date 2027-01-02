@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import type { EffectReceipts } from '../../ticketing/events/effect-receipts';
 import type { TicketRepliedEvent } from '../../ticketing/events/ticket-replied.event';
 import { User } from '../../users/entities/user.entity';
 import { WebhookOutbox } from '../ipop/entities/webhook-outbox.entity';
@@ -12,7 +13,7 @@ import { IntegrationAppsService } from './integration-apps.service';
 import { scopeOf } from './app-scope';
 
 /** Any ticket change event; the actor travels as `userId` (updated, cancelled) or `assignerId` (assigned). */
-type TicketIdPayload = { ticketId?: string; ticket?: { id?: string }; userId?: string; assignerId?: string; closedReason?: string; reason?: string };
+type TicketIdPayload = { ticketId?: string; ticket?: { id?: string }; userId?: string; assignerId?: string; closedReason?: string; reason?: string; receipts?: EffectReceipts };
 
 /** Same callbacks as iPop gets, for tickets a connected app filed, sent to that app's webhook URL. */
 @Injectable()
@@ -28,20 +29,21 @@ export class AppTicketEventsListener {
         @InjectRepository(User) private readonly userRepo: Repository<User>,
     ) {}
 
-    @OnEvent('ticket.created', { async: true })
-    async onCreated(event: { ticketId: string; status?: string }): Promise<void> {
-        await this.safely(event.ticketId, (reporter, view) => reporter.created(view, event.status));
+    // `promisify`: an emitter that waits (`emitAsync`) knows the callback is queued in the database.
+    @OnEvent('ticket.created', { async: true, promisify: true })
+    async onCreated(event: { ticketId: string; status?: string; receipts?: EffectReceipts }): Promise<void> {
+        await this.safely(event.ticketId, (reporter, view) => reporter.created(view, event.status), event.receipts, 'created/webhook:app');
     }
 
     @OnEvent('ticket.updated', { async: true })
     @OnEvent('ticket.assigned', { async: true })
-    @OnEvent('ticket.auto-assigned', { async: true })
+    @OnEvent('ticket.auto-assigned', { async: true, promisify: true })
     @OnEvent('ticket.cancelled', { async: true })
     @OnEvent('ticket.merged', { async: true })
     async onChanged(event: TicketIdPayload): Promise<void> {
         const ticketId = event?.ticketId ?? event?.ticket?.id;
         if (!ticketId) return;
-        await this.safely(ticketId, (reporter, view) => reporter.reportChanges(view, changeContextOf(event)));
+        await this.safely(ticketId, (reporter, view) => reporter.reportChanges(view, changeContextOf(event)), event.receipts, 'assign/webhook:app');
     }
 
     @OnEvent('ticket.replied', { async: true })
@@ -55,9 +57,9 @@ export class AppTicketEventsListener {
     }
 
     /** Only tickets filed by an active app that has a webhook URL; never breaks the iDesk flow. */
-    private safely(ticketId: string, run: (reporter: TicketWebhookReporter, view: IpopTicketView) => Promise<void>): Promise<void> {
+    private safely(ticketId: string, run: (reporter: TicketWebhookReporter, view: IpopTicketView) => Promise<void>, receipts?: EffectReceipts, key = ''): Promise<void> {
         return this.queue.run(ticketId, async () => {
-            try {
+            const report = async () => {
                 const ticket = await this.tickets.loadTicket(ticketId);
                 const source = ticket?.externalSource;
                 if (!ticket || !source || source === IPOP_SOURCE) return;
@@ -67,6 +69,13 @@ export class AppTicketEventsListener {
                     source, (event, view, extra) => this.webhooks.enqueue(source, event, view, extra), this.outboxRepo, this.userRepo,
                 );
                 await run(reporter, this.tickets.toView(ticket, scopeOf(resolved.app)));
+            };
+            if (receipts) {
+                await receipts.once(key, report);
+                return;
+            }
+            try {
+                await report();
             } catch (error) {
                 this.logger.error(`Could not queue app webhook for ticket ${ticketId}: ${(error as Error).message}`);
             }

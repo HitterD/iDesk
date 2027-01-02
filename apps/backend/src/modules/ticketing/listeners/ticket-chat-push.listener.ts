@@ -6,6 +6,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { TicketRepliedEvent } from '../events/ticket-replied.event';
+import { readersOf } from '../utils/draft-visibility.util';
 import { TicketParticipant } from '../entities/ticket-participant.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
@@ -87,9 +88,10 @@ export class TicketChatPushListener {
             event.ticketAssignedToId,
             ...participantRows.map((row) => row.userId),
         ].filter((id): id is string => Boolean(id) && id !== event.senderId && !mentioned.has(id as string)));
-        if (candidates.size === 0) return [];
+        const readers = await readersOf(this.participants.manager, event.ticketId, [...candidates]);
+        if (readers.length === 0) return [];
 
-        const users = await this.users.find({ where: { id: In([...candidates]) }, select: ['id', 'role'] });
+        const users = await this.users.find({ where: { id: In(readers) }, select: ['id', 'role'] });
         return event.message.isInternal ? users.filter((user) => user.role !== UserRole.USER) : users;
     }
 

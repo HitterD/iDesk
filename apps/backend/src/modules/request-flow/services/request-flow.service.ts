@@ -207,7 +207,8 @@ export class RequestFlowService {
         let createdEformId = '';
         const ticketDto = {
             title,
-            description: String(dto.formData?.alasan ?? '').trim() || title,
+            // The ticket is read by more people than a draft may be: it gets the reason once the requester submits.
+            description: (isDelegatedNasDraft ? '' : String(dto.formData?.alasan ?? '').trim()) || title,
             category,
             priority: TicketPriority.MEDIUM,
             ticketType: ticketTypeOf('EFORM'),

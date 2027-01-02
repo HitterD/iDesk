@@ -28,7 +28,7 @@ import { isVpn2027, needsNoSignedForm, type SignerPolicy, type SignerRuleVersion
 import { isDelegatedCreator } from '../domain/eform-delegation';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { RequestDocumentRevision, type RequestDocumentRevisionKind, type SignedFormSourceInfo } from '../entities/request-document-revision.entity';
-import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { assertDraftReadable, RequestFlowReader, type FlowContext } from './request-flow-reader';
 import { signedUploadView, type SignedUploadView } from './signed-upload-view';
 
 export type ViewerRoleInFlow = 'REQUESTER' | 'APPROVER_CURRENT' | 'APPROVER' | 'ICT' | 'OBSERVER';
@@ -172,10 +172,13 @@ export class RequestFlowQueryService {
     ) {}
 
     async view(viewer: FlowViewer, ticketId: string): Promise<RequestFlowView> {
-        const ctx = await this.reader.load(ticketId);
+        const { ctx, revisions } = await this.reader.snapshot(async (snapshot) => {
+            const loaded = await this.reader.load(ticketId, snapshot);
+            return { ctx: loaded, revisions: await snapshot.find(RequestDocumentRevision, { where: { flowId: loaded.flow.id }, order: { version: 'ASC' } }) };
+        });
+        assertDraftReadable(viewer, ctx);
         const { manager } = this.dataSource;
         const schedule = ctx.hardware ? await this.currentSchedule(ctx.hardware.id, ctx.hardware.status === RequestStatus.INSTALLATION) : null;
-        const revisions = await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id }, order: { version: 'ASC' } });
         // scanPath is not selected by default (it names a private file): only whether a version has one is shown.
         const scanned = new Set((await manager.find(RequestDocumentRevision, { where: { flowId: ctx.flow.id, kind: 'IMP' }, select: ['version', 'scanPath'] }) ?? [])
             .filter((r) => r.scanPath).map((r) => r.version));
@@ -262,7 +265,8 @@ export class RequestFlowQueryService {
                 ...(r.correctionReason ? { correctionReason: r.correctionReason } : {}),
             })),
             viewerRoleInFlow: role,
-            canCancel: canCancelFlow({ kind: ctx.kind, status, role }),
+            canCancel: canCancelFlow({ kind: ctx.kind, status, role })
+                || (status === EFormStatus.DRAFT && isDelegatedCreator(viewer, ctx.ticket.createdById)),
             ...(createdById ? { createdBy: { id: createdById, fullName: people.get(createdById) ?? '' } } : {}),
             ...(resolved ? { resolved: { autoCloseAt: isoOrNull(ctx.ticket.resolutionDeadlineAt) } } : {}),
             ...(grant ? { grantedBy: { name: (grant.actorId && people.get(grant.actorId)) || '', at: grant.createdAt.toISOString() } } : {}),

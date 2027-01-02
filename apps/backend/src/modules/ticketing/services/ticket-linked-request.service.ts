@@ -224,6 +224,7 @@ export class TicketLinkedRequestService {
 
     private async publish(ticket: Ticket, message: TicketMessage, moved: boolean): Promise<void> {
         const siteId = ticket.siteId ?? null;
+        await this.eventsGateway.pruneDraftRoom?.(ticket);
         this.eventsGateway.notifyNewMessage(ticket.id, message);
         this.eventsGateway.notifyTicketUpdate(ticket.id, { status: ticket.status }, siteId);
         if (!moved) return;

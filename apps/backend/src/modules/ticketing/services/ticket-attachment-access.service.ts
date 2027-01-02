@@ -8,6 +8,7 @@ import { Ticket } from '../entities/ticket.entity';
 import { TicketMessage } from '../entities/ticket-message.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { ACCESS_COOKIE_NAME } from '../../auth/presentation/cookie-options';
+import { isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { resolveTicketViewerAccess, TicketViewerAccess } from './ticket-oracle-access';
 
@@ -99,7 +100,7 @@ export class TicketAttachmentAccessService {
             const ticket = await this.loadTicket(message.ticketId);
             if (!ticket) continue;
             found = true;
-            const access = this.accessOf(viewer, ticket);
+            const access = await this.accessOf(viewer, ticket);
             // A deleted message's files stay on disk for audit: only the handling team may still open them.
             if (access === 'handler' || (access === 'requester' && !message.isInternal && !message.deletedAt)) {
                 return { ok: true, downloadName: this.originalName(message, fileName) };
@@ -115,7 +116,7 @@ export class TicketAttachmentAccessService {
         }
         const ticket = await this.loadTicket(dir);
         if (!ticket) return { ok: false, status: 404 };
-        return this.accessOf(viewer, ticket) ? { ok: true, downloadName: null } : { ok: false, status: 403 };
+        return (await this.accessOf(viewer, ticket)) ? { ok: true, downloadName: null } : { ok: false, status: 403 };
     }
 
     private async findMessagesWithFile(fileName: string, ticketId?: string): Promise<MatchedMessage[]> {
@@ -134,8 +135,9 @@ export class TicketAttachmentAccessService {
     }
 
     /** Requesters only reach their own or joined tickets (as in the `join:ticket` socket check). */
-    private accessOf(viewer: AttachmentViewer, ticket: Ticket): TicketViewerAccess | null {
+    private async accessOf(viewer: AttachmentViewer, ticket: Ticket): Promise<TicketViewerAccess | null> {
         if (viewer.role === UserRole.USER && !isTicketRequesterSide(viewer.id, ticket)) return null;
+        if (await isDraftHiddenFrom(this.ticketRepo.manager, ticket, viewer)) return null;
         try {
             return resolveTicketViewerAccess(ticket, viewer);
         } catch {

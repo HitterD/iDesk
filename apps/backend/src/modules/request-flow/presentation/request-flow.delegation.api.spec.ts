@@ -119,8 +119,7 @@ describe('RequestFlow delegated E-Form HTTP authorization (real ValidationPipe &
             { load: jest.fn(async () => nasDraftCtx) } as never,
             { bump: jest.fn(async () => 2) } as never,
             { tellWithin: jest.fn(async () => async () => undefined) } as never,
-            { tellIctOnNasSubmitted: jest.fn(async () => undefined) } as never,
-            { releaseDeferred: jest.fn(async () => undefined) } as never,
+            { enqueueWith: jest.fn(async () => 'job-1'), run: jest.fn(async () => undefined) } as never,
             { emitActionItemsRefresh: jest.fn() } as never,
             { prepareSigningSnapshot: jest.fn(async () => ({ signatureData: 'data:image/png;base64,AAAA', source: 'draw', shouldSaveForNext: false })), commitSavedSignatureIfRequested: jest.fn(async () => false) } as never,
         );

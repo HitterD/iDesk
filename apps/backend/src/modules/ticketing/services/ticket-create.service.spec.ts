@@ -1,8 +1,10 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { TicketCreateService } from './ticket-create.service';
+import { DEFERRED_ROUTING_STEPS, TicketCreateService } from './ticket-create.service';
 import { HandlingTeam, TicketPriority, TicketStatus, TicketType } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { createTestSlaClock } from './sla-clock.testing';
+
+const RECEIPTS = { once: async (_key: string, work: () => Promise<unknown>) => { await work(); return true; }, commitOnce: jest.fn(), find: () => undefined };
 
 const ORACLE_DTO = {
     title: 'Oracle report error',
@@ -32,7 +34,7 @@ const buildService = (users: Record<string, unknown>) => {
         },
     };
     const messageRepo = { create: jest.fn((data) => ({ ...data })) };
-    const workloadService = { autoAssignTicket: jest.fn().mockRejectedValue(new Error('dev queue')) };
+    const workloadService = { autoAssignTicket: jest.fn().mockRejectedValue(new Error('dev queue')), autoAssignDeferred: jest.fn() };
     const service = new TicketCreateService(
         ticketRepo as never,
         messageRepo as never,
@@ -247,22 +249,33 @@ describe('TicketCreateService', () => {
         });
 
         it.each([
-            ['unassigned', null, 1],
-            ['already assigned', 'agent-9', 0],
-        ])('releases a deferred %s ticket: events once, auto-assign only without a PIC', async (_label, assignedToId, assigns) => {
+            ['unassigned', null],
+            ['already assigned', 'agent-9'],
+        ])('releases a deferred %s ticket: each event once, with the receipts of the job', async (_label, assignedToId) => {
             const { service, ticketRepo, workloadService } = buildService({});
-            const emit = jest.fn();
-            (service as any).eventEmitter = { emit };
+            const emit = jest.fn(async () => []);
+            (service as any).eventEmitter = { emit: jest.fn(), emitAsync: emit };
             (ticketRepo as any).findOne = jest.fn(async () => ({
                 id: 't-draft', ticketNumber: 'GEN-1', title: 'NAS', siteId: 'site-krw', createdById: 'agent-1', assignedToId,
                 user: { id: 'user-1', fullName: 'Rina', email: 'r@x.id' },
             }));
 
-            await service.releaseDeferred('t-draft');
+            for (const step of DEFERRED_ROUTING_STEPS) await service.runDeferred(step, 't-draft', RECEIPTS);
 
-            expect(workloadService.autoAssignTicket).toHaveBeenCalledTimes(assigns);
-            expect(emit).toHaveBeenCalledWith('ticket.created', expect.objectContaining({ ticketId: 't-draft', userId: 'user-1', createdById: 'agent-1' }));
+            // Whether there is anything to assign is decided there, under the same receipts.
+            expect(workloadService.autoAssignDeferred).toHaveBeenCalledWith('t-draft', RECEIPTS);
+            expect(emit).toHaveBeenCalledWith('ticket.created', expect.objectContaining({ ticketId: 't-draft', userId: 'user-1', createdById: 'agent-1', receipts: RECEIPTS }));
             expect(emit).toHaveBeenCalledWith('ticket.created.routed', expect.objectContaining({ assignedToId }));
+            expect(emit).toHaveBeenCalledTimes(2);
+        });
+
+        it('a deferred auto-assign is tried again after a database error, not after a routing decision', async () => {
+            const { service, ticketRepo, workloadService } = buildService({});
+            (ticketRepo as any).findOne = jest.fn(async () => ({ id: 't-draft', ticketNumber: 'GEN-1', siteId: 'site-krw', user: { id: 'user-1' } }));
+            workloadService.autoAssignDeferred.mockRejectedValueOnce(new Error('connection lost'));
+            await expect(service.runDeferred('assign', 't-draft', RECEIPTS)).rejects.toThrow('connection lost');
+            workloadService.autoAssignDeferred.mockRejectedValueOnce(new BadRequestException('Auto-assign is disabled'));
+            await expect(service.runDeferred('assign', 't-draft', RECEIPTS)).resolves.toBeUndefined();
         });
     });
 });

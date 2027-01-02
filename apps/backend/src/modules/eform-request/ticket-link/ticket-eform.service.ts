@@ -7,6 +7,8 @@ import { EFORM_PROPOSER_ROLES } from '../eform-roles.constants';
 import { HandlingTeam, Ticket, TICKET_INACTIVE_STATUSES } from '../../ticketing/entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { canAccessDraft, isUnsubmittedDraft } from '../../request-flow/domain/eform-delegation';
+import { assertDraftVisible } from '../../ticketing/utils/draft-visibility.util';
 import { isTicketRequesterSide, validateTicketAccess } from '../../ticketing/utils/oracle-ticket-access.util';
 import { validateTicketSiteAccess } from '../../ticketing/utils/site-access.util';
 import { NotificationService } from '../../notifications/notification.service';
@@ -74,8 +76,13 @@ export class TicketEFormService {
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['participants'] });
         if (!viewer || !ticket) throw new NotFoundException('Tiket tidak ditemukan');
         if (!isTicketRequesterSide(viewer.id, ticket)) this.assertStaffAccess(viewer, ticket);
-        const rows = await this.repo.find({ where: { sourceTicketId: ticket.id }, select: { id: true }, order: { createdAt: 'ASC' } });
-        return this.summarize(rows.map((row) => row.id));
+        await assertDraftVisible(this.ticketRepo.manager, ticket, viewer);
+        const rows = await this.repo.find({ where: { sourceTicketId: ticket.id }, select: ['id', 'status', 'requesterId', 'proposedById', 'submittedAt'], order: { createdAt: 'ASC' } });
+        const who = { userId: viewer.id, role: viewer.role, siteId: viewer.siteId ?? null };
+        const visible = rows.filter((row) => !isUnsubmittedDraft(row) || canAccessDraft(who, {
+            requesterId: row.requesterId, createdById: ticket.createdById === viewer.id ? viewer.id : row.proposedById, siteId: ticket.siteId,
+        }));
+        return this.summarize(visible.map((row) => row.id));
     }
 
     /** The requester declines an unsigned proposal, or IT withdraws it. */

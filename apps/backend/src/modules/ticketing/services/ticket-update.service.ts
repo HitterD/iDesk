@@ -2,7 +2,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenEx
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, In, DataSource, EntityManager } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Ticket, TicketStatus, HandlingTeam, RESOLUTION_NOTE_MIN_LENGTH, TICKET_INACTIVE_STATUSES } from '../entities/ticket.entity';
+import { Ticket, TicketStatus, RESOLUTION_NOTE_MIN_LENGTH, TICKET_INACTIVE_STATUSES } from '../entities/ticket.entity';
 import { SlaConfig } from '../entities/sla-config.entity';
 import { TicketMessage } from '../entities/ticket-message.entity';
 import { User } from '../../users/entities/user.entity';
@@ -12,6 +12,7 @@ import { SurveysService } from '../surveys.service';
 import { CacheService, CacheInvalidationService } from '../../../shared/core/cache';
 import { TicketUpdatedEvent } from '../events/ticket-updated.event';
 import { TicketAssignedEvent } from '../events/ticket-assigned.event';
+import { EFORM_DRAFT_CANCELLED_EVENT } from '../events/eform-draft-cancelled.event';
 import { TicketCancelledEvent } from '../events/ticket-cancelled.event';
 import { TICKET_CANCEL_NOTE_MIN_LENGTH, TicketCancelReasonCode, formatCancelReason } from '../ticket-cancel.constants';
 import { BusinessHoursService } from '../../sla-config/business-hours.service';
@@ -19,6 +20,10 @@ import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { WorkloadService } from '../../workload/workload.service';
 import { SiteActor } from '../../../shared/core/utils/site-scope.util';
+import { isDelegatedCreator } from '../../request-flow/domain/eform-delegation';
+import { cancelDraftWith } from '../../request-flow/services/draft-cancel';
+import { assertDraftVisible, hasUnsubmittedDraft, isDraftHiddenFrom } from '../utils/draft-visibility.util';
+import { assertAssignableRole, assertRoleFitsTeam } from '../utils/assignee-role.util';
 import { validateTicketAccess } from '../utils/oracle-ticket-access.util';
 import { assertTicketRoleAccess, isOracleTicket } from './ticket-oracle-access';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
@@ -90,7 +95,7 @@ export class TicketUpdateService {
         // ticket in a half-mutated state. Now atomic via dataSource.transaction.
         // postUpdateActions (events, audit) stays outside so listeners fire on
         // commit, not before.
-        const { savedTicket, user, changes, oldStatus, takeover, before } = await this.dataSource.transaction(async (manager) => {
+        const { savedTicket, user, changes, oldStatus, takeover, before, draft } = await this.dataSource.transaction(async (manager) => {
             const ticket = await manager.findOne(Ticket, {
                 where: { id: ticketId },
                 relations: ['user', 'participants', 'assignedTo'],
@@ -104,6 +109,7 @@ export class TicketUpdateService {
                 throw new NotFoundException('User not found');
             }
             validateTicketAccess(user, ticket);
+            await assertDraftVisible(manager, ticket, user);
             if (ticket.status === TicketStatus.CLOSED) {
                 throw new BadRequestException(TICKET_CLOSED_MESSAGE);
             }
@@ -113,13 +119,12 @@ export class TicketUpdateService {
             await assertNoManualFlowFinish(manager, ticket.id, ticket.status, updateData.status);
             const isOwner = ticket.userId === userId;
             const isParticipant = ticket.participants?.some(p => p.userId === userId);
-            if (!isOwner && !isParticipant) {
+            if (!isOwner && !isParticipant && !(await this.isCreatorOfDraft(manager, ticket, user))) {
                 validateTicketSiteAccess(user.role as UserRole, (user as any).siteId ?? null, (ticket as any).siteId ?? null);
             }
-            // The same rule as the cancel endpoint, which a plain status change must not get around.
-            if (updateData.status === TicketStatus.CANCELLED && ticket.status !== TicketStatus.CANCELLED) {
-                await assertNoCancelOverRunningRequest(manager, ticket.id);
-            }
+            const isCancelling = updateData.status === TicketStatus.CANCELLED && ticket.status !== TicketStatus.CANCELLED;
+            // A draft and its ticket end together. The same guard as the cancel endpoint, which a plain status change must not get around.
+            const draft = isCancelling ? await cancelDraftWith(manager, ticket.id, user, () => assertNoCancelOverRunningRequest(manager, ticket.id)) : null;
 
             const changes: string[] = [];
             const oldStatus = ticket.status;
@@ -144,8 +149,9 @@ export class TicketUpdateService {
             // Apply updates
             Object.assign(ticket, updateData);
             const savedTicket = await manager.save(Ticket, ticket);
-            return { savedTicket, user, changes, oldStatus, takeover, before };
+            return { savedTicket, user, changes, oldStatus, takeover, before, draft };
         });
+        this.announceDraftGone(draft);
 
         const activityReason = takeover?.reason
             ?? (savedTicket.status === TicketStatus.RESOLVED && oldStatus !== TicketStatus.RESOLVED ? savedTicket.resolutionNote : null);
@@ -155,6 +161,16 @@ export class TicketUpdateService {
             await recordStatusTakeover(this.takeoverDeps, savedTicket, user, takeover.previous, takeover.reason);
         }
         return savedTicket;
+    }
+
+    /** Whoever prepared a draft may cancel it from another site too; every other staff member stays within theirs. */
+    private async isCreatorOfDraft(manager: EntityManager, ticket: Ticket, user: User): Promise<boolean> {
+        return isDelegatedCreator({ userId: user.id, role: user.role }, ticket.createdById) && hasUnsubmittedDraft(manager, ticket.id);
+    }
+
+    /** The draft leaves the requester's "needs your action" list at once. */
+    private announceDraftGone(draft: Awaited<ReturnType<typeof cancelDraftWith>>): void {
+        if (draft) this.eventEmitter.emit(EFORM_DRAFT_CANCELLED_EVENT, draft);
     }
 
     private get takeoverDeps(): TakeoverEffectDeps {
@@ -252,6 +268,7 @@ export class TicketUpdateService {
             }
 
             assertTicketRoleAccess(ticket, assigner.role);
+            await assertDraftVisible(this.ticketRepo.manager, ticket, assigner);
             validateTicketSiteAccess(assigner.role as UserRole, (assigner as any).siteId ?? null, (ticket as any).siteId ?? null);
 
             ticket.assignedTo = null as any;
@@ -291,39 +308,8 @@ export class TicketUpdateService {
             throw new NotFoundException('Assignee not found');
         }
 
-        if (
-            assignee.role !== UserRole.AGENT_OPERATIONAL_SUPPORT &&
-            assignee.role !== UserRole.AGENT_ADMIN &&
-            assignee.role !== UserRole.AGENT_ORACLE &&
-            assignee.role !== UserRole.AGENT_WEB_DEV &&
-            assignee.role !== UserRole.AGENT_MOBILE_DEV &&
-            assignee.role !== UserRole.AGENT &&
-            assignee.role !== UserRole.ADMIN
-        ) {
-            throw new BadRequestException('Assignee must be an operational support agent, developer agent, or admin');
-        }
-
-        const team = ticket.handlingTeam ?? HandlingTeam.OPS_SUPPORT;
-
-        if (team === HandlingTeam.ORACLE_DEV || team === HandlingTeam.WEB_DEV || team === HandlingTeam.MOBILE_DEV) {
-            const allowedDevRoles = [
-                UserRole.AGENT_ORACLE,
-                UserRole.AGENT_WEB_DEV,
-                UserRole.AGENT_MOBILE_DEV,
-                UserRole.ADMIN,
-            ];
-            if (!allowedDevRoles.includes(assignee.role)) {
-                throw new ForbiddenException('Only Developer agents or ADMIN can be assigned to developer tickets');
-            }
-        } else {
-            if (
-                assignee.role === UserRole.AGENT_ORACLE ||
-                assignee.role === UserRole.AGENT_WEB_DEV ||
-                assignee.role === UserRole.AGENT_MOBILE_DEV
-            ) {
-                throw new ForbiddenException('General support tickets cannot be assigned to Developer agents');
-            }
-        }
+        assertAssignableRole(assignee.role);
+        assertRoleFitsTeam(assignee.role, ticket.handlingTeam);
 
         // Per-module isolation. When an admin curated an explicit assignee list
         // for this module, that list binds the API too — a dropdown that merely
@@ -342,6 +328,7 @@ export class TicketUpdateService {
 
         assertTicketRoleAccess(ticket, assigner.role);
         assertTicketRoleAccess(ticket, assignee.role);
+        await assertDraftVisible(this.ticketRepo.manager, ticket, assigner);
         validateTicketSiteAccess(assigner.role as UserRole, (assigner as any).siteId ?? null, (ticket as any).siteId ?? null);
         validateTicketSiteAccess(assignee.role as UserRole, (assignee as any).siteId ?? null, (ticket as any).siteId ?? null);
 
@@ -421,7 +408,8 @@ export class TicketUpdateService {
             throw new ForbiddenException('You can only cancel your own tickets');
         }
 
-        if (ticket.user.id !== userId) {
+        await assertDraftVisible(this.ticketRepo.manager, ticket, user);
+        if (ticket.user.id !== userId && !(await this.isCreatorOfDraft(this.ticketRepo.manager, ticket, user))) {
             validateTicketSiteAccess(user.role as UserRole, (user as any).siteId ?? null, (ticket as any).siteId ?? null);
         }
 
@@ -429,14 +417,16 @@ export class TicketUpdateService {
         if (TICKET_INACTIVE_STATUSES.includes(ticket.status)) {
             throw new BadRequestException('Cannot cancel a ticket that is already resolved or cancelled');
         }
-        await assertNoCancelOverRunningRequest(this.ticketRepo.manager, ticket.id);
-
         const oldStatus = ticket.status;
         const previousStatus = ticket.status;
-        ticket.status = TicketStatus.CANCELLED;
-        ticket.cancelReasonCode = reasonCode;
-        ticket.cancelReason = cancelNote;
-        const savedTicket = await this.ticketRepo.save(ticket);
+        const { savedTicket, draft } = await this.dataSource.transaction(async (manager) => {
+            const draft = await cancelDraftWith(manager, ticket.id, user, () => assertNoCancelOverRunningRequest(manager, ticket.id));
+            ticket.status = TicketStatus.CANCELLED;
+            ticket.cancelReasonCode = reasonCode;
+            ticket.cancelReason = cancelNote;
+            return { savedTicket: await manager.save(Ticket, ticket), draft };
+        });
+        this.announceDraftGone(draft);
 
         await createAndEmitSystemMessage(
             this.effectDeps,
@@ -541,6 +531,7 @@ export class TicketUpdateService {
         const takeovers = new Map<string, AppliedTakeover>();
         const updated: string[] = [];
         const failed: string[] = [];
+        const cancelledDrafts: Parameters<TicketUpdateService['announceDraftGone']>[0][] = [];
 
         // Use transaction for atomic bulk updates
         const queryRunner = this.dataSource.createQueryRunner();
@@ -549,24 +540,26 @@ export class TicketUpdateService {
 
         try {
             for (const ticket of tickets) {
-                try {
+                // A savepoint per ticket: one that is refused or fails is undone as a whole, its e-form included.
+                await queryRunner.startTransaction();
+                let draft: Awaited<ReturnType<typeof cancelDraftWith>> = null;
+                const change = async (): Promise<boolean | undefined> => {
                     const changes: string[] = [];
                     const before = snapshotTicket(ticket);
 
-                    if (ticket.status === TicketStatus.CLOSED || takeoverPlan.denied.has(ticket.id)) {
-                        failed.push(ticket.id);
-                        continue;
+                    if (ticket.status === TicketStatus.CLOSED || takeoverPlan.denied.has(ticket.id) || await isDraftHiddenFrom(queryRunner.manager, ticket, user)) {
+                        return false;
                     }
 
                     if (updateData.status && updateData.status !== ticket.status) {
                         if (ticket.status === TicketStatus.RESOLVED || ticket.status === TicketStatus.CANCELLED) {
-                            failed.push(ticket.id);
-                            continue;
+                            return false;
                         }
                         // B2/Q20: a running request ticket is neither finished nor cancelled in bulk.
-                        if (await blocksBulkStatusChange(queryRunner.manager, ticket.id, updateData.status)) {
-                            failed.push(ticket.id);
-                            continue;
+                        if (updateData.status === TicketStatus.CANCELLED) {
+                            draft = await cancelDraftWith(queryRunner.manager, ticket.id, user, () => assertNoCancelOverRunningRequest(queryRunner.manager, ticket.id));
+                        } else if (await blocksBulkStatusChange(queryRunner.manager, ticket.id, updateData.status)) {
+                            return false;
                         }
                         changes.push(`Status: ${ticket.status} → ${updateData.status}`);
                         await applyBulkStatusSla(
@@ -618,9 +611,18 @@ export class TicketUpdateService {
                         });
                         await queryRunner.manager.save(TicketMessage, systemMessage);
 
-                        updated.push(ticket.id);
+                        return true;
                     }
+                    return undefined;
+                };
+                try {
+                    const changed = await change();
+                    await queryRunner.commitTransaction();
+                    if (changed) updated.push(ticket.id);
+                    else if (changed === false) failed.push(ticket.id);
+                    if (draft) cancelledDrafts.push(draft);
                 } catch (error) {
+                    await queryRunner.rollbackTransaction();
                     this.logger.error(`Bulk update failed for ticket ${ticket.id}: ${error.message}`);
                     failed.push(ticket.id);
                     // Don't throw - continue with other tickets
@@ -629,6 +631,7 @@ export class TicketUpdateService {
 
             // Commit all changes
             await queryRunner.commitTransaction();
+            for (const draft of cancelledDrafts) this.announceDraftGone(draft);
         } catch (error) {
             // Rollback on any unhandled error
             await queryRunner.rollbackTransaction();
@@ -707,17 +710,7 @@ export class TicketUpdateService {
         }
 
         // Fail-fast: validate assignee is an allowed role for assignment.
-        if (
-            assignee.role !== UserRole.AGENT_OPERATIONAL_SUPPORT &&
-            assignee.role !== UserRole.AGENT_ADMIN &&
-            assignee.role !== UserRole.AGENT_ORACLE &&
-            assignee.role !== UserRole.AGENT_WEB_DEV &&
-            assignee.role !== UserRole.AGENT_MOBILE_DEV &&
-            assignee.role !== UserRole.AGENT &&
-            assignee.role !== UserRole.ADMIN
-        ) {
-            throw new BadRequestException('Assignee must be an operational support agent, developer agent, or admin');
-        }
+        assertAssignableRole(assignee.role);
 
         const updated: string[] = [];
         const failed: string[] = [];

@@ -28,8 +28,9 @@ function setup(latest?: { version: number }) {
         ] },
         eform: null,
     };
-    const reader = { load: jest.fn(async () => ctx) };
-    const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async (): Promise<{ finalPdfName: string } | null> => null) } };
+    const eformRepo = { findOne: jest.fn(async () => ({ id: 'ef-1' })) };
+    const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async (): Promise<{ finalPdfName: string } | null> => null), getRepository: () => eformRepo } };
+    const reader = { load: jest.fn(async () => ctx), snapshot: (work: (m: unknown) => unknown) => work(dataSource.manager) };
     const eformPdf = { generatePdf: jest.fn(async () => Buffer.from('%PDF')) };
     const service = new RequestDocumentService(dataSource as never, reader as never, eformPdf as never, {} as never, {} as never, { log: jest.fn(), logAsync: jest.fn() } as never);
     return { service, manager, ctx, eformPdf, dataSource };
@@ -82,7 +83,6 @@ describe('RequestDocumentService.renderPdf', () => {
     it('passes the QR text and version to the e-form PDF', async () => {
         const { service, ctx, eformPdf } = setup();
         Object.assign(ctx, { hardware: null, eform: { id: 'ef-1' } });
-        (service as never as { eformRepo: unknown }).eformRepo = { findOne: jest.fn(async () => ({ id: 'ef-1' })) };
         await service.renderPdf(viewer, 't-1', 3);
         expect(eformPdf.generatePdf).toHaveBeenCalledWith({ id: 'ef-1' }, undefined, { qrText: '221126-QC-0035/v3', version: 3 }, expect.anything());
     });

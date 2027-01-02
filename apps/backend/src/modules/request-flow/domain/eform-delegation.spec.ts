@@ -1,9 +1,11 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { UserRole } from '../../users/enums/user-role.enum';
 import {
+    canAccessDraft,
     canDelegateEform,
     DELEGATION_MESSAGES,
     EFORM_DELEGATION_ROLES,
+    isUnsubmittedDraft,
     resolveTargetRequester,
 } from './eform-delegation';
 
@@ -93,5 +95,37 @@ describe('eform-delegation', () => {
             const res = await resolveTargetRequester({ userId: ACTOR_ID, role }, TARGET_ID, userRepo as never);
             expect(res).toEqual({ isDelegated: true, requesterId: TARGET_ID, requester: target });
         }
+    });
+});
+
+describe('canAccessDraft (the one rule for an unsubmitted draft)', () => {
+    const draft = { requesterId: 'req', createdById: 'maker', siteId: 'site-a' };
+    const may = (userId: string, role: UserRole, siteId: string | null) => canAccessDraft({ userId, role, siteId }, draft);
+
+    it.each([
+        ['requester, whatever the role or site', 'req', UserRole.MANAGER, 'site-b'],
+        ['creator OPS of another site', 'maker', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-b'],
+        ['creator ADMIN', 'maker', UserRole.ADMIN, 'site-b'],
+        ['any ADMIN', 'x', UserRole.ADMIN, null],
+        ['AGENT of the site', 'x', UserRole.AGENT, 'site-a'],
+        ['AGENT_ADMIN of the site', 'x', UserRole.AGENT_ADMIN, 'site-a'],
+    ])('lets in: %s', (_label, id, role, site) => expect(may(id, role, site)).toBe(true));
+
+    it.each([
+        ['MANAGER of the same site', 'x', UserRole.MANAGER, 'site-a'],
+        ['creator who became MANAGER', 'maker', UserRole.MANAGER, 'site-a'],
+        ['creator who is an ordinary AGENT elsewhere now', 'maker', UserRole.AGENT, 'site-b'],
+        ['OPS of another site', 'x', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-b'],
+        ['ICT without a site', 'x', UserRole.AGENT, null],
+        ['developer agent of the site', 'x', UserRole.AGENT_ORACLE, 'site-a'],
+        ['USER of the site', 'x', UserRole.USER, 'site-a'],
+    ])('keeps out: %s', (_label, id, role, site) => expect(may(id, role, site)).toBe(false));
+
+    it('counts a draft withdrawn before it was submitted as unsubmitted, and nothing that was submitted', () => {
+        expect(isUnsubmittedDraft({ status: 'DRAFT' })).toBe(true);
+        expect(isUnsubmittedDraft({ status: 'CANCELLED', proposedById: 'maker', submittedAt: null })).toBe(true);
+        expect(isUnsubmittedDraft({ status: 'CANCELLED', proposedById: 'maker', submittedAt: new Date() })).toBe(false);
+        expect(isUnsubmittedDraft({ status: 'CANCELLED', proposedById: null, submittedAt: null })).toBe(false);
+        expect(isUnsubmittedDraft({ status: 'PENDING_REVIEW' })).toBe(false);
     });
 });

@@ -14,7 +14,7 @@ describe('monthly report contract', () => {
     it('returns historical, eligible, cancelled and nullable duration with a versioned cache', async () => {
         const { service, cache, qb } = setup({ totalTickets: '10', cancelledTickets: '2', resolvedTickets: '8', openTickets: '0', avgResolutionTimeHours: null });
         expect(await service.getMonthlyStats(1, 2026)).toMatchObject({ totalTickets: 10, cancelledTickets: 2, eligibleTickets: 8, resolvedTickets: 8, openTickets: 0, resolutionRate: 100, avgResolutionTimeHours: null });
-        expect(cache.getOrSet.mock.calls[0][0]).toContain('monthly:v2:');
+        expect(cache.getOrSet.mock.calls[0][0]).toContain('monthly:v3:');
         expect(qb.addSelect.mock.calls.map((c: any[]) => c[0]).join(' ')).not.toContain('updatedAt');
         expect(qb.addSelect.mock.calls.map((c: any[]) => c[0]).join(' ')).toContain("'WAITING_VENDOR'");
     });

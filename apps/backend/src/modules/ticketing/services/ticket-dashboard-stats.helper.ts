@@ -6,6 +6,7 @@ import { applyServiceScopeFilter } from '../../../shared/core/utils/service-scop
 import { TICKET_ACTIVE_STATUSES_SQL, TICKET_DONE_STATUSES_SQL } from '../utils/ticket-status-sql.util';
 import { wibDateSql, wibStartOfMonth, wibStartOfToday, wibStartOfWeek } from '../../../shared/core/utils/wib-date.util';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
+import { hideUnsubmittedDrafts } from '../utils/draft-visibility.util';
 import { isSlaTicketSql } from '../utils/non-sla-ticket.util';
 import { OVERDUE_SQL, applyOracleFilter } from './ticket-dev-queue.helper';
 
@@ -23,6 +24,8 @@ export function buildFilteredTicketQb(
     applyOracleFilter(qb, role);
     applySiteFilter(qb, role, userSiteId);
     applyServiceScopeFilter(qb, role);
+    // Cached per role and site, so without the viewer's own drafts.
+    hideUnsubmittedDrafts(qb, { role, siteId: userSiteId });
     if (excludeCategory) {
         const excludedCategories = excludeCategory.split(',').map((cat) => cat.trim());
         if (excludedCategories.length > 0) {

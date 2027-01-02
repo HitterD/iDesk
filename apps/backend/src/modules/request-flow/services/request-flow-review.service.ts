@@ -31,7 +31,8 @@ import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText } from '../pdf/hardware-request-pdf';
 import type { ApproveDto } from '../dto/approve.dto';
 import type { ReviewDto } from '../dto/review.dto';
-import { keptAccessMarks } from './kept-access';
+import { isDelegatedCreator } from '../domain/eform-delegation';
+import { cancelEformWith, cancelledLabel } from './draft-cancel';
 import { RequestDocumentService } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
@@ -233,13 +234,16 @@ export class RequestFlowReviewService {
             const scope = resolveSiteScope(actor);
             const hasSiteAccess = scope.mode === 'all' || (scope.mode === 'site' && scope.siteId === ctx.ticket.siteId);
             const isIt = REQUEST_PROCESSOR_ROLES.includes(actor.role) && hasSiteAccess;
-            if (!isIt && actor.userId !== ctx.requesterId) {
+            const isDraft = ctx.eform?.status === EFormStatus.DRAFT;
+            // Whoever prepared a draft may withdraw it, also from another site, as long as it was not submitted.
+            const isDraftCreator = isDraft && isDelegatedCreator(actor, ctx.ticket.createdById);
+            if (!isIt && !isDraftCreator && actor.userId !== ctx.requesterId) {
                 if (REQUEST_PROCESSOR_ROLES.includes(actor.role)) assertSiteAccess(actor, ctx.ticket.siteId);
                 throw new ForbiddenException(MESSAGES.cancelDenied);
             }
             const currentStatus = ctx.hardware ? ctx.hardware.status : ctx.eform!.status;
             const roleInFlow = isIt ? 'ICT' : 'REQUESTER';
-            if (!isIt && (ctx.phase === 'other' || !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow }))) {
+            if (!isIt && ((ctx.phase === 'other' && !isDraft) || !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow }))) {
                 throw new ConflictException(MESSAGES.cancelLate);
             }
             if (isIt && !canCancelFlow({ kind: ctx.kind, status: currentStatus, role: roleInFlow })) {
@@ -251,22 +255,17 @@ export class RequestFlowReviewService {
                 announce = (await this.hardware.cancelWith(manager, { id: actor.userId, role: isIt ? 'ICT_STAFF' : 'USER' }, ctx.hardware.id, { allowed: isIt ? IT_CANCEL_STATES : REQUESTER_CANCEL_STATES })).announce;
             } else {
                 if (EFORM_FINISHED.includes(ctx.eform!.status)) throw new ConflictException(MESSAGES.cancelFinished);
-                // An access given earlier is not taken away by this: it stays watched until it ends.
-                const kept = await keptAccessMarks(manager, ctx.flow.id, ctx.eform!);
-                await manager.update(EFormRequest, { id: ctx.eform!.id }, {
-                    status: EFormStatus.CANCELLED, currentApproverId: null, resolvedAt: new Date(),
-                    ...(kept ? { formData: { ...(ctx.eform!.formData ?? {}), ...kept } as never } : {}),
-                });
-                await manager.update(EFormApproval, { eformRequestId: ctx.eform!.id, action: 'PENDING' }, { action: 'REJECTED', actionAt: new Date(), notes: 'Dibatalkan' });
+                await cancelEformWith(manager, ctx.flow.id, ctx.eform!);
             }
-            await this.documents.bump(ctx.flow.id, 'FIN', `Dibatalkan oleh ${actor.fullName} · terkunci`, actor.userId, manager);
+            await this.documents.bump(ctx.flow.id, 'FIN', cancelledLabel(actor.fullName), actor.userId, manager);
             const publish = await this.stepper.tellWithin(manager, ctx, {
                 actorId: actor.userId, phase: 'WITHDRAWN', target: TicketStatus.CANCELLED, text: `${actor.fullName} membatalkan permintaan ini`,
             });
-            return { announce, publish };
+            return { ctx, isDraft, announce, publish };
         });
         done.announce();
         await done.publish();
+        if (done.isDraft) this.notifier.refreshActionItems(done.ctx);
     }
 
     /**

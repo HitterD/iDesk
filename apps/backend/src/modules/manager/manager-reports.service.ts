@@ -1,3 +1,4 @@
+import { SUBMITTED_ONLY, unsubmittedDraftSql } from '../ticketing/utils/draft-visibility.util';
 import { Injectable } from '@nestjs/common';
 import { wibDateSql, wibEndOfDate, wibStartOfDate, wibStartOfToday } from '../../shared/core/utils/wib-date.util';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -85,6 +86,9 @@ export interface ManagerReport {
         slaMetrics: SlaMetrics;
     }>;
 }
+
+/** A draft its requester has not submitted is not reported (and managers may not see it). */
+const SUBMITTED_SQL = `NOT ${unsubmittedDraftSql('t')}`;
 
 @Injectable()
 export class ManagerReportsService {
@@ -193,6 +197,7 @@ export class ManagerReportsService {
 
     private async getTicketStats(siteIds: string[], startDate: Date, endDate: Date, team?: ReportTeam): Promise<TicketStats> {
         const whereClause = {
+            id: SUBMITTED_ONLY,
             ...(siteIds.length ? { siteId: In(siteIds) } : {}),
             ...teamWhere(team),
             createdAt: Between(startDate, endDate),
@@ -221,6 +226,7 @@ export class ManagerReportsService {
         // Resolved in period
         const resolved = await this.ticketRepo.count({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 ...teamWhere(team),
                 resolvedAt: Between(startDate, endDate),
@@ -260,6 +266,7 @@ export class ManagerReportsService {
             .select('t.assignedToId', 'agentId')
             .addSelect('COUNT(*)', 'count')
             .where('t.assignedToId IN (:...agentIds)', { agentIds })
+            .andWhere(SUBMITTED_SQL)
             .andWhere('t.createdAt BETWEEN :startDate AND :endDate', { startDate, endDate })
             .andWhere(`t.status <> '${TicketStatus.CANCELLED}'`);
         if (siteIds.length) assignedQb.andWhere('t.siteId IN (:...siteIds)', { siteIds });
@@ -330,6 +337,7 @@ export class ManagerReportsService {
     private async getSlaMetrics(siteIds: string[], startDate: Date, endDate: Date, team?: ReportTeam): Promise<SlaMetrics> {
         const resolvedTickets = await this.ticketRepo.find({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 ...teamWhere(team),
                 resolvedAt: Between(startDate, endDate),
@@ -406,6 +414,7 @@ export class ManagerReportsService {
             .addSelect('COUNT(*)', 'created')
             .addSelect(`COUNT(*) FILTER (WHERE t.status IN (:...resolvedStatuses) AND t."resolvedAt" IS NOT NULL)`, 'resolved')
             .where('t."siteId" IN (:...ids)', { ids: siteIds })
+            .andWhere(SUBMITTED_SQL)
             .andWhere('t."createdAt" BETWEEN :startDate AND :endDate', { startDate, endDate })
             .setParameters({ resolvedStatuses: TICKET_DONE_STATUSES });
         applyTeamFilter(qb, 't', team);
@@ -426,6 +435,7 @@ export class ManagerReportsService {
     private async getCriticalTickets(siteIds: string[], startDate: Date, endDate: Date, team?: ReportTeam): Promise<CriticalTicketRow[]> {
         const tickets = await this.ticketRepo.find({
             where: {
+                id: SUBMITTED_ONLY,
                 ...(siteIds.length ? { siteId: In(siteIds) } : {}),
                 ...teamWhere(team),
                 priority: TicketPriority.CRITICAL,

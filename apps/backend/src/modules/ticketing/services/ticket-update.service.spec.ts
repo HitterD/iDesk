@@ -237,7 +237,7 @@ describe('TicketUpdateService.bulkAssign', () => {
         };
         mockDataSource = {
             createQueryRunner: jest.fn(() => mockQueryRunner),
-            transaction: jest.fn(async (fn: any) => fn({})),
+            transaction: jest.fn(async (fn: any) => fn({ findOne: jest.fn(async () => null), save: (_e: unknown, t: Ticket) => mockTicketRepo.save(t) })),
         };
 
         service = new TicketUpdateService(

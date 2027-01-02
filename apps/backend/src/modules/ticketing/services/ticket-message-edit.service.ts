@@ -9,6 +9,7 @@ import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { NotificationService } from '../../notifications/notification.service';
 import { TicketMessagePinService } from './ticket-message-pin.service';
 import { resolveTicketViewerAccess } from './ticket-oracle-access';
+import { isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
 import { presentInThread, withDeletedQuote } from '../utils/message-presenter.util';
@@ -107,7 +108,7 @@ export class TicketMessageEditService {
         if (!message || message.ticketId !== ticketId) throw new NotFoundException('Pesan tidak ditemukan');
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['participants'] });
         if (!ticket) throw new NotFoundException('Pesan tidak ditemukan');
-        if (!this.canView(ticket, viewer)) throw new ForbiddenException('Anda tidak bisa mengubah pesan ini');
+        if (!(await this.canView(ticket, viewer))) throw new ForbiddenException('Anda tidak bisa mengubah pesan ini');
 
         if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
             throw new BadRequestException(TICKET_CLOSED_MESSAGE);
@@ -120,7 +121,8 @@ export class TicketMessageEditService {
         return { message, ticket };
     }
 
-    private canView(ticket: Ticket, viewer: MessageEditor): boolean {
+    private async canView(ticket: Ticket, viewer: MessageEditor): Promise<boolean> {
+        if (await isDraftHiddenFrom(this.ticketRepo.manager, ticket, viewer)) return false;
         // A USER must be on the ticket: the shared resolver lets any same-site USER through as 'requester'.
         if (viewer.role === UserRole.USER) return isTicketRequesterSide(viewer.id, ticket);
         try {

@@ -75,7 +75,9 @@ export class TicketWebhookReporter {
 
     /** Auto-assign often runs before the async handler reads the ticket: report the as-created state, then diff. */
     async created(view: IpopTicketView, statusAtCreation?: string): Promise<void> {
-        await this.enqueue('ticket.created', { ...view, status: statusAtCreation ?? view.status, assignee: null });
+        // A recovered submit may announce the ticket again: the partner hears of a ticket once.
+        const known = await this.outboxRepo.findOne({ where: { target: this.target, ticketId: view.ticketId, event: 'ticket.created' } });
+        if (!known) await this.enqueue('ticket.created', { ...view, status: statusAtCreation ?? view.status, assignee: null });
         await this.reportChanges(view);
     }
 

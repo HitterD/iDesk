@@ -23,7 +23,7 @@ import { RequestDocumentRevision, type RequestDocumentRevisionKind } from '../en
 import { RequestFlow } from '../entities/request-flow.entity';
 import { documentQrText, renderHardwareRequestPdf, type HardwarePdfItem } from '../pdf/hardware-request-pdf';
 import type { FinalCopies } from './final-document.service';
-import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { assertDraftReadable, RequestFlowReader, type FlowContext } from './request-flow-reader';
 import { basename, extname, join } from 'path';
 import { promises as fs } from 'fs';
 
@@ -125,20 +125,28 @@ export class RequestDocumentService {
 
     /** The PDF of `version` (default: the latest), with its QR and version in the footer. */
     async renderPdf(viewer: DocumentViewer, ticketId: string, version?: number): Promise<{ buffer: Buffer; fileName: string }> {
-        const ctx = await this.reader.load(ticketId);
+        // One snapshot for the version, the answers and the signatures: they must belong to the same document.
+        const read = await this.reader.snapshot((manager) => this.readVersion(viewer, ticketId, version, manager));
+        if (read.buffer) return { buffer: read.buffer, fileName: this.fileNameOf(read.ctx, read.n, false) };
+        return { buffer: await this.finalCopy(viewer, read.ctx, read.revision!), fileName: this.fileNameOf(read.ctx, read.n, true) };
+    }
+
+    private async readVersion(
+        viewer: DocumentViewer, ticketId: string, version: number | undefined, manager: EntityManager,
+    ): Promise<{ ctx: FlowContext; n: number; revision?: RequestDocumentRevision; buffer?: Buffer }> {
+        const ctx = await this.reader.load(ticketId, manager);
         this.assertCanView(viewer, ctx);
         const latest = ctx.flow.documentVersion;
         if (version !== undefined && (!Number.isInteger(version) || version < 1 || version > latest)) {
             throw new BadRequestException(`Versi dokumen tidak ada (terbaru v${latest})`);
         }
         const n = version ?? latest;
-        const revision = await this.dataSource.manager.findOne(RequestDocumentRevision, { 
+        const revision = await manager.findOne(RequestDocumentRevision, {
             where: { flowId: ctx.flow.id, version: n }, select: ['id', 'version', 'finalPdfName', 'fullPdfName'],
         });
-        if (revision?.finalPdfName) return { buffer: await this.finalCopy(viewer, ctx, revision), fileName: this.fileNameOf(ctx, n, true) };
+        if (revision?.finalPdfName) return { ctx, n, revision };
         if (n < latest) throw new ConflictException(`Versi v${n} sudah digantikan; unduh versi terbaru (v${latest})`);
-        const buffer = await this.renderCurrent(ctx, n);
-        return { buffer, fileName: this.fileNameOf(ctx, n, false) };
+        return { ctx, n, buffer: await this.renderCurrent(ctx, n, manager) };
     }
 
     /** The copy this viewer may read; the server decides from who they are, and every e-form copy handed out is audited. */
@@ -183,6 +191,7 @@ export class RequestDocumentService {
     }
 
     private assertCanView(viewer: DocumentViewer, ctx: FlowContext): void {
+        assertDraftReadable(viewer, ctx);
         const { userId } = viewer;
         if (userId === ctx.requesterId || userId === ctx.flow.managerId || (Boolean(ctx.flow.kadivId) && userId === ctx.flow.kadivId) || userId === ctx.flow.gmId) return;
         if (ctx.kind === 'EFORM' && isDelegatedCreator(viewer, ctx.ticket.createdById)) return;

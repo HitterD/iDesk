@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { NotificationCenterService } from '../../notifications/notification-center.service';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { EFormRequest, EFormStatus } from '../entities/eform-request.entity';
+import { EFORM_DRAFT_CANCELLED_EVENT, EformDraftCancelledPayload } from '../../ticketing/events/eform-draft-cancelled.event';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { Site } from '../../sites/entities/site.entity';
@@ -52,6 +53,12 @@ export class EFormNotificationListener {
       return '';
     }
   }
+  /** The ticket of a draft was cancelled: its to-do leaves the requester's list at once. */
+  @OnEvent(EFORM_DRAFT_CANCELLED_EVENT)
+  onDraftCancelled({ requesterId, eformRequestId }: EformDraftCancelledPayload) {
+    this.notificationCenter.emitActionItemsRefresh(requesterId, 'EFORM', eformRequestId);
+  }
+
   @OnEvent('eform.submitted')
   async handleEFormSubmitted(payload: { request: EFormRequest; managerId: string }) {
     try {

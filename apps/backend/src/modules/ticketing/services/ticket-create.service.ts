@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, HttpException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DeepPartial, EntityManager, MoreThanOrEqual } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -10,6 +10,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { SlaConfig } from '../entities/sla-config.entity';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { CacheService, CacheInvalidationService } from '../../../shared/core/cache';
+import type { EffectReceipts } from '../events/effect-receipts';
 import { TICKET_ROUTED_EVENT, TicketCreatedEvent, TicketRoutedPayload } from '../events/ticket-created.event';
 import { WorkloadService } from '../../workload/workload.service';
 import { AuditService } from '../../audit/audit.service';
@@ -31,6 +32,10 @@ export interface ExternalTicketRef {
 }
 
 import type { RequesterDeviceSnapshot } from '../requester-device/requester-device.service';
+
+/** The routing of a ticket in the order it runs: event (mail, webhooks, rules), live lists, PIC, team notice. */
+export const DEFERRED_ROUTING_STEPS = ['created', 'realtime', 'assign', 'routed'] as const;
+export type DeferredRoutingStep = (typeof DEFERRED_ROUTING_STEPS)[number];
 
 /** Writes a new ticket's opening records inside its creation transaction (see `createTicketWithin`). */
 export type TicketFill = (manager: EntityManager, ticket: Ticket, requester: User) => Promise<void>;
@@ -248,20 +253,44 @@ export class TicketCreateService {
         if (createdEvent) await this.route(user, finalTicket, createdEvent);
     }
 
-    /** Runs the events, fan-out and auto-assign that `deferRouting` held back; call it once the requester has submitted. */
-    async releaseDeferred(ticketId: string): Promise<void> {
+    /**
+     * One step of the routing that `deferRouting` held back, run once the requester has submitted. The caller records
+     * each step it finished (`NasSubmitJobService`); a step resolves only when its listeners are done. What failed is
+     * thrown or noted in `receipts`, and only that is done again by the next call.
+     */
+    async runDeferred(step: DeferredRoutingStep, ticketId: string, receipts: EffectReceipts): Promise<void> {
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['user'] });
         if (!ticket?.user) {
             this.logger.warn(`Deferred ticket ${ticketId} could not be routed: ticket or requester not found`);
             return;
         }
-        await this.route(ticket.user, ticket, this.emitCreated(ticket.user, ticket));
+        const { user } = ticket;
+        if (step === 'created') await this.eventEmitter.emitAsync('ticket.created', this.createdEventOf(user, ticket, receipts));
+        else if (step === 'realtime') this.broadcast(user, ticket);
+        else if (step === 'assign') await this.autoAssignDeferred(ticket, receipts);
+        else await this.eventEmitter.emitAsync(TICKET_ROUTED_EVENT, this.routedPayloadOf(ticket, this.createdEventOf(user, ticket, receipts)));
     }
 
     private emitCreated(user: User, finalTicket: Ticket): TicketCreatedEvent {
+        const createdEvent = this.createdEventOf(user, finalTicket);
+        this.eventEmitter.emit('ticket.created', createdEvent);
+        return createdEvent;
+    }
+
+    private async autoAssignDeferred(ticket: Ticket, receipts: EffectReceipts): Promise<void> {
+        try {
+            await this.workloadService.autoAssignDeferred(ticket.id, receipts);
+        } catch (error) {
+            // Off for this module or nobody available is a decision, not a failure: the team is told instead.
+            if (!(error instanceof HttpException)) throw error;
+            this.logger.warn(`⚠️ Auto-assign skipped for ticket ${ticket.ticketNumber}: ${error.message}`);
+        }
+    }
+
+    private createdEventOf(user: User, finalTicket: Ticket, receipts?: EffectReceipts): TicketCreatedEvent {
         // Domain events fire AFTER commit: listeners must only react
         // to a ticket that actually persisted (no phantom notifications on rollback).
-        const createdEvent = new TicketCreatedEvent(
+        return new TicketCreatedEvent(
             finalTicket.id,
             finalTicket.ticketNumber,
             finalTicket.title,
@@ -275,12 +304,23 @@ export class TicketCreateService {
             finalTicket.siteId,
             finalTicket.ticketType,
             finalTicket.createdById ?? null,
+            receipts,
         );
-        this.eventEmitter.emit('ticket.created', createdEvent);
-        return createdEvent;
     }
 
     private async route(user: User, finalTicket: Ticket, createdEvent: TicketCreatedEvent): Promise<void> {
+        this.broadcast(user, finalTicket);
+        await this.autoAssign(finalTicket);
+        // Team notice once routing is known: an auto-assigned ticket already has its PIC ("Ditugaskan"),
+        // so the team is told only about tickets still waiting for someone.
+        this.eventEmitter.emit(TICKET_ROUTED_EVENT, this.routedPayloadOf(finalTicket, createdEvent));
+    }
+
+    private routedPayloadOf(finalTicket: Ticket, created: TicketCreatedEvent): TicketRoutedPayload {
+        return { created, assignedToId: finalTicket.assignedToId ?? null };
+    }
+
+    private broadcast(user: User, finalTicket: Ticket): void {
         // Site-isolated real-time fan-out (outside transaction, after commit)
         this.eventsGateway.notifyDashboardStatsUpdate((finalTicket as any).siteId ?? null);
         this.eventsGateway.notifyNewTicket({
@@ -301,7 +341,9 @@ export class TicketCreateService {
         if ((finalTicket as any).siteId) {
             this.eventEmitter.emit('tv-board.ticket-changed', { siteId: (finalTicket as any).siteId });
         }
+    }
 
+    private async autoAssign(finalTicket: Ticket): Promise<void> {
         // === Auto-Assignment: Assign to agent with lowest workload ===
         // The per-module guard lives in WorkloadService.autoAssignTicket, so
         // this path cannot disagree with forward / SLA breach / the manual
@@ -327,12 +369,5 @@ export class TicketCreateService {
                 );
             }
         }
-
-        // Team notice once routing is known: an auto-assigned ticket already has its PIC ("Ditugaskan"),
-        // so the team is told only about tickets still waiting for someone.
-        this.eventEmitter.emit(TICKET_ROUTED_EVENT, {
-            created: createdEvent,
-            assignedToId: finalTicket.assignedToId ?? null,
-        } satisfies TicketRoutedPayload);
     }
 }

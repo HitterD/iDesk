@@ -70,7 +70,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
             );
             CREATE TABLE "${schemaName}".hardware_requests ("id" uuid PRIMARY KEY, "status" text, "requesterId" uuid, "submittedAt" timestamptz, "approvedAt" timestamptz, "procuredAt" timestamptz, "install_marked_done_at" timestamptz, "completedAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".hardware_request_activities ("id" uuid PRIMARY KEY, "requestId" uuid, "action" text, "metadata" jsonb, "createdAt" timestamptz);
-            CREATE TABLE "${schemaName}".eform_requests ("id" uuid PRIMARY KEY, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz);
+            CREATE TABLE "${schemaName}".eform_requests ("id" uuid PRIMARY KEY, "status" text, "formType" text, "approvalMode" text, "documentNumber" text, "formData" jsonb, "requesterId" uuid, "requesterName" text, "gmApproverId" uuid, "currentApproverId" uuid, "proposedById" uuid, "submittedAt" timestamptz, "gmApprovedAt" timestamptz, "resolvedAt" timestamptz, "updatedAt" timestamptz);
             CREATE TABLE "${schemaName}".eform_approvals ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "role" text, "action" text, "actionAt" timestamptz);
             CREATE TABLE "${schemaName}".eform_signed_uploads ("id" uuid PRIMARY KEY, "eformRequestId" uuid, "status" text, "version" int);
             CREATE TABLE "${schemaName}".installation_schedules ("id" uuid PRIMARY KEY, "ticketId" uuid, "requestId" uuid, "status" text, "scheduledStart" timestamptz, "scheduledEnd" timestamptz, "startedAt" timestamptz, "createdAt" timestamptz);
@@ -280,17 +280,17 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
 
     it('executes short (<=3) and long (>3) searches on IT Support queue without reserved-keyword errors', async () => {
         await withSeeded(async ({ ticketQuery, siteSpjId }) => {
-            const shortByRequester = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+            const shortByRequester = await ticketQuery.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
                 search: 'Ani',
             });
             expect(shortByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0001']);
 
-            const longByRequester = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+            const longByRequester = await ticketQuery.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
                 search: 'Bagas Santoso',
             });
             expect(longByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0002']);
 
-            const longByFts = await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
+            const longByFts = await ticketQuery.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, {
                 search: 'Printer macet',
             });
             expect(longByFts.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0001']);
@@ -299,17 +299,17 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
 
     it('executes short (<=3) and long (>3) searches on Oracle dev queue across sites', async () => {
         await withSeeded(async ({ ticketQuery, siteSpjId }) => {
-            const shortByRequester = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+            const shortByRequester = await ticketQuery.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteSpjId, {
                 search: 'Ani',
             });
             expect(shortByRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-FIN-0003']);
 
-            const longByCrossSiteRequester = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+            const longByCrossSiteRequester = await ticketQuery.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteSpjId, {
                 search: 'Budi Santoso',
             });
             expect(longByCrossSiteRequester.data.map((t) => t.ticketNumber)).toEqual(['081226-OPS-0004']);
 
-            const longByFts = await ticketQuery.findAllPaginatedOracle('dev-1', UserRole.AGENT_ORACLE, siteSpjId, {
+            const longByFts = await ticketQuery.findAllPaginatedOracle('99999999-9999-4999-8999-999999999999', UserRole.AGENT_ORACLE, siteSpjId, {
                 search: 'approval macet',
             });
             expect(longByFts.data.map((t) => t.ticketNumber)).toEqual(['081226-OPS-0004']);
@@ -386,7 +386,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
     });
     it('finds part of a word, words in any order, a pasted #number, and the requester by NIK, email or department', async () => {
         await withSeeded(async ({ ticketQuery, siteSpjId }) => {
-            const numbers = async (search: string) => (await ticketQuery.findAllPaginated('agent-1', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, { search }))
+            const numbers = async (search: string) => (await ticketQuery.findAllPaginated('99999999-9999-4999-8999-999999999999', UserRole.AGENT_OPERATIONAL_SUPPORT, siteSpjId, { search }))
                 .data.map((t) => t.ticketNumber).sort();
 
             expect(await numbers('prin')).toEqual(['081226-FIN-0001', '081226-SKD-0005']);
@@ -419,7 +419,7 @@ maybeDescribe('Ticket search & requester lookup SQL (integration, real Postgres)
 
     it('header search ranks the exact number first and finds people by NIK', async () => {
         await withSeeded(async ({ search, siteSpjId, aniId }) => {
-            const agent = { userId: 'agent-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: siteSpjId };
+            const agent = { userId: '99999999-9999-4999-8999-999999999999', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: siteSpjId };
 
             const byNumber = await search.search({ q: '#081226-FIN-0001', scope: ['tickets'], limit: 6 }, [], agent);
             expect(byNumber.tickets[0].ticketNumber).toBe('081226-FIN-0001');

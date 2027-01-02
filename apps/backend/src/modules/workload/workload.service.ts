@@ -4,6 +4,7 @@ import { Repository, MoreThanOrEqual, LessThan, In, Not, IsNull } from 'typeorm'
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PriorityWeight } from './entities/priority-weight.entity';
 import { AgentDailyWorkload } from './entities/agent-daily-workload.entity';
+import type { EffectReceipts } from '../ticketing/events/effect-receipts';
 import { Ticket, TicketStatus, TICKET_DONE_STATUSES, TICKET_INACTIVE_STATUSES } from '../ticketing/entities/ticket.entity';
 import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
@@ -35,6 +36,9 @@ const MS_PER_DAY = 86_400_000;
 export function workloadDay(at: Date = new Date()): Date {
     return new Date(`${localDateKey(at, WORKLOAD_TIMEZONE)}T00:00:00.000Z`);
 }
+
+/** Receipt of `autoAssignDeferred`, followed by the id of the agent it chose. */
+const PIC_RECEIPT = 'assign/pic:';
 
 @Injectable()
 export class WorkloadService {
@@ -616,28 +620,7 @@ export class WorkloadService {
             throw new BadRequestException('Ticket has no site assigned');
         }
 
-        // Single guard for every auto-assign path (create, forward, SLA breach,
-        // manual API). Modules with auto-assign off — Oracle, Web Dev, Mobile
-        // Dev — must never be routed into the ops-support workload pool.
-        const policy = await this.assignmentPolicy.resolvePolicy(
-            this.assignmentPolicy.toAssignable(ticket),
-        );
-
-        if (!policy.autoAssignEnabled) {
-            throw new BadRequestException(
-                `Auto-assign is disabled for ${policy.module?.name ?? 'this ticket module'}`,
-            );
-        }
-
-        const bestAgent = await this.findBestAgentForAssignment(ticket.siteId, [], policy);
-
-        if (!bestAgent) {
-            // The admin curated a list and nobody on it is available. Leaving
-            // the ticket unassigned is visible and actionable; silently falling
-            // back to the role pool would assign the very people who were
-            // deliberately excluded.
-            throw new BadRequestException('No available agents for this ticket module');
-        }
+        const bestAgent = await this.pickAgent(ticket);
 
         // Assign ticket
         ticket.assignedToId = bestAgent.id;
@@ -671,6 +654,62 @@ export class WorkloadService {
         });
 
         return savedTicket;
+    }
+
+    /** The agent auto-assign gives the ticket to; refuses when its module has auto-assign off or nobody is available. */
+    private async pickAgent(ticket: Ticket): Promise<User> {
+        // Single guard for every auto-assign path (create, forward, SLA breach,
+        // manual API). Modules with auto-assign off — Oracle, Web Dev, Mobile
+        // Dev — must never be routed into the ops-support workload pool.
+        const policy = await this.assignmentPolicy.resolvePolicy(
+            this.assignmentPolicy.toAssignable(ticket),
+        );
+
+        if (!policy.autoAssignEnabled) {
+            throw new BadRequestException(
+                `Auto-assign is disabled for ${policy.module?.name ?? 'this ticket module'}`,
+            );
+        }
+
+        const bestAgent = await this.findBestAgentForAssignment(ticket.siteId, [], policy);
+
+        if (!bestAgent) {
+            // The admin curated a list and nobody on it is available. Leaving
+            // the ticket unassigned is visible and actionable; silently falling
+            // back to the role pool would assign the very people who were
+            // deliberately excluded.
+            throw new BadRequestException('No available agents for this ticket module');
+        }
+        return bestAgent;
+    }
+
+    /**
+     * Auto-assign that can be continued after it stopped half way: the PIC and the receipt saying auto-assign chose
+     * them are stored together, then the workload (recomputed, so repeating it is harmless) and the notices each run
+     * until they succeed. A PIC someone picked by hand is left alone and needs none of this.
+     */
+    async autoAssignDeferred(ticketId: string, receipts: EffectReceipts): Promise<void> {
+        const load = () => this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['assignedTo', 'user'] });
+        let ticket = await load();
+        let agentId = receipts.find(PIC_RECEIPT);
+        if (ticket && !agentId) {
+            if (ticket.assignedToId || !ticket.siteId) return;
+            const chosen = await this.pickAgent(ticket);
+            const taken = await receipts.commitOnce(`${PIC_RECEIPT}${chosen.id}`, async (manager) =>
+                (await manager.update(Ticket, { id: ticketId, assignedToId: IsNull() }, { assignedToId: chosen.id })).affected === 1);
+            if (!taken) return;
+            agentId = chosen.id;
+            ticket = await load();
+        }
+        // Handed to someone else since: that change told whoever had to know.
+        if (!ticket?.siteId || !agentId || ticket.assignedToId !== agentId) return;
+        const { siteId } = ticket;
+        let workloadPoints: number | undefined;
+        await receipts.once('assign/workload', async () => {
+            workloadPoints = (await this.recalculateAgentWorkload({ role: UserRole.ADMIN, siteId }, agentId!, siteId)).totalPoints;
+            await this.workloadRepo.update({ agentId, siteId, workDate: workloadDay() }, { lastAssignedAt: new Date() });
+        });
+        await this.eventEmitter.emitAsync('ticket.auto-assigned', { ticket, agent: ticket.assignedTo, workloadPoints, receipts });
     }
 
     /**

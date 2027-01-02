@@ -2,6 +2,7 @@
  * Synthetic tickets and an in-memory ticket repository for report specs. The repository applies the
  * date, site and team conditions of the query, so a missing scope condition shows up as extra rows.
  */
+import { unsubmittedDraftSql } from '../ticketing/utils/draft-visibility.util';
 import { PassThrough } from 'stream';
 import * as ExcelJS from 'exceljs';
 import { ReportsController } from './reports.controller';
@@ -81,6 +82,8 @@ export function fakeTicketRepo(tickets: readonly FixtureTicket[]) {
                 filters.push((t) => t.handlingTeam === params.reportTeam);
             } else if (condition.includes('handlingTeam IN')) {
                 filters.push((t) => params.reportTeams.includes(t.handlingTeam));
+            } else if (condition === `NOT ${unsubmittedDraftSql('ticket')}`) {
+                // None of the sample tickets is an unsubmitted draft.
             } else {
                 throw new Error(`Fake repository does not know the condition: ${condition}`);
             }

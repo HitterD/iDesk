@@ -15,6 +15,7 @@ import { UserRole } from '../../users/enums/user-role.enum';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { NotificationService } from '../../notifications/notification.service';
 import { NotificationType } from '../../notifications/entities/notification.entity';
+import { assertDraftVisible, readersOf } from '../utils/draft-visibility.util';
 import { isOracleK2Category, isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { resolveTicketViewerAccess } from './ticket-oracle-access';
 import { TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
@@ -62,6 +63,7 @@ export class TicketParticipantService {
                 throw new ForbiddenException('Anda tidak memiliki izin melihat partisipan tiket ini');
             }
             resolveTicketViewerAccess(ticket, viewer);
+            await assertDraftVisible(this.ticketRepo.manager, ticket, viewer);
         }
 
         const rows = await this.participantRepo.find({
@@ -102,6 +104,7 @@ export class TicketParticipantService {
             throw new BadRequestException(TICKET_CLOSED_MESSAGE);
         }
 
+        await assertDraftVisible(this.ticketRepo.manager, ticket, { id: actorUserId, role: actorRole, siteId: actorSiteId });
         const isOracle = isOracleK2Category(ticket.category, ticket.ticketType);
         const existingActorParticipant = ticket.participants?.some((p) => p.userId === actorUserId)
             || Boolean(await this.participantRepo.findOne({ where: { ticketId, userId: actorUserId } }));
@@ -143,6 +146,12 @@ export class TicketParticipantService {
 
         if (targetUsers.length === 0) {
             throw new BadRequestException('User tidak ditemukan atau tidak aktif');
+        }
+
+        // A participant reads the chat and is told of every message: on a draft only the people it is open to can be one.
+        const readers = await readersOf(this.ticketRepo.manager, ticketId, targetUsers.map((u) => u.id));
+        if (readers.length < targetUsers.length) {
+            throw new ForbiddenException('Draf E-Form yang belum dikirim hanya dapat dibuka pemohon, pembuat, dan tim ICT. Undang orang lain setelah draf dikirim.');
         }
 
         const existingParticipants = await this.participantRepo.find({
@@ -294,6 +303,7 @@ export class TicketParticipantService {
             throw new ForbiddenException('Khusus Tim IT Support dan Admin yang dapat menghapus partisipan dari tiket');
         }
 
+        await assertDraftVisible(this.ticketRepo.manager, ticket, { id: actorUserId, role: actorRole, siteId: actorSiteId });
         if (!isAssignedPic && (actorSiteId !== undefined || ticket.siteId)) {
             const access = resolveTicketViewerAccess(ticket, {
                 id: actorUserId,

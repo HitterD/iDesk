@@ -7,6 +7,7 @@ import { TicketMessageReaction } from '../entities/ticket-message-reaction.entit
 import { UserRole } from '../../users/enums/user-role.enum';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { resolveTicketViewerAccess } from './ticket-oracle-access';
+import { isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { TICKET_CLOSED_MESSAGE } from '../utils/resolution-deadline.util';
 import { ReactionSummary, summarizeReactions } from '../utils/message-presenter.util';
@@ -73,7 +74,7 @@ export class TicketMessageReactionService {
         if (!message || message.ticketId !== ticketId) throw new NotFoundException('Pesan tidak ditemukan');
         const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['participants'] });
         if (!ticket) throw new NotFoundException('Pesan tidak ditemukan');
-        if (!this.canView(ticket, viewer)) throw new ForbiddenException('Anda tidak bisa memberi reaksi pada pesan ini');
+        if (!(await this.canView(ticket, viewer))) throw new ForbiddenException('Anda tidak bisa memberi reaksi pada pesan ini');
         if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
             throw new BadRequestException(TICKET_CLOSED_MESSAGE);
         }
@@ -84,7 +85,8 @@ export class TicketMessageReactionService {
         return message;
     }
 
-    private canView(ticket: Ticket, viewer: MessageEditor): boolean {
+    private async canView(ticket: Ticket, viewer: MessageEditor): Promise<boolean> {
+        if (await isDraftHiddenFrom(this.ticketRepo.manager, ticket, viewer)) return false;
         if (viewer.role === UserRole.USER) return isTicketRequesterSide(viewer.id, ticket);
         try {
             return Boolean(resolveTicketViewerAccess(ticket, viewer));

@@ -7,6 +7,7 @@ import { resolveInitialHandlingTeam } from '../ticketing/utils/oracle-ticket-acc
 import { SlaConfig } from '../ticketing/entities/sla-config.entity';
 import { BusinessHoursService } from '../sla-config/business-hours.service';
 import { buildSlaClockInfo, SlaClockInfo } from '../sla-config/sla-clock-info';
+import { SUBMITTED_ONLY } from '../ticketing/utils/draft-visibility.util';
 import { findNonSlaTicketIds } from '../ticketing/utils/non-sla-ticket.util';
 import { stripSheetFormat } from '../../shared/core/validators/sheet-format.validator';
 
@@ -63,14 +64,15 @@ export const DEV_HANDLING_TEAMS = [HandlingTeam.ORACLE_DEV, HandlingTeam.WEB_DEV
 /**
  * Every board shows its own site's Support tickets; the hub board(s) also
  * show the dev teams' tickets from all sites, since those teams sit there.
+ * The board is public, so a draft its requester has not submitted is never on it.
  */
 export function buildBoardTicketFilter(
     site: Pick<Site, 'id' | 'tvShowsDevTickets'>,
     status: TicketStatus,
 ): FindOptionsWhere<Ticket>[] {
-    const filters: FindOptionsWhere<Ticket>[] = [{ siteId: site.id, status, handlingTeam: HandlingTeam.OPS_SUPPORT }];
+    const filters: FindOptionsWhere<Ticket>[] = [{ id: SUBMITTED_ONLY, siteId: site.id, status, handlingTeam: HandlingTeam.OPS_SUPPORT }];
     if (site.tvShowsDevTickets) {
-        filters.push({ status, handlingTeam: In(DEV_HANDLING_TEAMS) });
+        filters.push({ id: SUBMITTED_ONLY, status, handlingTeam: In(DEV_HANDLING_TEAMS) });
     }
     return filters;
 }
