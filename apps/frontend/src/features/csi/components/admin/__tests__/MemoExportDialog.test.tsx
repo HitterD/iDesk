@@ -10,7 +10,7 @@ vi.mock('../../../hooks/useCsi', () => ({
     useExportCsiMemo: () => ({ mutateAsync: mocks.exportMemo, isPending: false }),
 }));
 vi.mock('../../../lib/csiAdmin', () => ({ downloadBlob: mocks.download, blobErrorMessage: async () => 'Gagal membuat PDF' }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 describe('MemoExportDialog', () => {
     it('prefills saved header and exports selected published survey ids', async () => {
         mocks.exportMemo.mockResolvedValue({ blob: new Blob(['pdf']), filename: 'memo.pdf' });
@@ -32,5 +32,18 @@ describe('MemoExportDialog', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'CSI November' }));
         expect((screen.getByLabelText('Paragraf pembuka') as HTMLTextAreaElement).value).toBe('Teks pembuka sendiri.');
         expect(screen.getByLabelText('Kepada')).toHaveValue('Manager Baru');
+    });
+    it('keeps the survey year in the subject when a 2026 survey is exported in 2027, until the subject itself is edited', async () => {
+        vi.setSystemTime(new Date('2027-01-04T03:00:00Z'));
+        render(<MemoExportDialog scope="ict" open onOpenChange={vi.fn()} />);
+        const subject = await screen.findByLabelText('Perihal');
+        expect(subject).toHaveValue('Nilai CSI 2027');
+        expect(screen.getByLabelText('Tanggal')).toHaveValue('2027-01-04');
+        fireEvent.change(screen.getByLabelText('Kepada'), { target: { value: 'Manager Baru' } });
+        fireEvent.click(screen.getByRole('checkbox', { name: 'CSI November' }));
+        expect(subject).toHaveValue('Nilai CSI 2026');
+        fireEvent.change(subject, { target: { value: 'Hasil CSI ICT' } });
+        fireEvent.click(screen.getByRole('checkbox', { name: 'CSI November' }));
+        expect(subject).toHaveValue('Hasil CSI ICT');
     });
 });
