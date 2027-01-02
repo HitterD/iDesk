@@ -159,4 +159,21 @@ describe('RequestDocumentService.scanFile', () => {
         const { service } = setup();
         await expect(service.scanFile({ userId: 'x', role: 'USER', siteId: 'site-1' } as never, 't-1', 2)).rejects.toThrow('Tidak berhak');
     });
+
+    it('lets kadivId (including cross-site) download PDF and scan, always returning MASKED final copy', async () => {
+        const { service, ctx, dataSource } = setup();
+        ctx.flow = { ...ctx.flow, kadivId: 'kadiv-1', signerRuleVersion: 'VPN_2027' } as never;
+        Object.assign(ctx, { eform: { id: 'ef-1', formType: 'VPN', requesterName: 'Leony', documentNumber: 'F/ICT/04/1' } });
+        const maskedBytes = Buffer.from('%PDF-masked');
+        jest.mocked(readFinalPdf).mockResolvedValueOnce(maskedBytes);
+        dataSource.manager.findOne.mockResolvedValueOnce({ version: 3, finalPdfName: 'masked.pdf', fullPdfName: 'full.pdf.enc' } as never);
+        const decryptSpy = jest.fn();
+        (service as never as { credentialCrypto: unknown }).credentialCrypto = { decryptBytes: decryptSpy };
+        const res = await service.renderPdf({ userId: 'kadiv-1', role: UserRole.AGENT, siteId: 'site-2' }, 't-1');
+        expect(res.buffer).toEqual(maskedBytes);
+        expect(decryptSpy).not.toHaveBeenCalled();
+
+        (dataSource.manager.findOne as jest.Mock).mockResolvedValueOnce({ version: 2, kind: 'IMP', scanPath: `request-scans/${name}` });
+        await expect(service.scanFile({ userId: 'kadiv-1', role: UserRole.USER, siteId: 'site-9' }, 't-1', 2)).resolves.toBeDefined();
+    });
 });

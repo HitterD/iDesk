@@ -1,11 +1,18 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { EFormType } from '../../eform-request/entities/eform-request.entity';
 import { ApproverPickDto } from './approver-pick.dto';
+import { CreateEformTicketDto } from './create-eform-ticket.dto';
+import { PreviewEformPdfDto } from './preview-eform-pdf.dto';
 
 const USER = '0b6d3c4e-1111-4222-8333-444455556677';
 const valid = async (body: Record<string, unknown>) =>
     (await validate(plainToInstance(ApproverPickDto, body), { whitelist: true, forbidNonWhitelisted: true })).length === 0;
+const validCreate = async (body: Record<string, unknown>) =>
+    (await validate(plainToInstance(CreateEformTicketDto, body), { whitelist: true, forbidNonWhitelisted: true })).length === 0;
+const validPreview = async (body: Record<string, unknown>) =>
+    (await validate(plainToInstance(PreviewEformPdfDto, body), { whitelist: true, forbidNonWhitelisted: true })).length === 0;
 
 describe('ApproverPickDto', () => {
     it('accepts a registered user with or without an edited job title', async () => {
@@ -23,5 +30,25 @@ describe('ApproverPickDto', () => {
         expect(await valid({ name: 'Pak Hendra', jobTitle: 'Direktur' })).toBe(true);
         expect(await valid({ name: 'Pak Hendra' })).toBe(false);
         expect(await valid({ jobTitle: 'Direktur' })).toBe(false);
+    });
+});
+
+describe('CreateEformTicketDto & PreviewEformPdfDto (VPN 2027)', () => {
+    const baseCreate = {
+        formType: EFormType.VPN,
+        startDate: '2027-01-10',
+        formData: { kebutuhanAkses: 'Remote ERP' },
+        termsAccepted: true,
+    };
+
+    it('accepts optional kadiv on create and preview DTOs', async () => {
+        expect(await validCreate({ ...baseCreate, kadiv: { userId: USER } })).toBe(true);
+        expect(await validCreate({ ...baseCreate, kadiv: { name: 'Pak Kadiv', jobTitle: 'Kepala Divisi' } })).toBe(true);
+        expect(await validPreview({ formType: EFormType.VPN, kadiv: { userId: USER } })).toBe(true);
+    });
+
+    it('rejects client-supplied signerRuleVersion under forbidNonWhitelisted', async () => {
+        expect(await validCreate({ ...baseCreate, signerRuleVersion: 'LEGACY' })).toBe(false);
+        expect(await validPreview({ formType: EFormType.VPN, signerRuleVersion: 'VPN_2027' })).toBe(false);
     });
 });

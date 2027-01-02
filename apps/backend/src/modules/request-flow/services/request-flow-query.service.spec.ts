@@ -384,4 +384,62 @@ describe('RequestFlowQueryService.view', () => {
         expect(rejectedView.phaseLabel).toBe('Ditolak');
         expect(rejectedView.administrativeClosureReason).toBeUndefined();
     });
+
+    describe('VPN_2027 Kadiv slot, rule marker, and access isolation', () => {
+        const vpn2027Ctx = (overFlow: object = {}, overEform: object = {}) => {
+            const base = context('EFORM');
+            return context('EFORM', {
+                phase: 'other', step: null, approverId: null,
+                eform: {
+                    ...base.eform!,
+                    approvalMode: 'PAPER_UPLOAD',
+                    status: EFormStatus.CONFIRMED,
+                    formData: { alasan: 'WFH', dariTanggal: '2027-01-01', sampaiTanggal: '2027-12-31', fulfillmentNotes: 'Catatan rahasia ICT' },
+                    ...overEform,
+                } as never,
+            }, {
+                route: 'MANAGER_GM',
+                signerRuleVersion: 'VPN_2027',
+                signerPolicy: 'STANDARD',
+                managerId: 'mgr-1', managerName: 'Wulan', managerJobTitle: 'Kadep Sales',
+                kadivId: 'kadiv-1', kadivName: 'Raka Putra', kadivJobTitle: 'Kepala Divisi Operasional',
+                gmId: 'gm-1', gmName: 'Bimo', gmJobTitle: 'General Manager',
+                ...overFlow,
+            });
+        };
+        const uploads = [
+            { id: 'u2', version: 2, status: 'DISCARDED', uploadedById: 'it-9', createdAt: new Date(0), files: [{ id: 'f2', fileName: 'orang-lain.pdf' }] },
+            { id: 'u1', version: 1, status: 'VALIDATED', uploadedById: 'req-1', createdAt: new Date(0), files: [{ id: 'f1', fileName: 'form.pdf' }] },
+        ];
+
+        it('exposes signerRuleVersion, kadivId, and Kadep/Kadiv/GM approvals; hides ictNote and DISCARDED uploads from kadivId including cross-site ICT', async () => {
+            const kadivView = await setup(vpn2027Ctx(), { uploads }).service.view(viewer('kadiv-1', UserRole.USER, 'site-9'), TID);
+            expect(kadivView.signerRuleVersion).toBe('VPN_2027');
+            expect(kadivView.kadivId).toBe('kadiv-1');
+            expect(kadivView.viewerRoleInFlow).toBe('APPROVER');
+            expect(kadivView.approvals.map((a) => ({ role: a.role, label: a.label, name: a.name }))).toEqual([
+                { role: 'MANAGER', label: 'Kadep', name: 'Pak Mgr' },
+                { role: 'KADIV', label: 'Kadiv', name: 'Raka Putra' },
+                { role: 'GM', label: 'GM', name: 'Bu GM' },
+            ]);
+            expect(kadivView.eform?.ictNote).toBeUndefined();
+            expect(kadivView.eform?.signedUploads.map((u) => u.id)).toEqual(['u1']);
+
+            const crossSiteIctKadiv = await setup(vpn2027Ctx(), { uploads }).service.view(viewer('kadiv-1', UserRole.AGENT, 'site-2'), TID);
+            expect(crossSiteIctKadiv.viewerRoleInFlow).toBe('APPROVER');
+            expect(crossSiteIctKadiv.eform?.ictNote).toBeUndefined();
+            expect(crossSiteIctKadiv.eform?.signedUploads.map((u) => u.id)).toEqual(['u1']);
+
+            const ictView = await setup(vpn2027Ctx(), { uploads }).service.view(viewer('it-1', UserRole.AGENT, 'site-1'), TID);
+            expect(ictView.eform?.ictNote).toBe('Catatan rahasia ICT');
+            expect(ictView.eform?.signedUploads.map((u) => u.id)).toEqual(['u2', 'u1']);
+        });
+
+        it('keeps GM_ONLY / OPTIONAL VPN_2027 needsSignedForm accurate when only Kadiv is named', async () => {
+            const kadivOnly = vpn2027Ctx({ managerId: null, managerName: null, gmId: null, gmName: null, route: 'MANAGER', signerPolicy: 'OPTIONAL' });
+            expect((await setup(kadivOnly).service.view(viewer('req-1'), TID)).eform?.needsSignedForm).toBe(true);
+            const none = vpn2027Ctx({ managerId: null, managerName: null, kadivId: null, kadivName: null, gmId: null, gmName: null, route: 'NONE', signerPolicy: 'OPTIONAL' });
+            expect((await setup(none).service.view(viewer('req-1'), TID)).eform?.needsSignedForm).toBe(false);
+        });
+    });
 });

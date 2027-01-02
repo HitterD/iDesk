@@ -215,6 +215,15 @@ describe('ApproverDirectoryService', () => {
         ['Dept. Head Produksi (alias + dept)', 'Dept. Head Produksi', ['u-kadep-long']],
         ['GM -> General Manager & GM', 'GM', ['u-gm-long', 'u-gm-short']],
         ['General Manager -> General Manager & GM', 'General Manager', ['u-gm-long', 'u-gm-short']],
+        ['reversed alias head dept -> all Kadep variants', 'head dept', ['u-kadep-long', 'u-kadep-short', 'u-kadep-en', 'u-kadep-en2']],
+        ['reversed alias head department -> all Kadep variants', 'head department', ['u-kadep-long', 'u-kadep-short', 'u-kadep-en', 'u-kadep-en2']],
+        ['reversed alias head of dept -> all Kadep variants', 'head of dept', ['u-kadep-long', 'u-kadep-short', 'u-kadep-en', 'u-kadep-en2']],
+        ['reversed alias departemen kepala -> all Kadep variants', 'departemen kepala', ['u-kadep-long', 'u-kadep-short', 'u-kadep-en', 'u-kadep-en2']],
+        ['reversed alias head div -> all Kadiv variants', 'head div', ['u-kadiv-long', 'u-kadiv-short', 'u-kadiv-en']],
+        ['reversed alias head division -> all Kadiv variants', 'head division', ['u-kadiv-long', 'u-kadiv-short', 'u-kadiv-en']],
+        ['reversed alias head of division -> all Kadiv variants', 'head of division', ['u-kadiv-long', 'u-kadiv-short', 'u-kadiv-en']],
+        ['reversed alias divisi kepala -> all Kadiv variants', 'divisi kepala', ['u-kadiv-long', 'u-kadiv-short', 'u-kadiv-en']],
+        ['reversed alias manager general -> GM variants', 'manager general', ['u-gm-long', 'u-gm-short']],
     ])('resolves bidirectional job title aliases for %s', async (_label, query, expectedIds) => {
         const { service } = setupSqlSim({ id: 'me', siteId: 'site-krw', departmentId: 'dep-prod' }, makeDirectory());
         const res = await service.search('me', query);

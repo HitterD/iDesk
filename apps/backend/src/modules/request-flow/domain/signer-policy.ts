@@ -5,21 +5,38 @@ import type { ApprovalStep } from './approval-phase';
 
 /**
  * Who has to sign an e-form, decided by the requester's level (owner, 2026-12-28):
- * STANDARD (up to assistant manager): both signers. GM_ONLY (manager): on a VPN form only the GM, elsewhere both.
+ * STANDARD (up to assistant manager): both signers (VPN_2027: Kadep or Kadiv, plus GM).
+ * GM_ONLY (manager, Kadep, Kadiv): on a VPN form only the GM, elsewhere both.
  * OPTIONAL (GM, directors and above): nobody has to be named, whatever the form.
  * Kept on the flow as it was when the request was filed; null on requests from before this rule.
  */
 export type SignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
 
+/** Per-request rule version stored on `request_flows.signerRuleVersion`; NULL = legacy (2 columns). */
+export type SignerRuleVersion = 'VPN_2027';
+export const VPN_2027_RULE_VERSION: SignerRuleVersion = 'VPN_2027';
+export const isVpn2027 = (flow?: { signerRuleVersion?: string | null } | null): boolean =>
+    flow?.signerRuleVersion === VPN_2027_RULE_VERSION;
+
 /** What the rule reads from the requester's account; never from the job title typed on the form. */
 export interface SignerProfile { employeeId?: string | null; jobTitle?: string | null; eformSignerMode?: EFormSignerMode | null }
 export const SIGNER_PROFILE_FIELDS = ['employeeId', 'jobTitle', 'eformSignerMode'] as const;
 
+const MANAGER_LEVEL_TOKENS = [
+    'MANAGER', 'KADEP', 'KADIV',
+    'KEPALA (?:DEPARTEMEN|DEPT|DIVISI|DIV)',
+    '(?:DEPARTMENT|DEPT|DIVISION|DIV) HEAD',
+    'HEAD OF (?:DEPARTEMEN|DEPARTMENT|DEPT|DIVISI|DIVISION|DIV)',
+] as const;
+
 /** The job itself; the last one in the title is what the person does ("PROJECT MANAGEMENT OFFICE MANAGER"). */
 const JOB = new RegExp(`\\b(?:${[
-    'GENERAL MANAGER', 'GM', 'MANAGER', 'DIRECTOR', 'DIREKTUR(?: UTAMA)?', 'COMMISSIONER', 'KOMISARIS(?: UTAMA)?', 'CEO', 'COO', 'CFO', 'CTO', 'CIO', 'CMO',
+    'GENERAL MANAGER', 'GM', ...MANAGER_LEVEL_TOKENS,
+    'DIRECTOR', 'DIREKTUR(?: UTAMA)?', 'COMMISSIONER', 'KOMISARIS(?: UTAMA)?', 'CEO', 'COO', 'CFO', 'CTO', 'CIO', 'CMO',
     'CHIEF (?:EXECUTIVE|OPERATING|FINANCIAL|FINANCE|TECHNOLOGY|INFORMATION|COMMERCIAL|MARKETING) OFFICER',
 ].join('|')})\\b`, 'g');
+const MANAGER_JOB_RE = new RegExp(`^(?:${MANAGER_LEVEL_TOKENS.join('|')})$`);
+const isManagerJob = (job: string): boolean => MANAGER_JOB_RE.test(job);
 /** Only as the whole title: "BOD HELPER" works for them. */
 const BOARD = /^(?:BOD|BOARD OF DIRECTORS?)$/;
 
@@ -29,7 +46,7 @@ const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
     'ACTING', 'ACT', 'INTERIM', 'PEJABAT', 'SEMENTARA', 'PJS', 'PJ', 'PLT', 'PLH', 'PGS', 'EX', 'MANTAN', 'FORMER', 'STAFF?', 'SUPERVISOR', 'SPV', 'COORDINATOR', 'KOORDINATOR', 'LEADER', 'FOREMAN', 'OPERATOR', 'CLERK', 'TECHNICIAN', 'TEKNISI',
     'ANALYST', 'SPECIALIST', 'SECR\\w*', 'SEC', 'SEKR\\w*', 'SEKPRI', 'SPRI', 'ASPRI', 'ADM', 'ADMIN', 'ADMINISTRASI', 'ADMINISTRATOR', 'PA', 'TO', 'HELPER', 'AIDE', 'AJUDAN', 'DRIVER', 'SOPIR', 'SUPIR', 'PENGEMUDI', 'BOY', 'OB', 'KURIR', 'COURIER', 'MESSENGER',
     'PENGAWAL', 'BODYGUARD', 'RESEPSIONIS', 'RECEPTIONIST', 'KANTOR', 'TIM', 'PROTOCOL', 'PROTOKOL', 'TEST', 'TESTING',
-].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|DIRECTOR|DIREKTUR)\\b|\\bOFFICE OF\\b`);
+].join('|')})\\b|\\bOF (?:THE )?(?:GENERAL MANAGER|GM|MANAGER|KADEP|KADIV|KEPALA (?:DEPARTEMEN|DEPT|DIVISI|DIV)|(?:DEPARTMENT|DEPT|DIVISION|DIV) HEAD|DIRECTOR|DIREKTUR)\\b|\\bOFFICE OF\\b`);
 
 /**
  * Departments, fields and places. Before MANAGER anything may stand, after it only these: "MANAGER PRODUKSI" is a manager,
@@ -38,7 +55,7 @@ const NOT_THE_JOB_ITSELF = new RegExp(`\\b(?:${[
  * out on purpose: it means a GM, or the manager of Umum.
  */
 const FIELD_WORDS: ReadonlySet<string> = new Set([
-    'OF', 'AND', 'DAN', 'IN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
+    'OF', 'AND', 'DAN', 'IN', 'SJA', 'PLANT', 'PABRIK', 'AREA', 'REGIONAL', 'NATIONAL', 'DIVISI', 'DIVISION', 'DIV', 'DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'MANAGEMENT',
     'JAKARTA', 'KARAWANG', 'SEMARANG', 'SUKODONO', 'SEPANJANG', 'SURABAYA',
     'FINANCE', 'FINANCIAL', 'KEUANGAN', 'ACCOUNTING', 'AKUNTANSI', 'TAX', 'PAJAK', 'COSTING', 'TREASURY', 'AUDIT', 'LEGAL', 'DAFT',
     'HUMAN', 'CAPITAL', 'RESOURCE', 'RESOURCES', 'HC', 'HR', 'HRD', 'HCBP', 'COMPENSATION', 'BENEFIT', 'DEVELOPMENT', 'SERVICES', 'HSE', 'GENERAL', 'AFFAIRS', 'GA',
@@ -73,7 +90,7 @@ const strangersBeside = (title: string): string[] => wordsOf(title.replace(JOB, 
 export function unknownFieldsOf(jobTitle: string | null | undefined): string[] {
     const title = normalized(jobTitle ?? '');
     const jobs: string[] = title.match(JOB) ?? [];
-    return jobs.length > 0 && !jobs.includes('MANAGER') && !NOT_THE_JOB_ITSELF.test(title) ? strangersBeside(title) : [];
+    return jobs.length > 0 && !jobs.some(isManagerJob) && !NOT_THE_JOB_ITSELF.test(title) ? strangersBeside(title) : [];
 }
 
 /** The level a job title clearly names. Any doubt is OTHER, which needs both signers: the admin can set the account by hand. */
@@ -83,10 +100,10 @@ export function titleLevel(jobTitle: string | null | undefined): TitleLevel {
     if (BOARD.test(whole)) return 'GM_AND_ABOVE';
     const jobs = [...whole.matchAll(JOB)];
     if (jobs.length === 0) return 'OTHER';
-    if (!jobs.some(([job]) => job === 'MANAGER')) {
+    if (!jobs.some(([job]) => isManagerJob(job))) {
         return strangersBeside(whole).length === 0 ? 'GM_AND_ABOVE' : 'OTHER';
     }
-    // For a manager, what stands in brackets only explains the job: "WAREHOUSE MANAGER (HEAD OFFICE)".
+    // For a manager/Kadep/Kadiv, what stands in brackets only explains the job: "WAREHOUSE MANAGER (HEAD OFFICE)".
     const title = normalized((jobTitle ?? '').replace(/\([^)]*\)?/g, ' '));
     const job = [...title.matchAll(JOB)].at(-1);
     return job && wordsOf(title.slice(job.index! + job[0].length)).every(isField) ? 'MANAGER' : 'OTHER';
@@ -104,18 +121,41 @@ export function signerPolicyOf(profile: SignerProfile | null | undefined): Signe
     return profile?.employeeId?.trim() ? POLICY_OF_LEVEL[titleLevel(profile.jobTitle)] : 'STANDARD';
 }
 
-export interface RequiredSigners { manager: boolean; gm: boolean }
+export interface RequiredSigners {
+    manager: boolean;
+    gm: boolean;
+    /** Present on VPN_2027 rules; `oneOfManagerOrKadiv` means either Kadep (`manager`) or Kadiv must be filled. */
+    kadiv?: boolean;
+    oneOfManagerOrKadiv?: boolean;
+}
 
-export function requiredSigners(policy: SignerPolicy, formType: EFormType): RequiredSigners {
+export function requiredSigners(
+    policy: SignerPolicy,
+    formType: EFormType,
+    ruleVersion?: SignerRuleVersion | null,
+): RequiredSigners {
+    if (ruleVersion === VPN_2027_RULE_VERSION && formType === EFormType.VPN) {
+        if (policy === 'OPTIONAL') return { manager: false, kadiv: false, gm: false, oneOfManagerOrKadiv: false };
+        return { manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: policy === 'STANDARD' };
+    }
     if (policy === 'OPTIONAL') return { manager: false, gm: false };
     return { manager: !(policy === 'GM_ONLY' && formType === EFormType.VPN), gm: true };
 }
 
 /** The route of a new request from who was named. There is no "GM only" route: the missing name says it (`omittedSigners`). */
-export const routeOfSigners = (named: { manager: unknown; gm: unknown }): ApprovalRoute =>
-    (named.gm ? 'MANAGER_GM' : named.manager ? 'MANAGER' : 'NONE');
+export const routeOfSigners = (named: { manager: unknown; kadiv?: unknown; gm: unknown }): ApprovalRoute =>
+    (named.gm ? 'MANAGER_GM' : named.manager || named.kadiv ? 'MANAGER' : 'NONE');
 
-export interface NamedSigners { signerPolicy?: SignerPolicy | null; managerId?: string | null; managerName?: string | null; gmId?: string | null; gmName?: string | null }
+export interface NamedSigners {
+    signerPolicy?: SignerPolicy | null;
+    signerRuleVersion?: SignerRuleVersion | null;
+    managerId?: string | null;
+    managerName?: string | null;
+    kadivId?: string | null;
+    kadivName?: string | null;
+    gmId?: string | null;
+    gmName?: string | null;
+}
 
 /** Signers left out on purpose: they are not printed, asked or waited for. A request from before the rule never has any. */
 export function omittedSigners(flow: NamedSigners): ApprovalStep[] {
@@ -127,4 +167,8 @@ export function omittedSigners(flow: NamedSigners): ApprovalStep[] {
 }
 
 /** Nobody has to sign: the request goes straight to ICT and its final document is the filled system form. */
-export const needsNoSignedForm = (flow: NamedSigners): boolean => omittedSigners(flow).length === 2;
+export const needsNoSignedForm = (flow: NamedSigners): boolean => (
+    isVpn2027(flow)
+        ? !(flow.managerId || flow.managerName || flow.kadivId || flow.kadivName || flow.gmId || flow.gmName)
+        : omittedSigners(flow).length === 2
+);

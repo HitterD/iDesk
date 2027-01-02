@@ -80,6 +80,30 @@ describe('RequestFlowNotifier reminders', () => {
         const sent = ids(notifications);
         expect(sent[0]).toBe(sent[1]);
     });
+
+    it('VPN_2027 names Kadep instead of generic Atasan while legacy VPN keeps its old title', async () => {
+        const { notifier, notifications } = setup();
+        const vpn2027 = {
+            ...ctx(),
+            eform: { formType: 'VPN' },
+            flow: { id: 'flow-1', documentVersion: 1, signerRuleVersion: 'VPN_2027' },
+        } as unknown as FlowContext;
+        await notifier.askApprover(vpn2027, 'MANAGER', 'mgr-1');
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            title: 'Persetujuan Kadep Diperlukan',
+        }));
+
+        const legacyVpn = {
+            ...ctx(),
+            eform: { formType: 'VPN' },
+            flow: { id: 'flow-1', documentVersion: 1, signerRuleVersion: null },
+        } as unknown as FlowContext;
+        notifications.send.mockClear();
+        await notifier.askApprover(legacyVpn, 'MANAGER', 'mgr-1');
+        expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+            title: 'Persetujuan Diperlukan',
+        }));
+    });
 });
 
 describe('RequestFlowNotifier.tellIctOnIssue', () => {

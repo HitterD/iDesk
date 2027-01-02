@@ -79,9 +79,12 @@ export class PreviewEformPdfDto {
     @IsOptional() @IsBoolean()
     useAppApproval?: boolean;
 
-    /** The signers picked so far; either may be missing while the form is being filled. */
+    /** The signers picked so far; any may be missing while the form is being filled. `kadiv` is VPN_2027 only. */
     @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
     manager?: ApproverPickDto;
+
+    @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
+    kadiv?: ApproverPickDto;
 
     @IsOptional() @ValidateNested() @Type(() => ApproverPickDto)
     gm?: ApproverPickDto;
