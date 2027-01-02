@@ -159,7 +159,7 @@ describe('EFormRequestService.createRequest completing a proposal', () => {
     });
 
     const dto = {
-        formType: EFormType.VPN, formData: { alasan: 'WFH', dariTanggal: '2027-01-01', sampaiTanggal: '2027-06-30' }, termsAccepted: true, signatureData: 'sig', managerId: '00000000-0000-4000-8000-000000000009', draftId: EFORM_ID,
+        formType: EFormType.WEBSITE, formData: { alasan: 'Akses dokumentasi', dariTanggal: '2027-01-01', sampaiTanggal: '2027-06-30' }, termsAccepted: true, signatureData: 'sig', managerId: '00000000-0000-4000-8000-000000000009', draftId: EFORM_ID,
     };
 
     it('fills the draft (keeping its id and ticket link) instead of creating a new request', async () => {
@@ -172,5 +172,11 @@ describe('EFormRequestService.createRequest completing a proposal', () => {
         await expect(service.createRequest('u-other', 'X', dto as any)).rejects.toThrow(NotFoundException);
         repo.findOne.mockResolvedValueOnce({ ...draft, status: EFormStatus.CANCELLED });
         await expect(service.createRequest('u-req', 'Budi', dto as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('refuses a VPN draft on the legacy create route with BadRequestException', async () => {
+        await expect(service.createRequest('u-req', 'Budi', { ...dto, formType: EFormType.VPN } as any))
+            .rejects.toThrow(new BadRequestException('Pengajuan VPN baru melalui jalur lama tidak lagi diterima karena wajib mengikuti ketentuan TTD 2027. Gunakan alur pengajuan E-Form terbaru (POST /request-flow/eform).'));
+        expect(repo.save).not.toHaveBeenCalled();
     });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Route } from 'lucide-react';
 import './request-guide.css';
-import type { SignerPolicy } from './eformRules';
+import type { RequiredSigners, SignerPolicy, SignerRuleVersion } from './eformRules';
 import { guideFor, type GuideKind } from './requestGuideConfig';
 
 const storageKey = (userId: string) => `req-guide-open:${userId}`;
@@ -14,11 +14,17 @@ function writeOpen(userId: string, open: boolean): void {
     try { localStorage.setItem(storageKey(userId), String(open)); } catch { /* storage unavailable: keep in memory only */ }
 }
 
-interface RequestGuidePanelProps { kind: GuideKind; userId: string; signerPolicy?: SignerPolicy }
+interface RequestGuidePanelProps {
+    kind: GuideKind;
+    userId: string;
+    signerPolicy?: SignerPolicy;
+    signerRuleVersion?: SignerRuleVersion | null;
+    vpnRequired?: RequiredSigners | null;
+}
 
 /** "Alur & ketentuan": the steps and rules of one request kind, collapsible to a one-line summary. */
-export function RequestGuidePanel({ kind, userId, signerPolicy }: RequestGuidePanelProps) {
-    const guide = guideFor(kind, signerPolicy);
+export function RequestGuidePanel({ kind, userId, signerPolicy, signerRuleVersion, vpnRequired }: RequestGuidePanelProps) {
+    const guide = guideFor(kind, signerPolicy, signerRuleVersion, vpnRequired);
     const [open, setOpen] = useState(() => readOpen(userId));
     const toggle = () => setOpen((current) => { writeOpen(userId, !current); return !current; });
     const tone = kind === 'HARDWARE' ? 'hw' : 'ef';
@@ -48,6 +54,16 @@ export function RequestGuidePanel({ kind, userId, signerPolicy }: RequestGuidePa
                             </li>
                         ))}
                     </ol>
+                    {guide.methods && guide.methods.length > 0 && (
+                        <div className="gd-methods">
+                            {guide.methods.map((method) => (
+                                <div key={method.title} className="gd-method">
+                                    <b>{method.title}</b>
+                                    <p>{method.body}</p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <div className="gd-terms">
                         <b>Ketentuan</b>
                         <ul>{guide.terms.map((term) => <li key={term}><Check aria-hidden="true" /><span>{term}</span></li>)}</ul>

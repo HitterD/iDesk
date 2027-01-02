@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-    addNasFolder, approverProblem, durationDays, emptyApprover, efMissing, emailLocalPart, emptyEform, periodPresets, presetDates, toEformPayload, toPreviewPdfPayload, type EformForm,
+    addNasFolder, approverProblem, durationDays, emptyApprover, efMissing, emailLocalPart, emptyEform,
+    isVpn2027Form, periodPresets, presetDates, requiredSigners, sanitizeEformDraft, toEformPayload, toPreviewPdfPayload,
+    type EformForm,
 } from '../eformRules';
 
 const BOSS = { userId: 'u-boss', name: 'Budi Santoso', jobTitle: 'Kepala QC', manual: false };
@@ -183,5 +185,90 @@ describe('departemen, divisi, jabatan', () => {
         const payload = toPreviewPdfPayload(form());
         expect(payload.requesterDivision).toBeUndefined();
         expect(payload.requesterJobTitle).toBeUndefined();
+    });
+});
+
+describe('starter reason validation', () => {
+    it('rejects uncompleted starter reason prefixes', () => {
+        expect(efMissing(form({ to: '2027-01-01', reason: 'Bekerja dari rumah untuk ' }))).toBe('Lengkapi contoh dengan pekerjaan Anda sebelum mengirim.');
+        expect(efMissing(form({ to: '2027-01-01', reason: 'Bekerja dari rumah untuk memeriksa pesanan' }))).toBe('');
+    });
+});
+
+describe('VPN 2027 3-slot signer rules', () => {
+    const KADEP = { userId: 'u-kadep', name: 'Rima Putri', jobTitle: 'Kepala Departemen', manual: false };
+    const KADIV = { userId: 'u-kadiv', name: 'Raka Putra', jobTitle: 'Kepala Divisi', manual: false };
+    const vpn2027 = (over: Partial<EformForm> = {}): EformForm => ({
+        ...emptyEform('VPN', '2027-01-01', 'VPN_2027'),
+        need: 'NETWORK', to: '2027-06-01', reason: 'Memeriksa laporan dari rumah', terms: true,
+        ...over,
+    });
+
+    it('detects VPN_2027 only on VPN forms with signerRuleVersion VPN_2027', () => {
+        expect(isVpn2027Form({ kind: 'VPN', signerRuleVersion: 'VPN_2027' })).toBe(true);
+        expect(isVpn2027Form({ kind: 'WEBSITE', signerRuleVersion: 'VPN_2027' })).toBe(false);
+        expect(isVpn2027Form({ kind: 'VPN', signerRuleVersion: null })).toBe(false);
+    });
+
+    it('computes required signers for STANDARD, GM_ONLY, and OPTIONAL on VPN_2027', () => {
+        expect(requiredSigners('STANDARD', 'VPN', 'VPN_2027')).toMatchObject({ manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: true });
+        expect(requiredSigners('GM_ONLY', 'VPN', 'VPN_2027')).toMatchObject({ manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: false });
+        expect(requiredSigners('OPTIONAL', 'VPN', 'VPN_2027')).toMatchObject({ manager: false, kadiv: false, gm: false, oneOfManagerOrKadiv: false });
+        expect(requiredSigners('GM_ONLY', 'EMAIL', 'VPN_2027')).toMatchObject({ manager: true, gm: true });
+    });
+
+    it('STANDARD requires either Kadep or Kadiv plus GM; allows both Kadep and Kadiv', () => {
+        expect(approverProblem(vpn2027({ gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('Isi salah satu: Kadep atau Kadiv');
+        expect(approverProblem(vpn2027({ manager: KADEP }), 'Leony', 'u-1', 'STANDARD')).toContain('GM');
+        expect(approverProblem(vpn2027({ manager: KADEP, gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('');
+        expect(approverProblem(vpn2027({ kadiv: KADIV, gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('');
+        expect(approverProblem(vpn2027({ manager: KADEP, kadiv: KADIV, gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('');
+    });
+
+    it('GM_ONLY requires only GM; OPTIONAL requires nobody', () => {
+        expect(approverProblem(vpn2027(), 'Leony', 'u-1', 'GM_ONLY')).toContain('GM');
+        expect(approverProblem(vpn2027({ gm: GM }), 'Leony', 'u-1', 'GM_ONLY')).toBe('');
+        expect(approverProblem(vpn2027(), 'Leony', 'u-1', 'OPTIONAL')).toBe('');
+    });
+
+    it('rejects self-selection or duplicate person across Kadep, Kadiv, and GM', () => {
+        expect(approverProblem(vpn2027({ kadiv: { ...KADIV, userId: 'u-1' }, gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('Kadiv tidak boleh diri sendiri');
+        expect(approverProblem(vpn2027({ manager: KADEP, kadiv: { ...KADEP }, gm: GM }), 'Leony', 'u-1', 'STANDARD')).toBe('Kadep dan Kadiv harus orang yang berbeda');
+        expect(approverProblem(vpn2027({ kadiv: KADIV, gm: { ...KADIV } }), 'Leony', 'u-1', 'STANDARD')).toBe('Kadiv dan GM harus orang yang berbeda');
+    });
+
+    it('includes kadiv in create and preview payloads for VPN_2027 only', () => {
+        const payload = toEformPayload(vpn2027({ kadiv: KADIV, gm: GM }), 'Leony');
+        expect(payload).toMatchObject({ kadiv: { userId: 'u-kadiv', jobTitle: 'Kepala Divisi' }, gm: { userId: 'u-gm', jobTitle: 'GM' } });
+        expect(payload).not.toHaveProperty('manager');
+        const preview = toPreviewPdfPayload(vpn2027({ kadiv: KADIV, gm: GM }));
+        expect(preview).toMatchObject({ kadiv: { userId: 'u-kadiv', jobTitle: 'Kepala Divisi' } });
+
+        const emailPayload = toEformPayload({ ...emptyEform('EMAIL', '2027-01-01', 'VPN_2027'), email: 'a', reason: 'kerja', terms: true, manager: KADEP, kadiv: KADIV, gm: GM }, 'Leony');
+        expect(emailPayload).not.toHaveProperty('kadiv');
+    });
+
+    it('forwards optional uploaded signatureData in paper-upload preview and create payloads', () => {
+        const withSig = vpn2027({ gm: GM, signature: 'data:image/png;base64,BBBB', signatureSourceOpt: 'upload' });
+        expect(toPreviewPdfPayload(withSig)).toMatchObject({ signatureData: 'data:image/png;base64,BBBB' });
+        expect(toEformPayload(withSig, 'Leony')).toMatchObject({ signatureData: 'data:image/png;base64,BBBB', signatureSource: 'upload' });
+    });
+
+    it('sanitizeEformDraft clears legacy VPN Atasan signers and keeps safe user inputs', () => {
+        const initial = emptyEform('VPN', '2027-01-01', 'VPN_2027');
+        const legacy = {
+            kind: 'VPN', from: '2026-12-01', to: '2027-03-01', reason: 'Akses ERP', dept: 'Sales',
+            useAppApproval: true, managerId: 'old-id', manager: { userId: 'old-boss', name: 'Pak Lama', jobTitle: 'Atasan', manual: false },
+            gm: { userId: 'old-gm', name: 'Bu GM', jobTitle: 'GM', manual: false },
+        };
+        const clean = sanitizeEformDraft(legacy, initial, 'VPN_2027');
+        expect(clean.reason).toBe('Akses ERP');
+        expect(clean.dept).toBe('Sales');
+        expect(clean.useAppApproval).toBe(false);
+        expect(clean.signerRuleVersion).toBe('VPN_2027');
+        expect(clean.managerId).toBe('');
+        expect(clean.manager).toEqual(emptyApprover());
+        expect(clean.kadiv).toEqual(emptyApprover());
+        expect(clean.gm).toEqual(emptyApprover());
     });
 });

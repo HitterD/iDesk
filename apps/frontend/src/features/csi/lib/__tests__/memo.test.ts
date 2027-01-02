@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultOpening, memoDefaults, validMemo } from '../memo';
+import { defaultOpening, defaultSubject, followSurveys, memoDefaults, validMemo } from '../memo';
 import type { CsiPeriodListItem } from '../../types';
 
 const periods = [
@@ -25,6 +25,24 @@ describe('memo helpers', () => {
         expect(header.date).toBe('2026-12-01');
         expect(header.subject).toBe('Nilai CSI 2026');
         expect(header.opening).toBe(defaultOpening(periods));
+    });
+    it('takes the subject year from the survey, not from the day the memo is made', () => {
+        const header = memoDefaults(undefined, periods, '2027-01-01');
+        expect(header.subject).toBe('Nilai CSI 2026');
+        expect(header.opening).toContain('Nilai CSI 2026');
+        expect(header.date).toBe('2027-01-01');
+    });
+    it('uses the end year of the latest chosen survey, as the opening does, and the current year only when none is chosen', () => {
+        const spanning = { ...periods[0], startDate: '2026-12-15', endDate: '2027-01-15' };
+        expect(defaultSubject([spanning, ...periods], '2027-02-01')).toBe('Nilai CSI 2027');
+        expect(defaultOpening([spanning, ...periods])).toContain('Nilai CSI 2027');
+        expect(defaultSubject([], '2027-02-01')).toBe('Nilai CSI 2027');
+    });
+    it('followSurveys updates subject and opening separately, and leaves an edited one alone', () => {
+        const start = memoDefaults(undefined, [], '2027-01-01');
+        expect(followSurveys(start, [], periods, '2027-01-01')).toMatchObject({ subject: 'Nilai CSI 2026', opening: defaultOpening(periods) });
+        expect(followSurveys({ ...start, subject: 'Hasil CSI ICT' }, [], periods, '2027-01-01')).toMatchObject({ subject: 'Hasil CSI ICT', opening: defaultOpening(periods) });
+        expect(followSurveys({ ...start, opening: 'Teks sendiri.' }, [], periods, '2027-01-01')).toMatchObject({ subject: 'Nilai CSI 2026', opening: 'Teks sendiri.' });
     });
     it('fills empty settings with defaults', () => {
         const header = memoDefaults({ opening: '' }, periods, '2026-12-01');

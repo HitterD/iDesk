@@ -62,7 +62,7 @@ export const resolveTicketViewerAccess = (
     throw new ForbiddenException('Access to this ticket is forbidden');
 };
 
-/** True when the user is the manager or GM the request flow of this ticket names (see `request_flows`). */
+/** True when the user is the manager, Kadiv or GM the request flow of this ticket names (see `request_flows`). */
 export const isRequestFlowApprover = async (
     manager: Pick<EntityManager, 'query'>,
     ticketId: string,
@@ -70,7 +70,7 @@ export const isRequestFlowApprover = async (
 ): Promise<boolean> => {
     if (!userId) return false;
     const rows: unknown[] = await manager.query(
-        'SELECT 1 AS one FROM request_flows WHERE "ticketId" = $1 AND ("managerId" = $2 OR "gmId" = $2) LIMIT 1',
+        'SELECT 1 AS one FROM request_flows WHERE "ticketId" = $1 AND ("managerId" = $2 OR "kadivId" = $2 OR "gmId" = $2) LIMIT 1',
         [ticketId, userId],
     );
     return rows.length > 0;

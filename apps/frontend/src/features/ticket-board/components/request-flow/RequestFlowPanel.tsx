@@ -25,6 +25,7 @@ import { flowCalls, useRequestFlow, useRequestFlowAction, type FlowCall } from '
 import { type Credentials } from './dialogs/CredentialDialog';
 import { RequestEditDialog } from './dialogs/RequestEditDialog';
 import { ScanViewerDialog } from './dialogs/ScanViewerDialog';
+import { UploadSignedFormDialog } from './dialogs/UploadSignedFormDialog';
 import { basketFromItems, type BasketLine, type CatalogEntry } from './picker/basket';
 
 interface RequestFlowPanelProps {
@@ -69,6 +70,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const [withoutRequester, setWithoutRequester] = useState(false);
     const [credentials, setCredentials] = useState<Credentials | null>(null);
     const [scanVersion, setScanVersion] = useState<number | null>(null);
+    const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
     /** An earlier final version ICT or the requester looks at; null = the one in use. */
     const [oldVersion, setOldVersion] = useState<number | null>(null);
     const picker = useRef<HTMLInputElement>(null);
@@ -165,7 +167,8 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
             else document.getElementById('request-document')?.scrollIntoView({ behavior: 'smooth' });
             return;
         }
-        if (act === 'uploadSigned') { picker.current?.click(); return; }
+        if (act === 'uploadSigned') { setUploadDialogOpen(true); return; }
+        if (act === 'downloadForm') { void openPdf(view.documentVersion); return; }
         if (act === 'printForm') {
             void api.get(`/request-flow/${ticketId}/document.pdf`, { params: { v: view.documentVersion }, responseType: 'arraybuffer' })
                 .then((res) => printPdfData(res.data as ArrayBuffer)).catch((err) => toast.error(getApiErrorMessage(err, 'Gagal mencetak form')));
@@ -210,7 +213,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                 <div className="req-panel__cards">
                     <ProgressCard view={view} />
                     {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
-                    {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                    {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                     {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
                     {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
                 </div>
@@ -220,7 +223,7 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     <div className="req-details-col">
                         {view.eform && <AccessCard eform={view.eform} onEditNumber={canEditNumber ? () => setDialog('docNumber') : undefined} />}
                         {view.hardware && <RequestItemsCard items={view.hardware.items} assets={view.hardware.assets} onEdit={canEditItems(view) ? () => setDialog('editItems') : undefined} />}
-                        {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                        {isFinal ? <FinalDocumentMini view={view} onOpen={openDocument} /> : hasPaperForm && <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                         {!hasPaperForm && !isFinal && <DocumentMini revisions={view.revisions} onOpen={openDocument} />}
                     </div>
                     <div className="req-details-col">
@@ -234,20 +237,29 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     onViewScan={setScanVersion}
                     showActions={!isFinal} onRetry={preview.retry}
                     finals={isFinal ? { shown: oldVersion, onShow: setOldVersion } : undefined}
-                    actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(view) ? 'Form untuk dicetak' : undefined}
+                    actionsTitle={view.eform?.approvalMode === 'PAPER_UPLOAD' && !needsNoSignedForm(view) ? 'Form untuk ditandatangani' : undefined}
                     note={view.eform?.ictNote ? <IctNoteCard note={view.eform.ictNote} placement="doc" /> : undefined}
                     form={(isFinal || hasPaperForm) && (
                         <>
                             {isFinal
                                 ? <FinalDocumentCard view={view} ticketId={ticketId} canPrint={Boolean(preview.data)} onDownload={(v) => void openPdf(v)} onPrint={oldVersion === null ? printDocument : () => onAct('printForm')} onViewScan={setScanVersion}
                                     onRepair={view.eform?.canRepairDocument ? () => { setOldVersion(null); setDialog('repair'); } : undefined} />
-                                : <SignedFormCard view={view} ticketId={ticketId} onPrint={() => onAct('printForm')} />}
+                                : <SignedFormCard view={view} ticketId={ticketId} onDownload={() => void openPdf(view.documentVersion)} onPrint={() => onAct('printForm')} />}
                             <OtherSignedForms view={view} ticketId={ticketId} onViewScan={setScanVersion} />
                         </>
                     )}
                     onImport={isIt && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') ? () => onAct('paper') : undefined} />
             )}
             {scanVersion !== null && <ScanViewerDialog ticketId={ticketId} version={scanVersion} onClose={() => setScanVersion(null)} />}
+            {uploadDialogOpen && (
+                <UploadSignedFormDialog
+                    open
+                    formType={view.eform?.formType}
+                    signerRuleVersion={view.signerRuleVersion ?? null}
+                    onClose={() => setUploadDialogOpen(false)}
+                    onSubmit={uploadFiles}
+                />
+            )}
             <RequestFlowDialogs
                 dialog={dialog} setDialog={setDialog} close={close} view={view} ticketId={ticketId} ticketNumber={ticketNumber}
                 requesterId={requesterId} requesterName={requesterName} complete={complete} withoutRequester={withoutRequester}

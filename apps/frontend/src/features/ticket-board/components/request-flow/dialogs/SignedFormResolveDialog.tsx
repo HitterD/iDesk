@@ -27,7 +27,7 @@ function qrText(state: QrState, ticketNumber: string, version: number): string {
     return 'QR tidak terbaca. Tetap bisa dipakai bila TTD-nya sudah lengkap.';
 }
 
-export interface PendingStep { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean; signedHow?: string }
+export interface PendingStep { role: 'MANAGER' | 'KADIV' | 'GM'; label: string; name: string; signed: boolean; signedHow?: string }
 
 /** The chosen signed form: a chat attachment (the backend copies it) or a file from the computer. */
 export type SignedSource = { from: 'chat'; candidate: ChatFormCandidate } | { from: 'upload'; file: File };
@@ -226,7 +226,7 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
                             <div className={`sfr-reason ${qrOff ? 'is-open' : ''}`} aria-hidden={!qrOff}>
                                 <div>
                                     <label className="req-dialog__field">
-                                        <span>Catatan (opsional)</span>
+                                        <span>Catatan (tidak wajib)</span>
                                         <textarea aria-label="Catatan impor" tabIndex={qrOff ? 0 : -1} value={reason} maxLength={NOTE_MAX}
                                             placeholder="Contoh: GM tanda tangan di form yang dicetak pemohon sebelum TTD atasan tercatat."
                                             onChange={(e) => setReason(e.target.value)} />
@@ -252,6 +252,6 @@ export function SignedFormResolveDialog(props: SignedFormResolveDialogProps) {
 }
 
 /** The approvals of a flow as the dialog lists them. */
-export function pendingSteps(approvals: { role: 'MANAGER' | 'GM'; label: string; name: string; signed: boolean }[] | undefined): PendingStep[] {
+export function pendingSteps(approvals: { role: 'MANAGER' | 'KADIV' | 'GM'; label: string; name: string; signed: boolean }[] | undefined): PendingStep[] {
     return (approvals ?? []).map((a) => ({ role: a.role, label: a.label, name: a.name, signed: a.signed }));
 }

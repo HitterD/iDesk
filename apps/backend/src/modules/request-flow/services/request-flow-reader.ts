@@ -11,7 +11,7 @@ import { signedSlots, STEP_SIGNATURE_ACTION } from '../domain/hardware-signature
 import type { RequestKind } from '../domain/request-kind';
 import { RequestFlow } from '../entities/request-flow.entity';
 
-export interface SignedSteps { manager: boolean; gm: boolean }
+export interface SignedSteps { manager: boolean; kadiv?: boolean; gm: boolean }
 
 /** A request flow with everything the review and approval steps decide from. */
 export interface FlowContext {
@@ -86,7 +86,7 @@ export class RequestFlowReader {
             requesterName: eform.requesterName,
             number: eform.documentNumber ?? '',
             status: eform.status,
-            signed: { manager: signedBy(MANAGER_ROLE), gm: signedBy(GM_ROLE) || Boolean(eform.gmApprovedAt) },
+            signed: { manager: signedBy(MANAGER_ROLE), kadiv: signedBy('KADIV'), gm: signedBy(GM_ROLE) || Boolean(eform.gmApprovedAt) },
             managerApprovedAt: managerApproval?.actionAt ?? null,
             hardware: null,
             eform,

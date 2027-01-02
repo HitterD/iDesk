@@ -10,6 +10,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import api from '@/lib/api';
+import { headerOf } from '@/lib/pdf/downloadFile';
 
 interface Manager {
   id: string;
@@ -18,6 +19,7 @@ interface Manager {
   department?: {
     name: string;
   };
+  site?: string;
 }
 
 interface ManagerSelectorProps {
@@ -64,21 +66,27 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
     return () => window.clearTimeout(timer);
   }, [search, optionsUrl]);
 
-  const { data: managers = [], isLoading } = useQuery<Manager[]>({
+  const { data: queryResult, isLoading } = useQuery<{ items: Manager[]; truncated: boolean }>({
     queryKey: ['users', 'approvers', optionsUrl ?? currentUserId, optionsUrl ? serverQuery : ''],
     queryFn: async () => {
       if (optionsUrl) {
-        const { data } = await api.get(optionsUrl, { params: { q: serverQuery || undefined } });
-        const rows = Array.isArray(data) ? (data as Array<{ id: string; fullName: string; jobTitle: string; department?: string }>) : [];
-        return rows.map((row) => ({ ...row, department: row.department ? { name: row.department } : undefined }));
+        const res = await api.get(optionsUrl, { params: { q: serverQuery || undefined } });
+        const rows = Array.isArray(res?.data) ? (res.data as Array<{ id: string; fullName: string; jobTitle: string; department?: string; site?: string }>) : [];
+        const truncated = headerOf(res?.headers, 'x-approver-truncated')?.toLowerCase() === 'true';
+        return {
+          items: rows.map((row) => ({ ...row, department: row.department ? { name: row.department } : undefined })),
+          truncated,
+        };
       }
       const url = currentUserId
         ? `/users/approvers?exclude=${currentUserId}`
         : '/users/approvers';
       const { data } = await api.get(url);
-      return Array.isArray(data) ? data : [];
+      return { items: Array.isArray(data) ? data : [], truncated: false };
     },
   });
+  const managers = queryResult?.items ?? [];
+  const truncated = Boolean(queryResult?.truncated);
 
   const filtered = useMemo(
     () => (optionsUrl
@@ -143,6 +151,11 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
           />
 
           <div className="max-h-60 overflow-y-auto">
+            {!isLoading && truncated && (
+              <p className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                30 hasil pertama. Perjelas nama atau jabatan.
+              </p>
+            )}
             {isLoading && (
               <div className="space-y-1 p-1">
                 {Array.from({ length: 3 }, (_, i) => (
@@ -182,10 +195,7 @@ export const ManagerSelector: React.FC<ManagerSelectorProps> = ({
                 <span className="flex flex-1 flex-col overflow-hidden">
                   <span className="truncate text-sm font-bold text-foreground">{manager.fullName}</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {manager.jobTitle}
-                    {manager.department?.name
-                      ? ` • ${manager.department.name}`
-                      : ''}
+                    {[manager.jobTitle, manager.department?.name, manager.site].filter(Boolean).join(' • ')}
                   </span>
                 </span>
                 <Check
