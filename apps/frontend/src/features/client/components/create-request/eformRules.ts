@@ -1,4 +1,38 @@
 import { toSignaturePayload, type SignatureSelection } from '@/components/ui/SignaturePicker';
+import {
+    approverConflict,
+    approverProblem,
+    approverSlotLabels,
+    approversPayload,
+    emptyApprover,
+    isVpn2027Form,
+    needsApprovers,
+    requiredSigners,
+    sanitizeEformDraft,
+    withoutSigners,
+    APPROVER_TEXT_MIN,
+    VPN_2027_RULE_VERSION,
+    type ApproverPick,
+    type RequiredSigners,
+    type ServerSignerPolicyResponse,
+    type SignerPolicy,
+    type SignerRuleVersion,
+} from './eformSignerRules';
+
+export {
+    approverConflict,
+    approverProblem,
+    approverSlotLabels,
+    emptyApprover,
+    isVpn2027Form,
+    needsApprovers,
+    requiredSigners,
+    sanitizeEformDraft,
+    withoutSigners,
+    APPROVER_TEXT_MIN,
+    VPN_2027_RULE_VERSION,
+};
+export type { ApproverPick, RequiredSigners, ServerSignerPolicyResponse, SignerPolicy, SignerRuleVersion };
 
 /** Rules of the unified E-Form request form: what each kind needs, how long it may last, and the payload it sends. */
 export type EformKind = 'VPN' | 'WEBSITE' | 'NETWORK' | 'FLASHDISK' | 'EMAIL' | 'SYNOLOGY_NAS';
@@ -14,12 +48,36 @@ const DAY_MS = 86_400_000;
 export const VPN_HOSTNAME_MAX = 253;
 const EMAIL_DOMAIN = '@kapalapi.co.id';
 
-/** One signer slot: a registered employee (`userId`, name and job title copied from the account) or a typed person. */
-export interface ApproverPick { userId?: string; name: string; jobTitle: string; manual: boolean }
-export const emptyApprover = (): ApproverPick => ({ name: '', jobTitle: '', manual: false });
+/** Starter chips that prompt the user to finish with their own words (mockup 03). */
+export const REASON_STARTERS: Partial<Record<EformKind, Array<{ label: string; prefix: string }>>> = {
+    VPN: [
+        { label: 'Bekerja dari rumah untuk …', prefix: 'Bekerja dari rumah untuk ' },
+        { label: 'Dinas luar kota untuk …', prefix: 'Dinas luar kota untuk ' },
+        { label: 'Akses sistem kantor dari luar untuk …', prefix: 'Akses sistem kantor dari luar untuk ' },
+    ],
+    WEBSITE: [
+        { label: 'Riset pekerjaan untuk …', prefix: 'Riset pekerjaan untuk ' },
+        { label: 'Akses portal pemasok untuk …', prefix: 'Akses portal pemasok untuk ' },
+    ],
+    FLASHDISK: [
+        { label: 'Pindah data laporan untuk …', prefix: 'Pindah data laporan untuk ' },
+        { label: 'Backup data kerja untuk …', prefix: 'Backup data kerja untuk ' },
+    ],
+};
+
+const INCOMPLETE_STARTERS = Object.values(REASON_STARTERS)
+    .flat()
+    .filter((item): item is { label: string; prefix: string } => Boolean(item))
+    .map((item) => item.prefix.trim().toLowerCase());
+
+export const isIncompleteReasonStarter = (reason: string): boolean => {
+    const cleaned = reason.trim().toLowerCase();
+    return Boolean(cleaned) && INCOMPLETE_STARTERS.includes(cleaned);
+};
 
 export interface EformForm {
     kind: EformKind;
+    signerRuleVersion?: SignerRuleVersion | null;
     from: string;
     to: string;
     reason: string;
@@ -27,11 +85,13 @@ export interface EformForm {
     division: string;
     jobTitle: string;
     managerId: string;
-    /** Slot 1 and slot 2 of the signers (VPN: Atasan + GM; others: Atasan langsung + Atasan tidak langsung). */
+    /** VPN_2027: Kadep | Kadiv | GM. Legacy VPN: Atasan | GM. Non-VPN: Atasan langsung | Atasan tidak langsung. */
     manager?: ApproverPick;
+    kadiv?: ApproverPick;
     gm?: ApproverPick;
     terms: boolean;
     signature: string | null;
+    signatureSourceOpt?: 'upload' | 'draw' | 'saved';
     signatureSelection?: SignatureSelection | null;
     need: string;
     websites: string;
@@ -53,76 +113,14 @@ export interface EformForm {
 export const isLegacyEform = (form: Pick<EformForm, 'kind' | 'useAppApproval'>): boolean =>
     form.kind === 'SYNOLOGY_NAS' || Boolean(form.useAppApproval);
 
-/** Which signers this requester has to name; the server decides it from their level and checks it again (`signer-policy.ts`). */
-export type SignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
-export interface RequiredSigners { manager: boolean; gm: boolean }
-export function requiredSigners(policy: SignerPolicy, kind: EformKind): RequiredSigners {
-    if (policy === 'OPTIONAL') return { manager: false, gm: false };
-    return { manager: !(policy === 'GM_ONLY' && kind === 'VPN'), gm: true };
-}
-
-/** Every kind but Synology NAS names its signers up front. */
-export const needsApprovers = (kind: EformKind): boolean => kind !== 'SYNOLOGY_NAS';
-export const approverSlotLabels = (kind: EformKind): [string, string] =>
-    (kind === 'VPN' ? ['Atasan', 'GM'] : ['Atasan langsung', 'Atasan tidak langsung']);
-
-const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
-/** Same minimum as the server (`@MinLength(2)` on a typed signer). */
-export const APPROVER_TEXT_MIN = 2;
-const longEnough = (text: string): boolean => text.trim().length >= APPROVER_TEXT_MIN;
-const pickReady = (pick?: ApproverPick): boolean => Boolean(pick && (pick.userId || (longEnough(pick.name) && longEnough(pick.jobTitle))));
-
-/** Nothing picked or typed: fine for a signer that is not required. */
-const pickEmpty = (pick?: ApproverPick): boolean => !pick || (!pick.userId && !pick.name.trim() && !pick.jobTitle.trim());
-/** No signer at all: the request goes straight to ICT. */
-export const withoutSigners = (form: Pick<EformForm, 'kind' | 'manager' | 'gm'>): boolean => needsApprovers(form.kind) && pickEmpty(form.manager) && pickEmpty(form.gm);
-
-/** Why one signer slot is not usable yet; empty when it is. */
-function pickProblem(pick: ApproverPick | undefined, label: string): string {
-    if (pickReady(pick)) return '';
-    if (pick?.manual) {
-        if (!longEnough(pick.name)) return `${label}: nama lengkap minimal ${APPROVER_TEXT_MIN} huruf`;
-        return `${label}: jabatan minimal ${APPROVER_TEXT_MIN} huruf`;
-    }
-    return `Pilih ${label.toLowerCase()} (atau isi nama dan jabatannya)`;
-}
-
-/** A signer who may not be one: the requester, or the same person twice. Shown as soon as it is picked, whatever else is still empty. */
-export function approverConflict(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = ''): string {
-    if (!needsApprovers(form.kind)) return '';
-    const [first, second] = approverSlotLabels(form.kind);
-    const [manager, gm] = [form.manager, form.gm].map((pick) => (pickReady(pick) ? pick : undefined));
-    for (const [pick, label] of [[manager, first], [gm, second]] as const) {
-        if (!pick) continue;
-        if ((pick.userId && pick.userId === requesterId) || (requesterName && sameText(pick.name, requesterName))) return `${label} tidak boleh diri sendiri`;
-    }
-    if (!manager || !gm || !((manager.userId && manager.userId === gm.userId) || sameText(manager.name, gm.name))) return '';
-    return `${first} dan ${form.kind === 'VPN' ? second : second.toLowerCase()} harus orang yang berbeda`;
-}
-
-/** What is wrong with the signers, in the words the form shows; empty when they are fine. One started by hand has to be finished. */
-export function approverProblem(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>, requesterName: string, requesterId = '', policy: SignerPolicy = 'STANDARD'): string {
-    if (!needsApprovers(form.kind)) return '';
-    const [first, second] = approverSlotLabels(form.kind);
-    const required = requiredSigners(policy, form.kind);
-    const manager = !required.manager && pickEmpty(form.manager) ? null : form.manager;
-    const gm = !required.gm && pickEmpty(form.gm) ? null : form.gm;
-    const missing = (manager === null ? '' : pickProblem(manager, first)) || (gm === null ? '' : pickProblem(gm, second));
-    return missing || approverConflict(form, requesterName, requesterId);
-}
-
-/** `{ manager?, gm? }` of a request body: only slots that are ready, a registered user by id, a typed one by name + job title. */
-function approversPayload(form: Pick<EformForm, 'kind' | 'manager' | 'gm'>): Record<string, unknown> {
-    if (!needsApprovers(form.kind)) return {};
-    const one = (pick?: ApproverPick) => (pick && pickReady(pick) ? (pick.userId ? { userId: pick.userId, ...(pick.jobTitle.trim() ? { jobTitle: pick.jobTitle.trim() } : {}) } : { name: pick.name.trim(), jobTitle: pick.jobTitle.trim() }) : undefined);
-    const manager = one(form.manager);
-    const gm = one(form.gm);
-    return { ...(manager ? { manager } : {}), ...(gm ? { gm } : {}) };
-}
-
-export const emptyEform = (kind: EformKind, from: string): EformForm => ({
-    kind, from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '', manager: emptyApprover(), gm: emptyApprover(), terms: false, signature: null, need: '', websites: '', net: '', host: '',
-    usb: 'RO', fdInfo: '', email: '', emailType: 'PERSONAL', acct: 'NEW', acctName: '', servers: [], folders: [], shotUrls: [],
+export const emptyEform = (kind: EformKind, from: string, ruleVersion?: SignerRuleVersion | null): EformForm => ({
+    kind,
+    signerRuleVersion: kind === 'VPN' ? (ruleVersion ?? null) : null,
+    from, to: '', reason: '', dept: '', division: '', jobTitle: '', managerId: '',
+    manager: emptyApprover(), kadiv: emptyApprover(), gm: emptyApprover(),
+    terms: false, signature: null, need: '', websites: '', net: '', host: '',
+    usb: 'RO', fdInfo: '', email: '', emailType: 'PERSONAL', acct: 'NEW', acctName: '',
+    servers: [], folders: [], shotUrls: [],
     useAppApproval: false, useSavedSignatureOpt: false,
 });
 
@@ -173,27 +171,54 @@ function periodProblem(form: EformForm): string {
     return '';
 }
 
+function reasonProblem(form: EformForm): string {
+    if (!form.reason.trim()) return 'Isi keperluan';
+    if (isIncompleteReasonStarter(form.reason)) return 'Lengkapi contoh dengan pekerjaan Anda sebelum mengirim.';
+    return '';
+}
+
 /** What each section still lacks (empty when it is complete), in the order the form checks them. */
-export function efSectionProblems(form: EformForm, editing = false, requesterName = '', requesterId = '', policy: SignerPolicy = 'STANDARD'): Array<[EformSection, string]> {
+export function efSectionProblems(
+    form: EformForm,
+    editing = false,
+    requesterName = '',
+    requesterId = '',
+    policy: SignerPolicy = 'STANDARD',
+    vpnRequiredOverride?: RequiredSigners | null,
+): Array<[EformSection, string]> {
     return [
         ['detail', detailProblem(form)],
         ['period', periodProblem(form)],
-        ['reason', form.reason.trim() ? '' : 'Isi keperluan'],
+        ['reason', reasonProblem(form)],
         ['terms', !editing && !form.terms ? 'Setujui syarat penggunaan' : ''],
-        ['approvers', editing ? '' : approverProblem(form, requesterName, requesterId, policy)],
+        ['approvers', editing ? '' : approverProblem(form, requesterName, requesterId, policy, vpnRequiredOverride)],
         ['signature', !editing && isLegacyEform(form) && !form.signatureSelection?.useSavedSignature && !form.signature ? 'Tanda tangan dulu' : ''],
     ];
 }
 
 /** The first thing still missing or wrong and the section it is in; null when the form can be sent. */
-export function efFirstMissing(form: EformForm, editing = false, requesterName = '', requesterId = '', policy: SignerPolicy = 'STANDARD'): { section: EformSection; problem: string } | null {
-    const hit = efSectionProblems(form, editing, requesterName, requesterId, policy).find(([, problem]) => problem);
+export function efFirstMissing(
+    form: EformForm,
+    editing = false,
+    requesterName = '',
+    requesterId = '',
+    policy: SignerPolicy = 'STANDARD',
+    vpnRequiredOverride?: RequiredSigners | null,
+): { section: EformSection; problem: string } | null {
+    const hit = efSectionProblems(form, editing, requesterName, requesterId, policy, vpnRequiredOverride).find(([, problem]) => problem);
     return hit ? { section: hit[0], problem: hit[1] } : null;
 }
 
 /** The first thing still missing or wrong, in the words the form shows; empty when it can be sent. */
-export function efMissing(form: EformForm, editing = false, requesterName = '', requesterId = '', policy: SignerPolicy = 'STANDARD'): string {
-    return efFirstMissing(form, editing, requesterName, requesterId, policy)?.problem ?? '';
+export function efMissing(
+    form: EformForm,
+    editing = false,
+    requesterName = '',
+    requesterId = '',
+    policy: SignerPolicy = 'STANDARD',
+    vpnRequiredOverride?: RequiredSigners | null,
+): string {
+    return efFirstMissing(form, editing, requesterName, requesterId, policy, vpnRequiredOverride)?.problem ?? '';
 }
 
 /** Adds a folder unless it is empty or the same path is already asked on that server (any letter case). */
@@ -226,6 +251,13 @@ function typeData(form: EformForm, editing: boolean): Record<string, unknown> {
 /** Body of POST /request-flow/eform/preview-pdf (whitelisted DTO fields only). */
 export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
     const legacy = isLegacyEform(form);
+    const optSig = !legacy
+        ? (form.useSavedSignatureOpt
+            ? { useSavedSignature: true }
+            : form.signature && form.signatureSourceOpt
+            ? { signatureData: form.signature }
+            : {})
+        : {};
     return {
         formType: form.kind,
         requesterDepartment: form.dept.trim() || undefined,
@@ -243,7 +275,7 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
         } : {}),
         useAppApproval: Boolean(form.useAppApproval),
         ...approversPayload(form),
-        ...(!legacy && form.useSavedSignatureOpt ? { useSavedSignature: true } : {}),
+        ...optSig,
     };
 }
 
@@ -259,6 +291,8 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
         )
         : !editing && form.useSavedSignatureOpt
         ? { useSavedSignature: true, signatureSource: 'saved' as const }
+        : !editing && form.signature && form.signatureSourceOpt
+        ? { signatureData: form.signature, signatureSource: form.signatureSourceOpt }
         : {};
 
     return {

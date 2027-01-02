@@ -321,4 +321,18 @@ describe('GrantAccessDialog', () => {
         expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('Fiktif#27');
         expect(save()).toBeEnabled();
     });
+
+    it('VPN_2027 shows the 3-column signature reminder and "Minta unggah ulang" button', () => {
+        const onRequestRevision = vi.fn();
+        open({ view: view({ signerRuleVersion: 'VPN_2027' }), onRequestRevision });
+        expect(screen.getByText('Periksa 3 kolom TTD: Kadep, Kadiv, GM.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Minta unggah ulang' }));
+        expect(onRequestRevision).toHaveBeenCalledTimes(1);
+    });
+
+    it('legacy VPN ticket (no signerRuleVersion) does NOT show the 3-column reminder', () => {
+        open({ view: view({ signerRuleVersion: null }) });
+        expect(screen.queryByText(/Periksa 3 kolom TTD/)).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Minta unggah ulang' })).toBeNull();
+    });
 });

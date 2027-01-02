@@ -192,7 +192,7 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
                 </p>
             )}
 
-            {staleReason && <p className="thw-card-note" role="note">{staleReason}. Cetak dan upload form yang baru.</p>}
+            {staleReason && <p className="thw-card-note" role="note">{staleReason}. Unduh/cetak dan upload form yang baru.</p>}
 
             {latest
                 ? <LatestSignedVersion ticketId={ticketId} upload={latest} onView={(uploadId, fileId) => setViewing({ uploadId, fileId })} onDownload={(id, f) => void download(id, f)} />
@@ -221,6 +221,8 @@ export const SimpleEFormCard: React.FC<SimpleEFormCardProps> = ({ ticketId, even
             {dlg === 'upload' && (
                 <UploadSignedFormDialog
                     open
+                    formType={flowView?.eform?.formType ?? event.formType}
+                    signerRuleVersion={flowView?.signerRuleVersion ?? null}
                     onClose={() => setDlg(null)}
                     isReupload={uploads.length > 0}
                     onSubmit={async (files) => {

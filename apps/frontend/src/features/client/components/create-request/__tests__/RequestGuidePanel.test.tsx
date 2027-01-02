@@ -10,7 +10,7 @@ describe('RequestGuidePanel', () => {
     it('shows the steps and rules of the given kind', () => {
         render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         expect(screen.getByText('Alur & ketentuan · VPN')).toBeTruthy();
-        expect(screen.getByText('Cetak form')).toBeTruthy();
+        expect(screen.getByText('Unduh PDF atau cetak')).toBeTruthy();
         expect(screen.getByText('VPN tidak bisa permanen.')).toBeTruthy();
         expect(screen.getByText(/maksimal 3 file, masing-masing 10 MB/)).toBeTruthy();
     });
@@ -52,15 +52,37 @@ describe('RequestGuidePanel', () => {
         const first = render(<RequestGuidePanel kind="VPN" userId="u-1" />);
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
         expect(screen.queryByText('Cetak form')).toBeNull();
-        expect(screen.getByText(/5 langkah · TTD atasan & GM di kertas/)).toBeTruthy();
+        expect(screen.getByText(/5 langkah/)).toBeTruthy();
         first.unmount();
         render(<RequestGuidePanel kind="WEBSITE" userId="u-1" />);
         expect(screen.queryByText('Cetak form')).toBeNull();
         cleanup();
         render(<RequestGuidePanel kind="VPN" userId="u-2" />);
-        expect(screen.getByText('Cetak form')).toBeTruthy();
+        expect(screen.getByText('Unduh PDF atau cetak')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /Ciutkan/ }));
         fireEvent.click(screen.getByRole('button', { name: /Tampilkan/ }));
-        expect(screen.getByText('Cetak form')).toBeTruthy();
+        expect(screen.getByText('Unduh PDF atau cetak')).toBeTruthy();
+    });
+
+    it('shows digital signing first and cetak second for VPN 2027', () => {
+        render(<RequestGuidePanel kind="VPN" userId="u-1" signerPolicy="STANDARD" signerRuleVersion="VPN_2027" />);
+        expect(screen.getByText('Unduh PDF atau cetak')).toBeTruthy();
+        expect(screen.getByText('Pemohon, Kadep atau Kadiv, dan GM')).toBeTruthy();
+        const digital = screen.getByText('TTD digital, tanpa cetak');
+        const cetak = screen.getByText('Cetak dan TTD basah');
+        expect(digital.compareDocumentPosition(cetak) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('uses Tidak wajib instead of Opsional for OPTIONAL and GM_ONLY guides', () => {
+        render(<RequestGuidePanel kind="VPN" userId="u-1" signerPolicy="OPTIONAL" signerRuleVersion="VPN_2027" />);
+        expect(screen.queryByText(/opsional/i)).toBeNull();
+        expect(screen.queryByText(/Kadep atau Kadiv dan GM/i)).toBeNull();
+        expect(screen.getAllByText(/tidak wajib/i).length).toBeGreaterThan(0);
+    });
+
+    it('for GM_ONLY VPN_2027 (Manager/Kadep/Kadiv), methods tell requester to forward only to GM', () => {
+        render(<RequestGuidePanel kind="VPN" userId="u-1" signerPolicy="GM_ONLY" signerRuleVersion="VPN_2027" />);
+        expect(screen.getAllByText(/teruskan ke GM\./i).length).toBe(2);
+        expect(screen.queryByText(/teruskan ke Kadep atau Kadiv dan GM/i)).toBeNull();
     });
 });

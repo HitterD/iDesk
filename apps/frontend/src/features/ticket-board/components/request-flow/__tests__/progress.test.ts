@@ -128,4 +128,20 @@ describe('stageInfo, the closing step', () => {
         expect(curIdx).toBe(2);
         expect(stages[2].subs[0]).toMatchObject({ label: 'Pemohon melaporkan akses belum berfungsi', who: 'Rangga, 23 Des, 15.38' });
     });
+
+    it('VPN 2027 shows Kadep, Kadiv, and GM signers and uses digital-first upload wording', () => {
+        const eform = { formType: 'VPN', documentNumber: 'F/2027', startDate: '2027-01-01', endDate: '2027-12-31', approvalMode: 'PAPER_UPLOAD' as const, fields: {}, hasCredentials: false, requiresGm: true };
+        const approvals = [
+            { role: 'MANAGER' as const, label: 'Kadep', name: 'Rima Putri', jobTitle: 'Kepala Departemen', signed: false, signedAt: null },
+            { role: 'KADIV' as const, label: 'Kadiv', name: 'Raka Putra', jobTitle: 'Kepala Divisi', signed: false, signedAt: null },
+            { role: 'GM' as const, label: 'GM', name: 'Bimo Hartanto', jobTitle: 'GM', signed: false, signedAt: null },
+        ];
+        const { stages } = stageInfo(v({ kind: 'EFORM', phase: 'upload', signerRuleVersion: 'VPN_2027', hardware: undefined, eform, approvals }));
+        expect(stages[1].subs[0].label).toMatch(/digital/i);
+        expect(stages[1].subs[0].people).toEqual([
+            'Kadep: Rima Putri · Kepala Departemen',
+            'Kadiv: Raka Putra · Kepala Divisi',
+            'GM: Bimo Hartanto · GM',
+        ]);
+    });
 });

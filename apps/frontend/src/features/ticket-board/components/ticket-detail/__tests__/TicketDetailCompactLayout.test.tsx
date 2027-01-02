@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -219,13 +219,15 @@ describe('Ticket detail compact laptop behavior (ICT & Requester)', () => {
             expect(stream.contains(floatBar)).toBe(false);
             expect(floatBar.textContent).toContain('Upload form ber-TTD');
 
-            // Clicking the CTA directly inside `request-status-float` opens the file picker at once.
+            // Clicking the CTA directly inside `request-status-float` opens UploadSignedFormDialog.
             const floatCta = floatBar.querySelector('button[data-primary="true"]') as HTMLButtonElement;
             expect(floatCta).toBeTruthy();
-            const openPicker = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
             fireEvent.click(floatCta);
-            expect(openPicker).toHaveBeenCalledTimes(1);
-            openPicker.mockRestore();
+            const uploadDialog = await screen.findByRole('dialog');
+            expect(uploadDialog).toHaveTextContent('Upload form ber-TTD');
+            expect(uploadDialog).toHaveTextContent('TTD digital, tanpa cetak');
+            fireEvent.click(within(uploadDialog).getByRole('button', { name: 'Batal' }));
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             // Clicking "Detail" in the floating pill scrolls `.chat-stream` back to the top bar and hides the float pill.
             fireEvent.click(screen.getByRole('button', { name: 'Lihat status lengkap di atas' }));

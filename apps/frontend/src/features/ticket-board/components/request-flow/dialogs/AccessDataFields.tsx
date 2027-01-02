@@ -36,7 +36,7 @@ export function AccessDataFields({ formType, value, onChange, required = false, 
                 <>
                     <div className="req-dialog__row access-row">
                         {formType !== 'EMAIL' && (
-                            <label className="req-dialog__field"><span>{vpn ? 'IP Server' : 'Server (opsional)'}</span><input aria-label={vpn ? 'IP Server' : 'Server'} autoComplete="off" maxLength={255} value={value.server} onChange={(e) => set({ server: e.target.value })} /></label>
+                            <label className="req-dialog__field"><span>{vpn ? 'IP Server' : 'Server (tidak wajib)'}</span><input aria-label={vpn ? 'IP Server' : 'Server'} autoComplete="off" maxLength={255} value={value.server} onChange={(e) => set({ server: e.target.value })} /></label>
                         )}
                         <label className="req-dialog__field"><span>Username</span><input aria-label="Username" autoComplete="off" maxLength={255} value={value.username} onChange={(e) => set({ username: e.target.value })} /></label>
                     </div>
