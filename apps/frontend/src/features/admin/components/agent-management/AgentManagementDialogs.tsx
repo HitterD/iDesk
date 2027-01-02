@@ -1,13 +1,11 @@
 import { ImportUsersDialog } from '../ImportUsersDialog';
 import { AddUserDialog } from '../AddUserDialog';
 import { ResetPasswordDialog } from '../ResetPasswordDialog';
-import { AgentDetailModal } from '../AgentDetailModal';
 import { PresetDrawer } from '../PresetDrawer';
 import { ExportUsersDialog, type ExportTarget } from '../ExportUsersDialog';
-import { AgentComparisonDialog } from '../AgentComparisonDialog';
 import { OnboardingTutorial } from '../OnboardingTutorial';
 import { ExportPdfDialog } from '../ExportPdfDialog';
-import type { AgentStats, User } from '@/types/admin.types';
+import type { User } from '@/types/admin.types';
 
 interface AgentManagementDialogsProps {
     importOpen: boolean;
@@ -17,19 +15,12 @@ interface AgentManagementDialogsProps {
     resetPasswordOpen: boolean;
     onResetPasswordClose: () => void;
     selectedUser: User | null;
-    selectedAgentDetail: User | null;
-    onAgentDetailClose: () => void;
-    agentStats: AgentStats[];
     presetManageOpen: boolean;
     onPresetManageClose: () => void;
     /** What to export; null while the dialog is closed. */
     exportTarget: ExportTarget | null;
     onExportClose: () => void;
     selectedSite: string;
-    comparisonOpen: boolean;
-    onComparisonClose: () => void;
-    /** The two agents checked on the Kinerja Agent tab. */
-    comparisonAgents: AgentStats[];
     pdfExportOpen: boolean;
     onPdfExportClose: () => void;
     totalUsers: number;
@@ -45,17 +36,11 @@ export function AgentManagementDialogs({
     resetPasswordOpen,
     onResetPasswordClose,
     selectedUser,
-    selectedAgentDetail,
-    onAgentDetailClose,
-    agentStats,
     presetManageOpen,
     onPresetManageClose,
     exportTarget,
     onExportClose,
     selectedSite,
-    comparisonOpen,
-    onComparisonClose,
-    comparisonAgents,
     pdfExportOpen,
     onPdfExportClose,
     totalUsers,
@@ -77,28 +62,6 @@ export function AgentManagementDialogs({
                 onClose={onResetPasswordClose}
                 user={selectedUser}
             />
-            <AgentDetailModal
-                isOpen={!!selectedAgentDetail}
-                onClose={onAgentDetailClose}
-                agent={selectedAgentDetail ? (() => {
-                    // Compute once — avoids 5 separate .find() calls per render
-                    const stat = agentStats.find(a => a.id === selectedAgentDetail.id);
-                    return {
-                        id: selectedAgentDetail.id,
-                        fullName: selectedAgentDetail.fullName,
-                        email: selectedAgentDetail.email,
-                        role: selectedAgentDetail.role,
-                        department: selectedAgentDetail.department,
-                        isActive: selectedAgentDetail.isActive,
-                        openTickets: stat?.openTickets,
-                        inProgressTickets: stat?.inProgressTickets,
-                        resolvedThisWeek: stat?.resolvedThisWeek,
-                        resolvedThisMonth: stat?.resolvedThisMonth,
-                        slaCompliance: stat?.slaCompliance,
-                    };
-                })() : null}
-            />
-
             {/* Preset Drawer */}
             <PresetDrawer
                 isOpen={presetManageOpen}
@@ -106,13 +69,6 @@ export function AgentManagementDialogs({
             />
 
             {exportTarget && <ExportUsersDialog target={exportTarget} onClose={onExportClose} />}
-
-            {/* Agent Comparison Dialog */}
-            <AgentComparisonDialog
-                isOpen={comparisonOpen}
-                onClose={onComparisonClose}
-                agents={comparisonAgents}
-            />
 
             {/* PDF Export Dialog */}
             <ExportPdfDialog

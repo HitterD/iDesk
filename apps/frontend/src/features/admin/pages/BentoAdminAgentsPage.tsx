@@ -7,11 +7,10 @@ import {
     UserListPager,
     UserPanel,
     UserListSummary,
-    AgentStatsDashboard,
     AgentManagementHeader,
     AgentFiltersToolbar,
     UsersByRoleSection,
-    AgentPerformancePanel,
+    AgentPerformanceTab,
     AgentManagementDialogs,
 } from '../components/agent-management';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -19,12 +18,11 @@ import api from '@/lib/api';
 import { SyncSjatrDialog, type HrisSyncSummary } from '../components/SyncSjatrDialog';
 import { HrisAccountCheckDialog } from '../components/HrisAccountCheckDialog';
 import { toast } from 'sonner';
-import { Site, User, AgentStats, PaginatedResponse } from '@/types/admin.types';
+import { Site, User, PaginatedResponse } from '@/types/admin.types';
 import { useAuth } from '@/stores/useAuth';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermissionPresets } from '@/hooks/usePermissions';
 import { MgTabs } from '@/components/management/MgmtParts';
-import { AgentCompareBar } from '../components/agent-management/AgentCompareBar';
 import { UserBulkActions, type BulkDialog } from '../components/agent-management/UserBulkActions';
 import { useBulkActions } from '../components/agent-management/useBulkActions';
 import { useUserSelection } from '../components/agent-management/useUserSelection';
@@ -61,11 +59,10 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
     const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
     const [selectedUser, setSelectedUser] = useState<User | null>(null);
-    const [selectedAgentDetail, setSelectedAgentDetail] = useState<User | null>(null);
 
     const {
         tab, search: searchQuery, agentSearch, site: selectedSite, role: selectedRole, group: selectedView, sort, sortDirection,
-        page: currentPage, pageSize, viewMode, update: updateParams, resetListFilters,
+        page: currentPage, pageSize, update: updateParams, resetListFilters,
     } = useAgentPageParams();
     // Site isolation: AGENT is locked to their own site
     const { user: authUser } = useAuth();
@@ -78,12 +75,9 @@ export const BentoAdminAgentsPage: React.FC = () => {
 
     const { run: runBulk, isSaving: isBulkSaving } = useBulkActions();
     const [bulkDialog, setBulkDialog] = useState<BulkDialog | null>(null);
-    /** Agents checked on the Kinerja Agent tab, kept apart from the users checked for a bulk change. */
-    const [comparedIds, setComparedIds] = useState<Set<string>>(new Set());
     const [isPresetManageOpen, setIsPresetManageOpen] = useState(false);
     const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
     const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
-    const [isComparisonOpen, setIsComparisonOpen] = useState(false);
     const [isPdfExportOpen, setIsPdfExportOpen] = useState(false);
     const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
     const [syncSummary, setSyncSummary] = useState<HrisSyncSummary | null>(null);
@@ -107,21 +101,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
 
     const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
 
-    // P2-3: Stats card filter (click to filter by status)
-    const [statsFilter, setStatsFilter] = useState<'all' | 'active' | 'resolved' | 'top'>('all');
-
-    // E3: Sort config for performance table
-    type SortKey = 'fullName' | 'openTickets' | 'inProgressTickets' | 'resolvedThisWeek' | 'resolvedThisMonth' | 'slaCompliance' | 'appraisalPoints' | 'activeWorkloadPoints';
-    const [sortConfig, setSortConfig] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'resolvedThisMonth', dir: 'desc' });
-
-    // E3: Handle column sort
-    const handleAgentSort = (key: SortKey) => {
-        setSortConfig(prev => ({
-            key,
-            dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc'
-        }));
-    };
-
     const handleResetPassword = (user: User) => {
         setSelectedUser(user);
         setIsResetPasswordOpen(true);
@@ -129,7 +108,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
 
     // Search waits until typing pauses, so each keystroke does not hit the server.
     const debouncedSearch = useDebounce(searchQuery.trim(), SEARCH_DEBOUNCE_MS);
-    const debouncedAgentSearch = useDebounce(agentSearch.trim(), SEARCH_DEBOUNCE_MS);
     const isUsersTab = tab === 'pengguna';
 
     const listFilters: UserListFilters = { search: debouncedSearch, site: selectedSite, role: selectedRole, view: selectedView };
@@ -194,21 +172,7 @@ export const BentoAdminAgentsPage: React.FC = () => {
         }
     }, [isAgentRole, authUser?.siteId, sitesData, selectedSite, updateParams]);
 
-    // Fetch agent stats from backend API (pre-computed on server)
-    const { data: agentStats = [] } = useQuery<AgentStats[]>({
-        queryKey: ['agent-stats', selectedSite, debouncedAgentSearch],
-        queryFn: async () => {
-            const params = new URLSearchParams();
-            if (selectedSite !== 'ALL') params.set('siteCode', selectedSite);
-            if (debouncedAgentSearch) params.set('search', debouncedAgentSearch);
-            const res = await api.get(`/users/agents/stats?${params.toString()}`);
-            return res.data.agents || [];
-        },
-        enabled: !isUsersTab,
-        staleTime: 30000,
-    });
-
-    // Full accounts of the agents, so cards can open Edit, Reset Password and the status switch.
+    // Full accounts of the agents, so their details can open the account panel.
     const { data: agentUsersResponse } = useQuery<PaginatedResponse<User>>({
         queryKey: ['users', 'agent-accounts', selectedSite],
         queryFn: async () => {
@@ -235,51 +199,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
     const inactiveMatches = segmentCounts?.[USER_VIEWS.inactive.countKey] ?? 0;
     const showInactive = () => updateParams({ group: 'inactive' });
 
-    // Dashboard stats - use agentStats directly
-    const dashboardStats = useMemo(() => {
-        const totalResolved = agentStats.reduce((sum, a) => sum + a.resolvedThisMonth, 0);
-        const totalActive = agentStats.filter(a => a.inProgressTickets > 0).length;
-        const topPerformer = [...agentStats].sort((a, b) => b.resolvedThisMonth - a.resolvedThisMonth)[0];
-
-        return {
-            totalAgents: agentStats.length,
-            totalResolved,
-            totalActive,
-            topPerformer: topPerformer?.fullName || '-',
-            topPerformerTickets: topPerformer?.resolvedThisMonth || 0,
-        };
-    }, [agentStats]);
-
-    // Displayed agent stats with stats card filter + sorting
-    const displayedAgentStats = useMemo(() => {
-        let result = agentStats;
-
-        if (statsFilter === 'active') result = result.filter(a => a.inProgressTickets > 0);
-        if (statsFilter === 'resolved') result = result.filter(a => a.resolvedThisMonth > 0);
-        if (statsFilter === 'top') {
-            const sorted = [...result].sort((a, b) => b.resolvedThisMonth - a.resolvedThisMonth);
-            return sorted.slice(0, 1);
-        }
-
-        return [...result].sort((a, b) => {
-            const aVal = sortConfig.key === 'fullName'
-                ? a.fullName.toLowerCase()
-                : (a as any)[sortConfig.key] ?? 0;
-            const bVal = sortConfig.key === 'fullName'
-                ? b.fullName.toLowerCase()
-                : (b as any)[sortConfig.key] ?? 0;
-
-            if (sortConfig.key === 'fullName') {
-                return sortConfig.dir === 'asc'
-                    ? (aVal as string).localeCompare(bVal as string)
-                    : (bVal as string).localeCompare(aVal as string);
-            }
-            return sortConfig.dir === 'asc'
-                ? (aVal as number) - (bVal as number)
-                : (bVal as number) - (aVal as number);
-        });
-    }, [agentStats, statsFilter, sortConfig]);
-
     // "Semua" has no count while one site is picked: the server then counts that site only.
     const siteCounts = useMemo(() => ({
         ...(selectedSite === 'ALL' && { ALL: paginationMeta?.total ?? 0 }),
@@ -302,10 +221,6 @@ export const BentoAdminAgentsPage: React.FC = () => {
         onChangePreset: changePreset,
         onManagePresets: () => setIsPresetManageOpen(true),
     } : undefined;
-
-    const toggleCompared = (agentId: string) => setComparedIds((prev) => (prev.has(agentId)
-        ? new Set([...prev].filter((id) => id !== agentId))
-        : new Set(prev).add(agentId)));
 
     return (
         <div className="res-page mg-page mg-agents">
@@ -424,50 +339,20 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     />
                 </>
             ) : (
-                <>
-                    <AgentStatsDashboard
-                        dashboardStats={dashboardStats}
-                        statsFilter={statsFilter}
-                        onStatsFilterChange={setStatsFilter}
-                    />
-
-                    <AgentFiltersToolbar
-                        searchId={SEARCH_ID.kinerja}
-                        searchPlaceholder="Cari nama atau email agent"
-                        searchQuery={agentSearch}
-                        isSearchPending={agentSearch.trim() !== debouncedAgentSearch}
-                        onSearchChange={(value) => updateParams({ aq: value })}
-                        sites={SITES}
-                        selectedSite={selectedSite}
-                        isAgentRole={isAgentRole}
-                        onSiteChange={handleSiteChange}
-                        view={{ mode: viewMode, onChange: (view) => updateParams({ view }) }}
-                    />
-
-                    <AgentPerformancePanel
-                        displayedAgentStats={displayedAgentStats}
-                        filteredAgentStats={agentStats}
-                        viewMode={viewMode}
-                        statsFilter={statsFilter}
-                        selectedSite={selectedSite}
-                        selectedRole="ALL"
-                        users={agentUsers}
-                        selectedUserIds={comparedIds}
-                        sortConfig={sortConfig}
-                        onSort={handleAgentSort}
-                        onToggleSelection={toggleCompared}
-                        onViewDetail={setSelectedAgentDetail}
-                        onEditUser={handleEditUser}
-                        onToggleActive={({ userId, isActive }) => {
-                            const agent = agentUsers.find((u) => u.id === userId);
-                            if (agent) handleSetActive(agent, isActive);
-                        }}
-                        onResetPassword={(u) => { setSelectedUser(u); setIsResetPasswordOpen(true); }}
-                    />
-                    <div className="mg-u-dock">
-                        <AgentCompareBar count={comparedIds.size} onCompare={() => setIsComparisonOpen(true)} onClear={() => setComparedIds(new Set())} />
-                    </div>
-                </>
+                <AgentPerformanceTab
+                    searchId={SEARCH_ID.kinerja}
+                    search={agentSearch}
+                    onSearchChange={(value) => updateParams({ aq: value })}
+                    sites={SITES}
+                    site={selectedSite}
+                    isSiteLocked={isAgentRole}
+                    onSiteChange={handleSiteChange}
+                    onResetFilters={() => updateParams({ aq: '', ...(!isAgentRole && { site: 'ALL' }) })}
+                    onOpenAccount={(agentId) => {
+                        const agent = agentUsers.find((user) => user.id === agentId);
+                        if (agent) panel.open(agent);
+                    }}
+                />
             )}
 
             {panel.user && (
@@ -498,17 +383,11 @@ export const BentoAdminAgentsPage: React.FC = () => {
                     setSelectedUser(null);
                 }}
                 selectedUser={selectedUser}
-                selectedAgentDetail={selectedAgentDetail}
-                onAgentDetailClose={() => setSelectedAgentDetail(null)}
-                agentStats={agentStats}
                 presetManageOpen={isPresetManageOpen}
                 onPresetManageClose={() => setIsPresetManageOpen(false)}
                 exportTarget={exportTarget}
                 onExportClose={() => setExportTarget(null)}
                 selectedSite={selectedSite}
-                comparisonOpen={isComparisonOpen}
-                onComparisonClose={() => setIsComparisonOpen(false)}
-                comparisonAgents={agentStats.filter((agent) => comparedIds.has(agent.id))}
                 pdfExportOpen={isPdfExportOpen}
                 onPdfExportClose={() => setIsPdfExportOpen(false)}
                 totalUsers={users.length}

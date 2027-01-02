@@ -22,7 +22,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     },
     {
         title: 'Ringkasan cepat',
-        description: 'Klik kartu statistik untuk memfilter agen. Total agen, tiket aktif, tiket selesai, dan performa terbaik terlihat sekilas.',
+        description: 'Tab Kinerja Agent mengurutkan agent dari beban tertinggi. Klik kartu Beban penuh atau SLA untuk melihat siapa saja.',
         icon: BarChart3,
     },
     {
@@ -37,7 +37,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     },
     {
         title: 'Aksi massal',
-        description: 'Centang beberapa user, lalu ganti role, preset, site, atau nonaktifkan sekaligus dari bilah di bawah daftar. Di tab Kinerja Agent, centang 2 agent untuk membandingkannya.',
+        description: 'Centang beberapa user, lalu ganti role, preset, site, atau nonaktifkan sekaligus dari bilah di bawah daftar. Di tab Kinerja Agent, centang 2 atau 3 agent untuk membandingkannya.',
         icon: Shield,
     },
     {
@@ -48,7 +48,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     },
     {
         title: 'Siap digunakan',
-        description: 'Mulai kelola tim Anda. Klik baris agen untuk melihat detail performa dan riwayat aktivitas.',
+        description: 'Mulai kelola tim Anda. Klik nama user untuk membuka akses dan profilnya.',
         icon: CheckCircle,
     },
 ];
