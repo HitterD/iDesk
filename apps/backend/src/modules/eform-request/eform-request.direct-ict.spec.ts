@@ -282,6 +282,29 @@ describe('EFormRequestService - Synology direct-to-IT flow', () => {
       expect(mgr.save).not.toHaveBeenCalledWith(EFormApproval, expect.anything());
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
+
+    it('creates a delegated SYNOLOGY_NAS draft without document number, submittedAt, termsAccepted, or signature', async () => {
+      const mgr = manager();
+      const saved = await service.createForTicket(mgr as any, 'u-requester', 'Requester', {
+        ...baseDto,
+        formType: EFormType.SYNOLOGY_NAS,
+        termsAccepted: true,
+        signatureData: undefined,
+      } as any, 'ticket-1', null, { draft: true, proposedById: 'u-creator' });
+
+      expect(saved).toMatchObject({
+        status: EFormStatus.DRAFT,
+        proposedById: 'u-creator',
+        sourceTicketId: 'ticket-1',
+        termsAccepted: false,
+        submittedAt: null,
+        documentNumber: null,
+        approvalMode: 'IN_APP',
+        requiresGm: false,
+      });
+      expect(mgr.query).not.toHaveBeenCalled();
+      expect(mgr.save).not.toHaveBeenCalledWith(EFormSignature, expect.anything());
+    });
   });
 
   describe('fulfillRequest', () => {

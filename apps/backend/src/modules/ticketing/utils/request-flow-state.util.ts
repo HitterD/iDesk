@@ -36,6 +36,7 @@ export const REQUEST_FLOW_MESSAGES = {
 export const REQUEST_FLOW_FINAL_STEP_CODE = 'REQUEST_FLOW_FINAL_STEP_REQUIRED';
 
 const PHASE_FINAL_STEP_MESSAGES: Partial<Record<FlowPhase, string>> = {
+    draft: 'Belum bisa diselesaikan: menunggu pemohon memeriksa, menandatangani, dan mengirim draf.',
     review: 'Belum bisa diselesaikan: tinjau permintaan terlebih dahulu.',
     upload: 'Belum bisa diselesaikan: menunggu form ber-TTD.',
     appr_mgr: 'Belum bisa diselesaikan: menunggu persetujuan atasan.',

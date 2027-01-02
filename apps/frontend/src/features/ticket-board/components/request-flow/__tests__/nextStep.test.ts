@@ -405,3 +405,28 @@ describe('nextStep: nobody had to sign', () => {
         expect(n.second).toBeUndefined();
     });
 });
+
+describe('nextStep: delegated Synology NAS draft', () => {
+    const draft = () => eform({ phase: 'draft', createdBy: { id: 'ops-1', fullName: 'Nadia Kusuma' } }, 'SYNOLOGY_NAS', null);
+
+    it('requester sees their turn to examine, sign, and submit, and can cancel', () => {
+        const n = as(draft(), 'REQUESTER');
+        expect(n.mine).toBe(true);
+        expect(n.title).toMatch(/periksa.*TTD.*kirim/i);
+        expect(n.more.map((m) => m.act)).toContain('cancelReq');
+    });
+
+    it('ICT and creator observer wait without a submit button; only ICT can cancel', () => {
+        const ict = as(draft(), 'ICT');
+        expect(ict.mine).toBe(false);
+        expect(ict.primary).toBeUndefined();
+        expect(ict.title).toBe('Menunggu pemohon memeriksa, TTD, dan mengirim');
+        expect(ict.more.map((m) => m.act)).toContain('cancelReq');
+
+        const obs = as(draft(), 'OBSERVER');
+        expect(obs.mine).toBe(false);
+        expect(obs.primary).toBeUndefined();
+        expect(obs.title).toBe('Menunggu pemohon memeriksa, TTD, dan mengirim');
+        expect(obs.more.map((m) => m.act)).not.toContain('cancelReq');
+    });
+});

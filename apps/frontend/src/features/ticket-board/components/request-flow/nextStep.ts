@@ -1,6 +1,6 @@
 import { flowApprovalLabels } from './approvalLabels';
 import { givesNoCredentials } from './dialogs/accessData';
-import { closureLabel, isAdministrativeClosure, latestSignedForm, needsNoSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
+import { canSubmitDraft, closureLabel, isAdministrativeClosure, latestSignedForm, needsNoSignedForm, RESCHEDULE_LIMIT, type RequestFlowView } from './flowTypes';
 
 /** One button of the "next step" bar. `cls` is the button style; the dialogs and endpoints behind `act` live in the page. */
 export interface StepAction { act: string; label: string; icon?: string; cls?: string; danger?: boolean }
@@ -40,9 +40,9 @@ export function nextStep(view: RequestFlowView, viewerId?: string): NextStep {
 
 /** Fallback matrix when `view.canCancel` from the backend is omitted (tests): matches `cancel-policy.ts`. */
 const REQUESTER_HARDWARE_CANCEL_PHASES: readonly string[] = ['review'];
-const REQUESTER_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm'];
+const REQUESTER_EFORM_CANCEL_PHASES: readonly string[] = ['draft', 'review', 'appr_mgr', 'appr_gm'];
 const IT_HARDWARE_CANCEL_PHASES: readonly string[] = ['review', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install'];
-const IT_EFORM_CANCEL_PHASES: readonly string[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'];
+const IT_EFORM_CANCEL_PHASES: readonly string[] = ['draft', 'review', 'upload', 'appr_mgr', 'appr_gm', 'fulfill', 'confirm'];
 function canCancel(view: RequestFlowView): boolean {
     if (typeof view.canCancel === 'boolean') return view.canCancel;
     const isHardware = view.kind === 'HARDWARE';
@@ -111,6 +111,23 @@ function baseStep(view: RequestFlowView, viewerId?: string): NextStep {
         return step({ tone: 'navy', icon: 'xC', title: 'Permintaan ditolak', sub: 'Alasannya ada di percakapan. Silakan buat tiket baru bila masih dibutuhkan.' });
     }
 
+    if (phase === 'draft') {
+        if (canSubmitDraft(view)) {
+            return step({
+                mine: true,
+                icon: 'pen',
+                title: 'Periksa, TTD, dan kirim draf Synology NAS',
+                sub: 'ICT telah menyiapkan draf ini untuk Anda. Periksa detail isian di bawah, lalu tanda tangani dan kirim sendiri.',
+            });
+        }
+        return step({
+            tone: 'navy',
+            icon: 'hourglass',
+            title: 'Menunggu pemohon memeriksa, TTD, dan mengirim',
+            sub: 'Pemohon sudah diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri.',
+        });
+    }
+
     if (role === 'ICT') return forIt(view, step, P, slotsOffered, viewerId);
     if (role === 'REQUESTER') {
         if (phase === 'upload') {
@@ -172,6 +189,7 @@ function canPickSlot(schedule: NonNullable<RequestFlowView['hardware']>['schedul
 /** Who the request waits for, in words the page can show to anyone. */
 function waitingFor(view: RequestFlowView): string {
     switch (view.phase) {
+        case 'draft': return 'pemohon memeriksa, TTD, dan mengirim';
         case 'upload': return 'pemohon mengunggah form ber-TTD';
         case 'appr_mgr': return `tanda tangan ${flowApprovalLabels(view).manager.toLowerCase()}`;
         case 'appr_gm': return `tanda tangan ${flowApprovalLabels(view).gm}`;

@@ -9,6 +9,7 @@ import { canEditRequest } from './approvalLabels';
 import { DocumentMini, DocumentPane } from './DocumentPane';
 import { needsNoSignedForm, type RequestFlowView } from './flowTypes';
 import { IctNoteCard } from './IctNoteCard';
+import { NasDraftReviewCard } from './NasDraftReviewCard';
 import { canEditItems } from './nextStep';
 import { NextStepBar, NextStepFloatBar } from './NextStepBar';
 import { ProgressCard } from './ProgressCard';
@@ -40,6 +41,8 @@ interface RequestFlowPanelProps {
     sideSlot?: React.ReactNode;
     onOpenDocument?: () => void;
     onJumpToBar?: () => void;
+    /** The bar sits above a tab that does not scroll with it: the tall draft review card stays on the conversation tab. */
+    hideDraftCard?: boolean;
     externalAction?: { kind: 'edit' | 'resolve' } | null;
 }
 
@@ -61,7 +64,7 @@ const DIALOG_ACTS: Record<string, RequestPanelDialog> = {
 };
 
 /** Hardware / E-Form ticket: the next-step bar, the progress, the items or access, the document, and every dialog behind a step. */
-export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', createdBy, slot, sideSlot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
+export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', createdBy, slot, sideSlot, onOpenDocument, onJumpToBar, hideDraftCard = false, externalAction }: RequestFlowPanelProps) {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
@@ -214,6 +217,25 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
                     view={view}
                     onAct={onAct}
                     onOpenDocument={openDocument}
+                />
+            )}
+            {showBar && !hideDraftCard && view.kind === 'EFORM' && view.phase === 'draft' && view.eform?.formType === 'SYNOLOGY_NAS' && (
+                <NasDraftReviewCard
+                    view={view}
+                    requesterName={requesterName}
+                    onEdit={canEditRequest(view) ? () => setDialog('editDetails') : undefined}
+                    onSubmit={async (payload) => {
+                        try {
+                            await send(flowCalls.submitNasDraft(ticketId, payload));
+                            toast.success('Pengajuan Synology NAS dikirim ke tim ICT');
+                            refresh();
+                            void queryClient.invalidateQueries({ queryKey: ['action-items'] });
+                        } catch (err) {
+                            // The draft may have changed or ended meanwhile: show what it is now.
+                            refresh();
+                            throw new Error(getApiErrorMessage(err, 'Gagal mengirim pengajuan Synology NAS'));
+                        }
+                    }}
                 />
             )}
             {(dialog === 'editDetails' || dialog === 'reviewDetails') && canEditRequest(view) && (

@@ -45,7 +45,7 @@ describe('cancel-policy', () => {
     });
 
     describe('EFORM', () => {
-        it.each([EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM])(
+        it.each([EFormStatus.DRAFT, EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM])(
             'allows REQUESTER to cancel at %s',
             (status) => {
                 expect(canCancelFlow({ kind: 'EFORM', status, role: 'REQUESTER' })).toBe(true);
@@ -64,6 +64,7 @@ describe('cancel-policy', () => {
         });
 
         it.each([
+            EFormStatus.DRAFT,
             EFormStatus.AWAITING_SIGNED_UPLOAD,
             EFormStatus.PENDING_REVIEW,
             EFormStatus.PENDING_MANAGER,

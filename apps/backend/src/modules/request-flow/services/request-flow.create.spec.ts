@@ -487,7 +487,10 @@ describe('RequestFlowService delegated E-Form creation (PR 3)', () => {
 
     function delegatedSetup(targetOverride: Record<string, unknown> | null = targetUser) {
         const w = setup();
-        const notifier = { tellCreatedOnBehalf: jest.fn(async () => undefined) };
+        const notifier = {
+            tellCreatedOnBehalf: jest.fn(async () => undefined),
+            tellNasDraftReady: jest.fn(async () => undefined),
+        };
         const userSignatures = {
             prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'saved' as const, shouldSaveForNext: true })),
             commitSavedSignatureIfRequested: jest.fn(async () => true),
@@ -516,18 +519,69 @@ describe('RequestFlowService delegated E-Form creation (PR 3)', () => {
         expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
     });
 
-    it('rejects SYNOLOGY_NAS and useAppApproval when delegated by ADMIN or OPS Support', async () => {
+    it('rejects useAppApproval when delegated by ADMIN or OPS Support', async () => {
         for (const role of [UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT]) {
             const { svc, ticketCreate } = delegatedSetup();
-            await expect(svc.createEform(creator(role), eformBody({
-                requesterId: TARGET_ID, formType: EFormType.SYNOLOGY_NAS, endDate: undefined, signatureData: undefined,
-            }))).rejects.toThrow(/Synology NAS/i);
             await expect(svc.createEform(creator(role), eformBody({
                 requesterId: TARGET_ID, formType: EFormType.WEBSITE, endDate: undefined, useAppApproval: true, signatureData: undefined,
             }))).rejects.toThrow(/alur persetujuan aplikasi/i);
             expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
         }
     });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])(
+        '%s creates delegated SYNOLOGY_NAS as a draft for requester review/sign without creator signature or immediate routing',
+        async (role) => {
+            const { svc, ticketCreate, eform, saved, notifier, userSignatures } = delegatedSetup();
+            const res = await svc.createEform(creator(role), eformBody({
+                requesterId: TARGET_ID,
+                formType: EFormType.SYNOLOGY_NAS,
+                endDate: undefined,
+                termsAccepted: false,
+                signatureData: SIGNATURE,
+                useSavedSignature: true,
+                saveForNext: true,
+                signatureSource: 'saved',
+                formData: { alasan: 'Akses folder produksi', nasSelections: [{ nasId: 'SPJ', nasName: 'SPJ', folderPath: '/Produksi', accessLevel: 'READ_ONLY' }] },
+            }));
+
+            expect(res).toEqual({ ticketId: 't-del', ticketNumber: '020127-SLS-0001' });
+            expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith(
+                CREATOR_ID,
+                expect.objectContaining({ requesterId: TARGET_ID, title: 'Akses Synology NAS', category: 'E-Form/Synology NAS', ticketType: TicketType.EFORM_REQUEST }),
+                expect.any(Function),
+                { deferRouting: true },
+            );
+            expect(eform.createForTicket).toHaveBeenCalledWith(
+                expect.anything(),
+                TARGET_ID,
+                'Rina Kirana',
+                expect.objectContaining({ requesterName: 'Rina Kirana', signatureData: undefined, termsAccepted: false, approvalMode: 'IN_APP' }),
+                't-del',
+                null,
+                { draft: true, proposedById: CREATOR_ID },
+            );
+            expect(userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
+            expect(userSignatures.commitSavedSignatureIfRequested).not.toHaveBeenCalled();
+            expect(saved.flows[0]).toMatchObject({ route: 'NONE', managerId: null, kadivId: null, gmId: null });
+            expect(saved.revisions[0]).toMatchObject({ actorId: CREATOR_ID, label: expect.stringContaining('Draf disiapkan oleh Nadia Kusuma untuk Rina Kirana') });
+            expect(saved.messages[0]).toMatchObject({
+                senderId: CREATOR_ID,
+                content: expect.stringContaining('menyiapkan draf E-Form Synology NAS untuk Rina Kirana'),
+                systemEvent: expect.objectContaining({ eformRequest: expect.objectContaining({ formType: EFormType.SYNOLOGY_NAS, phase: 'PROPOSED' }) }),
+            });
+            expect(saved.messages[0].systemEvent).not.toHaveProperty('signatureSource');
+            expect(notifier.tellCreatedOnBehalf).not.toHaveBeenCalled();
+            expect(notifier.tellNasDraftReady).toHaveBeenCalledWith({
+                ticketId: 't-del',
+                ticketNumber: '020127-SLS-0001',
+                eformRequestId: 'ef-1',
+                requesterId: TARGET_ID,
+                requesterRole: UserRole.USER,
+                creatorName: 'Nadia Kusuma',
+            });
+        },
+    );
 
     it('computes signerPolicy from target requester and returns safe summary without NIK or email', async () => {
         const { svc } = delegatedSetup();

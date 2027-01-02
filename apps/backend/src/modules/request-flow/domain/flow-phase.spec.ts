@@ -37,6 +37,7 @@ describe('phaseOf', () => {
     });
 
     it.each<[string, FlowPhase]>([
+        [EFormStatus.DRAFT, 'draft'],
         [EFormStatus.AWAITING_SIGNED_UPLOAD, 'upload'],
         [EFormStatus.PENDING_REVIEW, 'review'],
         [EFormStatus.PENDING_MANAGER, 'appr_mgr'],
@@ -54,7 +55,7 @@ describe('phaseOf', () => {
 describe('phase labels and SLA', () => {
     it('labels match the mockup', () => {
         expect(PHASE_LABEL).toEqual({
-            review: 'Review IT', upload: 'Menunggu form ber-TTD', appr_mgr: 'Menunggu Atasan', appr_gm: 'Menunggu GM', procure: 'Pengadaan',
+            draft: 'Menunggu TTD pemohon', review: 'Review IT', upload: 'Menunggu form ber-TTD', appr_mgr: 'Menunggu Atasan', appr_gm: 'Menunggu GM', procure: 'Pengadaan',
             delivery: 'Menunggu barang tiba', schedule: 'Penjadwalan instalasi', install: 'Instalasi', fulfill: 'Pemberian akses',
             confirm: 'Menunggu konfirmasi pemohon', done: 'Selesai', rejected: 'Ditolak',
         });

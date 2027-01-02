@@ -190,14 +190,16 @@ export class EFormRequestService {
     dto: Omit<CreateEFormRequestDto, 'signatureData'> & { signatureData?: string; approvalMode?: 'PAPER_UPLOAD' | 'IN_APP'; requiresGm?: boolean; /** No signer was named: nothing to upload, so ICT can start. */ withoutSignedForm?: boolean },
     sourceTicketId: string,
     gmApproverId: string | null = null,
+    options?: { draft?: boolean; proposedById?: string | null },
   ): Promise<EFormRequest> {
     const requester = await this.userRepo.findOne({ where: { id: userId } as any, relations: ['department'] });
     const requesterName = dto.requesterName?.trim() || userFullName;
+    const isDraft = options?.draft === true;
     const approvalMode = dto.approvalMode ?? 'IN_APP';
     const isPaperUpload = approvalMode === 'PAPER_UPLOAD';
     const request = manager.create(EFormRequest, {
       formType: dto.formType,
-      status: !isPaperUpload ? EFormStatus.PENDING_REVIEW : dto.withoutSignedForm ? EFormStatus.PENDING_ICT : EFormStatus.AWAITING_SIGNED_UPLOAD,
+      status: isDraft ? EFormStatus.DRAFT : !isPaperUpload ? EFormStatus.PENDING_REVIEW : dto.withoutSignedForm ? EFormStatus.PENDING_ICT : EFormStatus.AWAITING_SIGNED_UPLOAD,
       approvalMode,
       requesterId: userId,
       requesterName,
@@ -206,17 +208,18 @@ export class EFormRequestService {
       formData: formDataOf(dto as CreateEFormRequestDto),
       requestedWebsites: dto.requestedWebsites,
       networkPurpose: dto.networkPurpose,
-      termsAccepted: dto.termsAccepted,
+      termsAccepted: isDraft ? false : dto.termsAccepted,
       currentApproverId: null,
+      proposedById: isDraft ? (options?.proposedById ?? null) : null,
       requiresGm: dto.requiresGm ?? dto.formType !== EFormType.SYNOLOGY_NAS,
       gmApproverId,
       siteId: await this.handlingSites.handlingSiteId(requester?.siteId ?? null),
       sourceTicketId,
-      submittedAt: new Date(),
-      documentNumber: await nextDocumentNumber(manager, dto.formType),
+      submittedAt: isDraft ? null : new Date(),
+      documentNumber: isDraft ? null : await nextDocumentNumber(manager, dto.formType),
     });
     const saved = await manager.save(EFormRequest, request);
-    if (dto.signatureData) {
+    if (!isDraft && dto.signatureData) {
       await manager.save(EFormSignature, {
         eformRequestId: saved.id,
         signerId: userId,
@@ -427,6 +430,7 @@ export class EFormRequestService {
     const draft = await this.eformRequestRepository.findOne({ where: { id: draftId } });
     if (!draft || draft.requesterId !== userId) throw new NotFoundException('Usulan akses tidak ditemukan');
     if (draft.status !== EFormStatus.DRAFT) throw new BadRequestException('Usulan ini sudah diajukan atau dibatalkan');
+    await this.assertNotInFlow(draft.id);
     return draft;
   }
 

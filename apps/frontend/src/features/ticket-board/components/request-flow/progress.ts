@@ -12,7 +12,7 @@ const nameAndTime = (who: { name: string; at: string }): string => [who.name, st
 const RESOLVED_STEP = 'resolved';
 
 /** The order phases happen in; a sub-step is done once the request is past it. */
-const PHASE_ORDER: readonly FlowPhase[] = ['review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
+const PHASE_ORDER: readonly FlowPhase[] = ['draft', 'review', 'upload', 'appr_mgr', 'appr_gm', 'procure', 'delivery', 'schedule', 'install', 'fulfill', 'confirm', 'done'];
 
 interface Blueprint { k: string; label: string; who: string; skip?: boolean; forceDone?: boolean; people?: string[] }
 
@@ -99,8 +99,14 @@ function blueprint(view: RequestFlowView): StageBlueprint[] {
     }
     const labels = flowApprovalLabels(view);
     const decided = view.route !== null;
+    const isNasDraft = view.phase === 'draft' && view.eform?.formType === 'SYNOLOGY_NAS';
     const head: StageBlueprint[] = [
-        { name: 'Pengajuan', subs: [{ k: '_', label: 'Diajukan & ditandatangani', who: 'Pemohon', forceDone: true }] },
+        {
+            name: 'Pengajuan',
+            subs: isNasDraft
+                ? [{ k: 'draft', label: 'Pemeriksaan & TTD pemohon', who: view.createdBy?.fullName ? `Draf disiapkan ${view.createdBy.fullName}` : 'Menunggu pemohon' }]
+                : [{ k: '_', label: 'Diajukan & ditandatangani', who: 'Pemohon', forceDone: true }],
+        },
         {
             name: 'Review & persetujuan',
             subs: [

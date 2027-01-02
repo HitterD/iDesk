@@ -12,6 +12,7 @@ import { RequestFlowController } from './presentation/request-flow.controller';
 import { ApproverDirectoryService } from './services/approver-directory.service';
 import { EformSignedUploadService } from './services/eform-signed-upload.service';
 import { FinalDocumentService } from './services/final-document.service';
+import { NasDraftService } from './services/nas-draft.service';
 import { RequestDocumentService } from './services/request-document.service';
 import { RequestFlowNotifier } from './services/request-flow-notifier';
 import { RequestFlowQueryService } from './services/request-flow-query.service';
@@ -46,7 +47,7 @@ import { UsersModule } from '../users/users.module';
     providers: [
         RequestFlowService, RequestFlowReviewService, RequestFlowReader, RequestFlowQueryService, RequestFlowStepper, RequestFlowNotifier, RequestDocumentService, FinalDocumentService,
         RequestItemsService, RequestDetailsEditService, RequestProcurementFlowService, RequestInstallFlowService,
-        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestDocumentRepairService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService,
+        RequestFulfillFlowService, RequestConfirmFlowService, RequestDocumentNumberService, RequestDocumentRepairService, RequestFlowFinalizer, DevicesAccessService, RequestFlowLegacyService, EformSignedUploadService, ApproverDirectoryService, NasDraftService,
     ],
 })
 export class RequestFlowModule {}

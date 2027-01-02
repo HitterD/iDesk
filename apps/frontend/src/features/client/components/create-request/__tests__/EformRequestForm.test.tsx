@@ -432,7 +432,7 @@ describe('EformRequestForm VPN 2027', () => {
             />,
         );
         expect(screen.getByRole('button', { name: 'Synology NAS' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByText(/memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon/i)).toBeInTheDocument();
+        expect(screen.getByText(/pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri/i)).toBeInTheDocument();
     });
 
     it('guides user to manual input when server returns 400 PDF text-fit error', async () => {
@@ -498,7 +498,7 @@ describe('EformRequestForm VPN 2027', () => {
         }
     });
 
-    it('hides creator signature controls and blocks Synology NAS when filing for another user', async () => {
+    it('hides creator signature controls and allows submitting a delegated Synology NAS draft without creator terms/signature', async () => {
         const onSubmit = vi.fn(async () => undefined);
         render(
             <EformRequestForm
@@ -521,11 +521,26 @@ describe('EformRequestForm VPN 2027', () => {
         expect(screen.getByText(/TTD pemohon tidak ditempel saat membuat E-Form untuk user lain/i)).toBeInTheDocument();
 
         click('Synology NAS');
-        expect(screen.getByText(/memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon/i)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toHaveAttribute('aria-disabled', 'true');
-        click('Kirim permintaan');
-        expect(onSubmit).not.toHaveBeenCalled();
+        expect(screen.getByText(/pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri/i)).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'SPJ' }));
+        fireEvent.change(screen.getByLabelText('Path folder'), { target: { value: '/QC/Laporan' } });
+        click('Tambah folder');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Rekap bulanan QC' } });
 
+        const nasBtn = screen.getByRole('button', { name: 'Kirim draf ke pemohon' });
+        expect(nasBtn).toHaveAttribute('aria-disabled', 'false');
+        fireEvent.click(nasBtn);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        const nasSent = onSubmit.mock.calls[0][0] as unknown as Record<string, unknown>;
+        expect(nasSent.formType).toBe('SYNOLOGY_NAS');
+        expect(nasSent.requesterId).toBe('target-1');
+        expect(nasSent.requesterName).toBe('Rina Kirana');
+        expect(nasSent.termsAccepted).toBe(false);
+        expect(nasSent).not.toHaveProperty('signatureData');
+        expect(nasSent).not.toHaveProperty('useSavedSignature');
+
+        onSubmit.mockClear();
         click('VPN');
         fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
         click('+1 bln');

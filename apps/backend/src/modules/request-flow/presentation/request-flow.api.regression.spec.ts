@@ -29,6 +29,7 @@ import { RequestDetailsEditService } from '../services/request-details-edit.serv
 import { RequestDocumentRepairService } from '../services/request-document-repair.service';
 import { RequestDocumentNumberService } from '../services/request-document-number.service';
 import { FinalDocumentService } from '../services/final-document.service';
+import { NasDraftService } from '../services/nas-draft.service';
 import { RequestDocumentService } from '../services/request-document.service';
 import { RequestFlowLegacyService } from '../services/request-flow-legacy.service';
 import { RequestFlowQueryService } from '../services/request-flow-query.service';
@@ -172,6 +173,7 @@ describe('RequestFlow & EForm GM API regression (real ValidationPipe & RolesGuar
                     RequestProcurementFlowService, RequestConfirmFlowService,
                     RequestDocumentNumberService, DevicesAccessService, RequestFlowLegacyService,
                     RequestDetailsEditService, EformSignedUploadService, ApproverDirectoryService,
+                    NasDraftService,
                 ].map((token) => ({ provide: token, useValue: {} }))),
             ],
         })

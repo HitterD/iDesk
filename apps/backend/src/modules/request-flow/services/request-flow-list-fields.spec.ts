@@ -54,6 +54,8 @@ describe('listFieldsOf', () => {
         expect(listFieldsOf(row({ status: 'SUBMITTED' }), IT).needsMyAction).toBe(true);
         expect(listFieldsOf(row({ status: 'AWAITING_USER_CONFIRMATION' }), { userId: 'req-1', role: UserRole.USER }).needsMyAction).toBe(true);
         expect(listFieldsOf(row({ status: 'AWAITING_USER_CONFIRMATION' }), IT).needsMyAction).toBe(false);
+        expect(listFieldsOf(row({ kind: 'EFORM', status: 'DRAFT' }), { userId: 'req-1', role: UserRole.USER }).needsMyAction).toBe(true);
+        expect(listFieldsOf(row({ kind: 'EFORM', status: 'DRAFT' }), IT).needsMyAction).toBe(false);
         expect(listFieldsOf(row({ status: 'COMPLETED' }), IT).needsMyAction).toBe(false);
     });
 });

@@ -29,7 +29,7 @@ import { RequestItemsService } from './request-items.service';
 
 const RECIPIENT_SEPARATOR = ', ';
 /** E-form states an edit is allowed in: until IT reports the access as given (owner decision 22-C). */
-const EFORM_EDITABLE: readonly EFormStatus[] = [EFormStatus.AWAITING_SIGNED_UPLOAD, EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
+const EFORM_EDITABLE: readonly EFormStatus[] = [EFormStatus.DRAFT, EFormStatus.AWAITING_SIGNED_UPLOAD, EFormStatus.PENDING_REVIEW, EFormStatus.PENDING_MANAGER, EFormStatus.PENDING_GM, EFormStatus.PENDING_ICT];
 const MESSAGES = {
     badTicketId: 'ID tiket tidak valid',
     denied: 'Hanya pemohon atau tim IT yang dapat mengubah permintaan ini',
@@ -122,7 +122,7 @@ export class RequestDetailsEditService {
             ]);
             // Owner decision Q13: the paper was signed for this access, period and purpose; when one changes it is void.
             const changedParts = [access.length && 'Jenis akses', period.length && 'Periode akses', purpose.length && 'Alasan'].filter((part): part is string => Boolean(part));
-            const voidedForm = changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
+            const voidedForm = eform.status !== EFormStatus.DRAFT && changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
             // What the requester reported stays with the request until IT gives the access again, whatever is edited meanwhile.
             const issue = openAccessIssue(eform);
             // An access given earlier keeps running to its own end date, whatever period is asked for now.

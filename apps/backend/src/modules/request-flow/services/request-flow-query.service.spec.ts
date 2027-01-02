@@ -243,7 +243,7 @@ describe('RequestFlowQueryService.view', () => {
         expect(view.hardware).toBeUndefined();
         expect(view.eform).toEqual({
             formType: 'VPN', documentNumber: 'F/ICT/04/0120', startDate: '2026-11-23', endDate: '2027-01-01',
-            approvalMode: 'IN_APP', needsSignedForm: false, canChangeSignedForm: false, canRepairDocument: false, signedUploads: [],
+            approvalMode: 'IN_APP', needsSignedForm: false, canChangeSignedForm: false, canSubmitDraft: false, canRepairDocument: false, signedUploads: [],
             fields: { alasan: 'WFH', requestedWebsites: 'a.com' }, answers: { department: '', division: '', jobTitle: '', nasSelections: [], screenshots: [], selectedNasServers: [] }, hasCredentials: true, requiresGm: true,
         });
         expect(view.phase).toBe('appr_mgr');
@@ -480,6 +480,35 @@ describe('RequestFlowQueryService.view', () => {
                 await expect(env.service.view(viewer('ops-creator', revokedRole, 'site-2'), TID))
                     .rejects.toBeInstanceOf(ForbiddenException);
             }
+        });
+
+        it('exposes draft phase, createdBy, and cancel rules for delegated SYNOLOGY_NAS draft', async () => {
+            const nasDraft = context('EFORM');
+            Object.assign(nasDraft.ticket, { createdById: 'ops-creator' });
+            Object.assign(nasDraft.eform!, { formType: EFormType.SYNOLOGY_NAS, status: EFormStatus.DRAFT, approvalMode: 'IN_APP', proposedById: 'ops-creator' });
+            Object.assign(nasDraft.flow, { route: 'NONE', managerId: null, gmId: null });
+
+            const reqView = await setup(nasDraft).service.view(viewer('req-1', UserRole.USER, 'site-1'), TID);
+            expect(reqView.phase).toBe('draft');
+            expect(reqView.phaseLabel).toBe('Menunggu TTD pemohon');
+            expect(reqView.canCancel).toBe(true);
+            expect(reqView.createdBy).toEqual({ id: 'ops-creator', fullName: '' });
+
+            const creatorView = await setup(nasDraft).service.view(viewer('ops-creator', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-2'), TID);
+            expect(creatorView.viewerRoleInFlow).toBe('OBSERVER');
+            expect(creatorView.canCancel).toBe(false);
+
+            const ictView = await setup(nasDraft).service.view(viewer('it-1', UserRole.AGENT_OPERATIONAL_SUPPORT, 'site-1'), TID);
+            expect(ictView.viewerRoleInFlow).toBe('ICT');
+            expect(ictView.canCancel).toBe(true);
+            expect(reqView.eform?.canSubmitDraft).toBe(true);
+            expect(creatorView.eform?.canSubmitDraft).toBe(false);
+            expect(ictView.eform?.canSubmitDraft).toBe(false);
+
+            // A requester who is ICT of the same site has the ICT role in the flow, yet still has to sign their own draft.
+            const ictRequester = await setup(nasDraft).service.view(viewer('req-1', UserRole.AGENT, 'site-1'), TID);
+            expect(ictRequester.viewerRoleInFlow).toBe('ICT');
+            expect(ictRequester.eform?.canSubmitDraft).toBe(true);
         });
     });
 });

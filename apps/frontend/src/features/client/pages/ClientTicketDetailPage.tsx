@@ -92,6 +92,12 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
     // A Hardware / E-Form ticket is driven by its request flow; the requester and the approver answer from its panel.
     const isRequestTicket = Boolean(ticket?.isNonSla || ticket?.requestKind) || ticket?.ticketType === 'HARDWARE_REQUEST' || ticket?.ticketType === 'EFORM_REQUEST';
     const { data: requestFlow } = useRequestFlow(id, isRequestTicket);
+    const isDraftFlow = requestFlow?.phase === 'draft';
+
+    // A draft opens at its review card; the chat otherwise opens at the newest message.
+    useEffect(() => {
+        if (isDraftFlow && mainTab === 'chat') chatRef.current?.jumpToStatusBar();
+    }, [isDraftFlow, mainTab]);
 
     const replyMutation = useMutation({
         mutationFn: async ({ formData, onUploadProgress }: { formData: FormData; onUploadProgress?: (percent: number) => void }) => {
@@ -233,8 +239,9 @@ const ClientTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id })
 
     const requestPanelProps = { ticketId: ticket.id, ticketTitle: ticket.title, ticketNumber: ticket.ticketNumber ?? ticket.id, requesterId: ticket.user?.id, requesterName: ticket.user?.fullName ?? undefined, createdBy: ticket.createdBy ?? null, onOpenDocument: () => handleTabChange('document') };
     const requestKind = requestFlow?.kind ?? ticket.requestKind ?? (ticket.ticketType === 'HARDWARE_REQUEST' ? 'HARDWARE' : 'EFORM');
-    const statusBarEl = isRequestTicket ? <RequestFlowPanel slot="bar" {...requestPanelProps} /> : null;
-    const statusBarInsideChat = Boolean(statusBarEl && isShortViewport && mainTab === 'chat');
+    const statusBarEl = isRequestTicket ? <RequestFlowPanel slot="bar" {...requestPanelProps} hideDraftCard={mainTab !== 'chat'} /> : null;
+    // A draft's review card is taller than any screen leaves room for, so it always scrolls with the conversation.
+    const statusBarInsideChat = Boolean(statusBarEl && (isShortViewport || isDraftFlow) && mainTab === 'chat');
 
     return (
         <div key={id} className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">

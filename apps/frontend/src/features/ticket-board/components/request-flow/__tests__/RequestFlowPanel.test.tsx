@@ -141,6 +141,50 @@ describe('RequestFlowPanel', () => {
         expect(screen.getByText(/Form ber-TTD diunggah oleh Nadia Kusuma\./)).toBeInTheDocument();
     });
 
+    it('renders NasDraftReviewCard in the bar slot for a delegated Synology NAS draft and posts to nas-draft/submit', async () => {
+        const draftView = view('draft', 'REQUESTER', {
+            createdBy: { id: 'ops-1', fullName: 'Nadia Kusuma' },
+            eform: {
+                formType: 'SYNOLOGY_NAS', approvalMode: 'IN_APP', documentNumber: '',
+                startDate: '2027-01-02', endDate: null,
+                fields: { alasan: 'Akses folder produksi', synologyAccountStatus: 'NEW_ACCOUNT' },
+                answers: { department: 'QC', division: 'QC', jobTitle: 'Staff QC', screenshots: [], selectedNasServers: ['SPJ'], nasSelections: [{ nasId: 'SPJ', nasName: 'SPJ', folderPath: '/Produksi', accessLevel: 'READ_ONLY' }] },
+                hasCredentials: false, requiresGm: false,
+            },
+        });
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/request-flow/') ? draftView : [],
+        }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <RequestFlowPanel ticketId={TID} ticketNumber="020127-QC-0010" requesterId="req-1" requesterName="Rina Kirana" slot="bar" />
+            </QueryClientProvider>,
+        );
+        expect(await screen.findByRole('region', { name: 'Pemeriksaan draf Synology NAS' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('checkbox', { name: /menyetujui syarat penggunaan Synology NAS/i }));
+        fireEvent.click(screen.getByText('Simpan tanda tangan'));
+        fireEvent.click(screen.getByRole('button', { name: 'Tanda tangani & kirim' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/request-flow/${TID}/nas-draft/submit`, expect.objectContaining({
+            termsAccepted: true,
+            documentVersion: draftView.documentVersion,
+            signatureData: 'data:image/png;base64,AAAA',
+        }), { skipToast: true }));
+    });
+
+    it('leaves the tall draft card out of the bar above a tab that does not scroll with it', async () => {
+        vi.mocked(api.get).mockImplementation(async (url: string) => ({
+            data: url.startsWith('/request-flow/') ? view('draft', 'REQUESTER', { eform: { formType: 'SYNOLOGY_NAS', approvalMode: 'IN_APP', documentNumber: '', startDate: '2027-01-02', endDate: null, fields: {}, hasCredentials: false, requiresGm: false } }) : [],
+        }));
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <RequestFlowPanel ticketId={TID} ticketNumber="020127-QC-0010" slot="bar" hideDraftCard />
+            </QueryClientProvider>,
+        );
+        expect(await screen.findByText('Periksa, TTD, dan kirim draf Synology NAS')).toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Pemeriksaan draf Synology NAS' })).toBeNull();
+    });
+
     it('the install report asks an asset code only for the units that arrived', async () => {
         const item = (id: string, name: string, deliveryStatus: string) => ({ id, name, quantity: 1, note: null, recipient: 'Leony', deliveryStatus, procurementDecision: null, vendor: null, actualCost: null, invoiceNumber: null, invoiceDate: null });
         const schedule = { id: 's-1', slots: [{ start: '2026-11-25T02:00:00Z', end: '2026-11-25T03:00:00Z' }], chosen: 0, technicianName: 'Yudi', status: 'IN_PROGRESS', resched: 0, note: null };

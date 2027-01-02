@@ -14,7 +14,6 @@ export const DELEGATION_MESSAGES = {
     forbidden: 'Hanya Admin dan Agent Operational Support yang dapat membuat E-Form untuk user lain',
     invalidRequester: 'Pemohon yang dipilih tidak valid',
     inactiveRequester: 'Pemohon yang dipilih tidak ditemukan atau tidak aktif',
-    nasDeferred: 'Pengajuan Synology NAS atas nama user lain memerlukan pemeriksaan dan tanda tangan pemohon (fitur serah-terima menyusul). Pilih jenis E-Form lain atau minta pemohon mengajukan langsung.',
     inAppDeferred: 'Pengajuan dengan alur persetujuan aplikasi tidak dapat dibuatkan atas nama user lain',
 } as const;
 

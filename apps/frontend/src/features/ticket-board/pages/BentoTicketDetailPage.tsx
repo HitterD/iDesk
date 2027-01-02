@@ -129,6 +129,12 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
     // A Hardware / E-Form ticket is driven by its request flow; ordinary tickets never load it.
     const isRequestTicket = Boolean(ticket?.isNonSla || ticket?.requestKind) || ticket?.ticketType === 'HARDWARE_REQUEST' || ticket?.ticketType === 'EFORM_REQUEST';
     const { data: requestFlow } = useRequestFlow(id, isRequestTicket);
+    const isDraftFlow = requestFlow?.phase === 'draft';
+
+    // A draft opens at its review card; the chat otherwise opens at the newest message.
+    useEffect(() => {
+        if (isDraftFlow && mainTab === 'chat') chatRef.current?.jumpToStatusBar();
+    }, [isDraftFlow, mainTab]);
     const [requestAction, setRequestAction] = useState<{ kind: 'edit' | 'resolve'; ticketId: string } | null>(null);
 
     const isAdmin = user?.role === 'ADMIN';
@@ -390,10 +396,12 @@ const BentoTicketDetailContent: React.FC<{ id: string | undefined }> = ({ id }) 
         <RequestFlowPanel
             slot="bar"
             {...requestPanelProps}
+            hideDraftCard={mainTab !== 'chat'}
             externalAction={requestAction?.ticketId === ticket.id ? requestAction : null}
         />
     ) : null;
-    const statusBarInsideChat = Boolean(statusBarEl && isShortViewport && mainTab === 'chat');
+    // A draft's review card is taller than any screen leaves room for, so it always scrolls with the conversation.
+    const statusBarInsideChat = Boolean(statusBarEl && (isShortViewport || isDraftFlow) && mainTab === 'chat');
 
     return (
         <div className="flex h-full w-full flex-col overflow-hidden text-slate-900 dark:text-slate-200">

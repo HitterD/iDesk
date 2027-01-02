@@ -1,8 +1,14 @@
 import 'reflect-metadata';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { RequestMethod } from '@nestjs/common';
+import { ExecutionContext, RequestMethod } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import * as request from 'supertest';
+import { JwtAuthGuard } from '../auth/infrastructure/guards/jwt-auth.guard';
+import { EFormFlowMembership } from './ticket-link/eform-flow-membership.service';
+import { TicketEFormService } from './ticket-link/ticket-eform.service';
 import { EFormRequestController } from './eform-request.controller';
 import { EFormDocumentController } from './eform-document.controller';
+import { TicketEFormController } from './ticket-link/ticket-eform.controller';
 import { NotInEformFlowGuard } from './ticket-link/not-in-eform-flow.guard';
 
 type Ctor = { prototype: Record<string, unknown> };
@@ -20,12 +26,28 @@ function routes(controller: Ctor): Map<string, boolean> {
     return out;
 }
 
-const MUST_REFUSE = ['PATCH :id/manager-approve', 'PATCH :id/reject', 'PATCH :id/gm-step', 'PATCH :id/gm-approve', 'POST :id/gm-approval', 'POST :id/credentials', 'POST :id/fulfill', 'GET :id/pdf', 'GET :id/credentials'];
+const MUST_REFUSE = ['PATCH :id/manager-approve', 'PATCH :id/reject', 'PATCH :id/gm-step', 'PATCH :id/gm-approve', 'POST :id/gm-approval', 'POST :id/credentials', 'POST :id/fulfill', 'GET :id/pdf', 'GET :id/credentials', 'POST eform-request/:id/cancel-proposal'];
 
 describe('legacy e-form routes and the request flow', () => {
-    const all = new Map([...routes(EFormRequestController as never), ...routes(EFormDocumentController as never)]);
+    const all = new Map([...routes(EFormRequestController as never), ...routes(EFormDocumentController as never), ...routes(TicketEFormController as never)]);
     it.each(MUST_REFUSE)('%s refuses an e-form that lives on a ticket', (route) => {
         expect(all.has(route)).toBe(true);
         expect(all.get(route)).toBe(true);
+    });
+
+    it.each([[true, 409], [false, 201]])('cancel-proposal over HTTP with the draft on a flow = %s answers %i', async (onFlow, status) => {
+        const cancelProposal = jest.fn(async () => ({}));
+        const mod = await Test.createTestingModule({
+            controllers: [TicketEFormController],
+            providers: [NotInEformFlowGuard, { provide: TicketEFormService, useValue: { cancelProposal } }, { provide: EFormFlowMembership, useValue: { has: async () => onFlow } }],
+        }).overrideGuard(JwtAuthGuard).useValue({ canActivate: (c: ExecutionContext) => { c.switchToHttp().getRequest().user = { userId: 'u-req' }; return true; } }).compile();
+        const app = mod.createNestApplication();
+        await app.init();
+        try {
+            await request(app.getHttpServer()).post('/eform-request/3f2a9c1b-0000-4000-8000-000000000001/cancel-proposal').expect(status);
+            expect(cancelProposal).toHaveBeenCalledTimes(onFlow ? 0 : 1);
+        } finally {
+            await app.close();
+        }
     });
 });

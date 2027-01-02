@@ -225,6 +225,45 @@ describe('TicketCreateService', () => {
             expect(savedArg.isFirstResponseBreached).toBe(false);
             expect(savedArg.slaWarningSent).toBe(false);
         });
+
+        it('defers auto-assign and routing events when deferRouting is true (delegated NAS draft)', async () => {
+            const requester = { id: 'user-1', role: UserRole.USER, siteId: 'site-krw', isActive: true };
+            const creator = { id: 'agent-1', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-smg', isActive: true };
+            const { service, ticketRepo, workloadService } = buildService({ 'user-1': requester, 'agent-1': creator });
+            const emit = jest.fn();
+            const notifyNewTicket = jest.fn();
+            (service as any).eventEmitter = { emit };
+            (service as any).eventsGateway = { notifyDashboardStatsUpdate: jest.fn(), notifyNewTicket };
+            const manager = { save: jest.fn(async (entity: any) => ({ id: 't-draft', ...entity })), query: jest.fn().mockResolvedValue([{ maxSeq: null }]) };
+            ticketRepo.manager.transaction = jest.fn((cb: any) => cb(manager));
+
+            await service.createTicketWithin('agent-1', { ...REQUEST_DTO, ticketType: TicketType.EFORM_REQUEST, requesterId: 'user-1' }, async () => undefined, { deferRouting: true });
+
+            expect(ticketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ user: requester, createdById: 'agent-1', siteId: 'site-krw' }));
+            expect(workloadService.autoAssignTicket).not.toHaveBeenCalled();
+            expect(notifyNewTicket).not.toHaveBeenCalled();
+            expect(emit).not.toHaveBeenCalledWith('ticket.created', expect.anything());
+            expect(emit).not.toHaveBeenCalledWith('ticket.created.routed', expect.anything());
+        });
+
+        it.each([
+            ['unassigned', null, 1],
+            ['already assigned', 'agent-9', 0],
+        ])('releases a deferred %s ticket: events once, auto-assign only without a PIC', async (_label, assignedToId, assigns) => {
+            const { service, ticketRepo, workloadService } = buildService({});
+            const emit = jest.fn();
+            (service as any).eventEmitter = { emit };
+            (ticketRepo as any).findOne = jest.fn(async () => ({
+                id: 't-draft', ticketNumber: 'GEN-1', title: 'NAS', siteId: 'site-krw', createdById: 'agent-1', assignedToId,
+                user: { id: 'user-1', fullName: 'Rina', email: 'r@x.id' },
+            }));
+
+            await service.releaseDeferred('t-draft');
+
+            expect(workloadService.autoAssignTicket).toHaveBeenCalledTimes(assigns);
+            expect(emit).toHaveBeenCalledWith('ticket.created', expect.objectContaining({ ticketId: 't-draft', userId: 'user-1', createdById: 'agent-1' }));
+            expect(emit).toHaveBeenCalledWith('ticket.created.routed', expect.objectContaining({ assignedToId }));
+        });
     });
 });
 

@@ -102,8 +102,13 @@ export class TicketCreateService {
      * ticket is saved (with its number), so the ticket and those records commit or roll back together. No opening
      * message is written. Events, audit and auto-assign follow the commit exactly as for `createTicket`.
      */
-    async createTicketWithin(userId: string, createTicketDto: CreateTicketDto, fill: TicketFill): Promise<Ticket> {
-        return this.create(userId, createTicketDto, fill);
+    async createTicketWithin(
+        userId: string,
+        createTicketDto: CreateTicketDto,
+        fill: TicketFill,
+        options?: { deferRouting?: boolean },
+    ): Promise<Ticket> {
+        return this.create(userId, createTicketDto, fill, undefined, undefined, options);
     }
 
     private async create(
@@ -112,6 +117,7 @@ export class TicketCreateService {
         fill: TicketFill,
         external?: ExternalTicketRef,
         requesterDevice?: (requesterId: string) => Promise<RequesterDeviceSnapshot | null>,
+        options?: { deferRouting?: boolean },
     ): Promise<Ticket> {
         try {
             const creator = await this.userRepo.findOne({
@@ -142,7 +148,7 @@ export class TicketCreateService {
                 return savedTicket;
             })); // End of transaction
 
-            await this.announce(userId, user, finalTicket, createTicketDto);
+            await this.announce(userId, user, finalTicket, options?.deferRouting === true);
             return finalTicket;
         } catch (error) {
             this.logger.error(`Error creating ticket: ${error.message}`, error.stack);
@@ -225,8 +231,35 @@ export class TicketCreateService {
     }
 
     /** Events, audit, real-time fan-out and auto-assign; only for a ticket that actually committed. */
-    private async announce(userId: string, user: User, finalTicket: Ticket, createTicketDto: CreateTicketDto): Promise<void> {
-        // Domain events + audit fire AFTER commit: listeners must only react
+    private async announce(userId: string, user: User, finalTicket: Ticket, deferRouting = false): Promise<void> {
+        // Delegated drafts (e.g. Synology NAS handover) wait for the requester to review, sign and submit before routing to ICT.
+        const createdEvent = deferRouting ? null : this.emitCreated(user, finalTicket);
+
+        // Audit log for ticket creation
+        this.auditService.logAsync({
+            userId,
+            action: AuditAction.CREATE_TICKET,
+            entityType: 'ticket',
+            entityId: finalTicket.id,
+            newValue: { ticketNumber: finalTicket.ticketNumber, title: finalTicket.title, priority: finalTicket.priority, category: finalTicket.category, ...(deferRouting ? { deferRouting: true } : {}) },
+            description: `Ticket #${finalTicket.ticketNumber} created: ${finalTicket.title}`,
+        });
+
+        if (createdEvent) await this.route(user, finalTicket, createdEvent);
+    }
+
+    /** Runs the events, fan-out and auto-assign that `deferRouting` held back; call it once the requester has submitted. */
+    async releaseDeferred(ticketId: string): Promise<void> {
+        const ticket = await this.ticketRepo.findOne({ where: { id: ticketId }, relations: ['user'] });
+        if (!ticket?.user) {
+            this.logger.warn(`Deferred ticket ${ticketId} could not be routed: ticket or requester not found`);
+            return;
+        }
+        await this.route(ticket.user, ticket, this.emitCreated(ticket.user, ticket));
+    }
+
+    private emitCreated(user: User, finalTicket: Ticket): TicketCreatedEvent {
+        // Domain events fire AFTER commit: listeners must only react
         // to a ticket that actually persisted (no phantom notifications on rollback).
         const createdEvent = new TicketCreatedEvent(
             finalTicket.id,
@@ -244,17 +277,10 @@ export class TicketCreateService {
             finalTicket.createdById ?? null,
         );
         this.eventEmitter.emit('ticket.created', createdEvent);
+        return createdEvent;
+    }
 
-        // Audit log for ticket creation
-        this.auditService.logAsync({
-            userId,
-            action: AuditAction.CREATE_TICKET,
-            entityType: 'ticket',
-            entityId: finalTicket.id,
-            newValue: { ticketNumber: finalTicket.ticketNumber, title: finalTicket.title, priority: finalTicket.priority, category: finalTicket.category },
-            description: `Ticket #${finalTicket.ticketNumber} created: ${finalTicket.title}`,
-        });
-
+    private async route(user: User, finalTicket: Ticket, createdEvent: TicketCreatedEvent): Promise<void> {
         // Site-isolated real-time fan-out (outside transaction, after commit)
         this.eventsGateway.notifyDashboardStatsUpdate((finalTicket as any).siteId ?? null);
         this.eventsGateway.notifyNewTicket({
@@ -281,7 +307,7 @@ export class TicketCreateService {
         // this path cannot disagree with forward / SLA breach / the manual
         // API about which tickets may be auto-assigned. A disabled module
         // simply returns a BadRequest, which is caught and logged below.
-        if (!(createTicketDto as any).assignedToId && finalTicket.siteId) {
+        if (!finalTicket.assignedToId && finalTicket.siteId) {
             try {
                 const assignedTicket = await this.workloadService.autoAssignTicket(finalTicket.id);
                 if (assignedTicket.assignedTo) {

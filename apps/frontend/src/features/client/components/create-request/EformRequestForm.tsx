@@ -83,8 +83,6 @@ interface EformRequestFormProps {
     onCancel: () => void;
 }
 
-const DELEGATED_NAS_BLOCKER = 'Synology NAS atas nama user lain memerlukan pemeriksaan pemohon (serah-terima menyusul). Pilih jenis E-Form lain';
-
 /** Unified E-Form request form supporting VPN 2027 (3 columns: Kadep | Kadiv | GM) and legacy 2-slot forms. */
 export function EformRequestForm({
     userId, userName, userDepartment, userJobTitle = '',
@@ -153,10 +151,10 @@ export function EformRequestForm({
         });
     };
 
-    const first = efFirstMissing(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired);
-    const delegatedNasBlocked = Boolean(delegatedId && activeForm.kind === 'SYNOLOGY_NAS');
-    const blocker = delegatedNasBlocked ? DELEGATED_NAS_BLOCKER : (first?.problem ?? '');
-    const problems = new Map(efSectionProblems(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired));
+    const isDelegatedNasDraft = Boolean(!edit && delegatedId && activeForm.kind === 'SYNOLOGY_NAS');
+    const first = efFirstMissing(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired, isDelegatedNasDraft);
+    const blocker = first?.problem ?? '';
+    const problems = new Map(efSectionProblems(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired, isDelegatedNasDraft));
     const required = requiredSigners(signerPolicy, activeForm.kind, activeForm.signerRuleVersion, vpnRequired);
     const signerConflict = approverConflict(activeForm, userName, userId);
     const approverErr = problems.get('approvers') ?? '';
@@ -175,7 +173,7 @@ export function EformRequestForm({
         terms: !problems.get('terms') && !problems.get('signature'),
     };
     const counted = (Object.keys(sectionDone) as Array<keyof typeof sectionDone>).filter((key) =>
-        (key !== 'approvers' || needsApprovers(activeForm.kind)) && (!edit || (key !== 'terms' && key !== 'approvers')),
+        (key !== 'approvers' || needsApprovers(activeForm.kind)) && (!edit || (key !== 'terms' && key !== 'approvers')) && !(isDelegatedNasDraft && key === 'terms'),
     );
     const doneCount = counted.filter((key) => sectionDone[key]).length;
     const sectionOf = (section: string): string => (section === 'signature' ? 'terms' : section);
@@ -183,13 +181,6 @@ export function EformRequestForm({
     const rootRef = useRef<HTMLDivElement>(null);
 
     const showMissing = () => {
-        if (delegatedNasBlocked) {
-            const el = rootRef.current?.querySelector<HTMLElement>('[data-sec="kind"]');
-            el?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
-            el?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
-            setAttn('kind');
-            return;
-        }
         if (!first) return;
         if (first.section === 'approvers') setSubmitAttempted(true);
         const id = sectionOf(first.section);
@@ -262,9 +253,9 @@ export function EformRequestForm({
                         {EFORM_KINDS.flatMap(({ kinds }) => kinds.map(kindButton))}
                     </div>
                 )}
-                {!edit && delegatedNasBlocked && (
-                    <div className="req-banner ef-nas-deferred" role="status">
-                        Synology NAS atas nama user lain memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon (fitur serah-terima menyusul). Pilih jenis E-Form lain atau minta pemohon mengajukan langsung.
+                {isDelegatedNasDraft && (
+                    <div className="req-banner" role="status">
+                        ICT mengisi draf Synology NAS ini. Setelah dikirim, pemohon akan diberi notifikasi untuk memeriksa isian, menandatangani, dan mengirim sendiri (tanpa TTD pembuat).
                     </div>
                 )}
                 {!edit && (kindChosen
@@ -400,40 +391,54 @@ export function EformRequestForm({
             )}
 
             {!edit && (
-                <Section id="terms" n={needsApprovers(activeForm.kind) ? 6 : 5} title="Syarat & tanda tangan" done={sectionDone.terms} attn={attn === 'terms'}>
-                    <TermsGate kindLabel={LABEL[activeForm.kind]} accepted={activeForm.terms} onAccept={(terms) => patch({ terms })} />
-
-                    {isLegacyFlow ? (
-                        delegatedId ? (
-                            <div className="opt-sig ef-sig-disabled" role="note">
-                                <div className="opt-sig__head">
-                                    <b>TTD pemohon di form</b>
-                                    <span className="opt-tag">Tidak ditempel</span>
-                                </div>
-                                <small>
-                                    TTD pemohon tidak ditempel saat membuat E-Form untuk user lain. Pemohon akan menandatangani form ber-TTD sebelum diunggah.
-                                </small>
+                <Section id="terms" n={needsApprovers(activeForm.kind) ? 6 : 5} title={isDelegatedNasDraft ? 'Serah-terima & tanda tangan pemohon' : 'Syarat & tanda tangan'} done={isDelegatedNasDraft ? true : sectionDone.terms} attn={attn === 'terms'}>
+                    {isDelegatedNasDraft ? (
+                        <div className="opt-sig ef-sig-disabled" role="note">
+                            <div className="opt-sig__head">
+                                <b>TTD &amp; persetujuan syarat oleh pemohon</b>
+                                <span className="opt-tag">Serah-terima</span>
                             </div>
-                        ) : (
-                            <div className="req-sig">
-                                <SignaturePicker
-                                    signerName={userName}
-                                    submitActionLabel="Kirim permintaan"
-                                    onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
-                                />
-                            </div>
-                        )
+                            <small>
+                                TTD pembuat tidak ditempel. Pemohon akan diberi notifikasi untuk memeriksa isian, menyetujui syarat, menandatangani, dan mengirim sendiri.
+                            </small>
+                        </div>
                     ) : (
-                        <EformApplicantSigCard
-                            signerName={userName}
-                            noSigners={noSigners}
-                            hasSavedSignature={Boolean(savedSig.hasSignature)}
-                            savedPreviewUrl={savedSig.previewUrl}
-                            signature={activeForm.signature}
-                            useSavedSignature={Boolean(activeForm.useSavedSignatureOpt)}
-                            disabledForDelegation={Boolean(delegatedId)}
-                            onChange={patch}
-                        />
+                        <>
+                            <TermsGate kindLabel={LABEL[activeForm.kind]} accepted={activeForm.terms} onAccept={(terms) => patch({ terms })} />
+
+                            {isLegacyFlow ? (
+                                delegatedId ? (
+                                    <div className="opt-sig ef-sig-disabled" role="note">
+                                        <div className="opt-sig__head">
+                                            <b>TTD pemohon di form</b>
+                                            <span className="opt-tag">Tidak ditempel</span>
+                                        </div>
+                                        <small>
+                                            TTD pemohon tidak ditempel saat membuat E-Form untuk user lain. Pemohon akan menandatangani form ber-TTD sebelum diunggah.
+                                        </small>
+                                    </div>
+                                ) : (
+                                    <div className="req-sig">
+                                        <SignaturePicker
+                                            signerName={userName}
+                                            submitActionLabel="Kirim permintaan"
+                                            onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
+                                        />
+                                    </div>
+                                )
+                            ) : (
+                                <EformApplicantSigCard
+                                    signerName={userName}
+                                    noSigners={noSigners}
+                                    hasSavedSignature={Boolean(savedSig.hasSignature)}
+                                    savedPreviewUrl={savedSig.previewUrl}
+                                    signature={activeForm.signature}
+                                    useSavedSignature={Boolean(activeForm.useSavedSignatureOpt)}
+                                    disabledForDelegation={Boolean(delegatedId)}
+                                    onChange={patch}
+                                />
+                            )}
+                        </>
                     )}
                 </Section>
             )}
@@ -503,7 +508,7 @@ export function EformRequestForm({
                         onClick={() => void submit()}
                     >
                         {busy && <Loader2 className="req-spin" aria-hidden="true" />}
-                        {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Kirim permintaan'}
+                        {busy ? 'Menyimpan…' : edit ? 'Simpan perubahan' : isDelegatedNasDraft ? 'Kirim draf ke pemohon' : 'Kirim permintaan'}
                     </button>
                 </div>
             </div>

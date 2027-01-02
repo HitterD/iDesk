@@ -2,7 +2,7 @@ import type { RequestKind } from './requestKind';
 
 /** Mirrors the backend read model (GET /request-flow/:ticketId): what the request ticket page renders from. */
 export type FlowPhase =
-    | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
+    | 'draft' | 'review' | 'upload' | 'appr_mgr' | 'appr_gm' | 'procure' | 'delivery' | 'schedule' | 'install' | 'fulfill' | 'confirm' | 'done' | 'rejected';
 
 export interface SignedUploadFileMeta {
     id: string;
@@ -118,6 +118,8 @@ export interface RequestFlowView {
         needsSignedForm?: boolean;
         /** The viewer may bring in or replace the signed form now; decided by the server. */
         canChangeSignedForm?: boolean;
+        /** The viewer must check, sign and submit this draft; decided by the server (the requester, also when they are ICT). */
+        canSubmitDraft?: boolean;
         /** The viewer may correct the final document now; decided by the server. */
         canRepairDocument?: boolean;
         signedUploads?: SignedUploadVersion[];
@@ -129,6 +131,10 @@ export interface RequestFlowView {
 
 /** The newest signed form that says something about the request; a discarded file (only IT gets those) does not. */
 export const latestSignedForm = (view: Pick<RequestFlowView, 'eform'>): SignedUploadVersion | undefined => view.eform?.signedUploads?.find((u) => u.status !== 'DISCARDED');
+
+/** Only the requester signs a draft ICT prepared; an ICT requester has the ICT role in the flow, so the role alone is not enough. */
+export const canSubmitDraft = (view: Pick<RequestFlowView, 'eform' | 'viewerRoleInFlow'>): boolean =>
+    view.eform?.canSubmitDraft ?? view.viewerRoleInFlow === 'REQUESTER';
 
 /** A print-and-sign e-form on which nobody had to sign: no form to wait for, the final document is the system form. */
 export const needsNoSignedForm = (view?: Pick<RequestFlowView, 'eform'> | null): boolean =>
