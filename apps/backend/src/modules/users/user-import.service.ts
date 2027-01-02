@@ -15,6 +15,7 @@ import { Department } from './entities/department.entity';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
+import { applyUserListFilters, applyUserListSort, type UserListFilterOptions } from './user-list-filter.util';
 import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
 
 /** Site codes offered in the import template (hint + dropdown); keep in sync with the frontend VALID_SITES. */
@@ -32,6 +33,12 @@ const USER_EXPORT_FIELDS: Record<string, { label: string; getCsvValue: (u: any) 
     isActive: { label: 'Active', getCsvValue: u => u.isActive ? 'true' : 'false', getXlsxValue: u => u.isActive ? 'Yes' : 'No' },
     createdAt: { label: 'Created At', getCsvValue: u => u.createdAt?.toISOString().split('T')[0] || '', getXlsxValue: u => u.createdAt?.toISOString().split('T')[0] || '' },
 };
+
+const EXPORT_PAGE_SIZE = 500;
+/** Sheet for accounts without a site; they used to be missing from the workbook. */
+const NO_SITE_SHEET = 'Tanpa site';
+const siteSheetOf = (user: User): string => user.site?.code || NO_SITE_SHEET;
+const csvCell = (cell: string | null): string => `"${(cell ?? '').replace(/"/g, '""')}"`;
 
 @Injectable()
 export class UserImportService {
@@ -370,28 +377,23 @@ export class UserImportService {
         };
     }
 
-    async exportUsers(fields: string[] = []): Promise<{ data: string; filename: string }> {
-        // P1 perf: original loaded every user (with department + site joins)
-        // into memory in one shot. For 50K+ user tables this OOM'd the worker.
-        // Now we page at 500 rows and accumulate.
-        const PAGE = 500;
+    /** Every account the filters match, read in pages so a large table is never loaded in one query. */
+    private async loadForExport(filters: UserListFilterOptions): Promise<User[]> {
         const users: User[] = [];
-        let skip = 0;
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const typeorm = require('typeorm');
         for (;;) {
-            const page = await this.userRepo.find({
-                relations: ['department', 'site'],
-                order: { fullName: 'ASC' },
-                where: { email: typeorm.Not(typeorm.Like('deleted_%')) },
-                take: PAGE,
-                skip,
-            });
-            if (page.length === 0) break;
+            const qb = this.userRepo.createQueryBuilder('user')
+                .leftJoinAndSelect('user.department', 'department')
+                .leftJoinAndSelect('user.site', 'site');
+            applyUserListFilters(qb, filters);
+            applyUserListSort(qb, 'fullName', 'ASC');
+            const page = await qb.skip(users.length).take(EXPORT_PAGE_SIZE).getMany();
             users.push(...page);
-            if (page.length < PAGE) break;
-            skip += PAGE;
+            if (page.length < EXPORT_PAGE_SIZE) return users;
         }
+    }
+
+    async exportUsers(fields: string[] = [], filters: UserListFilterOptions = {}): Promise<{ data: string; filename: string }> {
+        const users = await this.loadForExport(filters);
 
         const activeFields = fields.length > 0
             ? fields.filter(f => USER_EXPORT_FIELDS[f])
@@ -402,7 +404,7 @@ export class UserImportService {
 
         const csvContent = [
             headers.join(','),
-            ...rows.map(row => row.map(cell => `"${cell}"`).join(',')),
+            ...rows.map(row => row.map(csvCell).join(',')),
         ].join('\n');
 
         return {
@@ -411,28 +413,8 @@ export class UserImportService {
         };
     }
 
-    async exportUsersXlsx(siteFilter: string = 'ALL', fields: string[] = []): Promise<Buffer> {
-        // P1 perf: same fix as exportUsers — page at 500 rows to avoid the
-        // 50K+ user OOM. Per-site grouping in the workbook still works on
-        // the accumulated array.
-        const PAGE = 500;
-        const users: User[] = [];
-        let skip = 0;
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const typeorm = require('typeorm');
-        for (;;) {
-            const page = await this.userRepo.find({
-                relations: ['department', 'site'],
-                order: { fullName: 'ASC' },
-                where: { email: typeorm.Not(typeorm.Like('deleted_%')) },
-                take: PAGE,
-                skip,
-            });
-            if (page.length === 0) break;
-            users.push(...page);
-            if (page.length < PAGE) break;
-            skip += PAGE;
-        }
+    async exportUsersXlsx(siteFilter: string = 'ALL', fields: string[] = [], filters: UserListFilterOptions = {}): Promise<Buffer> {
+        const users = await this.loadForExport({ siteCode: siteFilter, ...filters });
 
         const activeKeys = fields.length > 0
             ? fields.filter(f => USER_EXPORT_FIELDS[f])
@@ -451,11 +433,11 @@ export class UserImportService {
         };
 
         // Determine sites to export
-        const allSiteCodes = [...new Set(users.map(u => u.site?.code).filter(Boolean))] as string[];
+        const allSiteCodes = [...new Set(users.map(siteSheetOf))];
         const sitesToExport = siteFilter === 'ALL' ? allSiteCodes : [siteFilter];
 
         for (const siteCode of sitesToExport) {
-            const siteUsers = users.filter(u => u.site?.code === siteCode);
+            const siteUsers = users.filter(u => siteSheetOf(u) === siteCode);
             const sheet = workbook.addWorksheet(siteCode);
 
             // Add headers
@@ -490,7 +472,7 @@ export class UserImportService {
             });
 
             for (const siteCode of allSiteCodes) {
-                const siteUsers = users.filter(u => u.site?.code === siteCode);
+                const siteUsers = users.filter(u => siteSheetOf(u) === siteCode);
                 const admins = siteUsers.filter(u => u.role === UserRole.ADMIN).length;
                 const agents = siteUsers.filter(u => u.role === UserRole.AGENT).length;
                 const usersCount = siteUsers.filter(u => u.role === UserRole.USER).length;

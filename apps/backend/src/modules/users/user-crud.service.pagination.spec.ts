@@ -40,6 +40,8 @@ const makeQueryBuilder = (overrides: Record<string, unknown> = {}) => {
         getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
         getMany: jest.fn().mockResolvedValue([]),
         getRawMany: jest.fn().mockResolvedValue([]),
+        getRawOne: jest.fn().mockResolvedValue({}),
+        setParameter: jest.fn().mockReturnThis(),
         ...overrides,
     };
 
@@ -186,6 +188,47 @@ describe('UserCrudService list filter scopes', () => {
             roleList: [UserRole.AGENT, UserRole.AGENT_ORACLE],
         });
         expect(roleCountsQb.andWhere).not.toHaveBeenCalledWith('user.role IN (:...roleList)', expect.anything());
+    });
+
+    it('narrows the list and its counts to a segment', async () => {
+        const { userRepo, dataQb, roleCountsQb, siteCountsQb } = makeListRepo();
+
+        await makeService(userRepo).findAll({ segment: 'never-logged-in' });
+
+        for (const qb of [dataQb, roleCountsQb, siteCountsQb]) {
+            expect(qb.andWhere).toHaveBeenCalledWith('user.lastActiveAt IS NULL', {});
+        }
+    });
+
+    it('sorts by last login with never-logged-in accounts as the longest absence', async () => {
+        for (const [order, nulls] of [['DESC', 'NULLS LAST'], ['ASC', 'NULLS FIRST']] as const) {
+            const { userRepo, dataQb } = makeListRepo();
+            await makeService(userRepo).findAll({ sortBy: 'lastActiveAt', sortOrder: order });
+            expect(dataQb.orderBy).toHaveBeenCalledWith('user.lastActiveAt', order, nulls);
+        }
+    });
+
+    it('falls back to the name for an unknown sort field and always ends on the id', async () => {
+        const { userRepo, dataQb } = makeListRepo();
+
+        await makeService(userRepo).findAll({ sortBy: 'password' });
+
+        expect(dataQb.orderBy).toHaveBeenCalledWith('user.fullName', 'ASC');
+        expect(dataQb.addOrderBy).toHaveBeenLastCalledWith('user.id', 'ASC');
+    });
+
+    it('counts the segments only when asked', async () => {
+        const plain = makeListRepo();
+        const without = await makeService(plain.userRepo).findAll();
+        expect(without.meta).not.toHaveProperty('segmentCounts');
+        expect(plain.userRepo.createQueryBuilder).toHaveBeenCalledTimes(3);
+
+        const counted = makeListRepo();
+        counted.userRepo.createQueryBuilder.mockReturnValueOnce(makeQueryBuilder({
+            getRawOne: jest.fn().mockResolvedValue({ active: '9', inactive: '2', staff: '4', 'preset-mismatch': '1', 'never-logged-in': '3', 'stale-login': '0' }),
+        }));
+        const result = await makeService(counted.userRepo).findAll({ withSegmentCounts: true });
+        expect(result.meta.segmentCounts).toEqual({ active: 9, inactive: 2, staff: 4, 'preset-mismatch': 1, 'never-logged-in': 3, 'stale-login': 0 });
     });
 
     it('applies resolved default preset after admin creates a user without presetId', async () => {

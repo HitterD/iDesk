@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger, ForbiddenException, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, SelectQueryBuilder } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import * as fs from 'fs';
 import { User } from './entities/user.entity';
 import { UserRole } from './enums/user-role.enum';
@@ -30,22 +30,8 @@ import { CacheService } from '../../shared/core/cache/cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { auditedUser, presetChange, signerModeChange } from './user-audit.util';
 import { accountStatusFields, DeactivationReason, USER_SESSIONS_REVOKE_EVENT } from './account-status';
-import {
-    buildUserSearchClause,
-    parseRoleList,
-    NIK_RANK_ALIAS,
-    type UserStatusFilter,
-} from './user-list-search.util';
-
-/** Filters shared by the user list, its role and site counts, and the agent stats. */
-interface UserListFilterOptions {
-    search?: string;
-    siteCode?: string;
-    role?: string;
-    /** Comma-separated roles (the agent tab asks for every agent role at once). */
-    roles?: string;
-    status?: UserStatusFilter;
-}
+import { buildUserSearchClause, NIK_RANK_ALIAS } from './user-list-search.util';
+import { applyUserListFilters, applyUserListSort, countUserSegments, type UserListFilterOptions } from './user-list-filter.util';
 
 export { USER_SESSIONS_REVOKE_EVENT } from './account-status';
 
@@ -162,36 +148,13 @@ export class UserCrudService implements OnModuleInit {
         return savedUser;
     }
 
-    private applyUserListFilters(
-        qb: SelectQueryBuilder<User>,
-        options: UserListFilterOptions,
-        includeRole = true,
-    ): void {
-        const searchClause = buildUserSearchClause(options.search);
-        if (searchClause) {
-            qb.andWhere(searchClause.condition, searchClause.params);
-        }
-        if (options.siteCode && options.siteCode !== 'ALL') {
-            qb.andWhere('site.code = :siteCode', { siteCode: options.siteCode });
-        }
-        if (includeRole && options.role) {
-            qb.andWhere('user.role = :role', { role: options.role });
-        }
-        const roleList = includeRole ? parseRoleList(options.roles) : [];
-        if (roleList.length > 0) {
-            qb.andWhere('user.role IN (:...roleList)', { roleList });
-        }
-        if (options.status === 'active' || options.status === 'inactive') {
-            qb.andWhere('user.isActive = :isActive', { isActive: options.status === 'active' });
-        }
-        qb.andWhere("user.email NOT LIKE :deletedPrefix", { deletedPrefix: 'deleted_%' });
-    }
-
     async findAll(options: UserListFilterOptions & {
         page?: number;
         limit?: number;
         sortBy?: string;
         sortOrder?: 'ASC' | 'DESC';
+        /** Adds `meta.segmentCounts`; off by default because it is one more query. */
+        withSegmentCounts?: boolean;
     } = {}) {
         const {
             page = 1,
@@ -201,20 +164,20 @@ export class UserCrudService implements OnModuleInit {
             role,
             roles,
             status,
+            segment,
             sortBy = 'fullName',
             sortOrder = 'ASC',
+            withSegmentCounts = false,
         } = options;
-        const filters: UserListFilterOptions = { search, siteCode, role, roles, status };
+        const filters: UserListFilterOptions = { search, siteCode, role, roles, status, segment };
 
         const qb = this.userRepo
             .createQueryBuilder('user')
             .leftJoinAndSelect('user.department', 'department')
             .leftJoinAndSelect('user.site', 'site');
 
-        this.applyUserListFilters(qb, filters);
+        applyUserListFilters(qb, filters);
 
-        const validSortFields = ['fullName', 'email', 'createdAt', 'role'];
-        const actualSortBy = validSortFields.includes(sortBy) ? sortBy : 'fullName';
         const nikRankExpression = buildUserSearchClause(search)?.nikRankExpression;
         if (nikRankExpression) {
             // NIK search: the exact NIK first, then the other matches in NIK order.
@@ -222,7 +185,7 @@ export class UserCrudService implements OnModuleInit {
                 .orderBy(NIK_RANK_ALIAS, 'ASC')
                 .addOrderBy('user.employeeId', 'ASC');
         } else {
-            qb.orderBy(`user.${actualSortBy}`, sortOrder);
+            applyUserListSort(qb, sortBy, sortOrder);
         }
 
         const skip = (page - 1) * limit;
@@ -233,7 +196,7 @@ export class UserCrudService implements OnModuleInit {
         const roleCountsQb = this.userRepo
             .createQueryBuilder('user')
             .leftJoin('user.site', 'site');
-        this.applyUserListFilters(roleCountsQb, filters, false);
+        applyUserListFilters(roleCountsQb, filters, false);
         const rawRoleCounts = await roleCountsQb
             .select('user.role', 'role')
             .addSelect('COUNT(*)', 'count')
@@ -246,7 +209,7 @@ export class UserCrudService implements OnModuleInit {
         const siteCountQb = this.userRepo
             .createQueryBuilder('user')
             .leftJoin('user.site', 'site');
-        this.applyUserListFilters(siteCountQb, { ...filters, siteCode: undefined });
+        applyUserListFilters(siteCountQb, { ...filters, siteCode: undefined });
         const rawSiteCounts = await siteCountQb
             .select('site.code', 'siteCode')
             .addSelect('COUNT(*)', 'count')
@@ -256,6 +219,10 @@ export class UserCrudService implements OnModuleInit {
         const siteCounts = Object.fromEntries(
             rawSiteCounts.map(({ siteCode: sc, count }) => [sc, Number.parseInt(count, 10)]),
         );
+
+        const segmentCounts = withSegmentCounts
+            ? await countUserSegments(this.userRepo.createQueryBuilder('user'), filters)
+            : undefined;
 
         const totalPages = Math.ceil(total / limit);
 
@@ -270,6 +237,7 @@ export class UserCrudService implements OnModuleInit {
                 hasPrevPage: page > 1,
                 roleCounts,
                 siteCounts,
+                ...(segmentCounts && { segmentCounts }),
             },
         };
     }
@@ -564,7 +532,7 @@ export class UserCrudService implements OnModuleInit {
             .leftJoinAndSelect('user.site', 'site')
             .andWhere('user.role IN (:...agentStatsRoles)', { agentStatsRoles: AGENT_STATS_ROLES });
 
-        this.applyUserListFilters(agentQb, options);
+        applyUserListFilters(agentQb, options);
 
         const agents = await agentQb
             .select(['user.id', 'user.fullName', 'user.email', 'user.role', 'user.avatarUrl', 'user.siteId', 'user.appraisalPoints'])
@@ -759,6 +727,9 @@ export class UserCrudService implements OnModuleInit {
     }
 
     async toggleUserStatus(userId: string, isActive: boolean, adminId?: string): Promise<{ success: boolean; message: string; user: User }> {
+        if (!isActive && adminId === userId) {
+            throw new ForbiddenException('Akunmu sendiri tidak bisa dinonaktifkan dari sini');
+        }
         const user = await this.userRepo.findOne({ where: { id: userId } });
         if (!user) {
             throw new NotFoundException('User not found');
@@ -836,8 +807,10 @@ export class UserCrudService implements OnModuleInit {
     async bulkUpdateStatus(userIds: string[], isActive: boolean, adminId?: string): Promise<{ success: boolean; updated: number }> {
         // Only users whose status actually changes, so an account's deactivation record and audit trail
         // are not overwritten by a bulk action that leaves it as it was.
-        const users = userIds.length
-            ? await this.userRepo.find({ where: { id: In(userIds), isActive: !isActive }, select: ['id', 'fullName', 'isActive'] })
+        // Your own account is left on, as with a bulk delete: switching it off would lock you out at once.
+        const targetIds = isActive ? userIds : userIds.filter((id) => id !== adminId);
+        const users = targetIds.length
+            ? await this.userRepo.find({ where: { id: In(targetIds), isActive: !isActive }, select: ['id', 'fullName', 'isActive'] })
             : [];
         const changedIds = users.map((u) => u.id);
         const result = changedIds.length
