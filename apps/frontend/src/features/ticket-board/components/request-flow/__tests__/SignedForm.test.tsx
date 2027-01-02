@@ -41,7 +41,7 @@ describe('the card: the one place of the signed form', () => {
     it('in use: names the file and where it came from, and can be replaced', () => {
         card(view([upload({ files: [{ id: 'f1', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 1, chat: { path: PATH, senderName: 'Wulan' } }] })]));
         expect(screen.getByText('Dipakai')).toBeInTheDocument();
-        expect(screen.getByText(/^Chat Wulan, 23 Des/)).toBeInTheDocument();
+        expect(screen.getByText(/^Chat Wulan · diunggah Rangga, 23 Des/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Ganti' })).toBeInTheDocument();
     });
 

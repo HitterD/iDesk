@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { assertSiteAccess, type SiteActor } from '../../../shared/core/utils/site-scope.util';
 import { User } from '../../users/entities/user.entity';
+import type { UserRole } from '../../users/enums/user-role.enum';
+import { resolveTargetRequester } from '../domain/eform-delegation';
 import { RequestFlowReader } from './request-flow-reader';
 
 export interface ApproverOption {
@@ -104,6 +106,25 @@ export class ApproverDirectoryService {
         @InjectRepository(User) private readonly users: Repository<User>,
         private readonly reader: RequestFlowReader,
     ) {}
+
+    /** For the requester filling an E-Form (or Admin/OPS Support filing for someone else): all sites, target site first. */
+    async searchForRequester(
+        actor: { userId: string; role: UserRole },
+        query?: string,
+        requestedRequesterId?: string,
+    ): Promise<ApproverSearchResult> {
+        const target = await resolveTargetRequester(actor, requestedRequesterId, this.users);
+        if (target.isDelegated) {
+            return this.list({
+                siteId: target.requester.siteId ?? null,
+                excludeId: target.requester.id,
+                departmentId: target.requester.departmentId ?? null,
+                query,
+                allowAllSites: true,
+            });
+        }
+        return this.search(actor.userId, query);
+    }
 
     /** For the requester filling an E-Form: all sites (own site first), minus themself. */
     async search(actorId: string, query?: string): Promise<ApproverSearchResult> {

@@ -34,6 +34,7 @@ interface RequestFlowPanelProps {
     ticketTitle?: string;
     requesterId?: string;
     requesterName?: string;
+    createdBy?: { id: string; fullName: string } | null;
     slot?: 'bar' | 'float' | 'rail' | 'details' | 'document';
     /** Info tiket panel rendered in the right column of the desktop Rincian tab (`slot="details"`). */
     sideSlot?: React.ReactNode;
@@ -60,7 +61,7 @@ const DIALOG_ACTS: Record<string, RequestPanelDialog> = {
 };
 
 /** Hardware / E-Form ticket: the next-step bar, the progress, the items or access, the document, and every dialog behind a step. */
-export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', slot, sideSlot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
+export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', requesterId, requesterName = 'Pemohon', createdBy, slot, sideSlot, onOpenDocument, onJumpToBar, externalAction }: RequestFlowPanelProps) {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { data: view, isLoading, isError } = useRequestFlow(ticketId, true);
@@ -194,9 +195,19 @@ export function RequestFlowPanel({ ticketId, ticketNumber, ticketTitle = '', req
     const items = view.hardware?.items ?? [];
     const basket: BasketLine[] = basketFromItems(items);
 
+    const filer = view.createdBy ?? createdBy ?? null;
+    const isDelegatedTicket = Boolean(filer && filer.fullName && filer.id !== requesterId);
+    const countedUpload = view.eform?.signedUploads?.find((u) => u.status !== 'DISCARDED') ?? null;
+
     return (
         <div className={`req-panel${slot ? ` req-panel--${slot}` : ''}`}>
             {(showBar || showFloat) && view.eform?.canChangeSignedForm && <SignedFormInput inputRef={picker} label="Upload form ber-TTD" onFiles={uploadFiles} />}
+            {showBar && isDelegatedTicket && filer && (
+                <p className="req-delegation-line" role="status">
+                    Dibuat oleh {filer.fullName} untuk {requesterName}.
+                    {countedUpload?.uploadedByName ? ` Form ber-TTD diunggah oleh ${countedUpload.uploadedByName}.` : ''}
+                </p>
+            )}
             {showFloat && <NextStepFloatBar view={view} onAct={onAct} onJumpToBar={onJumpToBar} />}
             {showBar && (
                 <NextStepBar

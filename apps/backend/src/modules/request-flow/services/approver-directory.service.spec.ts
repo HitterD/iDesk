@@ -307,4 +307,32 @@ describe('ApproverDirectoryService', () => {
             expect(qb.where).not.toHaveBeenCalled();
         });
     });
+
+    describe('searchForRequester (delegated E-Form)', () => {
+        const TARGET_ID = '22222222-3333-4444-8555-666666666666';
+        const CREATOR_ID = '11111111-2222-4333-8444-555555555555';
+
+        it.each([
+            UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN, UserRole.AGENT_ORACLE, UserRole.AGENT_MOBILE_DEV, UserRole.MANAGER,
+        ])('refuses %s with ForbiddenException when requesterId differs from actor.userId', async (role) => {
+            const { service, qb } = setup({ id: TARGET_ID, siteId: 'site-jtb', departmentId: 'dep-it' }, []);
+            await expect(service.searchForRequester({ userId: CREATOR_ID, role }, 'gm', TARGET_ID)).rejects.toBeInstanceOf(ForbiddenException);
+            expect(qb.where).not.toHaveBeenCalled();
+        });
+
+        it('ranks by the target requester site/dept and excludes the target requester for ADMIN and OPS Support', async () => {
+            const users = makeDirectory().concat({
+                id: TARGET_ID, fullName: 'Target User', jobTitle: 'Staff', siteId: 'site-jtb', departmentId: 'dep-it',
+                isActive: true, department: { name: 'ICT' }, site: { code: 'JTB' },
+            });
+            for (const role of [UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT]) {
+                const { service, params } = setupSqlSim({ id: TARGET_ID, isActive: true, siteId: 'site-jtb', departmentId: 'dep-it' }, users);
+                const res = await service.searchForRequester({ userId: CREATOR_ID, role }, 'GM', TARGET_ID);
+                expect(params.actorId).toBe(TARGET_ID);
+                expect(params.siteId).toBe('site-jtb');
+                expect(params.departmentId).toBe('dep-it');
+                expect(res.items.map((x) => x.id)).toEqual(['u-gm-short', 'u-gm-long']);
+            }
+        });
+    });
 });

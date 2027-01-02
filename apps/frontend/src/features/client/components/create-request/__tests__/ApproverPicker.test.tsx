@@ -89,6 +89,15 @@ describe('ApproverPicker VPN 2027 search and keyboard UX', () => {
         expect(screen.getByText('Site pemohon ditampilkan lebih dulu.')).toBeInTheDocument();
     });
 
+    it('passes requesterId when searching on behalf of another user', async () => {
+        render(<ApproverPicker label="Kadep" requesterId="target-1" value={emptyApprover()} onChange={vi.fn()} />);
+        fireEvent.focus(screen.getByRole('combobox', { name: /^Kadep \*$/ }));
+        await screen.findByRole('listbox');
+        expect(api.get).toHaveBeenCalledWith('/request-flow/eform/approver-options', {
+            params: { q: undefined, requesterId: 'target-1' },
+        });
+    });
+
     it('reads X-Approver-Truncated header and warns when results are truncated', async () => {
         vi.mocked(api.get).mockResolvedValue({ data: PEOPLE, headers: { 'x-approver-truncated': 'true' } });
         render(<ApproverPicker label="Kadep" value={emptyApprover()} onChange={vi.fn()} />);

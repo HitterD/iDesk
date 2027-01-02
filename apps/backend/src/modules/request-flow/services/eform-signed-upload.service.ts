@@ -27,6 +27,7 @@ import { assertSiteAccess, resolveSiteScope } from '../../../shared/core/utils/s
 import { validateFileMagicBytes } from '../../../shared/core/validators/magic-bytes.validator';
 import type { AuthenticatedUser } from '../../auth/application/auth-user.types';
 import { REQUEST_DOCUMENT_VIEWER_ROLES, REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
+import { DELEGATION_MESSAGES, resolveTargetRequester } from '../domain/eform-delegation';
 import { periodError } from '../domain/eform-period';
 import { REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
@@ -133,6 +134,10 @@ export class EformSignedUploadService {
 
     /** Renders an unsaved draft E-Form PDF for inline preview or download prior to submission. */
     async previewDraftPdf(actor: AuthenticatedUser, dto: PreviewEformPdfDto): Promise<{ buffer: Buffer; fileName: string }> {
+        const target = await resolveTargetRequester(actor, dto.requesterId, this.userRepo);
+        if (target.isDelegated && dto.formType === EFormType.SYNOLOGY_NAS) {
+            throw new BadRequestException(DELEGATION_MESSAGES.nasDeferred);
+        }
         if (dto.formType !== EFormType.VPN && dto.kadiv) {
             throw new BadRequestException(KADIV_VPN_ONLY_MESSAGE);
         }
@@ -146,24 +151,30 @@ export class EformSignedUploadService {
             throw new BadRequestException(`Data isian terlalu besar (maks. ${PREVIEW_FORM_DATA_MAX_BYTES} byte)`);
         }
 
-        const user = await this.userRepo.findOne({
-            where: { id: actor.userId },
-            relations: ['department'],
-        });
+        const user = target.isDelegated
+            ? target.requester
+            : await this.userRepo.findOne({
+                where: { id: actor.userId },
+                relations: ['department'],
+            });
+        const requesterId = target.isDelegated ? target.requester.id : actor.userId;
+        const requesterName = target.isDelegated ? target.requester.fullName : (user?.fullName || actor.fullName);
         let requesterSignatureData: string | null = null;
-        if (dto.useSavedSignature && this.userSignatures) {
-            try {
-                const snap = await this.userSignatures.prepareSigningSnapshot({
-                    userId: actor.userId,
-                    useSavedSignature: true,
-                    signatureSource: 'saved',
-                });
-                requesterSignatureData = snap.signatureData;
-            } catch {
-                requesterSignatureData = null;
+        if (!target.isDelegated) {
+            if (dto.useSavedSignature && this.userSignatures) {
+                try {
+                    const snap = await this.userSignatures.prepareSigningSnapshot({
+                        userId: actor.userId,
+                        useSavedSignature: true,
+                        signatureSource: 'saved',
+                    });
+                    requesterSignatureData = snap.signatureData;
+                } catch {
+                    requesterSignatureData = null;
+                }
+            } else if (dto.signatureData?.startsWith('data:image/')) {
+                requesterSignatureData = dto.signatureData;
             }
-        } else if (dto.signatureData?.startsWith('data:image/')) {
-            requesterSignatureData = dto.signatureData;
         }
 
         const dept = dto.requesterDepartment?.trim() || user?.department?.name || '-';
@@ -180,9 +191,9 @@ export class EformSignedUploadService {
             id: 'draft-preview',
             formType: dto.formType,
             status: EFormStatus.DRAFT,
-            approvalMode: dto.formType !== EFormType.VPN && (dto.useAppApproval || dto.formType === EFormType.SYNOLOGY_NAS) ? 'IN_APP' : 'PAPER_UPLOAD',
-            requesterId: actor.userId,
-            requesterName: user?.fullName || actor.fullName,
+            approvalMode: dto.formType !== EFormType.VPN && (!target.isDelegated && dto.useAppApproval || dto.formType === EFormType.SYNOLOGY_NAS) ? 'IN_APP' : 'PAPER_UPLOAD',
+            requesterId,
+            requesterName,
             requesterEmail: user?.email ?? null,
             requesterJobTitle: dto.requesterJobTitle?.trim() || user?.jobTitle || 'Staff',
             requesterDepartment: dept,
@@ -193,7 +204,7 @@ export class EformSignedUploadService {
             documentNumber: null,
             createdAt: now,
             signatures: requesterSignatureData
-                ? [{ signerRole: 'REQUESTER', signatureData: requesterSignatureData, signerName: actor.fullName }]
+                ? [{ signerRole: 'REQUESTER', signatureData: requesterSignatureData, signerName: requesterName }]
                 : [],
         } as unknown as EFormRequest;
 

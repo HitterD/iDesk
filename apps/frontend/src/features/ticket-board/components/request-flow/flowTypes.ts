@@ -95,6 +95,8 @@ export interface RequestFlowView {
     revisions: FlowRevision[];
     viewerRoleInFlow: ViewerRoleInFlow;
     canCancel?: boolean;
+    /** Staff who filed this request on the requester's behalf; absent when the requester filed it. */
+    createdBy?: { id: string; fullName: string } | null;
     /** E-Form only: the access is given and the ticket is RESOLVED until it closes by itself. */
     resolved?: { autoCloseAt: string | null };
     /** E-Form only: who gave the access last, and when. */

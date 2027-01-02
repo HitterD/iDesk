@@ -72,6 +72,10 @@ interface EformRequestFormProps {
     signerRuleVersion?: SignerRuleVersion | null;
     /** Server-supplied `vpnRequired` from GET /request-flow/eform/signer-policy. */
     vpnRequired?: RequiredSigners | null;
+    /** Selected target requester ID when Admin/OPS Support files on someone's behalf. */
+    requesterId?: string;
+    isDelegated?: boolean;
+    creatorName?: string;
     today: string;
     renew?: RenewSource;
     edit?: { initial: EformForm; ticketId: string };
@@ -79,19 +83,25 @@ interface EformRequestFormProps {
     onCancel: () => void;
 }
 
+const DELEGATED_NAS_BLOCKER = 'Synology NAS atas nama user lain memerlukan pemeriksaan pemohon (serah-terima menyusul). Pilih jenis E-Form lain';
+
 /** Unified E-Form request form supporting VPN 2027 (3 columns: Kadep | Kadiv | GM) and legacy 2-slot forms. */
 export function EformRequestForm({
     userId, userName, userDepartment, userJobTitle = '',
     signerPolicy = 'STANDARD', signerRuleVersion = null, vpnRequired = null,
+    requesterId, isDelegated = false, creatorName,
     today, renew, edit, onSubmit, onCancel,
 }: EformRequestFormProps) {
+    const delegatedId = isDelegated && requesterId ? requesterId : undefined;
     const baseInitial = renew
         ? { ...renewalPrefill(renew, today, userDepartment), signerRuleVersion: renew.eform.formType === 'VPN' ? signerRuleVersion : null }
         : { ...emptyEform('VPN', today, signerRuleVersion), dept: userDepartment, jobTitle: userJobTitle };
-    const formDraftKey = edit ? `idesk:req-edit:${userId}:${edit.ticketId}` : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : 'eform');
-    const [restored] = useState(() => hasRequestDraft(formDraftKey));
+    const formDraftKey = edit
+        ? `idesk:req-edit:${userId}:${edit.ticketId}`
+        : draftKey(userId, renew ? `eform-renew-${renew.ticketId}` : delegatedId ? `eform-for-${delegatedId}` : 'eform');
+    const [restored] = useState(() => !delegatedId && hasRequestDraft(formDraftKey));
     const [legacyDraftNotice] = useState(() => {
-        if (edit || !signerRuleVersion) return false;
+        if (edit || delegatedId || !signerRuleVersion) return false;
         try {
             const raw = localStorage.getItem(formDraftKey);
             if (!raw) return false;
@@ -142,7 +152,8 @@ export function EformRequestForm({
     };
 
     const first = efFirstMissing(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired);
-    const blocker = first?.problem ?? '';
+    const delegatedNasBlocked = Boolean(delegatedId && activeForm.kind === 'SYNOLOGY_NAS');
+    const blocker = delegatedNasBlocked ? DELEGATED_NAS_BLOCKER : (first?.problem ?? '');
     const problems = new Map(efSectionProblems(activeForm, Boolean(edit), userName, userId, signerPolicy, vpnRequired));
     const required = requiredSigners(signerPolicy, activeForm.kind, activeForm.signerRuleVersion, vpnRequired);
     const signerConflict = approverConflict(activeForm, userName, userId);
@@ -170,6 +181,13 @@ export function EformRequestForm({
     const rootRef = useRef<HTMLDivElement>(null);
 
     const showMissing = () => {
+        if (delegatedNasBlocked) {
+            const el = rootRef.current?.querySelector<HTMLElement>('[data-sec="kind"]');
+            el?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+            el?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+            setAttn('kind');
+            return;
+        }
         if (!first) return;
         if (first.section === 'approvers') setSubmitAttempted(true);
         const id = sectionOf(first.section);
@@ -200,9 +218,9 @@ export function EformRequestForm({
         }
         setBusy(true);
         try {
-            const payload = toEformPayload(activeForm, userName, Boolean(edit));
+            const payload = toEformPayload(activeForm, userName, Boolean(edit), delegatedId);
             await (signedFiles.length > 0 && !isLegacyFlow && !edit ? onSubmit(payload, signedFiles) : onSubmit(payload));
-            if (activeForm.signatureSelection?.saveForNext) notifySavedSignatureChanged();
+            if (!delegatedId && activeForm.signatureSelection?.saveForNext) notifySavedSignatureChanged();
             if (!edit) clearDraft();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Gagal mengirim permintaan. Coba lagi.');
@@ -240,6 +258,11 @@ export function EformRequestForm({
                 )) : (
                     <div className="req-kindgrid req-kindgrid--create" role="group" aria-label="Jenis akses">
                         {EFORM_KINDS.flatMap(({ kinds }) => kinds.map(kindButton))}
+                    </div>
+                )}
+                {!edit && delegatedNasBlocked && (
+                    <div className="req-banner ef-nas-deferred" role="status">
+                        Synology NAS atas nama user lain memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon (fitur serah-terima menyusul). Pilih jenis E-Form lain atau minta pemohon mengajukan langsung.
                     </div>
                 )}
                 {!edit && (kindChosen
@@ -290,7 +313,14 @@ export function EformRequestForm({
                     </p>
                 )}
                 <div className="req-period__dates">
-                    <EformIdentityFields dept={activeForm.dept} division={activeForm.division} jobTitle={activeForm.jobTitle} onChange={patch} hint={!edit} />
+                    <EformIdentityFields
+                        dept={activeForm.dept}
+                        division={activeForm.division}
+                        jobTitle={activeForm.jobTitle}
+                        onChange={patch}
+                        hint={!edit}
+                        hintText={delegatedId ? `Terisi otomatis dari profil ${userName}${creatorName ? ` (dibuat oleh ${creatorName})` : ''}; bisa diubah bila berbeda.` : undefined}
+                    />
                 </div>
             </Section>
 
@@ -303,6 +333,7 @@ export function EformRequestForm({
                                 label="Kadep"
                                 optional={!oneOfActive}
                                 badgeText={kadepBadge}
+                                requesterId={delegatedId}
                                 value={activeForm.manager ?? emptyApprover()}
                                 onChange={(manager) => patch({ manager })}
                             />
@@ -310,20 +341,22 @@ export function EformRequestForm({
                                 label="Kadiv"
                                 optional={!oneOfActive}
                                 badgeText={kadivBadge}
+                                requesterId={delegatedId}
                                 value={activeForm.kadiv ?? emptyApprover()}
                                 onChange={(kadiv) => patch({ kadiv })}
                             />
                             <ApproverPicker
                                 label="GM"
                                 optional={!required.gm}
+                                requesterId={delegatedId}
                                 value={activeForm.gm ?? emptyApprover()}
                                 onChange={(gm) => patch({ gm })}
                             />
                         </div>
                     ) : (
                         <div className="apk-grid">
-                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} value={activeForm.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
-                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[1]} optional={!required.gm} value={activeForm.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
+                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[0]} optional={!required.manager} hint={FIRST_SIGNER_RULE} requesterId={delegatedId} value={activeForm.manager ?? emptyApprover()} onChange={(manager) => patch({ manager })} />
+                            <ApproverPicker label={approverSlotLabels(activeForm.kind)[1]} optional={!required.gm} requesterId={delegatedId} value={activeForm.gm ?? emptyApprover()} onChange={(gm) => patch({ gm })} />
                         </div>
                     )}
                     {showApproverAlert && <p role="alert" className="req-dialog__error">{approverAlertText}</p>}
@@ -335,13 +368,25 @@ export function EformRequestForm({
                     <TermsGate kindLabel={LABEL[activeForm.kind]} accepted={activeForm.terms} onAccept={(terms) => patch({ terms })} />
 
                     {isLegacyFlow ? (
-                        <div className="req-sig">
-                            <SignaturePicker
-                                signerName={userName}
-                                submitActionLabel="Kirim permintaan"
-                                onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
-                            />
-                        </div>
+                        delegatedId ? (
+                            <div className="opt-sig ef-sig-disabled" role="note">
+                                <div className="opt-sig__head">
+                                    <b>TTD pemohon di form</b>
+                                    <span className="opt-tag">Tidak ditempel</span>
+                                </div>
+                                <small>
+                                    TTD pemohon tidak ditempel saat membuat E-Form untuk user lain. Pemohon akan menandatangani form ber-TTD sebelum diunggah.
+                                </small>
+                            </div>
+                        ) : (
+                            <div className="req-sig">
+                                <SignaturePicker
+                                    signerName={userName}
+                                    submitActionLabel="Kirim permintaan"
+                                    onChange={(sel) => patch({ signatureSelection: sel, signature: sel?.signatureData ?? null })}
+                                />
+                            </div>
+                        )
                     ) : (
                         <EformApplicantSigCard
                             signerName={userName}
@@ -350,6 +395,7 @@ export function EformRequestForm({
                             savedPreviewUrl={savedSig.previewUrl}
                             signature={activeForm.signature}
                             useSavedSignature={Boolean(activeForm.useSavedSignatureOpt)}
+                            disabledForDelegation={Boolean(delegatedId)}
                             onChange={patch}
                         />
                     )}
@@ -375,7 +421,7 @@ export function EformRequestForm({
                             </div>
                         )}
                         <EformSignedUploadBox files={signedFiles} onChange={(next) => { setError(''); setSignedFiles(next); }} />
-                        <EformPdfPreviewCard kind={activeForm.kind} payload={toPreviewPdfPayload(activeForm)} />
+                        <EformPdfPreviewCard kind={activeForm.kind} payload={toPreviewPdfPayload(activeForm, delegatedId)} />
                     </div>
                 </Section>
             )}

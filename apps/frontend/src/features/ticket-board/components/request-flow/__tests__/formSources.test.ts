@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowRevision, RequestFlowView, SignedUploadVersion } from '../flowTypes';
-import { formSources, paperWarning, storedSources, usableUploads } from '../formSources';
+import { formOrigin, formSources, paperWarning, storedSources, usableUploads } from '../formSources';
 import { grantsWithForm } from '../requestFinalStep';
 
 const upload = (version: number, status: SignedUploadVersion['status']): SignedUploadVersion => ({
@@ -67,5 +67,13 @@ describe('grantsWithForm: which requests are finished with "Berikan akses"', () 
         ['hardware', view({ kind: 'HARDWARE', phase: 'appr_gm' }), false],
     ])('%s: %#', (_name, request, expected) => {
         expect(grantsWithForm(request)).toBe(expected);
+    });
+});
+
+describe('formOrigin uploader attribution', () => {
+    it('shows uploader name for direct upload and when a chat file was attached by someone else', () => {
+        expect(formOrigin({ uploadedByName: 'Nadia Kusuma', files: [{ id: 'f1', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 }] })).toBe('Upload Nadia Kusuma');
+        expect(formOrigin({ uploadedByName: 'Nadia Kusuma', files: [{ id: 'f2', fileName: 'b.pdf', mimeType: 'application/pdf', sizeBytes: 10, chat: { path: '/x.pdf', senderName: 'Rina Kirana' } }] })).toBe('Chat Rina Kirana · diunggah Nadia Kusuma');
+        expect(formOrigin({ uploadedByName: 'Rina Kirana', files: [{ id: 'f3', fileName: 'c.pdf', mimeType: 'application/pdf', sizeBytes: 10, chat: { path: '/y.pdf', senderName: 'Rina Kirana' } }] })).toBe('Chat Rina Kirana');
     });
 });

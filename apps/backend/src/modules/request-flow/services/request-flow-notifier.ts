@@ -8,6 +8,7 @@ import { Notification, NotificationType } from '../../notifications/entities/not
 import { NotificationCenterService } from '../../notifications/notification-center.service';
 import { ICT_ROLES } from '../../eform-request/eform-roles.constants';
 import { User } from '../../users/entities/user.entity';
+import { UserRole } from '../../users/enums/user-role.enum';
 import type { ApprovalStep } from '../domain/approval-phase';
 import { labelsOfFlow, usesVpnLabels } from '../domain/approver-labels';
 import type { RequestKind } from '../domain/request-kind';
@@ -54,6 +55,39 @@ export class RequestFlowNotifier {
         // A reminder is meant to be repeated: it counts as a new notice once per hour, while a retry inside the hour is still one.
         const window = reminder ? String(Math.floor(this.now() / REMINDER_WINDOW_MS)) : '';
         await this.send(userId, ASK_TYPE[ctx.kind], title, message, ctx, window);
+    }
+
+    /** Notifies the target requester in-app when Admin/OPS Support filed an E-Form on their behalf (receipt email comes from TicketNotificationListener). */
+    async tellCreatedOnBehalf(params: {
+        ticketId: string;
+        ticketNumber: string;
+        title: string;
+        requesterId: string;
+        requesterRole: UserRole;
+        creatorName: string;
+        needsSignedForm: boolean;
+    }): Promise<void> {
+        const nextHint = params.needsSignedForm
+            ? 'Silakan periksa, unduh/cetak, tanda tangani, lalu unggah form ber-TTD.'
+            : 'Permintaan diteruskan ke tim ICT.';
+        const id = createHash('sha256')
+            .update(['created-on-behalf', params.ticketId, params.requesterId].join('|'))
+            .digest('hex');
+        const notifId = `${id.slice(0, 8)}-${id.slice(8, 12)}-4${id.slice(13, 16)}-a${id.slice(17, 20)}-${id.slice(20, 32)}`;
+        try {
+            await this.notifications.send({
+                id: notifId,
+                userId: params.requesterId,
+                type: NotificationType.TICKET_UPDATED,
+                title: 'E-Form dibuatkan untuk Anda',
+                message: `${params.creatorName} membuat ${params.title} (${params.ticketNumber}) untuk Anda. ${nextHint}`,
+                ticketId: params.ticketId,
+                referenceId: `delegated_${params.ticketId}`,
+                link: params.requesterRole === UserRole.USER ? `/client/tickets/${params.ticketId}` : `/tickets/${params.ticketId}`,
+            });
+        } catch (err: any) {
+            this.logger.warn(`In-app delegated-create notice for ticket ${params.ticketId} failed: ${err?.message ?? err}`);
+        }
     }
 
     /** The requester hears of a step that concerns them (returned to IT, approved). */

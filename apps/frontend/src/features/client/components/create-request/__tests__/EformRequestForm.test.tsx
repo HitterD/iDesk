@@ -452,4 +452,48 @@ describe('EformRequestForm VPN 2027', () => {
             URL.revokeObjectURL = origRevoke;
         }
     });
+
+    it('hides creator signature controls and blocks Synology NAS when filing for another user', async () => {
+        const onSubmit = vi.fn(async () => undefined);
+        render(
+            <EformRequestForm
+                {...props2027}
+                userId="target-1"
+                userName="Rina Kirana"
+                userDepartment="Penjualan"
+                userJobTitle="Manager Penjualan"
+                signerPolicy="GM_ONLY"
+                requesterId="target-1"
+                isDelegated
+                creatorName="Nadia Kusuma"
+                onSubmit={onSubmit}
+                onCancel={vi.fn()}
+            />,
+        );
+        expect(screen.queryByRole('button', { name: /Unggah gambar TTD/i })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Gambar TTD/i })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Pakai TTD tersimpan/i })).toBeNull();
+        expect(screen.getByText(/TTD pemohon tidak ditempel saat membuat E-Form untuk user lain/i)).toBeInTheDocument();
+
+        click('Synology NAS');
+        expect(screen.getByText(/memerlukan pemeriksaan, tanda tangan, dan pengiriman langsung oleh pemohon/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Kirim permintaan' })).toHaveAttribute('aria-disabled', 'true');
+        click('Kirim permintaan');
+        expect(onSubmit).not.toHaveBeenCalled();
+
+        click('VPN');
+        fireEvent.click(screen.getByRole('radio', { name: /Akses jaringan kantor/ }));
+        click('+1 bln');
+        fireEvent.change(screen.getByLabelText('Keperluan'), { target: { value: 'Periksa stok cabang' } });
+        acceptTerms();
+        fireEvent.focus(screen.getByRole('combobox', { name: /^GM \*$/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /Bimo Hartanto/ }));
+        click('Kirim permintaan');
+        await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+        const sent = onSubmit.mock.calls[0][0] as unknown as Record<string, unknown>;
+        expect(sent.requesterId).toBe('target-1');
+        expect(sent.requesterName).toBe('Rina Kirana');
+        expect(sent).not.toHaveProperty('signatureData');
+        expect(sent).not.toHaveProperty('useSavedSignature');
+    });
 });

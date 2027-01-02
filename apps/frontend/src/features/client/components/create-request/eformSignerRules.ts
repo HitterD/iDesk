@@ -22,6 +22,7 @@ export interface ServerSignerPolicyResponse {
     vpnRuleVersion?: SignerRuleVersion;
     vpnRequired?: RequiredSigners;
     slotMapping?: { manager: 'Kadep'; kadiv: 'Kadiv'; gm: 'GM' };
+    requester?: { id: string; fullName: string; jobTitle: string; department: string; site: string };
 }
 
 export const APPROVER_TEXT_MIN = 2;

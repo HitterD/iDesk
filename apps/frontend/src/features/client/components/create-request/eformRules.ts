@@ -249,9 +249,9 @@ function typeData(form: EformForm, editing: boolean): Record<string, unknown> {
 }
 
 /** Body of POST /request-flow/eform/preview-pdf (whitelisted DTO fields only). */
-export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
+export function toPreviewPdfPayload(form: EformForm, requesterId?: string): Record<string, unknown> {
     const legacy = isLegacyEform(form);
-    const optSig = !legacy
+    const optSig = !legacy && !requesterId
         ? (form.useSavedSignatureOpt
             ? { useSavedSignature: true }
             : form.signature && form.signatureSourceOpt
@@ -259,6 +259,7 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
             : {})
         : {};
     return {
+        ...(requesterId ? { requesterId } : {}),
         formType: form.kind,
         requesterDepartment: form.dept.trim() || undefined,
         requesterDivision: form.division.trim() || undefined,
@@ -273,16 +274,18 @@ export function toPreviewPdfPayload(form: EformForm): Record<string, unknown> {
             ...(form.acct === 'EXISTING' && form.acctName.trim() ? { synologyAccountName: form.acctName.trim() } : {}),
             selectedNasServers: form.servers,
         } : {}),
-        useAppApproval: Boolean(form.useAppApproval),
+        useAppApproval: requesterId ? false : Boolean(form.useAppApproval),
         ...approversPayload(form),
         ...optSig,
     };
 }
 
 /** The body of POST /request-flow/eform. */
-export function toEformPayload(form: EformForm, requesterName: string, editing = false): Record<string, unknown> {
+export function toEformPayload(form: EformForm, requesterName: string, editing = false, requesterId?: string): Record<string, unknown> {
     const legacy = isLegacyEform(form);
-    const sigPayload = legacy
+    const sigPayload = requesterId
+        ? {}
+        : legacy
         ? toSignaturePayload(
             form.signatureSelection ??
                 (form.signature
@@ -296,6 +299,7 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
         : {};
 
     return {
+        ...(requesterId && !editing ? { requesterId } : {}),
         formType: form.kind,
         requesterName,
         requesterDepartment: form.dept.trim(),
@@ -312,7 +316,7 @@ export function toEformPayload(form: EformForm, requesterName: string, editing =
             selectedNasServers: form.servers,
         } : {}),
         termsAccepted: form.terms,
-        ...(!editing ? { useAppApproval: Boolean(form.useAppApproval) } : {}),
+        ...(!editing ? { useAppApproval: requesterId ? false : Boolean(form.useAppApproval) } : {}),
         ...(!needsApprovers(form.kind) && legacy && form.managerId ? { managerId: form.managerId } : {}),
         ...(editing ? {} : approversPayload(form)),
         ...sigPayload,

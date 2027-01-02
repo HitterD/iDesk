@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { EFormType } from '../../eform-request/entities/eform-request.entity';
@@ -74,7 +74,7 @@ function setup() {
         submitWith: jest.fn(async () => ({ id: 'hr-1', status: 'SUBMITTED' })),
     };
     const eform = { createForTicket: jest.fn(async () => ({ id: 'ef-1', documentNumber: 'F/ICT/04/0120' })) };
-    const userRepo = { exists: jest.fn(async () => true), findOne: jest.fn(async ({ where }: any) => PEOPLE[where.id] ?? null) };
+    const userRepo = { exists: jest.fn(async () => true), findOne: jest.fn(async ({ where }: any): Promise<any> => PEOPLE[where.id] ?? null) };
     const service = new RequestFlowService(ticketCreate as any, hardware as any, eform as any, userRepo as any);
     return { service, manager, ticketCreate, hardware, eform, userRepo, saved };
 }
@@ -463,5 +463,145 @@ describe('CreateEformTicketDto signature', () => {
 
         expect(eform.createForTicket).toHaveBeenCalledWith(expect.anything(), 'u-1', 'Leony Rustandy', expect.objectContaining({ signatureData: SIGNATURE }), 't-1', GM_ID);
         expect(saved.messages[0].systemEvent).toMatchObject({ signatureSource: 'saved' });
+    });
+});
+
+describe('RequestFlowService delegated E-Form creation (PR 3)', () => {
+    const TARGET_ID = '22222222-3333-4444-8555-666666666666';
+    const CREATOR_ID = '11111111-2222-4333-8444-555555555555';
+    const targetUser = {
+        id: TARGET_ID,
+        fullName: 'Rina Kirana',
+        email: 'rina@example.test',
+        role: UserRole.USER,
+        isActive: true,
+        siteId: 'site-bdg',
+        departmentId: 'dept-sales',
+        jobTitle: 'Manager Penjualan',
+        employeeId: '10999',
+        eformSignerMode: 'AUTO',
+        department: { name: 'Penjualan' },
+        site: { code: 'BDG', name: 'Bandung' },
+    };
+    const creator = (role: UserRole) => ({ userId: CREATOR_ID, username: 'nadia', role, fullName: 'Nadia Kusuma', siteId: 'site-spj' });
+
+    function delegatedSetup(targetOverride: Record<string, unknown> | null = targetUser) {
+        const w = setup();
+        const notifier = { tellCreatedOnBehalf: jest.fn(async () => undefined) };
+        const userSignatures = {
+            prepareSigningSnapshot: jest.fn(async () => ({ signatureData: SIGNATURE, source: 'saved' as const, shouldSaveForNext: true })),
+            commitSavedSignatureIfRequested: jest.fn(async () => true),
+        };
+        w.userRepo.findOne.mockImplementation(async ({ where }: any) => {
+            if (where.id === TARGET_ID) return targetOverride;
+            return PEOPLE[where.id] ?? null;
+        });
+        w.ticketCreate.createTicketWithin.mockImplementation(async (creatorId: string, dto: any, fill: any) => {
+            const ticket = { id: 't-del', ticketNumber: '020127-SLS-0001', createdById: creatorId === TARGET_ID ? null : creatorId, siteId: 'site-bdg' };
+            const reqUser = targetOverride ?? { id: TARGET_ID, fullName: 'Unknown' };
+            await fill(w.manager, ticket, reqUser);
+            return ticket;
+        });
+        const svc = new RequestFlowService(w.ticketCreate as any, w.hardware as any, w.eform as any, w.userRepo as any, userSignatures as any, notifier as any);
+        return { ...w, svc, notifier, userSignatures };
+    }
+
+    it.each([
+        UserRole.USER, UserRole.AGENT, UserRole.AGENT_ADMIN, UserRole.AGENT_ORACLE, UserRole.AGENT_MOBILE_DEV, UserRole.MANAGER,
+    ])('rejects %s trying to create E-Form or query signerPolicy for another user with 403', async (role) => {
+        const { svc, ticketCreate } = delegatedSetup();
+        await expect(svc.signerPolicy(creator(role), TARGET_ID)).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(svc.createEform(creator(role), eformBody({ requesterId: TARGET_ID }))).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(svc.createEform(creator(role), eformBody({ requesterId: TARGET_ID, formType: EFormType.SYNOLOGY_NAS, endDate: undefined, signatureData: undefined }))).rejects.toBeInstanceOf(ForbiddenException);
+        expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+    });
+
+    it('rejects SYNOLOGY_NAS and useAppApproval when delegated by ADMIN or OPS Support', async () => {
+        for (const role of [UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT]) {
+            const { svc, ticketCreate } = delegatedSetup();
+            await expect(svc.createEform(creator(role), eformBody({
+                requesterId: TARGET_ID, formType: EFormType.SYNOLOGY_NAS, endDate: undefined, signatureData: undefined,
+            }))).rejects.toThrow(/Synology NAS/i);
+            await expect(svc.createEform(creator(role), eformBody({
+                requesterId: TARGET_ID, formType: EFormType.WEBSITE, endDate: undefined, useAppApproval: true, signatureData: undefined,
+            }))).rejects.toThrow(/alur persetujuan aplikasi/i);
+            expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+        }
+    });
+
+    it('computes signerPolicy from target requester and returns safe summary without NIK or email', async () => {
+        const { svc } = delegatedSetup();
+        const res = await svc.signerPolicy(creator(UserRole.AGENT_OPERATIONAL_SUPPORT), TARGET_ID);
+        expect(res).toEqual({
+            policy: 'GM_ONLY',
+            vpnRuleVersion: 'VPN_2027',
+            vpnRequired: { manager: false, kadiv: false, gm: true, oneOfManagerOrKadiv: false },
+            slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+            requester: { id: TARGET_ID, fullName: 'Rina Kirana', jobTitle: 'Manager Penjualan', department: 'Penjualan', site: 'BDG' },
+        });
+        expect(JSON.stringify(res)).not.toContain('10999');
+        expect(JSON.stringify(res)).not.toContain('rina@example.test');
+    });
+
+    it.each([UserRole.ADMIN, UserRole.AGENT_OPERATIONAL_SUPPORT])(
+        '%s creates delegated VPN_2027 using target policy, never attaches creator signature, records creator, and notifies target',
+        async (role) => {
+            const { svc, ticketCreate, eform, saved, notifier, userSignatures } = delegatedSetup();
+            const res = await svc.createEform(creator(role), eformBody({
+                requesterId: TARGET_ID,
+                requesterName: 'Spoofed Name',
+                manager: undefined,
+                gm: { userId: GM_ID },
+                signatureData: SIGNATURE,
+                useSavedSignature: true,
+                saveForNext: true,
+                signatureSource: 'saved',
+            }));
+
+            expect(res).toEqual({ ticketId: 't-del', ticketNumber: '020127-SLS-0001' });
+            expect(ticketCreate.createTicketWithin).toHaveBeenCalledWith(
+                CREATOR_ID,
+                expect.objectContaining({ requesterId: TARGET_ID, title: 'Akses VPN', ticketType: TicketType.EFORM_REQUEST }),
+                expect.any(Function),
+            );
+            expect(eform.createForTicket).toHaveBeenCalledWith(
+                expect.anything(),
+                TARGET_ID,
+                'Rina Kirana',
+                expect.objectContaining({ requesterName: 'Rina Kirana', signatureData: undefined, approvalMode: 'PAPER_UPLOAD', requiresGm: true, withoutSignedForm: false }),
+                't-del',
+                GM_ID,
+            );
+            expect(userSignatures.prepareSigningSnapshot).not.toHaveBeenCalled();
+            expect(userSignatures.commitSavedSignatureIfRequested).not.toHaveBeenCalled();
+            expect(saved.flows[0]).toMatchObject({ signerPolicy: 'GM_ONLY', signerRuleVersion: 'VPN_2027', route: 'MANAGER_GM', gmId: GM_ID });
+            expect(saved.revisions[0]).toMatchObject({ actorId: CREATOR_ID, label: expect.stringContaining('Dibuat oleh Nadia Kusuma untuk Rina Kirana') });
+            expect(saved.messages[0]).toMatchObject({ senderId: CREATOR_ID, content: 'System: Nadia Kusuma membuat E-Form Request untuk Rina Kirana' });
+            expect(saved.messages[0].systemEvent).not.toHaveProperty('signatureSource');
+            expect(notifier.tellCreatedOnBehalf).toHaveBeenCalledWith({
+                ticketId: 't-del',
+                ticketNumber: '020127-SLS-0001',
+                title: 'Akses VPN',
+                requesterId: TARGET_ID,
+                requesterRole: UserRole.USER,
+                creatorName: 'Nadia Kusuma',
+                needsSignedForm: true,
+            });
+        },
+    );
+
+    it('rejects self-picking the target requester as signer when delegated', async () => {
+        const { svc, ticketCreate } = delegatedSetup();
+        await expect(svc.createEform(creator(UserRole.ADMIN), eformBody({
+            requesterId: TARGET_ID,
+            manager: undefined,
+            gm: { userId: TARGET_ID },
+        }))).rejects.toThrow(/diri sendiri|pemohon sendiri/i);
+        expect(ticketCreate.createTicketWithin).not.toHaveBeenCalled();
+    });
+
+    it('accepts requesterId in CreateEformTicketDto and validates UUID format', async () => {
+        expect(await dtoErrors(CreateEformTicketDto, eformBody({ requesterId: TARGET_ID }))).toEqual([]);
+        expect(await dtoErrors(CreateEformTicketDto, eformBody({ requesterId: 'not-a-uuid' }))).toContain('requesterId');
     });
 });

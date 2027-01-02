@@ -18,3 +18,13 @@ ul.ho-why { margin: 0 0 8px; padding-left: 18px; color: var(--req-danger, #b4530
 .req-warn__ic svg { width: 16px; height: 16px; }
 .req-warn--info { background: hsl(var(--req-navy-bg)); color: hsl(var(--idesk-text)); }
 .req-warn--info .req-warn__ic { background: hsl(var(--req-navy)); color: #fff; }
+
+.req-delegation-line {
+    margin: 0;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: hsl(var(--muted-foreground));
+    background: hsl(var(--card));
+    border-bottom: 1px solid hsl(var(--border));
+}

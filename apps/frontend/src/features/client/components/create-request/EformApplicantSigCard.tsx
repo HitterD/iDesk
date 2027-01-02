@@ -11,6 +11,8 @@ interface EformApplicantSigCardProps {
     savedPreviewUrl: string | null;
     signature: string | null;
     useSavedSignature: boolean;
+    /** When filing on behalf of another user, creator signature controls are hidden so creator signature never attaches. */
+    disabledForDelegation?: boolean;
     onChange: (change: Partial<Pick<EformForm, 'signature' | 'signatureSourceOpt' | 'useSavedSignatureOpt'>>) => void;
 }
 
@@ -25,12 +27,27 @@ export function EformApplicantSigCard({
     savedPreviewUrl,
     signature,
     useSavedSignature,
+    disabledForDelegation = false,
     onChange,
 }: EformApplicantSigCardProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [drawing, setDrawing] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+
+    if (disabledForDelegation) {
+        return (
+            <div className="opt-sig ef-sig-disabled" role="note">
+                <div className="opt-sig__head">
+                    <b>TTD pemohon di form</b>
+                    <span className="opt-tag">Tidak ditempel</span>
+                </div>
+                <small>
+                    TTD pemohon tidak ditempel saat membuat E-Form untuk user lain. Pemohon akan menandatangani form ber-TTD sebelum diunggah.
+                </small>
+            </div>
+        );
+    }
 
     const activePreview = useSavedSignature ? savedPreviewUrl : signature;
 

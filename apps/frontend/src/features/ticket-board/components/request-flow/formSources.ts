@@ -27,9 +27,16 @@ export function usableUploads(uploads: SignedUploadVersion[] | undefined): Signe
 export const signedFormName = ({ files }: Pick<SignedUploadVersion, 'files'>): string =>
     `${files[0]?.fileName ?? 'Form ber-TTD'}${files.length > 1 ? ` (${files.length} file)` : ''}`;
 
-/** Where the form came from: the chat (and who sent it there) or an upload. */
-export const formOrigin = (upload: Pick<SignedUploadVersion, 'files' | 'uploadedByName'>): string =>
-    upload.files[0]?.chat ? `Chat ${upload.files[0].chat.senderName}` : `Upload ${upload.uploadedByName ?? 'pemohon'}`;
+/** Where the form came from: the chat (and who sent/attached it) or an upload. */
+export const formOrigin = (upload: Pick<SignedUploadVersion, 'files' | 'uploadedByName'>): string => {
+    const chatSender = upload.files[0]?.chat?.senderName;
+    if (chatSender) {
+        return upload.uploadedByName && upload.uploadedByName !== chatSender
+            ? `Chat ${chatSender} · diunggah ${upload.uploadedByName}`
+            : `Chat ${chatSender}`;
+    }
+    return `Upload ${upload.uploadedByName || 'pemohon'}`;
+};
 
 export function uploadSource(upload: Pick<SignedUploadVersion, 'id' | 'createdAt' | 'files' | 'uploadedByName'>, uploaderName: string): StoredSource {
     const [first] = upload.files;
