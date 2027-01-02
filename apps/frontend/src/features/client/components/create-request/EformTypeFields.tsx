@@ -30,7 +30,7 @@ export function EformTypeFields({ form, patch }: Props) {
                         ))}
                     </div>
                     {form.need === 'REMOTE' && <label className="req-dialog__field">
-                        <span>Hostname PC kantor <em>(opsional)</em></span>
+                        <span>Hostname PC kantor <em>(tidak wajib)</em></span>
                         <input value={form.host} maxLength={VPN_HOSTNAME_MAX} placeholder="PC-QC-0024" onChange={(e) => patch({ host: e.target.value })} />
                     </label>}
                 </>
@@ -44,7 +44,7 @@ export function EformTypeFields({ form, patch }: Props) {
                 <>
                     <label className="req-dialog__field"><span>Hostname PC *</span><input aria-label="Hostname PC" value={form.host} onChange={(e) => patch({ host: e.target.value })} /></label>
                     <Seg label="Akses USB" value={form.usb} options={[['RO', 'Baca saja'], ['RW', 'Baca & tulis']]} onChange={(usb) => patch({ usb })} />
-                    <label className="req-dialog__field"><span>Keterangan flashdisk</span><input aria-label="Keterangan flashdisk" placeholder="Merek, kapasitas, nomor seri (opsional)" value={form.fdInfo} onChange={(e) => patch({ fdInfo: e.target.value })} /></label>
+                    <label className="req-dialog__field"><span>Keterangan flashdisk</span><input aria-label="Keterangan flashdisk" placeholder="Merek, kapasitas, nomor seri (tidak wajib)" value={form.fdInfo} onChange={(e) => patch({ fdInfo: e.target.value })} /></label>
                 </>
             );
         case 'EMAIL':
@@ -121,7 +121,7 @@ function NasFields({ form, patch }: Props) {
                     ))}
                 </ul>
             )}
-            <label className="req-dialog__field"><span>Screenshot folder (opsional, maks {SHOTS_MAX})</span>
+            <label className="req-dialog__field"><span>Screenshot folder (tidak wajib, maks {SHOTS_MAX})</span>
                 <input ref={fileInput} type="file" accept="image/*" multiple aria-label="Screenshot folder" disabled={uploading} onChange={(e) => void upload(e.target.files)} />
                 {form.shotUrls.length > 0 && <small>{form.shotUrls.length} screenshot terlampir</small>}
             </label>

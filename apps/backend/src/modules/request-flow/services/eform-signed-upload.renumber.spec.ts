@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename } from 'path';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
@@ -120,5 +121,26 @@ describe('EformSignedUploadService.renumberLatest', () => {
         await expect(service.getFile(viewer, TID, UPID, PDF_ID)).resolves.toMatchObject({ fileName: 'Form VPN (asli).pdf' });
         expect((await service.getFile(viewer, TID, UPID, PDF_ID)).path).toContain(PDF_STORED);
         expect((await service.getFile(viewer, TID, UPID, 'stamped-1')).path).toContain(stamped.storedName);
+    });
+
+    it('keeps a digitally signed PDF untouched during renumber and downloadable with its original bytes', async () => {
+        const signedBytes = Buffer.concat([await generated(), Buffer.from('\n% /Type /Sig /ByteRange [0 1 2 3]\n')]);
+        const shaBefore = createHash('sha256').update(signedBytes).digest('hex');
+        const digitalMeta: SignedUploadFileMeta = { ...pdfMeta, fileName: 'Form VPN Digital.pdf', sizeBytes: signedBytes.length };
+        const { service, manager, disk } = setup([digitalMeta], { [PDF_STORED]: signedBytes });
+
+        await expect(service.renumberLatest('ef-1', OLD_NO, NEW_NO, 'it-1')).resolves.toEqual({ version: 2, updated: 0, skipped: 1 });
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(createHash('sha256').update(disk[PDF_STORED]).digest('hex')).toBe(shaBefore);
+
+        const ctx = { eform: { id: 'ef-1' }, requesterId: 'req-1', flow: { managerId: null, kadivId: null, gmId: null }, ticket: { siteId: 'site-1' } };
+        const reader = { load: jest.fn(async () => ctx) };
+        const dlService = new EformSignedUploadService(
+            { manager } as never, reader as never, {} as never, {} as never, {} as never, {} as never,
+        );
+        const file = await dlService.getFile({ userId: 'it-1', role: UserRole.AGENT, siteId: 'site-1' }, TID, UPID, PDF_ID);
+        expect(file.fileName).toBe('Form VPN Digital.pdf');
+        expect(file.path).toContain(PDF_STORED);
+        expect(createHash('sha256').update(disk[PDF_STORED]).digest('hex')).toBe(shaBefore);
     });
 });

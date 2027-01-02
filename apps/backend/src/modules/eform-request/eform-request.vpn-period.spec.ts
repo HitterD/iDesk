@@ -6,6 +6,7 @@ import { EFormStatus, EFormType } from './entities/eform-request.entity';
 const SITE = 'site-spj';
 const ICT = { role: UserRole.ADMIN, siteId: SITE };
 const PERMANENT_REFUSED = 'VPN tidak boleh permanen. Buat pengajuan baru dengan tanggal selesai (maksimal 12 bulan).';
+const LEGACY_VPN_REFUSED = 'Pengajuan VPN baru melalui jalur lama tidak lagi diterima karena wajib mengikuti ketentuan TTD 2027. Gunakan alur pengajuan E-Form terbaru (POST /request-flow/eform).';
 
 /** The legacy `/eform-request` routes: no screen uses them to write, but the API still answers. VPN only. */
 describe('EFormRequestService: VPN is never permanent on the legacy routes', () => {
@@ -43,18 +44,14 @@ describe('EFormRequestService: VPN is never permanent on the legacy routes', () 
     };
 
     it.each([
-        ['no end date', {}, 'Isi tanggal selesai'],
-        ['an empty end date', { dariTanggal: '2027-01-01', sampaiTanggal: '' }, 'Isi tanggal selesai'],
-        ['the word Permanen', { dariTanggal: '2027-01-01', sampaiTanggal: 'Permanen' }, 'Isi tanggal selesai'],
-        ['more than 12 months', { dariTanggal: '2027-01-01', sampaiTanggal: '2028-02-01' }, 'Maksimal 12 bulan'],
-    ])('create refuses %s', async (_name, formData, message) => {
+        ['no end date', {}],
+        ['an empty end date', { dariTanggal: '2027-01-01', sampaiTanggal: '' }],
+        ['the word Permanen', { dariTanggal: '2027-01-01', sampaiTanggal: 'Permanen' }],
+        ['more than 12 months', { dariTanggal: '2027-01-01', sampaiTanggal: '2028-02-01' }],
+        ['a valid 12-month period', { dariTanggal: '2027-01-01', sampaiTanggal: '2028-01-01' }],
+    ])('create refuses VPN on legacy route (%s) and directs callers to POST /request-flow/eform', async (_name, formData) => {
         const { service, writes } = setup();
-        await refuses(create(service, EFormType.VPN, formData), message, writes);
-    });
-
-    it('create accepts exactly 12 months', async () => {
-        const { service } = setup();
-        await expect(create(service, EFormType.VPN, { dariTanggal: '2027-01-01', sampaiTanggal: '2028-01-01' })).resolves.toBeDefined();
+        await refuses(create(service, EFormType.VPN, formData), LEGACY_VPN_REFUSED, writes);
     });
 
     it('create leaves the other types as they were', async () => {

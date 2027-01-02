@@ -60,7 +60,7 @@ function simpleUploadBlueprint(view: RequestFlowView): StageBlueprint[] {
                 k: 'upload',
                 label: adminClosed
                     ? 'Form ber-TTD belum diterima'
-                    : mustRedo ? 'Perlu diupload ulang' : passedUpload ? 'Form ber-TTD sudah diupload' : 'Cetak, tanda tangan, lalu upload',
+                    : mustRedo ? 'Perlu diupload ulang' : passedUpload ? 'Form ber-TTD sudah diupload' : 'TTD digital atau kertas, lalu upload',
                 who: 'Pemohon',
                 people: signerLines(view),
             }],

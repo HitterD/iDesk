@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { Ticket, TicketType, HandlingTeam } from '../entities/ticket.entity';
-import { assertTicketRoleAccess, resolveTicketViewerAccess } from './ticket-oracle-access';
+import { assertTicketRoleAccess, isRequestFlowApprover, resolveTicketViewerAccess } from './ticket-oracle-access';
 
 const oracleTicket = { category: 'ORACLE_REQUEST', handlingTeam: HandlingTeam.ORACLE_DEV, ticketType: TicketType.SERVICE } as Pick<Ticket, 'category' | 'ticketType' | 'handlingTeam'>;
 const webDevTicket = { category: 'WEB_DEV_REQUEST', handlingTeam: HandlingTeam.WEB_DEV, ticketType: TicketType.WEB_DEV_REQUEST } as Pick<Ticket, 'category' | 'ticketType' | 'handlingTeam'>;
@@ -82,5 +82,11 @@ describe('resolveTicketViewerAccess', () => {
     it('a USER invited as participant keeps requester access from any site', () => {
         const withGuest = { ...filedTicket, participants: [{ userId: 'guest' }] };
         expect(resolveTicketViewerAccess(withGuest as never, { id: 'guest', role: UserRole.USER, siteId: 'site-krw' })).toBe('requester');
+    });
+
+    it('isRequestFlowApprover checks managerId, kadivId, and gmId', async () => {
+        const query = jest.fn(async (_sql: string, _params?: unknown[]) => [{ one: 1 }]);
+        await expect(isRequestFlowApprover({ query: query as never }, 't-1', 'kadiv-1')).resolves.toBe(true);
+        expect(query.mock.calls[0][0]).toContain('"kadivId" = $2');
     });
 });

@@ -9,10 +9,12 @@ import { isUUID } from 'class-validator';
 import { DataSource, Not, Repository } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
+import { validateVpn2027ApproverText } from '../../eform-request/eform-approver-text-fit';
 import { EFormPdfService } from '../../eform-request/eform-pdf.service';
 import type { ApproverSnapshot, ApproverSnapshots } from '../../eform-request/eform-approver-pdf';
 import { eformDocumentFileName } from '../../eform-request/eform-document-file-name';
 import type { ApproverPickDto } from '../dto/approver-pick.dto';
+import { KADIV_VPN_ONLY_MESSAGE } from './approver-pick.resolver';
 import { CHAT_FILE_MESSAGES, copyChatAttachment, loadChatAttachment, type ChatAttachment } from './chat-attachment.helper';
 import { GM_APPROVAL_UPLOAD_DIR } from '../../eform-request/eform-document.service';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
@@ -29,7 +31,7 @@ import { periodError } from '../domain/eform-period';
 import { REPAIR_REFUSED, repairRefusal } from '../domain/document-repair';
 import { isSignedInApp, signedFormRefusal, type SignedFormRefusal } from '../domain/signed-form-rights';
 import { endOfNewPaper } from '../domain/signed-period';
-import { needsNoSignedForm, requiredSigners, signerPolicyOf } from '../domain/signer-policy';
+import { needsNoSignedForm, requiredSigners, signerPolicyOf, VPN_2027_RULE_VERSION } from '../domain/signer-policy';
 import { DEFAULT_TIMEZONE, localDateKey } from '../../sla-config/business-hours.calc';
 import { PREVIEW_FORM_DATA_MAX_BYTES, type PreviewEformPdfDto } from '../dto/preview-eform-pdf.dto';
 import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
@@ -131,6 +133,9 @@ export class EformSignedUploadService {
 
     /** Renders an unsaved draft E-Form PDF for inline preview or download prior to submission. */
     async previewDraftPdf(actor: AuthenticatedUser, dto: PreviewEformPdfDto): Promise<{ buffer: Buffer; fileName: string }> {
+        if (dto.formType !== EFormType.VPN && dto.kadiv) {
+            throw new BadRequestException(KADIV_VPN_ONLY_MESSAGE);
+        }
         const now = new Date();
         const startDate = dto.startDate || localDateKey(now, DEFAULT_TIMEZONE);
         if (dto.endDate) {
@@ -175,7 +180,7 @@ export class EformSignedUploadService {
             id: 'draft-preview',
             formType: dto.formType,
             status: EFormStatus.DRAFT,
-            approvalMode: dto.useAppApproval || dto.formType === EFormType.SYNOLOGY_NAS ? 'IN_APP' : 'PAPER_UPLOAD',
+            approvalMode: dto.formType !== EFormType.VPN && (dto.useAppApproval || dto.formType === EFormType.SYNOLOGY_NAS) ? 'IN_APP' : 'PAPER_UPLOAD',
             requesterId: actor.userId,
             requesterName: user?.fullName || actor.fullName,
             requesterEmail: user?.email ?? null,
@@ -198,15 +203,33 @@ export class EformSignedUploadService {
         return { buffer, fileName };
     }
 
-    /** Draft picks may be half filled: print what is known; a registered pick must be an active user of the requester's site. */
+    /** Draft picks may be half filled: print what is known; a registered pick must be an active user. */
     private async previewApprovers(requester: User | null, dto: PreviewEformPdfDto): Promise<ApproverSnapshots> {
-        const snapshot = async (pick?: ApproverPickDto): Promise<ApproverSnapshot | null> => {
+        const snapshot = async (pick?: ApproverPickDto, label?: string): Promise<ApproverSnapshot | null> => {
             if (!pick) return null;
-            if (!pick.userId) return { name: pick.name, jobTitle: pick.jobTitle };
-            const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle', 'siteId'] });
-            if (!person || !requester?.siteId || person.siteId !== requester.siteId) return null;
-            return { name: person.fullName, jobTitle: pick.jobTitle?.trim() || person.jobTitle };
+            let resolved: ApproverSnapshot | null = null;
+            if (!pick.userId) {
+                resolved = { name: pick.name, jobTitle: pick.jobTitle };
+            } else {
+                const person = await this.userRepo.findOne({ where: { id: pick.userId, isActive: true }, select: ['id', 'fullName', 'jobTitle'] });
+                if (person) resolved = { name: person.fullName, jobTitle: pick.jobTitle?.trim() || person.jobTitle };
+            }
+            if (resolved && label) {
+                const lengthErr = validateVpn2027ApproverText(label, resolved.name, resolved.jobTitle);
+                if (lengthErr) throw new BadRequestException(lengthErr);
+            }
+            return resolved;
         };
+        if (dto.formType === EFormType.VPN) {
+            // VPN_2027 always prints all 3 columns (Kadep | Kadiv | GM), including empty ones and GM+.
+            return {
+                manager: await snapshot(dto.manager, 'Kadep'),
+                kadiv: await snapshot(dto.kadiv, 'Kadiv'),
+                gm: await snapshot(dto.gm, 'GM'),
+                omitted: [],
+                layout: VPN_2027_RULE_VERSION,
+            };
+        }
         // A signer still missing prints an empty column, but not one this requester does not need.
         const need = requiredSigners(signerPolicyOf(requester), dto.formType);
         const omitted = [...(!dto.manager && !need.manager ? ['MANAGER' as const] : []), ...(!dto.gm && !need.gm ? ['GM' as const] : [])];
@@ -446,7 +469,7 @@ export class EformSignedUploadService {
     ): Promise<{ path: string; fileName: string; mimeType: string }> {
         const ctx = await this.reader.load(ticketId);
         if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
-        this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.gmId, ctx.ticket.siteId);
+        this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.kadivId ?? null, ctx.flow.gmId, ctx.ticket.siteId);
 
         const upload = await this.dataSource.manager.findOne(EFormSignedUpload, {
             where: { id: uploadId, eformRequestId: ctx.eform.id },
@@ -546,10 +569,11 @@ export class EformSignedUploadService {
         viewer: DocumentViewer,
         requesterId: string,
         managerId: string | null,
+        kadivId: string | null,
         gmId: string | null,
         siteId: string | null,
     ): void {
-        if (viewer.userId === requesterId || viewer.userId === managerId || viewer.userId === gmId) return;
+        if (viewer.userId === requesterId || viewer.userId === managerId || viewer.userId === kadivId || viewer.userId === gmId) return;
         if (!REQUEST_DOCUMENT_VIEWER_ROLES.includes(viewer.role)) {
             throw new ForbiddenException('Tidak berhak membuka berkas form ini');
         }

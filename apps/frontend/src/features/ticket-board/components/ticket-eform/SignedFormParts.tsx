@@ -162,7 +162,7 @@ export function NoSignedForm({ isRequester, actionsAbove }: { isRequester: boole
                 <span>
                     {isRequester
                         ? `Unduh form, tanda tangani, lalu unggah hasilnya${actionsAbove ? ' lewat tombol di bilah atas' : ''}.`
-                        : 'Pemohon mencetak form, menandatanganinya, lalu mengunggahnya di sini.'}
+                        : 'Pemohon menandatangani form (digital atau kertas), lalu mengunggahnya di sini.'}
                 </span>
             </p>
         </div>

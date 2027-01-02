@@ -87,4 +87,27 @@ describe('RequestFlowController roles', () => {
         }));
         expect(res.sendFile).toHaveBeenNthCalledWith(2, '/tmp/safe.jpg', expect.any(Function));
     });
+
+    it('approverOptions and ticketApproverOptions return a plain array and expose truncation via X-Approver-Truncated header', async () => {
+        const items = [{ id: 'u-1', fullName: 'Willy Hartono', jobTitle: 'GM ICT', department: 'ICT', site: 'JTB' }];
+        const approverDirectory = {
+            search: jest.fn().mockResolvedValueOnce({ items, truncated: true }),
+            searchForTicket: jest.fn().mockResolvedValueOnce({ items, truncated: false }),
+        };
+        const ctrl = new RequestFlowController(
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, null as never,
+            null as never, null as never, null as never, null as never, approverDirectory as never, null as never, null as never,
+        );
+        const res = { setHeader: jest.fn() };
+        const req = { user: { userId: 'u-me', role: UserRole.AGENT_OPERATIONAL_SUPPORT, siteId: 'site-krw' } as any };
+
+        const first = await ctrl.approverOptions(req, 'gm', res as any);
+        expect(first).toEqual(items);
+        expect(res.setHeader).toHaveBeenNthCalledWith(1, 'X-Approver-Truncated', 'true');
+
+        const second = await ctrl.ticketApproverOptions(req, 't-1', 'gm', res as any);
+        expect(second).toEqual(items);
+        expect(res.setHeader).toHaveBeenNthCalledWith(2, 'X-Approver-Truncated', 'false');
+    });
 });

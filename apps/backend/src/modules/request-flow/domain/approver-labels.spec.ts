@@ -31,6 +31,22 @@ describe('approver labels (one source)', () => {
         expect(phaseLabelOf('review', { kind: 'HARDWARE' })).toBe('Review IT');
     });
 
+    it('VPN_2027 uses Kadep / Kadiv / GM while legacy VPN stays Atasan / GM', () => {
+        const legacy = approverLabels({ kind: 'EFORM', formType: 'VPN', signerRuleVersion: null });
+        expect(legacy.step).toEqual({ MANAGER: 'Atasan', GM: 'GM' });
+        expect(legacy.kadiv).toBeUndefined();
+
+        const v2027 = approverLabels({ kind: 'EFORM', formType: 'VPN', signerRuleVersion: 'VPN_2027' });
+        expect(v2027.step).toEqual({ MANAGER: 'Kadep', GM: 'GM' });
+        expect(v2027.kadiv).toBe('Kadiv');
+        expect(v2027.waiting.MANAGER).toBe('Menunggu Kadep');
+        expect(v2027.route.MANAGER_GM).toBe('Kadep/Kadiv + GM');
+        expect(v2027.fallbackTitle).toEqual({ MANAGER: 'Kepala Departemen', GM: 'General Manager' });
+        expect(approverMessages(v2027).managerSelf).toBe('Kadep tidak boleh pemohon sendiri');
+        expect(labelsOfFlow({ kind: 'EFORM', eform: { formType: 'VPN' }, flow: { signerRuleVersion: 'VPN_2027' } }).step.MANAGER).toBe('Kadep');
+        expect(labelsOfFlow({ kind: 'EFORM', eform: { formType: 'VPN' }, flow: { signerRuleVersion: null } }).step.MANAGER).toBe('Atasan');
+    });
+
     it('validation messages follow the labels and keep acronyms', () => {
         expect(approverMessages(approverLabels({ kind: 'EFORM', formType: 'VPN' })).gmRequired).toBe('Pilih GM penyetuju');
         expect(approverMessages(approverLabels({ kind: 'HARDWARE' })).gmRequired).toBe('Pilih atasan tidak langsung penyetuju');

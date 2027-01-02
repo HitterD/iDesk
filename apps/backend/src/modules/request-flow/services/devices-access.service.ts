@@ -226,7 +226,7 @@ export class DevicesAccessService {
     /** Request tickets waiting for the viewer's signature, newest first. */
     async approvals(actor: FlowActor): Promise<ApprovalItem[]> {
         const rows: Array<FlowListRow & { ticketNumber: string; title: string; requesterName: string; managerSigned: boolean; gmSigned: boolean }> = await this.dataSource.query(`/* APPROVAL_ROWS */
-            SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId",
+            SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId",
                 (SELECT gu."id"::text FROM users gu
                  WHERE gu."id"::text = COALESCE(f."gmId"::text, e."gmApproverId"::text, e."currentApproverId"::text)
                    AND gu."isActive" = true
@@ -245,7 +245,7 @@ export class DevicesAccessService {
             LEFT JOIN eform_requests e ON e."id" = f."eformRequestId"
             LEFT JOIN users ru ON ru."id"::text = h."requesterId"::text
             WHERE EXISTS (SELECT 1 FROM users au WHERE au."id"::text = $1 AND au."isActive" = true)
-              AND (f."managerId"::text = $1 OR f."gmId"::text = $1 OR e."currentApproverId"::text = $1)
+              AND (f."managerId"::text = $1 OR f."kadivId"::text = $1 OR f."gmId"::text = $1 OR e."currentApproverId"::text = $1)
               AND COALESCE(h."status"::text, e."status"::text) NOT IN ('REJECTED', 'CANCELLED', 'COMPLETED', 'CLOSED', 'CONFIRMED')
             ORDER BY t."createdAt" DESC LIMIT 200`, [actor.userId]);
         return rows
@@ -258,7 +258,7 @@ export class DevicesAccessService {
     async approvalHistory(actor: FlowActor): Promise<ApprovalHistoryItem[]> {
         const rows: Array<FlowListRow & { ticketNumber: string; title: string; requesterName: string; managerSigned: boolean; gmSigned: boolean; signedAt: Date | string }> = await this.dataSource.query(`/* APPROVAL_HISTORY */
             SELECT * FROM (
-                SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
+                SELECT f."ticketId", t."ticketNumber", t."title", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId", f."gmId",
                     COALESCE(h."status"::text, e."status"::text) AS "status", e."formType"::text AS "formType",
                     COALESCE(h."requesterId"::text, e."requesterId"::text) AS "requesterId",
                     COALESCE(ru."fullName", e."requesterName") AS "requesterName",
@@ -271,7 +271,7 @@ export class DevicesAccessService {
                 LEFT JOIN users ru ON ru."id"::text = h."requesterId"::text
                 LEFT JOIN hardware_request_activities a ON a."requestId" = h."id" AND a."action"::text = 'UPDATED'
                     AND a."metadata"::jsonb->>'signerId' = $1 AND a."metadata"::jsonb->>'step' IN ('MANAGER', 'GM')
-                LEFT JOIN eform_signatures s ON s."eformRequestId" = e."id" AND s."signerId"::text = $1 AND s."signerRole" IN ('MANAGER', 'GM')
+                LEFT JOIN eform_signatures s ON s."eformRequestId" = e."id" AND s."signerId"::text = $1 AND s."signerRole" IN ('MANAGER', 'KADIV', 'GM')
                 WHERE a."id" IS NOT NULL OR s."id" IS NOT NULL
             ) signed
             ORDER BY "signedAt" DESC LIMIT ${APPROVAL_HISTORY_LIMIT}`, [actor.userId]);
