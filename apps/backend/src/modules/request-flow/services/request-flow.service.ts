@@ -13,12 +13,15 @@ import { TicketCreateService } from '../../ticketing/services/ticket-create.serv
 import { TicketSignatureSource, TicketSystemEvent } from '../../ticketing/utils/ticket-activity.util';
 import { User } from '../../users/entities/user.entity';
 import { UserSignatureService } from '../../users/user-signature.service';
-import { resolveApprovers, type ResolvedApprovers } from './approver-pick.resolver';
+import { KADIV_VPN_ONLY_MESSAGE, resolveApprovers, type ResolvedApprovers } from './approver-pick.resolver';
 import { persistSavedSignatureAfterCommit, prepareSigningSnapshot } from './signature-snapshot.helper';
 import { SIGNED_END_KEY } from '../domain/signed-period';
 import { periodError } from '../domain/eform-period';
 import { RequestKind, ticketTypeOf } from '../domain/request-kind';
-import { requiredSigners, routeOfSigners, SIGNER_PROFILE_FIELDS, signerPolicyOf, type SignerPolicy } from '../domain/signer-policy';
+import {
+    requiredSigners, routeOfSigners, SIGNER_PROFILE_FIELDS, signerPolicyOf, VPN_2027_RULE_VERSION,
+    type RequiredSigners, type SignerPolicy, type SignerRuleVersion,
+} from '../domain/signer-policy';
 import { CreateEformTicketDto } from '../dto/create-eform-ticket.dto';
 import { CreateHardwareTicketDto, HardwareTicketItemDto } from '../dto/create-hardware-ticket.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
@@ -111,8 +114,19 @@ export class RequestFlowService {
     }
 
     /** Which signers the form has to ask this requester for; `createEform` applies the same rule again. */
-    async signerPolicy(actor: Pick<AuthenticatedUser, 'userId'>): Promise<{ policy: SignerPolicy }> {
-        return { policy: signerPolicyOf(await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', ...SIGNER_PROFILE_FIELDS] })) };
+    async signerPolicy(actor: Pick<AuthenticatedUser, 'userId'>): Promise<{
+        policy: SignerPolicy;
+        vpnRuleVersion: SignerRuleVersion;
+        vpnRequired: RequiredSigners;
+        slotMapping: { manager: 'Kadep'; kadiv: 'Kadiv'; gm: 'GM' };
+    }> {
+        const policy = signerPolicyOf(await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', ...SIGNER_PROFILE_FIELDS] }));
+        return {
+            policy,
+            vpnRuleVersion: VPN_2027_RULE_VERSION,
+            vpnRequired: requiredSigners(policy, EFormType.VPN, VPN_2027_RULE_VERSION),
+            slotMapping: { manager: 'Kadep', kadiv: 'Kadiv', gm: 'GM' },
+        };
     }
 
     async createEform(actor: AuthenticatedUser, dto: CreateEformTicketDto, request?: Request): Promise<CreatedRequestTicket> {
@@ -120,15 +134,26 @@ export class RequestFlowService {
         const invalidPeriod = periodError(dto.formType, dto.startDate, dto.endDate);
         if (invalidPeriod) throw new BadRequestException(invalidPeriod);
 
-        const isLegacyFlow = dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS;
+        const isVpn = dto.formType === EFormType.VPN;
+        if (!isVpn && dto.kadiv) throw new BadRequestException(KADIV_VPN_ONLY_MESSAGE);
+        // Every new VPN filed via POST /request-flow/eform always uses VPN_2027 PAPER_UPLOAD (ignore legacy toggles/fields).
+        const signerRuleVersion: SignerRuleVersion | null = isVpn ? VPN_2027_RULE_VERSION : null;
+        const isLegacyFlow = !isVpn && (dto.useAppApproval === true || dto.formType === EFormType.SYNOLOGY_NAS);
         const approvalMode = isLegacyFlow ? 'IN_APP' as const : 'PAPER_UPLOAD' as const;
-        // Every type but Synology NAS names its signers up front: registered users of the requester's site or typed by hand.
+        // Every type but Synology NAS names its signers up front: registered users of any site or typed by hand.
         const needsSigners = dto.formType !== EFormType.SYNOLOGY_NAS;
         const requesterRow = needsSigners ? await this.userRepo.findOne({ where: { id: actor.userId }, select: ['id', 'fullName', 'siteId', ...SIGNER_PROFILE_FIELDS] }) : null;
         // Approval in the app always runs both steps; the form no longer offers it.
         const policy: SignerPolicy = isLegacyFlow ? 'STANDARD' : signerPolicyOf(requesterRow);
         const approvers = needsSigners
-            ? await resolveApprovers(this.userRepo, { id: actor.userId, fullName: requesterRow?.fullName ?? actor.fullName, siteId: requesterRow?.siteId ?? actor.siteId ?? null }, dto.formType, { manager: dto.manager, gm: dto.gm }, requiredSigners(policy, dto.formType))
+            ? await resolveApprovers(
+                this.userRepo,
+                { id: actor.userId, fullName: requesterRow?.fullName ?? actor.fullName, siteId: requesterRow?.siteId ?? actor.siteId ?? null },
+                dto.formType,
+                { manager: dto.manager, kadiv: dto.kadiv, gm: dto.gm },
+                requiredSigners(policy, dto.formType, signerRuleVersion),
+                signerRuleVersion,
+            )
             : null;
         if (!needsSigners && isLegacyFlow) await this.assertProposedManager(actor.userId, dto.managerId);
 
@@ -143,7 +168,7 @@ export class RequestFlowService {
             })
             : null;
 
-        const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, useAppApproval: _a, manager: _m, gm: _g, ...reqPayload } = dto;
+        const { startDate, endDate, useSavedSignature: _u, signatureSource: _s, saveForNext: _n, useAppApproval: _a, manager: _m, kadiv: _k, gm: _g, ...reqPayload } = dto;
         // Same keys the e-form pages, PDF and expiry reminders read; an empty end date means permanent.
         const { [SIGNED_END_KEY]: _notAnAnswer, ...answers } = dto.formData ?? {};
         const formData = { ...answers, dariTanggal: startDate, sampaiTanggal: endDate ?? '' };
@@ -165,7 +190,7 @@ export class RequestFlowService {
                     managerId: approvers?.manager?.userId ?? (needsSigners ? undefined : dto.managerId),
                     signatureData: sig?.signatureData,
                     approvalMode,
-                    ...(approvers ? { requiresGm: Boolean(approvers.gm), withoutSignedForm: !approvers.manager && !approvers.gm } : {}),
+                    ...(approvers ? { requiresGm: Boolean(approvers.gm), withoutSignedForm: !approvers.manager && !approvers.kadiv && !approvers.gm } : {}),
                     formData,
                 },
                 saved.id,
@@ -180,6 +205,7 @@ export class RequestFlowService {
                 approvers,
                 route: approvers ? routeOfSigners(approvers) : 'NONE',
                 signerPolicy: approvers ? policy : null,
+                signerRuleVersion,
                 signatureSource: sig?.source,
                 savedForNext: sig?.shouldSaveForNext,
             });
@@ -217,6 +243,7 @@ export class RequestFlowService {
             managerId?: string;
             approvers?: ResolvedApprovers | null;
             signerPolicy?: SignerPolicy | null;
+            signerRuleVersion?: SignerRuleVersion | null;
             signatureSource?: TicketSignatureSource;
             savedForNext?: boolean;
         },
@@ -228,15 +255,20 @@ export class RequestFlowService {
             eformRequestId: flow.eformRequestId ?? null,
             route: flow.route ?? null,
             managerId: flow.managerId ?? null,
+            kadivId: flow.approvers?.kadiv?.userId ?? null,
             gmId: flow.approvers?.gm?.userId ?? null,
             signerPolicy: flow.signerPolicy ?? null,
+            signerRuleVersion: flow.signerRuleVersion ?? null,
             managerName: flow.approvers?.manager?.name ?? null,
             managerJobTitle: flow.approvers?.manager?.jobTitle ?? null,
+            kadivName: flow.approvers?.kadiv?.name ?? null,
+            kadivJobTitle: flow.approvers?.kadiv?.jobTitle ?? null,
             gmName: flow.approvers?.gm?.name ?? null,
             gmJobTitle: flow.approvers?.gm?.jobTitle ?? null,
         }));
+        const awaitingLabel = flow.signerRuleVersion === VPN_2027_RULE_VERSION ? 'Dibuat dari pengajuan · menunggu form ber-TTD' : 'Dibuat dari pengajuan · menunggu TTD basah';
         const revLabel = flow.approvalMode === 'PAPER_UPLOAD'
-            ? flow.route === 'NONE' ? 'Dibuat dari pengajuan · tanpa penandatangan' : (flow.signatureSource ? 'Dibuat dari pengajuan · TTD pemohon ditempel' : 'Dibuat dari pengajuan · menunggu TTD basah')
+            ? flow.route === 'NONE' ? 'Dibuat dari pengajuan · tanpa penandatangan' : (flow.signatureSource ? 'Dibuat dari pengajuan · TTD pemohon ditempel' : awaitingLabel)
             : FIRST_REVISION.label;
         await manager.save(RequestDocumentRevision, manager.create(RequestDocumentRevision, {
             flowId: saved.id, version: FIRST_REVISION.version, kind: FIRST_REVISION.kind, label: revLabel, actorId: requester.id,

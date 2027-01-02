@@ -30,10 +30,10 @@ const Viewer = ({ ticketId, upload, onClose }: { ticketId: string; upload: Signe
     <SignedFormViewerDialog ticketId={ticketId} uploadId={upload.id} files={upload.files} title="Form ber-TTD" onClose={onClose} />
 );
 
-interface CardProps { view: RequestFlowView; ticketId: string; onPrint: () => void }
+interface CardProps { view: RequestFlowView; ticketId: string; onDownload?: () => void; onPrint: () => void }
 
 /** The one place of the signed form: empty, being sent, in use, or to be sent again. Files from the chat land here too. */
-export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
+export function SignedFormCard({ view, ticketId, onDownload, onPrint }: CardProps) {
     const input = useRef<HTMLInputElement>(null);
     const [viewing, setViewing] = useState(false);
     const { sending, error, uploadFiles, discard } = useSignedFormUpload(ticketId);
@@ -42,7 +42,7 @@ export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
     const shown = redo ? latest : signedFormInUse(view);
     const inUse = Boolean(shown) && !redo;
     const optional = needsNoSignedForm(view);
-    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. ${optional ? 'Form ini tidak dipakai lagi, form baru tidak wajib.' : 'Cetak dan upload form yang baru.'}` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
+    const why = latest?.status === 'STALE' ? `${latest.revisionReason ?? 'Isian diubah'}. ${optional ? 'Form ini tidak dipakai lagi, form baru tidak wajib.' : 'Unduh/cetak dan upload form yang baru.'}` : `ICT minta revisi: ${latest?.revisionReason ?? ''}`;
     return (
         <section className="req-card sf" aria-label="Form ber-TTD" data-inspector-section="doc">
             <h3>
@@ -61,6 +61,7 @@ export function SignedFormCard({ view, ticketId, onPrint }: CardProps) {
             {error && !sending && <p className="req-dialog__error" role="alert">{error}</p>}
             {view.eform?.canChangeSignedForm && !sending && (
                 <div className="sf-acts">
+                    {!inUse && onDownload && <button type="button" className="req-btn req-btn--sm" onClick={onDownload}><Download aria-hidden="true" />Unduh PDF</button>}
                     {!inUse && <button type="button" className="req-btn req-btn--sm" onClick={onPrint}><Printer aria-hidden="true" />Cetak form</button>}
                     <button type="button" className={`req-btn req-btn--sm ${inUse || optional ? '' : 'req-btn--primary req-btn--efb'}`} onClick={() => input.current?.click()}>
                         {inUse && !error ? <RefreshCw aria-hidden="true" /> : <Upload aria-hidden="true" />}{error ? 'Coba lagi' : inUse ? 'Ganti' : 'Upload'}

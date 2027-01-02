@@ -685,10 +685,19 @@ describe('review signers: site isolation and snapshot', () => {
     };
     const sameSiteOnly = (repo: { exists: jest.Mock }) => existsBy(repo, (where) => !where.siteId || where.siteId === 'site-1');
 
-    it('refuses a manager or GM that is not of the ticket site, with a clear message', async () => {
-        const { service, userRepo, manager } = setup(eformCtx());
+    it('accepts an active cross-site manager or GM for E-Form review', async () => {
+        const { service, userRepo } = setup(eformCtx());
         existsBy(userRepo, (where) => !(where.id === 'gm-other' && where.siteId === 'site-1'));
-        await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-other' }))
+        await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-other' })).resolves.toEqual({ version: 2 });
+        expect(userRepo.exists).toHaveBeenCalledWith({ where: { id: 'gm-other', isActive: true } });
+        expect(userRepo.exists).not.toHaveBeenCalledWith({ where: { id: 'gm-other', isActive: true, siteId: 'site-1' } });
+    });
+
+    it('still refuses a manager or GM that is not of the ticket site for Hardware review', async () => {
+        const hwCtx = context({ flow: { route: null } }, 'HARDWARE');
+        const { service, userRepo, manager } = setup(hwCtx);
+        existsBy(userRepo, (where) => !(where.id === 'gm-other' && where.siteId === 'site-1'));
+        await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-other', hardwareSource: 'NON_BUDGET' }))
             .rejects.toThrow(/site yang sama dengan tiket/);
         expect(manager.save).not.toHaveBeenCalled();
     });
@@ -697,7 +706,6 @@ describe('review signers: site isolation and snapshot', () => {
         const { service, userRepo } = setup(eformCtx());
         sameSiteOnly(userRepo);
         await expect(service.review(IT, TID, { route: 'MANAGER_GM', managerId: 'mgr-1', gmId: 'gm-1' })).resolves.toEqual({ version: 2 });
-        expect(userRepo.exists).toHaveBeenCalledWith({ where: { id: 'gm-1', isActive: true, siteId: 'site-1' } });
     });
 
     it('a registered signer with no job title clears the typed snapshot instead of keeping the old title', async () => {

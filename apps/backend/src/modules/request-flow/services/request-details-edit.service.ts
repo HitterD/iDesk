@@ -3,6 +3,7 @@ import { isUUID } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
+import { validateVpn2027ApproverText } from '../../eform-request/eform-approver-text-fit';
 import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
@@ -12,7 +13,7 @@ import { ACCESS_ISSUE_KEY, GIVEN_END_KEY, openAccessIssue } from '../domain/acce
 import { ictNoteMark, ictNoteOf } from '../domain/ict-note';
 import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
-import { needsNoSignedForm } from '../domain/signer-policy';
+import { isVpn2027, needsNoSignedForm } from '../domain/signer-policy';
 import type { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
 import { resetApprovalsWith, signedSteps, type ApprovalReset } from './request-approval-reset';
 import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
@@ -88,6 +89,12 @@ export class RequestDetailsEditService {
             if (!EFORM_EDITABLE.includes(eform.status)) throw new ConflictException(MESSAGES.eformLocked);
             const invalid = periodError(eform.formType, dto.startDate, dto.endDate);
             if (invalid) throw new BadRequestException(invalid);
+            if (isVpn2027(ctx.flow)) {
+                const lengthErr = validateVpn2027ApproverText('Kadep', ctx.flow.managerName, ctx.flow.managerJobTitle)
+                    ?? validateVpn2027ApproverText('Kadiv', ctx.flow.kadivName, ctx.flow.kadivJobTitle)
+                    ?? validateVpn2027ApproverText('GM', ctx.flow.gmName, ctx.flow.gmJobTitle);
+                if (lengthErr) throw new BadRequestException(lengthErr);
+            }
             const { reason: _reason, startDate, endDate, formData, ...rest } = dto;
             const division = rest.requesterDivision !== undefined ? String(rest.requesterDivision ?? '').trim() : String(eform.formData?.divisi ?? '');
             const nextData = {

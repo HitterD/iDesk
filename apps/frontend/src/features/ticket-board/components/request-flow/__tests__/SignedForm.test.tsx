@@ -47,7 +47,7 @@ describe('the card: the one place of the signed form', () => {
 
     it('void after an edit: says why and asks for a new one', () => {
         card(view([upload({ status: 'STALE', revisionReason: 'Periode akses diubah' })]));
-        expect(screen.getByRole('status')).toHaveTextContent('Periode akses diubah. Cetak dan upload form yang baru.');
+        expect(screen.getByRole('status')).toHaveTextContent('Periode akses diubah. Unduh/cetak dan upload form yang baru.');
         expect(screen.queryByText('Dipakai')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
     });

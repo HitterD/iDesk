@@ -11,6 +11,7 @@ import { User } from '../../users/entities/user.entity';
 import type { ApprovalStep } from '../domain/approval-phase';
 import { labelsOfFlow, usesVpnLabels } from '../domain/approver-labels';
 import type { RequestKind } from '../domain/request-kind';
+import { isVpn2027 } from '../domain/signer-policy';
 import type { FlowContext } from './request-flow-reader';
 
 const MAIL_TEMPLATE = 'hardware-request-status';
@@ -45,9 +46,9 @@ export class RequestFlowNotifier {
     /** It is `userId`'s turn to sign `step` (or IT reminds them to). */
     async askApprover(ctx: FlowContext, step: ApprovalStep, userId: string, reminder = false): Promise<void> {
         const labels = labelsOfFlow(ctx);
-        // VPN keeps its old title; other kinds name the step ("Persetujuan Atasan langsung Diperlukan").
+        // Legacy VPN keeps its old title; VPN_2027 and other kinds name the step ("Persetujuan Kadep Diperlukan").
         const vpn = usesVpnLabels({ kind: ctx.kind, formType: ctx.eform?.formType });
-        const stepTitle = vpn ? (step === 'GM' ? 'GM ' : '') : `${labels.step[step]} `;
+        const stepTitle = vpn && !isVpn2027(ctx.flow) ? (step === 'GM' ? 'GM ' : '') : `${labels.step[step]} `;
         const title = `${reminder ? 'Pengingat: ' : ''}Persetujuan ${stepTitle}Diperlukan`;
         const message = `${ctx.requesterName} mengajukan ${KIND_LABEL[ctx.kind]} (${ctx.ticket.ticketNumber}) yang menunggu tanda tangan ${labels.step[step]}.`;
         // A reminder is meant to be repeated: it counts as a new notice once per hour, while a retry inside the hour is still one.

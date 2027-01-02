@@ -36,6 +36,8 @@ interface GrantAccessDialogProps {
     onStore: (from: FormSource | File[]) => Promise<StoredSource>;
     /** Older requests signed in the app: takes a wrong file back. */
     onDiscard?: (uploadId: string) => Promise<unknown>;
+    /** VPN 2027 reminder action: lets ICT request a new signed form if only 2 columns were uploaded. */
+    onRequestRevision?: () => void;
     onSubmit: (body: Record<string, unknown>) => Promise<unknown>;
     onClose: () => void;
 }
@@ -44,7 +46,7 @@ interface GrantAccessDialogProps {
  * "Berikan akses": pick the signed form, fill in the access, see the final document as it will be locked, and finish.
  * The document is always made by the server, for the preview and for the save alike.
  */
-export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, repair, onStore, onDiscard, onSubmit, onClose }: GrantAccessDialogProps) {
+export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, sources, previousAccess, repair, onStore, onDiscard, onRequestRevision, onSubmit, onClose }: GrantAccessDialogProps) {
     const formType = view.eform?.formType ?? '';
     const vpn = isVpn(formType);
     const asksAccess = asksCredentials(formType);
@@ -158,6 +160,7 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
     const open = (view.approvals ?? []).filter((a) => !a.signed);
     const recordsSignatures = view.eform?.approvalMode === 'IN_APP' && (view.phase === 'appr_mgr' || view.phase === 'appr_gm') && open.length > 0;
     const warning = chosen && !system && reading ? paperWarning(reading.qr, ticketNumber, formType) : null;
+    const showVpn2027Reminder = view.signerRuleVersion === 'VPN_2027' && !system;
     const lastFinal = [...view.revisions].sort((a, b) => b.version - a.version).find((r) => r.kind === 'FIN');
     const replaces = repair ? repair.version : issue ? lastFinal?.version : undefined;
     const next = (repair?.version ?? view.documentVersion) + 1;
@@ -177,6 +180,17 @@ export function GrantAccessDialog({ view, ticketId, ticketNumber, signerName, so
                 </div>
                 <div className="ga-body">
                     <fieldset className="ga-form" disabled={busy}>
+                        {showVpn2027Reminder && (
+                            <div className="ga-reminder" role="note">
+                                <b>Periksa 3 kolom TTD: Kadep, Kadiv, GM.</b>
+                                <p>Periksa tanda tangan yang wajib sesuai jabatan pemohon. Jika form hanya berisi 2 kolom, tentukan apakah perlu unggah ulang.</p>
+                                {onRequestRevision && (
+                                    <button type="button" className="req-btn req-btn--sm" onClick={onRequestRevision}>
+                                        Minta unggah ulang
+                                    </button>
+                                )}
+                            </div>
+                        )}
                         {issue && <Note role="note">{issue.byName ? `${issue.byName}: ` : ''}{issue.note}</Note>}
                         <FormPicker sources={sources} chosen={chosen} saving={storing} error={storeError} onFiles={(files) => void store(files)}
                             onDiscard={onDiscard && chosen?.kind === 'upload' ? () => void discard(chosen) : undefined}

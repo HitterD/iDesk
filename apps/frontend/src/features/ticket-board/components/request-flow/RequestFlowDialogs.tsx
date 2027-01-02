@@ -108,7 +108,16 @@ export function RequestFlowDialogs({
                     onSubmit={(payload) => send(flowCalls.installDone(ticketId, payload))} />
             )}
             {(dialog === 'grant' || dialog === 'repair') && (
-                <GrantAccessContainer repair={dialog === 'repair'} view={view} ticketId={ticketId} ticketNumber={ticketNumber} requesterId={requesterId} onClose={close} onDone={() => { refresh(); close(); }} />
+                <GrantAccessContainer
+                    repair={dialog === 'repair'}
+                    view={view}
+                    ticketId={ticketId}
+                    ticketNumber={ticketNumber}
+                    requesterId={requesterId}
+                    onRequestRevision={dialog === 'grant' ? () => setDialog('reviseSigned') : undefined}
+                    onClose={close}
+                    onDone={() => { refresh(); close(); }}
+                />
             )}
             {dialog === 'fulfill' && (
                 <FulfillDialog

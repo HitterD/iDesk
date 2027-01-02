@@ -41,7 +41,9 @@ interface FlowApprovalRow {
     route: ApprovalRoute | null;
     returnedReason: string | null;
     managerId: string | null;
+    kadivId?: string | null;
     gmId: string | null;
+    signerRuleVersion?: string | null;
     id: string;
     number: string | null;
     formType: string | null;
@@ -225,7 +227,7 @@ export async function fetchActionItemData(
             siteId ? [userId, siteId] : [userId],
         ).catch(() => []) : Promise.resolve([]),
         entityManager.query(
-            `SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."gmId",
+            `SELECT f."ticketId", f."kind", f."route", f."returnedReason", f."managerId", f."kadivId", f."gmId", f."signerRuleVersion",
                  COALESCE(h."id"::text, e."id"::text) AS "id",
                  COALESCE(h."requestNumber", e."documentNumber") AS "number",
                  e."formType" AS "formType",
@@ -240,7 +242,7 @@ export async function fetchActionItemData(
              LEFT JOIN tickets t ON t."id" = f."ticketId"
              LEFT JOIN hardware_requests h ON h."id" = f."hardwareRequestId"
              LEFT JOIN eform_requests e ON e."id" = f."eformRequestId"
-             WHERE (f."managerId" = $1 OR f."gmId" = $1)
+             WHERE (f."managerId" = $1 OR f."kadivId" = $1 OR f."gmId" = $1)
                AND (t."id" IS NULL OR t."deletedAt" IS NULL)
                AND COALESCE(h."status"::text, e."status"::text) NOT IN ('REJECTED', 'CANCELLED', 'COMPLETED', 'CLOSED', 'CONFIRMED')
              ORDER BY COALESCE(h."createdAt", e."createdAt") DESC LIMIT 50`,

@@ -108,7 +108,7 @@ export function FulfillDialog({
             {!paperMode && complete && !issue && <p className="req-warn">Permintaan langsung selesai. Konfirmasi pemohon dilewati dan dicatat di riwayat.</p>}
             <AccessDataFields formType={formType} value={access} onChange={setAccess} />
             <label className="req-dialog__field">
-                <span>{withCredentials ? 'Catatan untuk pemohon (opsional)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
+                <span>{withCredentials ? 'Catatan untuk pemohon (tidak wajib)' : `Catatan: apa yang sudah dilakukan (minimal ${NOTE_MIN} karakter)`}</span>
                 <textarea aria-label="Catatan" value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             <div className="req-dialog__field">
