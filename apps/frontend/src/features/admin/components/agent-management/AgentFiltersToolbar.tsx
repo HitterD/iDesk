@@ -1,5 +1,4 @@
-import { Search, X, Trash2, ChevronDown, LayoutGrid, Rows3 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Search, X, ChevronDown, LayoutGrid, Rows3 } from 'lucide-react';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { PaginationMeta } from '@/types/admin.types';
@@ -30,8 +29,6 @@ interface AgentFiltersToolbarProps {
     status?: { selected: StatusFilter; onChange: (status: StatusFilter) => void };
     /** Grid/table switch, shown when given. */
     view?: { mode: 'grid' | 'table'; onChange: (mode: 'grid' | 'table') => void };
-    /** Bulk delete for checked rows, shown when given. */
-    bulk?: { selectedCount: number; onDelete: () => void };
 }
 
 export function AgentFiltersToolbar({
@@ -48,7 +45,6 @@ export function AgentFiltersToolbar({
     role,
     status,
     view,
-    bulk,
 }: AgentFiltersToolbarProps) {
     const siteLabel = sites.find((s) => s.code === selectedSite)?.code ?? selectedSite;
     const siteText = selectedSite === 'ALL' ? 'Semua' : siteLabel;
@@ -104,15 +100,6 @@ export function AgentFiltersToolbar({
                     { value: 'table', label: <span className="mg-hide-sm">Tabel</span>, icon: Rows3, ariaLabel: 'Tampilan tabel' },
                     { value: 'grid', label: <span className="mg-hide-sm">Grid</span>, icon: LayoutGrid, ariaLabel: 'Tampilan kartu' },
                 ]} />
-            )}
-            {bulk && bulk.selectedCount > 0 && (
-                <>
-                    <span className="res-spacer" />
-                    <span role="status" className="res-muted whitespace-nowrap">{bulk.selectedCount} dipilih</span>
-                    <Button variant="danger" onClick={bulk.onDelete} aria-label={`Hapus ${bulk.selectedCount} user yang dipilih`}>
-                        <Trash2 aria-hidden="true" />Hapus
-                    </Button>
-                </>
             )}
         </div>
     );

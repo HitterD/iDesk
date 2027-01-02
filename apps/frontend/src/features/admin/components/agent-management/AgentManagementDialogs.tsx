@@ -3,17 +3,12 @@ import { AddUserDialog } from '../AddUserDialog';
 import { ResetPasswordDialog } from '../ResetPasswordDialog';
 import { EditUserDialog } from '../EditUserDialog';
 import { AgentDetailModal } from '../AgentDetailModal';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { BulkRoleChangeDialog } from '../BulkRoleChangeDialog';
-import { BulkPermissionDialog } from '../BulkPermissionDialog';
 import { PresetDrawer } from '../PresetDrawer';
 import { ExportPreviewDialog } from '../ExportPreviewDialog';
 import { AgentComparisonDialog } from '../AgentComparisonDialog';
-import { BulkSiteChangeDialog } from '../BulkSiteChangeDialog';
 import { OnboardingTutorial } from '../OnboardingTutorial';
 import { ExportPdfDialog } from '../ExportPdfDialog';
 import type { AgentStats, User } from '@/types/admin.types';
-import type { UserRoleKey } from './agent-types';
 
 interface AgentManagementDialogsProps {
     importOpen: boolean;
@@ -29,20 +24,6 @@ interface AgentManagementDialogsProps {
     selectedAgentDetail: User | null;
     onAgentDetailClose: () => void;
     agentStats: AgentStats[];
-    confirmDeleteOpen: boolean;
-    onConfirmDeleteClose: () => void;
-    onConfirmDelete: () => void;
-    userToDelete: User | null;
-    isDeleting: boolean;
-    bulkDeleteOpen: boolean;
-    onBulkDeleteClose: () => void;
-    onConfirmBulkDelete: () => void;
-    selectedCount: number;
-    isBulkDeleting: boolean;
-    bulkRoleOpen: boolean;
-    onBulkRoleClose: () => void;
-    onConfirmBulkRole: (role: UserRoleKey) => void;
-    isBulkRolePending: boolean;
     presetManageOpen: boolean;
     onPresetManageClose: () => void;
     exportPreviewOpen: boolean;
@@ -51,26 +32,8 @@ interface AgentManagementDialogsProps {
     selectedRole: string;
     comparisonOpen: boolean;
     onComparisonClose: () => void;
-    comparisonAgents: Array<{
-        id: string;
-        fullName: string;
-        email: string;
-        role: string;
-        site: User['site'];
-        openTickets: number;
-        inProgressTickets: number;
-        resolvedThisWeek: number;
-        resolvedThisMonth: number;
-        resolvedTotal: number;
-        slaCompliance: number;
-    }>;
-    bulkSiteOpen: boolean;
-    onBulkSiteClose: () => void;
-    bulkPresetOpen: boolean;
-    onBulkPresetClose: () => void;
-    /** Selected rows in full — the bulk preset dialog needs each role to filter presets. */
-    selectedUsers: Array<{ id: string; fullName: string; role: string }>;
-    selectedUserIds: Set<string>;
+    /** The two agents checked on the Kinerja Agent tab. */
+    comparisonAgents: AgentStats[];
     pdfExportOpen: boolean;
     onPdfExportClose: () => void;
     totalUsers: number;
@@ -92,20 +55,6 @@ export function AgentManagementDialogs({
     selectedAgentDetail,
     onAgentDetailClose,
     agentStats,
-    confirmDeleteOpen,
-    onConfirmDeleteClose,
-    onConfirmDelete,
-    userToDelete,
-    isDeleting,
-    bulkDeleteOpen,
-    onBulkDeleteClose,
-    onConfirmBulkDelete,
-    selectedCount,
-    isBulkDeleting,
-    bulkRoleOpen,
-    onBulkRoleClose,
-    onConfirmBulkRole,
-    isBulkRolePending,
     presetManageOpen,
     onPresetManageClose,
     exportPreviewOpen,
@@ -115,12 +64,6 @@ export function AgentManagementDialogs({
     comparisonOpen,
     onComparisonClose,
     comparisonAgents,
-    bulkSiteOpen,
-    onBulkSiteClose,
-    bulkPresetOpen,
-    onBulkPresetClose,
-    selectedUsers,
-    selectedUserIds,
     pdfExportOpen,
     onPdfExportClose,
     totalUsers,
@@ -168,33 +111,6 @@ export function AgentManagementDialogs({
                     };
                 })() : null}
             />
-            <ConfirmDialog
-                isOpen={confirmDeleteOpen}
-                onClose={onConfirmDeleteClose}
-                onConfirm={onConfirmDelete}
-                title="Hapus Pengguna"
-                message={`Yakin ingin menghapus ${userToDelete?.fullName} (${userToDelete?.employeeId ? `NIK ${userToDelete.employeeId}` : 'tanpa NIK'})? Tindakan ini tidak dapat dibatalkan.`}
-                confirmText="Hapus"
-                variant="danger"
-                isLoading={isDeleting}
-            />
-            <ConfirmDialog
-                isOpen={bulkDeleteOpen}
-                onClose={onBulkDeleteClose}
-                onConfirm={onConfirmBulkDelete}
-                title="Hapus Pengguna Terpilih"
-                message={`Yakin ingin menghapus ${selectedCount} pengguna? Tindakan ini tidak dapat dibatalkan.`}
-                confirmText="Hapus Semua"
-                variant="danger"
-                isLoading={isBulkDeleting}
-            />
-            <BulkRoleChangeDialog
-                isOpen={bulkRoleOpen}
-                onClose={onBulkRoleClose}
-                onConfirm={onConfirmBulkRole}
-                selectedCount={selectedCount}
-                isLoading={isBulkRolePending}
-            />
 
             {/* Preset Drawer */}
             <PresetDrawer
@@ -215,21 +131,6 @@ export function AgentManagementDialogs({
                 isOpen={comparisonOpen}
                 onClose={onComparisonClose}
                 agents={comparisonAgents}
-            />
-
-            {/* Bulk Site Change Dialog */}
-            <BulkSiteChangeDialog
-                isOpen={bulkSiteOpen}
-                onClose={onBulkSiteClose}
-                selectedCount={selectedCount}
-                selectedUserIds={Array.from(selectedUserIds)}
-            />
-
-            {/* Bulk Permission Preset Dialog */}
-            <BulkPermissionDialog
-                isOpen={bulkPresetOpen}
-                onClose={onBulkPresetClose}
-                selectedUsers={selectedUsers}
             />
 
             {/* PDF Export Dialog */}

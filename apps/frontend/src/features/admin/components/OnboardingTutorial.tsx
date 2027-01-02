@@ -37,14 +37,13 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     },
     {
         title: 'Aksi massal',
-        description: 'Centang beberapa agen, lalu ubah role, pindahkan site, atau bandingkan performanya sekaligus.',
+        description: 'Centang beberapa user, lalu ganti role, preset, site, atau nonaktifkan sekaligus dari bilah di bawah daftar. Di tab Kinerja Agent, centang 2 agent untuk membandingkannya.',
         icon: Shield,
     },
     {
         title: 'Pintasan keyboard',
-        // Must match the handler in BentoAdminAgentsPage — the old copy advertised
-        // plain Ctrl+A and a bare Delete, neither of which exists.
-        description: 'Tekan ? kapan saja untuk melihat pintasan. Ctrl+Shift+A memilih semua, Ctrl+Delete menghapus yang dipilih, Escape menutup dialog.',
+        // Must match the handler in BentoAdminAgentsPage.
+        description: 'Tekan ? kapan saja untuk melihat pintasan, dan Escape untuk menutup dialog.',
         icon: Keyboard,
     },
     {

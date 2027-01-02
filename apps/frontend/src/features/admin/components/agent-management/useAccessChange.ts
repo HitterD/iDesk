@@ -7,13 +7,13 @@ import type { User } from '@/types/admin.types';
 import { DEFAULT_PRESET_NAME } from './access-rules';
 import { getRoleLabel, type UserRoleKey } from './agent-types';
 
-const serverMessage = (error: unknown): string | undefined => {
+export const serverMessage = (error: unknown): string | undefined => {
     const message = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message;
     return typeof message === 'string' ? message : undefined;
 };
 
 /** Long enough to read the message and notice a wrong name. */
-const UNDO_MS = 8_000;
+export const UNDO_MS = 8_000;
 
 interface AccessChange {
     userId: string;
