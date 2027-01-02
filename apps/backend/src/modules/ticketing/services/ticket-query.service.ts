@@ -7,6 +7,7 @@ import { SlaConfig } from '../entities/sla-config.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { CacheService } from '../../../shared/core/cache';
 import { resolveTicketViewerAccessWithFlow, TicketViewerAccess } from './ticket-oracle-access';
+import { hideUnsubmittedDrafts } from '../utils/draft-visibility.util';
 import { applyPersonFilters } from '../utils/ticket-person-filter.util';
 import { applySiteFilter, siteScopeKey } from '../utils/site-access.util';
 import { applyServiceScopeFilter } from '../../../shared/core/utils/service-scope.util';
@@ -159,6 +160,7 @@ export class TicketQueryService {
         }
 
         applyServiceScopeFilter(query, role);
+        hideUnsubmittedDrafts(query, { userId, role, siteId: userSiteId });
         applyRequestKindFilter(query, requestKind);
         // Kanban sends its search here so a match older than the newest 500 tickets is still found.
         applyTicketSearch(query, search);
@@ -247,6 +249,7 @@ export class TicketQueryService {
             }
         }
 
+        hideUnsubmittedDrafts(qb, { userId, role, siteId: userSiteId });
         applyRequestKindFilter(qb, requestKind);
         applyStatusFilter(qb, status);
         applyPersonFilters(qb, options);
@@ -471,6 +474,7 @@ export class TicketQueryService {
 
         applySiteFilter(qb, role, userSiteId, { siteId, siteIds });
         applyServiceScopeFilter(qb, role);
+        hideUnsubmittedDrafts(qb, { userId, role, siteId: userSiteId });
 
         if (status) qb.andWhere('ticket.status = :status', { status });
         if (priority) qb.andWhere('ticket.priority = :priority', { priority });
@@ -504,6 +508,7 @@ export class TicketQueryService {
         if (module.categories?.length) statsQb.andWhere('ticket.category IN (:...cats)', { cats: module.categories });
         applySiteFilter(statsQb, role, userSiteId, { siteId, siteIds });
         applyServiceScopeFilter(statsQb, role);
+        hideUnsubmittedDrafts(statsQb, { userId, role, siteId: userSiteId });
 
         const [totalCount, openCount, inProgressCount, resolvedCount] = await Promise.all([
             statsQb.clone().getCount(),

@@ -17,6 +17,7 @@ import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { AuditService, AuditAction } from '../../audit';
 import { assertTicketRoleAccess } from './ticket-oracle-access';
 import { assertNoCancelOverRunningRequest } from './request-flow-status-guard';
+import { hasUnsubmittedDraft } from '../utils/draft-visibility.util';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 
 const QUOTE_HEAD = /^(↩️?[^\r\n]*\r?\n(?:\r?\n)?)/;
@@ -107,6 +108,10 @@ export class TicketMergeService {
             for (const secondaryTicket of secondaryTickets) {
                 if (TICKET_INACTIVE_STATUSES.includes(secondaryTicket.status)) {
                     throw new BadRequestException(`Cannot merge resolved, closed or cancelled ticket: ${secondaryTicket.ticketNumber}`);
+                }
+                // Its chat would move to the other ticket and the requester would lose the draft they still have to sign.
+                if (await hasUnsubmittedDraft(manager, secondaryTicket.id)) {
+                    throw new ConflictException(`Tiket #${secondaryTicket.ticketNumber} masih berupa draf E-Form yang menunggu pemohon dan tidak bisa digabungkan.`);
                 }
                 // Merging cancels the secondary ticket, so the cancel rule applies; name the ticket that blocks.
                 await assertNoCancelOverRunningRequest(manager, secondaryTicket.id).catch((error: unknown) => {

@@ -1,3 +1,4 @@
+import { unsubmittedDraftSql } from '../../ticketing/utils/draft-visibility.util';
 import { Injectable } from '@nestjs/common';
 import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -114,6 +115,8 @@ export class ReportOverviewService {
             .orderBy('ticket.createdAt', 'ASC');
         if (scope.siteId) qb.andWhere('ticket.siteId = :siteId', { siteId: scope.siteId });
         applyTeamFilter(qb, 'ticket', scope.team);
+        // A request its requester has not submitted is not reported (managers may not see it either).
+        qb.andWhere(`NOT ${unsubmittedDraftSql('ticket')}`);
         return qb.getMany();
     }
 

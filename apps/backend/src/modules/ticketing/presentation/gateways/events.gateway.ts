@@ -237,12 +237,14 @@ export class EventsGateway
         const ticket = await this.ticketRepository.findById(ticketId, ['participants']);
         if (!ticket) return { status: 'error', message: 'Not found' };
         if (role === UserRole.USER && !isTicketRequesterSide(userId, ticket)) return { status: 'error', message: 'Forbidden' };
+        const viewer = { id: userId, role, siteId: (client.data.siteId as string | null) ?? null };
         let access: TicketViewerAccess;
         try {
-            access = resolveTicketViewerAccess(ticket, { id: userId, role, siteId: (client.data.siteId as string | null) ?? null });
+            access = resolveTicketViewerAccess(ticket, viewer);
         } catch {
             return { status: 'error', message: 'Forbidden' };
         }
+        if (await this.ticketRepository.isDraftHiddenFrom(ticket, viewer)) return { status: 'error', message: 'Forbidden' };
         client.join(`ticket:${ticketId}`);
         // Internal notes go to the staff room: handlers only.
         if (access === 'handler') client.join(ticketStaffRoom(ticketId));

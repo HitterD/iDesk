@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Repository, SelectQueryBuilder } from 'typeorm';
 import { Ticket, TicketType, HandlingTeam, TicketStatus } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { hideUnsubmittedDrafts } from '../utils/draft-visibility.util';
 import { canAccessTicketObject, isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import { applySiteFilter, canAccessTicketSite } from '../utils/site-access.util';
 import { applyServiceScopeFilter } from '../../../shared/core/utils/service-scope.util';
@@ -347,6 +348,7 @@ export async function queryQueueStats(
             ? buildAllTeamsQueueQb(ticketRepo, role, userSiteId, options)
             : buildDevQueueQb(ticketRepo, queue, userId, role, userSiteId, options);
 
+    hideUnsubmittedDrafts(qb, { userId, role, siteId: userSiteId });
     applyRequestKindFilter(qb, options.requestKind);
     const loader = memoSlaLoader(loadSla);
     const projectedOverdue = loader ? (await findProjectedOverdueIds(qb, loader)).length : 0;

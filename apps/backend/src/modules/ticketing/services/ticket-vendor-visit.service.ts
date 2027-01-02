@@ -8,6 +8,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { EventsGateway } from '../presentation/gateways/events.gateway';
 import { CacheInvalidationService } from '../../../shared/core/cache';
+import { assertDraftVisible } from '../utils/draft-visibility.util';
 import { validateTicketAccess } from '../utils/oracle-ticket-access.util';
 import { validateTicketSiteAccess } from '../utils/site-access.util';
 import { systemEvent } from '../utils/ticket-activity.util';
@@ -110,6 +111,7 @@ export class TicketVendorVisitService {
             const actor = await manager.findOne(User, { where: { id: actorId } });
             if (!actor) throw new NotFoundException('User not found');
             validateTicketAccess(actor, ticket);
+            await assertDraftVisible(manager, ticket, actor);
             const isParticipant = ticket.participants?.some((p) => p.userId === actorId);
             if (ticket.userId !== actorId && !isParticipant) {
                 validateTicketSiteAccess(actor.role as UserRole, (actor as any).siteId ?? null, (ticket as any).siteId ?? null);

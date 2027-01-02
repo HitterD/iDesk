@@ -39,7 +39,7 @@ import { REVISE_REASON_MIN } from '../dto/revise-signed-form.dto';
 import { RequestDocumentRevision } from '../entities/request-document-revision.entity';
 import type { DocumentViewer } from './request-document.service';
 import { RequestFlowNotifier } from './request-flow-notifier';
-import { RequestFlowReader, type FlowContext } from './request-flow-reader';
+import { assertDraftReadable, RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
 import { assertChatFileCounts, sentBeforeLastEdit } from './signed-form-pick';
@@ -483,6 +483,7 @@ export class EformSignedUploadService {
     ): Promise<{ path: string; fileName: string; mimeType: string }> {
         const ctx = await this.reader.load(ticketId);
         if (!ctx.eform) throw new ConflictException(MESSAGES.notEform);
+        assertDraftReadable(viewer, ctx);
         this.assertCanView(viewer, ctx.requesterId, ctx.flow.managerId, ctx.flow.kadivId ?? null, ctx.flow.gmId, ctx.ticket.siteId, ctx.ticket.createdById);
 
         const upload = await this.dataSource.manager.findOne(EFormSignedUpload, {

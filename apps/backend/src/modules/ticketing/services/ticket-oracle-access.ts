@@ -3,6 +3,7 @@ import type { EntityManager } from 'typeorm';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { Ticket, HandlingTeam } from '../entities/ticket.entity';
 import { canAccessTicketObject, isTicketRequesterSide, validateTicketAccess } from '../utils/oracle-ticket-access.util';
+import { assertDraftVisible } from '../utils/draft-visibility.util';
 import { canAccessTicketSite, validateTicketSiteAccess } from '../utils/site-access.util';
 
 const NON_ORACLE_AGENT_ROLES = [
@@ -80,12 +81,14 @@ export const isRequestFlowApprover = async (
  * Like `resolveTicketViewerAccess`, but the approver of a request ticket (manager or GM of its flow) who is otherwise
  * refused (another site, a plain USER, another team) may still open it and chat as a requester-side viewer: public
  * messages only, no handler rights. The flow is only looked up when the regular rule refuses.
+ * A draft its requester has not submitted yet is open only to the people of `canAccessDraft`.
  */
 export const resolveTicketViewerAccessWithFlow = async (
     ticket: AccessTicket & { id?: string },
     viewer: { id?: string | null; role: UserRole | string; siteId?: string | null },
     manager: Pick<EntityManager, 'query'>,
 ): Promise<TicketViewerAccess> => {
+    await assertDraftVisible(manager, ticket, viewer);
     try {
         return resolveTicketViewerAccess(ticket, viewer);
     } catch (err) {

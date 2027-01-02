@@ -2,6 +2,8 @@ import { Injectable, NotFoundException, ForbiddenException, BadRequestException,
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository, In, Not } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { canAccessDraft, isDraftIct, isUnsubmittedDraft } from '../request-flow/domain/eform-delegation';
+import { Ticket } from '../ticketing/entities/ticket.entity';
 import { EFormRequest, EFormStatus, EFormType, EFormApproval, EFormSignature, EFormCredential } from './entities';
 import { EFormCredentialService } from './eform-credential.service';
 import { CreateEFormRequestDto, ApproveManagerDto, SubmitCredentialDto, FulfillRequestDto } from './dto';
@@ -464,12 +466,29 @@ export class EFormRequestService {
     });
   }
 
+  /** A draft nobody submitted yet is open only to the people of `canAccessDraft`; the rules for submitted requests do not apply then (returns true). */
+  private async assertDraftReadable(actor: SiteActor, request: EFormRequest, userId?: string): Promise<boolean> {
+    if (!isUnsubmittedDraft(request)) return false;
+    const ticket = request.sourceTicketId
+      ? await this.eformRequestRepository.manager?.findOne(Ticket, { where: { id: request.sourceTicketId }, select: ['id', 'siteId', 'createdById'] })
+      : null;
+    // A proposal raised in the chat of an ordinary ticket was prepared by its proposer, not by who filed the ticket.
+    const inFlow = (await this.flows?.has(request.id)) ?? true;
+    const createdById = inFlow ? ticket?.createdById : request.proposedById;
+    const viewer = { userId, role: actor.role, siteId: actor.siteId };
+    if (!canAccessDraft(viewer, { requesterId: request.requesterId, createdById, siteId: ticket?.siteId ?? request.siteId })) {
+      throw new ForbiddenException('Access denied to this request');
+    }
+    return true;
+  }
+
   async getDetails(actor: SiteActor, id: string, userId?: string) {
     const request = await this.eformRequestRepository.findOne({
       where: { id },
       relations: ['signatures', 'approvals'],
     });
     if (!request) throw new NotFoundException('Request not found');
+    const isOpenDraft = await this.assertDraftReadable(actor, request, userId);
 
     const isPrivileged = [
       UserRole.ADMIN,
@@ -490,11 +509,11 @@ export class EFormRequestService {
       )
     );
 
-    if (!isPrivileged && !isRequester && !isApprover) {
+    if (!isOpenDraft && !isPrivileged && !isRequester && !isApprover) {
       throw new ForbiddenException('Access denied to this request');
     }
 
-    if (!isRequester && !isApprover) {
+    if (!isOpenDraft && !isRequester && !isApprover) {
       assertSiteAccess(actor, request.siteId);
     }
 
@@ -569,6 +588,7 @@ export class EFormRequestService {
       relations: ['signatures', 'signatures.signer', 'approvals', 'requester', 'currentApprover'],
     });
     if (!request) throw new NotFoundException('Request not found');
+    const isOpenDraft = await this.assertDraftReadable(actor, request, userId);
 
     const isPrivileged = [
       UserRole.ADMIN,
@@ -589,17 +609,18 @@ export class EFormRequestService {
       )
     );
 
-    if (!isPrivileged && !isRequester && !isApprover) {
+    if (!isOpenDraft && !isPrivileged && !isRequester && !isApprover) {
       throw new ForbiddenException('Access denied to this request');
     }
 
     // Enforce site isolation BEFORE attempting to decrypt any credentials (P0)
-    if (!isRequester && !isApprover) {
+    if (!isOpenDraft && !isRequester && !isApprover) {
       assertSiteAccess(actor, request.siteId);
     }
 
     let credentialData: any = null;
-    const isICT = CREDENTIAL_READER_ROLES.includes(actor.role);
+    // The creator of a draft may be staff of another site: they read the draft, never stored credentials.
+    const isICT = CREDENTIAL_READER_ROLES.includes(actor.role) && (!isOpenDraft || isDraftIct({ role: actor.role, siteId: actor.siteId }, request.siteId));
 
     // Kredensial rahasia (username & password VPN) hanya diekspos ke ICT (aturan pembaca yang sama dengan endpoint kredensial) dan Pemohon
     if (isICT || isRequester) {

@@ -56,7 +56,8 @@ const accessOf = (formType: EFormType): Partial<FulfillDto> => (formType === EFo
     : { mode: 'NO_CREDENTIALS' });
 
 const view = (ctx: FlowContext, viewer: { userId: string; role: UserRole; siteId: string | null }) => new RequestFlowQueryService(
-    { manager: { find: async () => [], count: async () => 0 } } as never, { load: async () => ctx } as never,
+    { manager: { find: async () => [], count: async () => 0 } } as never,
+    { load: async () => ctx, snapshot: (work: (m: unknown) => unknown) => work({ find: async () => [] }) } as never,
 ).view(viewer, TID);
 
 describe('"Catatan untuk pemohon"', () => {

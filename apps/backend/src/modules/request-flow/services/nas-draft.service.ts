@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import type { Request } from 'express';
 import { DataSource } from 'typeorm';
@@ -6,12 +6,11 @@ import { nextDocumentNumber } from '../../eform-request/eform-document-number';
 import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
 import { NotificationCenterService } from '../../notifications/notification-center.service';
-import { TicketStatus } from '../../ticketing/entities/ticket.entity';
-import { TicketCreateService } from '../../ticketing/services/ticket-create.service';
+import { Ticket, TicketStatus } from '../../ticketing/entities/ticket.entity';
 import { UserSignatureService } from '../../users/user-signature.service';
 import type { SubmitNasDraftDto } from '../dto/submit-nas-draft.dto';
 import { RequestDocumentService } from './request-document.service';
-import { RequestFlowNotifier } from './request-flow-notifier';
+import { NasSubmitJobService } from './nas-submit-job.service';
 import { RequestFlowReader, type FlowContext } from './request-flow-reader';
 import type { FlowActor } from './request-flow-review.service';
 import { RequestFlowStepper } from './request-flow-stepper';
@@ -41,15 +40,12 @@ const ENDED_TICKET: readonly TicketStatus[] = [TicketStatus.RESOLVED, TicketStat
  */
 @Injectable()
 export class NasDraftService {
-    private readonly logger = new Logger(NasDraftService.name);
-
     constructor(
         private readonly dataSource: DataSource,
         private readonly reader: RequestFlowReader,
         private readonly documents: RequestDocumentService,
         private readonly stepper: RequestFlowStepper,
-        private readonly notifier: RequestFlowNotifier,
-        private readonly tickets: TicketCreateService,
+        private readonly jobs: NasSubmitJobService,
         @Optional() private readonly notifications?: NotificationCenterService,
         @Optional() private readonly userSignatures?: UserSignatureService,
     ) {}
@@ -69,7 +65,7 @@ export class NasDraftService {
             saveForNext: dto.saveForNext,
         });
 
-        const { ctx, documentNumber, version, publish } = await this.dataSource.transaction(async (manager) => {
+        const { ctx, documentNumber, version, publish, jobId } = await this.dataSource.transaction(async (manager) => {
             const locked = await this.reader.load(ticketId, manager, true);
             this.assertSubmittableDraft(actor, locked);
             if (locked.flow.documentVersion !== dto.documentVersion) throw new ConflictException(MESSAGES.changed);
@@ -90,6 +86,8 @@ export class NasDraftService {
                 signerRole: 'REQUESTER',
                 how: 'digital',
             }));
+            const reason = String(eform.formData?.alasan ?? '').trim();
+            if (reason) await manager.update(Ticket, { id: ticketId }, { description: reason });
             const ver = await this.documents.bump(
                 locked.flow.id,
                 'DIG',
@@ -104,9 +102,13 @@ export class NasDraftService {
                 signatureSource: sig.source,
                 savedForNext: sig.shouldSaveForNext,
             });
-            return { ctx: locked, documentNumber: nextNo, version: ver, publish: pub };
+            // Committed together with the new status, so a process that dies right after this loses nothing.
+            const job = await this.jobs.enqueueWith(manager, locked);
+            return { ctx: locked, documentNumber: nextNo, version: ver, publish: pub, jobId: job };
         });
 
+        // Routing was held back while this was a draft; what does not finish here is finished by `NasSubmitJobService.recover`.
+        await this.jobs.run(jobId);
         await persistSavedSignatureAfterCommit(this.userSignatures, {
             userId: actor.userId,
             signatureData: sig.signatureData,
@@ -115,9 +117,6 @@ export class NasDraftService {
         });
         this.notifications?.emitActionItemsRefresh?.(ctx.requesterId, 'EFORM', ctx.eform!.id);
         await publish();
-        // Routing was held back while this was a draft; it tells the team or the new PIC. A PIC set meanwhile is told here.
-        await this.tickets.releaseDeferred(ticketId).catch((err: Error) => this.logger.error(`Routing submitted NAS ticket ${ticketId} failed: ${err.message}`));
-        if (ctx.ticket.assignedToId) await this.notifier.tellIctOnNasSubmitted(ctx, actor.userId);
         return { status: EFormStatus.PENDING_REVIEW, documentNumber, version };
     }
 

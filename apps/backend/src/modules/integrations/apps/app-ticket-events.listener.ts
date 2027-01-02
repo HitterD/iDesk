@@ -28,7 +28,8 @@ export class AppTicketEventsListener {
         @InjectRepository(User) private readonly userRepo: Repository<User>,
     ) {}
 
-    @OnEvent('ticket.created', { async: true })
+    // `promisify`: an emitter that waits (`emitAsync`) knows the callback is queued in the database.
+    @OnEvent('ticket.created', { async: true, promisify: true })
     async onCreated(event: { ticketId: string; status?: string }): Promise<void> {
         await this.safely(event.ticketId, (reporter, view) => reporter.created(view, event.status));
     }

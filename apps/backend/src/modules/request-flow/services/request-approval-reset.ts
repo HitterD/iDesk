@@ -1,7 +1,7 @@
 import type { EntityManager } from 'typeorm';
 import { In } from 'typeorm';
 import { EFormApproval } from '../../eform-request/entities/eform-approval.entity';
-import { EFormRequest } from '../../eform-request/entities/eform-request.entity';
+import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
 import { EFormSignature } from '../../eform-request/entities/eform-signature.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { HardwareRequestActivity } from '../../hardware-request/domain/entities/hardware-request-activity.entity';
@@ -16,6 +16,7 @@ import type { RequestFlowStepper } from './request-flow-stepper';
 
 /** Marks a signature (approval row, e-form signature, hardware step) that a later edit made void; kept for the history. */
 export const VOID_PREFIX = 'VOID_';
+const REQUESTER_ROLE = 'REQUESTER';
 const APPROVER_ROLES: readonly ApprovalStep[] = ['MANAGER', 'GM'];
 const VOID_ACTION = 'VOID';
 const VOID_NOTE = 'Dibatalkan: isian permintaan diubah setelah ditandatangani';
@@ -46,7 +47,7 @@ export function signedSteps(ctx: FlowContext): ApprovalStep[] {
  * transaction; the caller bumps the document revision and tells the chat.
  */
 export async function resetApprovalsWith(
-    manager: EntityManager, ctx: FlowContext, actorId: string, stepper: Pick<RequestFlowStepper, 'advance'>,
+    manager: EntityManager, ctx: FlowContext, actorId: string, stepper: Pick<RequestFlowStepper, 'advance'>, waitsForRequester = false,
 ): Promise<ApprovalReset> {
     const voided = signedSteps(ctx);
     if (voided.length === 0) return { voided, next: null };
@@ -55,9 +56,25 @@ export async function resetApprovalsWith(
     const unsigned = { manager: false, gm: false };
     ctx.signed = unsigned;
     // A request IT has to look at again (returned) stays in review; otherwise it waits on the first approver again.
-    if (!ctx.flow.route || ctx.flow.route === 'NONE' || ctx.flow.returnedReason) return { voided, next: null };
+    // One its requester has to sign again goes to them first, and through IT's review after that.
+    if (waitsForRequester || !ctx.flow.route || ctx.flow.route === 'NONE' || ctx.flow.returnedReason) return { voided, next: null };
     const next = await stepper.advance(manager, ctx, unsigned, actorId);
     return { voided, next };
+}
+
+/**
+ * The requester signed other answers than the ones stored now: their signature is void (kept for the history) and the
+ * request is a draft again, which only they can check, sign and submit (`NasDraftService.submit`).
+ */
+export async function returnToRequesterWith(manager: EntityManager, ctx: FlowContext, editorId: string): Promise<void> {
+    const eform = ctx.eform!;
+    await manager.update(EFormSignature, { eformRequestId: eform.id, signerRole: REQUESTER_ROLE }, { signerRole: `${VOID_PREFIX}${REQUESTER_ROLE}` });
+    await manager.delete(EFormApproval, { eformRequestId: eform.id, action: 'PENDING' });
+    await manager.update(EFormRequest, { id: eform.id }, {
+        status: EFormStatus.DRAFT, termsAccepted: false, currentApproverId: null, proposedById: eform.proposedById ?? editorId,
+    });
+    // Nobody else is waited on any more.
+    Object.assign(ctx, { step: null, approverId: null });
 }
 
 async function voidHardware(manager: EntityManager, ctx: FlowContext, actorId: string, voided: ApprovalStep[]): Promise<void> {

@@ -95,6 +95,17 @@ export class RequestFlowNotifier {
         await this.send(ctx.requesterId, NotificationType.TICKET_UPDATED, title, message, ctx);
     }
 
+    /** ICT changed a signed Synology NAS request: its requester has to check and sign it again. */
+    async tellDraftNeedsSignature(ctx: FlowContext, editorName: string, reason: string): Promise<void> {
+        await this.tellRequester(ctx, 'Periksa dan tanda tangani ulang', `${ctx.ticket.ticketNumber}: ${editorName} mengubah isian E-Form Synology NAS setelah Anda tanda tangani. Periksa isian terbaru, lalu tanda tangani dan kirim lagi. ${reason}`);
+        this.refreshActionItems(ctx);
+    }
+
+    /** The requester's "needs your action" list changed (a draft appeared, or is gone). */
+    refreshActionItems(ctx: FlowContext): void {
+        this.notifications.emitActionItemsRefresh?.(ctx.requesterId, 'EFORM', ctx.eform?.id ?? '');
+    }
+
     /** Any other person in the flow (IT, when a request comes back). */
     async tellUser(ctx: FlowContext, userId: string, title: string, message: string): Promise<void> {
         await this.send(userId, NotificationType.TICKET_UPDATED, title, message, ctx);

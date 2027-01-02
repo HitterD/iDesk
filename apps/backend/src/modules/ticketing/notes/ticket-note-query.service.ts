@@ -6,6 +6,7 @@ import { TicketNoteMember } from './entities/ticket-note-member.entity';
 import { TicketNoteMessage } from './entities/ticket-note-message.entity';
 import { TicketNoteAccessService } from './ticket-note-access.service';
 import { resolveTicketViewerAccess } from '../services/ticket-oracle-access';
+import { isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { extractNoteDocumentText, summarizeNoteDocument, summarizeNoteMessage } from './ticket-note-summary';
 
 export interface NoteMemberView { id: string; fullName: string; avatarUrl: string }
@@ -85,7 +86,7 @@ export class TicketNoteQueryService {
         for (const user of users) {
             if (search && !user.fullName.toLowerCase().includes(search.toLowerCase())) continue;
             try {
-                if (resolveTicketViewerAccess(ticket, user) !== 'handler') continue;
+                if (resolveTicketViewerAccess(ticket, user) !== 'handler' || await isDraftHiddenFrom(this.source.manager, ticket, user)) continue;
                 result.push({ id: user.id, fullName: user.fullName, role: user.role, avatarUrl: user.avatarUrl });
             } catch (error) {
                 if (!(error instanceof NotFoundException) && !(error instanceof ForbiddenException)) throw error;

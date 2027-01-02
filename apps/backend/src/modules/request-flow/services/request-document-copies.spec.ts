@@ -38,7 +38,7 @@ describe('RequestDocumentService: copies of a final document', () => {
         const audit = { log: jest.fn(async () => undefined), logAsync: jest.fn() };
         const config = { key };
         const service = new RequestDocumentService(
-            { manager: { findOne: async () => ({ id: 'r', ...row }) } } as never, { load: async () => ctx } as never, { generatePdf: jest.fn() } as never, {} as never,
+            {} as never, { load: async () => ctx, snapshot: (work: (m: unknown) => unknown) => work({ findOne: async () => ({ id: 'r', ...row }) }) } as never, { generatePdf: jest.fn() } as never, {} as never,
             new EFormCredentialService({ get: () => config.key.repeat(32) } as never), audit as never,
         );
         const issue = jest.fn(async (): Promise<FinalCopies> => ({ full: FULL, shared: SHARED, form: 'OVERLAY', twoPageReason: null, source: SOURCE, correctionReason: null, ...copies }));

@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { TicketCreateService } from './ticket-create.service';
+import { DEFERRED_ROUTING_STEPS, TicketCreateService } from './ticket-create.service';
 import { HandlingTeam, TicketPriority, TicketStatus, TicketType } from '../entities/ticket.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { createTestSlaClock } from './sla-clock.testing';
@@ -251,18 +251,29 @@ describe('TicketCreateService', () => {
             ['already assigned', 'agent-9', 0],
         ])('releases a deferred %s ticket: events once, auto-assign only without a PIC', async (_label, assignedToId, assigns) => {
             const { service, ticketRepo, workloadService } = buildService({});
-            const emit = jest.fn();
-            (service as any).eventEmitter = { emit };
+            const emit = jest.fn(async () => []);
+            (service as any).eventEmitter = { emit: jest.fn(), emitAsync: emit };
             (ticketRepo as any).findOne = jest.fn(async () => ({
                 id: 't-draft', ticketNumber: 'GEN-1', title: 'NAS', siteId: 'site-krw', createdById: 'agent-1', assignedToId,
                 user: { id: 'user-1', fullName: 'Rina', email: 'r@x.id' },
             }));
 
-            await service.releaseDeferred('t-draft');
+            workloadService.autoAssignTicket.mockRejectedValue(new BadRequestException('dev queue'));
+            for (const step of DEFERRED_ROUTING_STEPS) await service.runDeferred(step, 't-draft');
 
             expect(workloadService.autoAssignTicket).toHaveBeenCalledTimes(assigns);
             expect(emit).toHaveBeenCalledWith('ticket.created', expect.objectContaining({ ticketId: 't-draft', userId: 'user-1', createdById: 'agent-1' }));
             expect(emit).toHaveBeenCalledWith('ticket.created.routed', expect.objectContaining({ assignedToId }));
+            expect(emit).toHaveBeenCalledTimes(2);
+        });
+
+        it('a deferred auto-assign is tried again after a database error, not after a routing decision', async () => {
+            const { service, ticketRepo, workloadService } = buildService({});
+            (ticketRepo as any).findOne = jest.fn(async () => ({ id: 't-draft', ticketNumber: 'GEN-1', siteId: 'site-krw', user: { id: 'user-1' } }));
+            workloadService.autoAssignTicket.mockRejectedValueOnce(new Error('connection lost'));
+            await expect(service.runDeferred('assign', 't-draft')).rejects.toThrow('connection lost');
+            workloadService.autoAssignTicket.mockRejectedValueOnce(new BadRequestException('Auto-assign is disabled'));
+            await expect(service.runDeferred('assign', 't-draft')).resolves.toBeUndefined();
         });
     });
 });

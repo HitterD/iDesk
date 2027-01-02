@@ -11,6 +11,7 @@ import { UserRole } from '../users/enums/user-role.enum';
 import { resolveSiteScope, scopeKey } from '../../shared/core/utils/site-scope.util';
 import { applySiteFilter, isCrossSiteRole as isTicketCrossSiteRole } from '../ticketing/utils/site-access.util';
 import { ServiceScope, applyServiceScopeFilter, scopeOfRole } from '../../shared/core/utils/service-scope.util';
+import { hideUnsubmittedDrafts } from '../ticketing/utils/draft-visibility.util';
 import { applyTicketSearch, containsPattern, ticketSearchRank, ticketSearchTokens } from '../ticketing/utils/ticket-search.util';
 import { 
     SearchFilterDto, 
@@ -229,6 +230,7 @@ export class SearchService {
 
     /** Same visibility as the ticket lists: requesters see their own/joined tickets, staff their site + scope. */
     private applyTicketAccess(qb: SelectQueryBuilder<Ticket>, actor: SearchActor): void {
+        hideUnsubmittedDrafts(qb, actor);
         if (actor.role === UserRole.USER) {
             qb.andWhere(
                 '(ticket.userId = :searchUserId OR EXISTS (SELECT 1 FROM ticket_participants tp WHERE tp."ticketId" = ticket.id AND tp."userId" = :searchUserId))',

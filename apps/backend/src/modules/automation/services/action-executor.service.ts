@@ -1,8 +1,9 @@
-import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ticket, TicketStatus, TICKET_INACTIVE_STATUSES } from '../../ticketing/entities/ticket.entity';
 import { assertNoCancelOverRunningRequest, assertNoManualFlowFinish } from '../../ticketing/services/request-flow-status-guard';
+import { hasUnsubmittedDraft } from '../../ticketing/utils/draft-visibility.util';
 import { User } from '../../users/entities/user.entity';
 import { TicketMessage } from '../../ticketing/entities/ticket-message.entity';
 import { WorkflowAction, ActionType, AssignmentType, NotificationRecipient } from '../types/workflow.types';
@@ -126,6 +127,8 @@ export class ActionExecutorService {
         // The throw is logged as a failed action.
         if (status === TicketStatus.CANCELLED) {
             await assertNoCancelOverRunningRequest(this.ticketRepo.manager, ticket.id);
+            // A draft ends together with its e-form, by one of the people it belongs to; never by a rule.
+            if (await hasUnsubmittedDraft(this.ticketRepo.manager, ticket.id)) throw new ConflictException('Draf E-Form hanya dapat dibatalkan oleh pemohon, pembuat, atau ICT');
         }
         await assertNoManualFlowFinish(this.ticketRepo.manager, ticket.id, oldStatus, status as TicketStatus);
         await this.ticketRepo.update(ticket.id, { status: status as any });

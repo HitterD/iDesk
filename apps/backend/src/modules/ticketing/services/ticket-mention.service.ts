@@ -4,7 +4,9 @@ import { In, Not, Repository } from 'typeorm';
 import { Ticket } from '../entities/ticket.entity';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
+import { canAccessDraft } from '../../request-flow/domain/eform-delegation';
 import { resolveTicketViewerAccess, TicketViewerAccess } from './ticket-oracle-access';
+import { hasUnsubmittedDraft, isDraftHiddenFrom } from '../utils/draft-visibility.util';
 import { isTicketRequesterSide } from '../utils/oracle-ticket-access.util';
 import type { MessageEditor } from './ticket-message-edit.service';
 
@@ -52,7 +54,7 @@ export class TicketMentionService {
     }
 
     private async allowedUsers(ticket: Ticket, viewer: MessageEditor): Promise<User[]> {
-        const access = this.accessOf(ticket, viewer);
+        const access = await this.accessOf(ticket, viewer);
         if (!access) throw new ForbiddenException('Anda tidak bisa menyebut orang di tiket ini');
 
         const involved = new Set<string>([
@@ -68,7 +70,11 @@ export class TicketMentionService {
             : [];
         const users = [...new Map([...onTicket, ...staff].map((u) => [u.id, u])).values()];
 
-        return users.filter((u) => u.id !== viewer.id && (involved.has(u.id) || (access === 'handler' && this.canHandle(ticket, u))));
+        // On a draft nobody outside it may be pulled in, not even someone already on the ticket.
+        const isDraft = await hasUnsubmittedDraft(this.ticketRepo.manager, ticket.id);
+        const ownership = { requesterId: ticket.userId, createdById: ticket.createdById, siteId: ticket.siteId };
+        return users.filter((u) => u.id !== viewer.id && (involved.has(u.id) || (access === 'handler' && this.canHandle(ticket, u)))
+            && (!isDraft || canAccessDraft({ userId: u.id, role: u.role, siteId: u.siteId }, ownership)));
     }
 
     /** Staff who would see this ticket as its handling team (same team, scope and site rules). */
@@ -81,8 +87,9 @@ export class TicketMentionService {
         }
     }
 
-    private accessOf(ticket: Ticket, viewer: MessageEditor): TicketViewerAccess | null {
+    private async accessOf(ticket: Ticket, viewer: MessageEditor): Promise<TicketViewerAccess | null> {
         if (viewer.role === UserRole.USER && !isTicketRequesterSide(viewer.id, ticket)) return null;
+        if (await isDraftHiddenFrom(this.ticketRepo.manager, ticket, viewer)) return null;
         try {
             return resolveTicketViewerAccess(ticket, viewer);
         } catch {

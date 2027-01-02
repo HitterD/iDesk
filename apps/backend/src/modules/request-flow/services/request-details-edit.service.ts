@@ -4,7 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 import { validateVpn2027ApproverText } from '../../eform-request/eform-approver-text-fit';
-import { EFormRequest, EFormStatus } from '../../eform-request/entities/eform-request.entity';
+import { EFormRequest, EFormStatus, EFormType } from '../../eform-request/entities/eform-request.entity';
 import { HardwareRequest } from '../../hardware-request/domain/entities/hardware-request.entity';
 import { Ticket } from '../../ticketing/entities/ticket.entity';
 import { assertSiteAccess } from '../../../shared/core/utils/site-scope.util';
@@ -15,7 +15,7 @@ import { periodError } from '../domain/eform-period';
 import { REQUEST_PROCESSOR_ROLES } from '../domain/request-roles';
 import { isVpn2027, needsNoSignedForm } from '../domain/signer-policy';
 import type { EditEformDetailsDto, EditHardwareDetailsDto } from '../dto/edit-details.dto';
-import { resetApprovalsWith, signedSteps, type ApprovalReset } from './request-approval-reset';
+import { resetApprovalsWith, returnToRequesterWith, signedSteps, type ApprovalReset } from './request-approval-reset';
 import { signedFormVoidNote, voidSignedFormWith } from './signed-form-void';
 import { RequestDocumentService } from './request-document.service';
 import { notifyAfterEdit, resetNote } from './request-edit-notes';
@@ -37,11 +37,12 @@ const MESSAGES = {
     eformLocked: 'Pengajuan ini sudah diproses sampai tahap akhir dan tidak bisa diubah lagi',
     noChange: 'Tidak ada isian yang berubah',
 } as const;
+const SIGN_AGAIN_NOTE = 'Tanda tangan pemohon tidak berlaku lagi; pemohon memeriksa, menandatangani, dan mengirim ulang.';
 
-export interface EditResult { version: number; approvalsReset: boolean; signedFormVoided?: boolean }
-interface EditOutcome { ctx: FlowContext; version: number; reset: ApprovalReset; changes: string[]; voidedForm: number | null; publish: () => Promise<void> }
+export interface EditResult { version: number; approvalsReset: boolean; signedFormVoided?: boolean; requesterMustSign?: boolean }
+interface EditOutcome { ctx: FlowContext; version: number; reset: ApprovalReset; changes: string[]; voidedForm: number | null; signAgain: boolean; publish: () => Promise<void> }
 /** What an edit changed: the history lines, and (e-form) the signed form's version when it no longer matches. */
-interface EditChanges { lines: string[]; voidedForm?: number | null }
+interface EditChanges { lines: string[]; voidedForm?: number | null; /** The requester signed in the app and has to sign the new answers. */ signAgain?: boolean }
 
 /**
  * Edit after filing (owner decision 22-C): the requester and IT change every answer of a request until its final
@@ -114,14 +115,18 @@ export class RequestDetailsEditService {
                 ['Website', eform.requestedWebsites, rest.requestedWebsites ?? eform.requestedWebsites],
                 ['Keperluan jaringan', eform.networkPurpose, rest.networkPurpose ?? eform.networkPurpose],
             ]);
+            const pictures = diffLines(formDataPairs(before, nextData, ATTACHMENT_KEYS));
             const others = diffLines([
-                ...formDataPairs(before, nextData, ATTACHMENT_KEYS),
                 ['Departemen', eform.requesterDepartment, rest.requesterDepartment ?? eform.requesterDepartment],
                 ['Divisi', eform.formData?.divisi, division],
                 ['Jabatan', eform.requesterJobTitle, rest.requesterJobTitle ?? eform.requesterJobTitle],
             ]);
             // Owner decision Q13: the paper was signed for this access, period and purpose; when one changes it is void.
             const changedParts = [access.length && 'Jenis akses', period.length && 'Periode akses', purpose.length && 'Alasan'].filter((part): part is string => Boolean(part));
+            // A Synology NAS request is signed in the app, and its folders may be asked for by screenshot only.
+            const signedInApp = eform.formType === EFormType.SYNOLOGY_NAS && eform.approvalMode !== 'PAPER_UPLOAD';
+            const signAgain = signedInApp && eform.status !== EFormStatus.DRAFT && (changedParts.length > 0 || pictures.length > 0);
+            const isDraft = signAgain || eform.status === EFormStatus.DRAFT;
             const voidedForm = eform.status !== EFormStatus.DRAFT && changedParts.length ? await voidSignedFormWith(manager, eform, actor.userId, changedParts) : null;
             // What the requester reported stays with the request until IT gives the access again, whatever is edited meanwhile.
             const issue = openAccessIssue(eform);
@@ -139,10 +144,13 @@ export class RequestDetailsEditService {
                 ...(rest.requesterJobTitle !== undefined ? { requesterJobTitle: rest.requesterJobTitle } : {}),
             });
             const reason = String(formData.alasan ?? '').trim();
-            if (reason) await manager.update(Ticket, { id: ctx.ticket.id }, { description: reason });
-            return { lines: [...access, ...period, ...purpose, ...others], voidedForm };
+            // The ticket is read by more people than a draft: it gets the reason once the requester submits.
+            if (isDraft) await manager.update(Ticket, { id: ctx.ticket.id }, { description: ctx.ticket.title });
+            else if (reason) await manager.update(Ticket, { id: ctx.ticket.id }, { description: reason });
+            if (signAgain) await returnToRequesterWith(manager, ctx, actor.userId);
+            return { lines: [...access, ...period, ...purpose, ...pictures, ...others], voidedForm, signAgain };
         }, dto.reason);
-        return { version: outcome.version, approvalsReset: outcome.reset.voided.length > 0, signedFormVoided: outcome.voidedForm !== null };
+        return { version: outcome.version, approvalsReset: outcome.reset.voided.length > 0, signedFormVoided: outcome.voidedForm !== null, ...(outcome.signAgain ? { requesterMustSign: true } : {}) };
     }
 
     private async run(
@@ -152,14 +160,14 @@ export class RequestDetailsEditService {
         const outcome = await this.dataSource.transaction(async (manager) => {
             const ctx = await this.reader.load(ticketId, manager, true);
             this.assertMayEdit(actor, ctx);
-            const { lines: changes, voidedForm = null } = await apply(manager, ctx);
+            const { lines: changes, voidedForm = null, signAgain = false } = await apply(manager, ctx);
             if (changes.length === 0) throw new BadRequestException(MESSAGES.noChange);
-            const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper);
-            const label = `${EDIT_LABEL} ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}`;
+            const reset = await resetApprovalsWith(manager, ctx, actor.userId, this.stepper, signAgain);
+            const label = `${EDIT_LABEL} ${actor.fullName}${reset.voided.length ? ' · persetujuan diulang' : ''}${signAgain ? ' · menunggu TTD ulang pemohon' : ''}`;
             const version = await this.documents.bump(ctx.flow.id, 'GEN', label, actor.userId, manager);
-            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signedFormVoidNote(voidedForm, needsNoSignedForm(ctx.flow))].filter(Boolean).join('\n');
+            const text = [`${actor.fullName} mengubah isian permintaan (dokumen v${version})`, ...changes, resetNote(ctx, reset), signAgain ? SIGN_AGAIN_NOTE : '', signedFormVoidNote(voidedForm, needsNoSignedForm(ctx.flow))].filter(Boolean).join('\n');
             const publish = await this.stepper.tellWithin(manager, ctx, { actorId: actor.userId, phase: 'REVIEWED', text, reason });
-            return { ctx, version, reset, changes, voidedForm, publish };
+            return { ctx, version, reset, changes, voidedForm, signAgain, publish };
         });
         await this.afterEdit(actor, reason, outcome);
         return outcome;
@@ -177,13 +185,15 @@ export class RequestDetailsEditService {
         ctx.flow.documentVersion = version;
         await outcome.publish();
         await notifyAfterEdit(this.notifier, ctx, actor, reason, reset);
+        if (outcome.signAgain && actor.userId !== ctx.requesterId) await this.notifier.tellDraftNeedsSignature(ctx, actor.fullName, reason);
+        else if (outcome.signAgain) this.notifier.refreshActionItems(ctx);
         if (voidedForm !== null && !needsNoSignedForm(ctx.flow) && actor.userId !== ctx.requesterId) {
             await this.notifier.tellRequester(ctx, 'Upload ulang form ber-TTD', `${ctx.ticket.ticketNumber}: ${actor.fullName} mengubah isian. Cetak dan upload form yang baru. ${reason}`);
         }
         this.audit.logAsync({
             userId: actor.userId, action: AuditAction.REQUEST_EDITED, entityType: ctx.hardware ? 'HardwareRequest' : 'EFormRequest',
             entityId: (ctx.hardware ?? ctx.eform)!.id, description: `Edited request after filing (v${version})`,
-            newValue: { ticketId: ctx.ticket.id, version, changes, approvalsVoided: reset.voided, signedFormVoided: voidedForm },
+            newValue: { ticketId: ctx.ticket.id, version, changes, approvalsVoided: reset.voided, signedFormVoided: voidedForm, requesterMustSign: outcome.signAgain },
         });
     }
 }

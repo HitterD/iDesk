@@ -5,7 +5,7 @@ import { HandlingTeam, TicketType } from '../../entities/ticket.entity';
 describe('EventsGateway security boundary', () => {
     const jwt = { verify: jest.fn() } as any;
     const config = { get: jest.fn().mockReturnValue('secret') } as any;
-    const tickets = { findById: jest.fn() } as any;
+    const tickets = { findById: jest.fn(), isDraftHiddenFrom: jest.fn(async () => false) } as any;
     let gateway: EventsGateway;
 
     const socket = (id = 'socket-1') => ({
@@ -63,6 +63,14 @@ describe('EventsGateway security boundary', () => {
         await expect(gateway.handleJoinTicket(client, TICKET_UUID)).resolves.toMatchObject({ status: 'error', message: 'Forbidden' });
     });
 
+    it('keeps a MANAGER out of the room of an unsubmitted draft', async () => {
+        const client = { data: { userId: 'mgr', role: UserRole.MANAGER, siteId: 'site-1' }, join: jest.fn() } as any;
+        tickets.findById.mockResolvedValue({ id: TICKET_UUID, userId: 'user-1', category: 'GENERAL', ticketType: 'SERVICE', siteId: 'site-1' });
+        tickets.isDraftHiddenFrom.mockResolvedValueOnce(true);
+        await expect(gateway.handleJoinTicket(client, TICKET_UUID)).resolves.toMatchObject({ status: 'error', message: 'Forbidden' });
+        expect(client.join).not.toHaveBeenCalled();
+    });
+
     it('rejects a non-UUID ticket id before querying the database', async () => {
         const client = socket();
         client.data = { userId: 'user-1', role: UserRole.USER, siteId: 'site-1' };
@@ -111,7 +119,7 @@ describe('EventsGateway security boundary', () => {
 describe('EventsGateway presence', () => {
     const jwt = { verify: jest.fn() } as any;
     const config = { get: jest.fn().mockReturnValue('secret') } as any;
-    const tickets = { findById: jest.fn() } as any;
+    const tickets = { findById: jest.fn(), isDraftHiddenFrom: jest.fn(async () => false) } as any;
     let gateway: EventsGateway;
 
     const socket = (id: string, handshake: Record<string, any> = {}) => ({

@@ -78,11 +78,13 @@ function legacyCtx(status: EFormStatus, approvalMode: 'PAPER_UPLOAD' | 'IN_APP' 
     };
 }
 
+const snapshotOn = (manager: unknown) => (work: (m: unknown) => unknown) => work(manager);
+
 function pdfService(ctx: FlowContext) {
-    const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async () => null) } };
+    const dataSource = { manager: { find: jest.fn(async () => []), findOne: jest.fn(async () => null), getRepository: () => ({ findOne: async () => ctx.eform }) } };
     return new RequestDocumentService(
         dataSource as never,
-        { load: async () => ctx } as never,
+        { load: async () => ctx, snapshot: snapshotOn(dataSource.manager) } as never,
         new EFormPdfService(),
         { findOne: async () => ctx.eform } as never,
         {} as never,
@@ -103,9 +105,10 @@ describe('Legacy VPN ticket (signerRuleVersion = NULL) stays 2-column & 2-TTD at
         ['CONFIRMED', EFormStatus.CONFIRMED, 'PAPER_UPLOAD'],
     ] as const)('%s: view exposes 2 legacy approvers and re-download renders 2-column PDF (Atasan | GM)', async (_stage, status, mode) => {
         const ctx = legacyCtx(status, mode);
+        const manager = { find: jest.fn(async () => []), count: jest.fn(async () => 0) };
         const query = new RequestFlowQueryService(
-            { manager: { find: jest.fn(async () => []), count: jest.fn(async () => 0) } } as never,
-            { load: async () => ctx } as never,
+            { manager } as never,
+            { load: async () => ctx, snapshot: snapshotOn(manager) } as never,
         );
         const view = await query.view(ICT, TID);
         expect(view.signerRuleVersion ?? null).toBeNull();
