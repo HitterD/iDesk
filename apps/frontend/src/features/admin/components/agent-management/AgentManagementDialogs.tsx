@@ -1,7 +1,6 @@
 import { ImportUsersDialog } from '../ImportUsersDialog';
 import { AddUserDialog } from '../AddUserDialog';
 import { ResetPasswordDialog } from '../ResetPasswordDialog';
-import { EditUserDialog } from '../EditUserDialog';
 import { AgentDetailModal } from '../AgentDetailModal';
 import { PresetDrawer } from '../PresetDrawer';
 import { ExportUsersDialog, type ExportTarget } from '../ExportUsersDialog';
@@ -18,9 +17,6 @@ interface AgentManagementDialogsProps {
     resetPasswordOpen: boolean;
     onResetPasswordClose: () => void;
     selectedUser: User | null;
-    editUserOpen: boolean;
-    onEditUserClose: () => void;
-    editingUser: User | null;
     selectedAgentDetail: User | null;
     onAgentDetailClose: () => void;
     agentStats: AgentStats[];
@@ -49,9 +45,6 @@ export function AgentManagementDialogs({
     resetPasswordOpen,
     onResetPasswordClose,
     selectedUser,
-    editUserOpen,
-    onEditUserClose,
-    editingUser,
     selectedAgentDetail,
     onAgentDetailClose,
     agentStats,
@@ -83,11 +76,6 @@ export function AgentManagementDialogs({
                 isOpen={resetPasswordOpen}
                 onClose={onResetPasswordClose}
                 user={selectedUser}
-            />
-            <EditUserDialog
-                isOpen={editUserOpen}
-                onClose={onEditUserClose}
-                user={editingUser}
             />
             <AgentDetailModal
                 isOpen={!!selectedAgentDetail}

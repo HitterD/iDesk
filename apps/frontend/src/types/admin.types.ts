@@ -21,6 +21,10 @@ export interface Site {
 
 export type UserRole = 'ADMIN' | 'AGENT' | 'USER' | 'MANAGER' | 'AGENT_ORACLE' | 'AGENT_WEB_DEV' | 'AGENT_MOBILE_DEV' | 'AGENT_ADMIN' | 'AGENT_OPERATIONAL_SUPPORT' | 'HC_ADMIN' | 'PROCUREMENT_ADMIN';
 
+/** Signers that apply to an account; AUTO lets the server derive them from the job title. */
+export type EformSignerPolicy = 'STANDARD' | 'GM_ONLY' | 'OPTIONAL';
+export type EformSignerMode = 'AUTO' | EformSignerPolicy;
+
 export interface User {
     id: string;
     fullName: string;
@@ -34,6 +38,8 @@ export interface User {
     isActive?: boolean;
     employeeId?: string;
     jobTitle?: string;
+    /** Who has to sign this person's own e-forms. */
+    eformSignerMode?: EformSignerMode;
     phoneNumber?: string;
     avatarUrl?: string;
     lastLoginAt?: string;

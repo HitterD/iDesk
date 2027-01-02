@@ -6,6 +6,7 @@ export { UserListPager } from './UserListPager';
 export { UserListSummary } from './UserListSummary';
 export { QuickViews } from './QuickViews';
 export { UserFilterSheet } from './UserFilterSheet';
+export { UserPanel } from './UserPanel';
 export { AgentStatsDashboard } from './AgentStatsDashboard';
 export { AgentManagementHeader } from './AgentManagementHeader';
 export { AgentFiltersToolbar } from './AgentFiltersToolbar';
